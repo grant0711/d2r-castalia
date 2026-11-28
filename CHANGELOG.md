@@ -8,6 +8,20 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v0.5.1] - 2026-11-28
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+### Gameplay Fixes & Tuning
+- **Paladin Auras on Mercenaries & Aura-Enchanted Monsters:** Fixed Aura Mana Devotion (`calc5`) returning `0%` on zero-mana units (`maxmana == 0`), restoring full aura power, Cold Damage, and character-page tooltip display on Act 2 Holy Freeze (and all 17 Paladin-aura) mercenaries & monsters.
+- **Sorceress — Thunder Storm (`heavens_wrath`):** Removed `localdelay`/`globaldelay` (which `srvdofunc = 29` `periodic = 1` ticks re-armed on the server causing silent recast lockouts), cleared polluted target-aura columns from `Charged Bolt` (routing frenzy pulse to `Lightning`), fixed duration to 6.0s, increased mana cost (`90 + 4/lvl`), trimmed damage by ~10%, and tightened strike/chain radius by ~15%.
+- **Thawing Elixirs:** Changed `thawing` state overlay from `korliccoldpierce` to `aura_resistcold` so it is visually distinct from Sorceress `Cryostasis`.
+
+### Campaign Hub & Launcher
+- **Three-State Live Discord Presence:** Distinguishes `🟢 LIVE — IN LOBBY`, `🟢 LIVE — IN GAME` (TCP/IP Host), and `🟠 LIVE — LOCAL GAME (NOT HOSTING)` (accidental Single-Player warning), plus live 30-second `.d2s` level and Act/Difficulty streaming to Discord.
+- **Clone to Solo & Delete Solo Character:** Added one-way read-only **Clone to Solo** (renames `.d2s` to `<Name>_Solo` without touching campaign saves or Pilgrimage SHA-256) and **Delete** on Solo Play characters.
+- **Bug Fixes:** Fixed Host **Kick** button using stale `rsvp_token` instead of `host_token`, and fixed NM/Hell drop-in starter gold & Horadric Cube gating.
+
 ## [v0.5.0] - 2026-11-28
 
 **Save Compatibility:** 🟡 Save-Compatible (Respec Recommended)

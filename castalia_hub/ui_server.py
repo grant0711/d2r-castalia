@@ -203,6 +203,17 @@ def make_ui_handler(hub: CastaliaHub):
                         reset_stats=bool(body.get("reset_stats", True)),
                     )
                     return self._send_json(200, telem)
+                if p == "/local/clone-to-solo":
+                    telem = hub.clone_campaign_char_to_solo(
+                        body["campaign_id"],
+                        body["char_name"],
+                        new_name=body.get("new_name"),
+                        overwrite=bool(body.get("overwrite", False)),
+                    )
+                    return self._send_json(201, telem)
+                if p == "/local/delete-solo-char":
+                    res = hub.delete_solo_char(body["char_name"])
+                    return self._send_json(200, res)
                 if p == "/local/browse-dir":
                     chosen = hub.browse_directory(
                         title=str(body.get("title") or "Select Folder"),

@@ -588,6 +588,108 @@ class CastaliaHub:
         return parse_d2s_telemetry(dst_d2s, d2r_game_dir=self.config.get("d2r_game_dir"))
 
     @staticmethod
+    def suggest_solo_clone_name(char_name: str) -> str:
+        """Build a valid D2R (<=15 char) temp solo clone name like '<Name>_Solo'."""
+        raw = re.sub(r"[_-]solo$", "", str(char_name or "").strip(), flags=re.I)
+        base = re.sub(r"[^A-Za-z]", "", raw)[:10] or "Hero"
+        return f"{base}_Solo"
+
+    def _is_solo_live(self) -> bool:
+        """True if live d2r_save_dir currently holds the solo profile (not a swapped-in campaign)."""
+        if not os.path.isfile(self.active_profile_path):
+            return True
+        ap = self._load_json(self.active_profile_path, {})
+        return str(ap.get("profile_id") or "solo") == "solo"
+
+    def clone_campaign_char_to_solo(
+        self,
+        campaign_id: str,
+        char_name: str,
+        new_name: Optional[str] = None,
+        overwrite: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        One-way read-only clone of a campaign character into profiles/solo/ with a renamed
+        in-game character name (default '<Name>_Solo') so the player knows it is a temporary
+        solo copy and the campaign .d2s / Pilgrimage SHA-256 remains 100% untouched.
+        """
+        import struct
+        from mod_builder.char_manager import calc_d2s_checksum, set_name_and_class
+
+        src_dir = self.profile_dir_for(campaign_id)
+        low_src = f"{char_name.strip().lower()}.d2s"
+        match = next((f for f in os.listdir(src_dir) if f.lower() == low_src), None)
+        if not match:
+            raise FileNotFoundError(f"Character '{char_name}' not found in campaign profile '{campaign_id}'.")
+        src_d2s = os.path.join(src_dir, match)
+        src_stem = os.path.splitext(match)[0]
+
+        clean_new = re.sub(r"[^A-Za-z_-]", "", (new_name or "").strip())[:15]
+        if not clean_new:
+            clean_new = self.suggest_solo_clone_name(src_stem)
+
+        solo_dir = self.profile_dir_for("solo")
+        existing = next((f for f in os.listdir(solo_dir) if f.lower() == f"{clean_new.lower()}.d2s"), None)
+        if existing and not overwrite:
+            raise FileExistsError(f"Solo character '{clean_new}' already exists.")
+
+        with open(src_d2s, "rb") as f:
+            raw = bytearray(f.read())
+        set_name_and_class(raw, clean_new)
+        struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
+
+        dst_d2s = os.path.join(solo_dir, f"{clean_new}.d2s")
+        with open(dst_d2s, "wb") as f:
+            f.write(raw)
+
+        # Copy non-map sidecars (.key, .ctl) under the new name
+        for ext in (".key", ".ctl"):
+            side = next((f for f in os.listdir(src_dir) if f.lower() == f"{src_stem.lower()}{ext}"), None)
+            if side:
+                shutil.copy2(os.path.join(src_dir, side), os.path.join(solo_dir, f"{clean_new}{ext}"))
+
+        # Keep live save folder in sync when solo is currently active
+        live_dir = self.config.get("d2r_save_dir") or ""
+        if live_dir and os.path.isdir(live_dir) and self._is_solo_live():
+            shutil.copy2(dst_d2s, os.path.join(live_dir, f"{clean_new}.d2s"))
+            for ext in (".key", ".ctl"):
+                sp = os.path.join(solo_dir, f"{clean_new}{ext}")
+                if os.path.isfile(sp):
+                    shutil.copy2(sp, os.path.join(live_dir, f"{clean_new}{ext}"))
+
+        return parse_d2s_telemetry(dst_d2s, d2r_game_dir=self.config.get("d2r_game_dir"))
+
+    def delete_solo_char(self, char_name: str) -> Dict[str, Any]:
+        """Delete a character (and its non-stash sidecars) from profiles/solo/ and live solo saves."""
+        clean = os.path.basename(str(char_name or "").strip())
+        if not clean:
+            raise ValueError("Character name is required.")
+        stem_low = clean.lower()
+        deletable_exts = CHAR_EXTS + (".d2s.env", ".d2s.bak")
+
+        def _purge_in(directory: str) -> List[str]:
+            removed: List[str] = []
+            if not directory or not os.path.isdir(directory):
+                return removed
+            for fn in list(os.listdir(directory)):
+                low = fn.lower()
+                if any(low == f"{stem_low}{ext}" for ext in deletable_exts):
+                    os.remove(os.path.join(directory, fn))
+                    removed.append(fn)
+            return removed
+
+        solo_dir = self.profile_dir_for("solo")
+        removed_solo = _purge_in(solo_dir)
+        if not removed_solo:
+            raise FileNotFoundError(f"Solo character '{clean}' not found.")
+
+        live_dir = self.config.get("d2r_save_dir") or ""
+        if live_dir and os.path.isdir(live_dir) and self._is_solo_live():
+            _purge_in(live_dir)
+
+        return {"deleted": clean, "files_removed": len(removed_solo)}
+
+    @staticmethod
     def browse_directory(title: str = "Select Folder", initial_dir: Optional[str] = None) -> Optional[str]:
         """Open a native OS folder picker dialog and return the chosen path (or None if cancelled)."""
         if sys.platform == "win32":

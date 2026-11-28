@@ -428,7 +428,10 @@ async function openCampaign(cid) {
     ? chars.map((ch, idx) => `
         <div class="space-between" style="padding:5px 0;border-bottom:1px solid #262015;">
           <div><b>${esc(ch.char_name)}</b> &mdash; Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)} (${esc(ch.char_wp)}) <span style="color:var(--gold-dim);">[${esc(ch.build_summary)}]</span></div>
-          <button class="btn ghost" onclick="rsvpExistingIdx(${idx})">RSVP with Char</button>
+          <div class="row">
+            <button class="btn ghost" onclick="cloneCharToSolo(${idx})" title="Copy this character into Solo Play under a _Solo name without touching the campaign save">Clone to Solo</button>
+            <button class="btn ghost" onclick="rsvpExistingIdx(${idx})">RSVP with Char</button>
+          </div>
         </div>`).join("")
     : `<div style="color:var(--muted);font-size:12px;">No characters in this campaign's isolated save profile yet.</div>`;
 
@@ -503,7 +506,10 @@ async function renderSolo() {
     <td>Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)}</td>
     <td>${esc(ch.char_wp)}</td>
     <td>${esc(ch.build_summary)}</td>
-    <td style="text-align:right;"><button class="btn ghost" onclick="respecSoloChar(${idx})">Respec</button></td>
+    <td style="text-align:right;white-space:nowrap;">
+      <button class="btn ghost" onclick="respecSoloChar(${idx})">Respec</button>
+      <button class="btn danger" style="margin-left:6px;" onclick="deleteSoloChar(${idx})">Delete</button>
+    </td>
   </tr>`).join("")
     || `<tr><td colspan="5" style="color:var(--muted);">No solo characters yet.</td></tr>`;
   main.innerHTML = `
@@ -966,6 +972,46 @@ async function respecSoloChar(idx) {
   if (!confirm(`Refund all skill & stat points on Solo character "${ch.char_name}"?`)) return;
   await api("/local/respec-char", { method: "POST", body: { target: "solo", char_name: ch.char_name, reset_stats: true } });
   toast(`Respecced ${ch.char_name}!`);
+  renderSolo();
+}
+async function cloneCharToSolo(idx) {
+  const c = STATE.activeCampaign;
+  const ch = (STATE.activeChars || [])[idx];
+  if (!c || !ch) return;
+  const rawBase = String(ch.char_name || "").replace(/[_-]solo$/i, "").replace(/[^A-Za-z]/g, "").slice(0, 10) || "Hero";
+  const suggested = `${rawBase}_Solo`;
+  const chosen = prompt(
+    `Clone "${ch.char_name}" into Solo Play (read-only copy — your campaign save stays untouched).\n\nSolo character name (max 15 chars):`,
+    suggested
+  );
+  if (chosen === null) return;
+  const newName = chosen.trim();
+  if (!newName) return;
+  try {
+    const res = await api("/local/clone-to-solo", {
+      method: "POST",
+      body: { campaign_id: c.id, char_name: ch.char_name, new_name: newName, overwrite: false },
+    });
+    toast(`Cloned to Solo as ${res.char_name}!`);
+  } catch (e) {
+    if (String(e.message || "").toLowerCase().includes("already exists")) {
+      if (!confirm(`Solo character "${newName}" already exists. Overwrite it with a fresh clone of "${ch.char_name}"?`)) return;
+      const res = await api("/local/clone-to-solo", {
+        method: "POST",
+        body: { campaign_id: c.id, char_name: ch.char_name, new_name: newName, overwrite: true },
+      });
+      toast(`Overwrote Solo copy ${res.char_name}!`);
+    } else {
+      throw e;
+    }
+  }
+}
+async function deleteSoloChar(idx) {
+  const ch = (STATE.soloChars || [])[idx];
+  if (!ch) return;
+  if (!confirm(`Permanently delete "${ch.char_name}" from Solo Play? This cannot be undone.`)) return;
+  await api("/local/delete-solo-char", { method: "POST", body: { char_name: ch.char_name } });
+  toast(`Deleted ${ch.char_name} from Solo Play.`);
   renderSolo();
 }
 async function exportTokens() { const r = await api("/local/tokens/export"); await copyText(r.tokens_json); }

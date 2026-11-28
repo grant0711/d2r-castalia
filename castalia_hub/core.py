@@ -1071,7 +1071,7 @@ class CastaliaHub:
 
     def cancel_rsvp(self, campaign_id: str, rsvp_id: Optional[str] = None) -> Dict[str, Any]:
         rid = rsvp_id or self.get_token(campaign_id, "rsvp_id")
-        tok = self.get_token(campaign_id, "rsvp_token") or self.get_token(campaign_id, "host_token")
+        tok = self.get_token(campaign_id, "host_token") or self.get_token(campaign_id, "rsvp_token")
         if not rid or not tok:
             raise RuntimeError("No RSVP id or token found for this campaign.")
         return self._api("DELETE", f"/api/campaigns/{campaign_id}/rsvp/{rid}", token=tok)

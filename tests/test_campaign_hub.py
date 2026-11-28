@@ -275,6 +275,12 @@ class TestCampaignHub(unittest.TestCase):
         r3 = self.hub.rsvp_campaign(c1, char_name="thor", char_class="pal")
         self.assertEqual(r3["rsvp"]["char_name"], "thor")
 
+        # Host kicking an earlier RSVP after overwriting local rsvp_token must use host_token (not 403)
+        r4 = self.hub.rsvp_campaign(c1, char_name="Odin", char_class="pal")
+        self.assertEqual(r4["rsvp"]["char_name"], "Odin")
+        kicked = self.hub.cancel_rsvp(c1, rsvp_id=r3["rsvp"]["id"])
+        self.assertEqual(kicked["cancelled"], r3["rsvp"]["id"])
+
     def test_security_guards_path_sanitization_and_ui_csrf(self):
         import re as _re
         import urllib.error

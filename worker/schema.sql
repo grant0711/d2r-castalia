@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   next_session_utc  TEXT,
   status            TEXT NOT NULL DEFAULT 'recruiting',
   live_join_info    TEXT,
+  live_state        TEXT,
   discord_msg_id    TEXT,
   created_at        TEXT NOT NULL,
   updated_at        TEXT NOT NULL

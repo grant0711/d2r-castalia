@@ -41,6 +41,14 @@ STASH_EXTS = (".d2i",)
 SAVE_EXTS = CHAR_EXTS + STASH_EXTS
 GAME_ID_LOG_RE = re.compile(r"(?:Game\s*ID|game_id|advertised_id)\s*[:=]\s*([A-Za-z0-9_-]{4,24})", re.I)
 LISTENER_READY_RE = re.compile(r"Listener ready:\s*bound_port=(\d+)", re.I)
+HOST_GAME_START_RE = re.compile(
+    r"Starting TCP/IP listener:|The game listener and first player are ready",
+    re.I,
+)
+HOST_GAME_STOP_RE = re.compile(
+    r"Active game shutdown requested\.|Stopping the server packet queue and listener\.|Host state stopped and cleared\.",
+    re.I,
+)
 HOST_CHAR_LOG_RE = re.compile(r'\[HOST TRACE\].*character\.name="([^"]+)"')
 
 
@@ -943,12 +951,16 @@ class CastaliaHub:
         except Exception:
             pass
 
-    def go_live(self, campaign_id: str, game_id: str) -> Dict[str, Any]:
+    def go_live(self, campaign_id: str, game_id: str = "", live_state: Optional[str] = None) -> Dict[str, Any]:
         tok = self.get_token(campaign_id, "host_token")
         if not tok:
             raise RuntimeError(f"No local host_token found for campaign '{campaign_id}'")
-        self._refresh_playit_tunnel_if_stale()
-        return self._api("POST", f"/api/campaigns/{campaign_id}/go-live", body={"live_join_info": game_id}, token=tok)
+        if live_state != "lobby":
+            self._refresh_playit_tunnel_if_stale()
+        body: Dict[str, Any] = {"live_join_info": game_id}
+        if live_state in ("lobby", "in_game"):
+            body["live_state"] = live_state
+        return self._api("POST", f"/api/campaigns/{campaign_id}/go-live", body=body, token=tok)
 
     def end_session(
         self,
@@ -1139,11 +1151,14 @@ class CastaliaHub:
         campaign_id: str,
         stop_event: threading.Event,
         hosted_char_names: Optional[List[str]] = None,
+        initial_state: str = "lobby",
+        initial_join_info: str = "",
     ) -> None:
         log_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "logs", "d2rloader.log")
         offset = os.path.getsize(log_path) if os.path.isfile(log_path) else 0
-        published_id = False
-        published_fallback = False
+        current_state = initial_state
+        current_join_info = initial_join_info
+        fallback_addr = (self.config.get("host_connect_address") or "").strip()
         while not stop_event.is_set():
             if os.path.isfile(log_path):
                 try:
@@ -1154,28 +1169,36 @@ class CastaliaHub:
                         f.seek(offset)
                         chunk = f.read()
                         offset = f.tell()
-                    if hosted_char_names is not None and chunk:
-                        for cm in HOST_CHAR_LOG_RE.finditer(chunk):
-                            cname = cm.group(1).strip()
-                            if cname and cname not in hosted_char_names:
-                                hosted_char_names.append(cname)
-                    if not published_id:
-                        m = GAME_ID_LOG_RE.search(chunk)
-                        if m:
-                            gid = m.group(1)
+                    if chunk:
+                        desired_state = current_state
+                        desired_join_info = current_join_info
+                        for line in chunk.splitlines():
+                            if hosted_char_names is not None:
+                                cm = HOST_CHAR_LOG_RE.search(line)
+                                if cm:
+                                    cname = cm.group(1).strip()
+                                    if cname and cname not in hosted_char_names:
+                                        hosted_char_names.append(cname)
+                            gm = GAME_ID_LOG_RE.search(line)
+                            if gm:
+                                desired_state = "in_game"
+                                desired_join_info = gm.group(1)
+                            elif LISTENER_READY_RE.search(line) or HOST_GAME_START_RE.search(line):
+                                desired_state = "in_game"
+                                if not desired_join_info:
+                                    desired_join_info = fallback_addr
+                            elif HOST_GAME_STOP_RE.search(line):
+                                desired_state = "lobby"
+                                desired_join_info = fallback_addr
+                        if desired_state != current_state or (
+                            desired_state == "in_game" and desired_join_info != current_join_info
+                        ):
                             try:
-                                self.go_live(campaign_id, gid)
-                                published_id = True
+                                self.go_live(campaign_id, desired_join_info, live_state=desired_state)
+                                current_state = desired_state
+                                current_join_info = desired_join_info
                             except Exception:
                                 pass
-                        elif not published_fallback and LISTENER_READY_RE.search(chunk):
-                            addr = (self.config.get("host_connect_address") or "").strip()
-                            if addr:
-                                try:
-                                    self.go_live(campaign_id, addr)
-                                    published_fallback = True
-                                except Exception:
-                                    pass
                 except Exception:
                     pass
             stop_event.wait(1.5)
@@ -1689,9 +1712,15 @@ class CastaliaHub:
         tail_thread = None
         hosted_char_names: List[str] = []
         if campaign and is_host:
+            host_addr = (self.config.get("host_connect_address") or "").strip()
+            try:
+                self._refresh_playit_tunnel_if_stale()
+                self.go_live(target, host_addr, live_state="lobby")
+            except Exception:
+                pass
             tail_thread = threading.Thread(
                 target=self._tail_d2rloader_log_for_game_id,
-                args=(target, stop_evt, hosted_char_names),
+                args=(target, stop_evt, hosted_char_names, "lobby", host_addr),
                 daemon=True,
             )
             tail_thread.start()
@@ -1766,4 +1795,9 @@ class CastaliaHub:
                     result["rollover_error"] = str(e)
                 if self.pilgrimage_victory_met(latest_char, campaign.get("pilgrimage_scope")) and not inval_reason and not campaign.get("pilgrimage_invalidated_reason"):
                     result["hell_baal_victory_prompt"] = True
+        elif campaign and is_host:
+            try:
+                result["host_rollover"] = self.end_session(target, session_seconds=session_seconds)
+            except Exception as e:
+                result["rollover_error"] = str(e)
         return result

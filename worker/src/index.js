@@ -52,10 +52,17 @@ function sanitizeRsvp(row) {
   return rest;
 }
 
+function formatLiveLabel(camp) {
+  if (camp.status === "live") {
+    return camp.live_state === "in_game" ? "🟢 LIVE — IN GAME" : "🟢 LIVE — IN LOBBY";
+  }
+  return { recruiting: "🟡 Recruiting", active: "🔵 Active", completed: "🏆 Completed" }[camp.status] || camp.status;
+}
+
 async function syncDiscord(env, camp, confirmed, bumpToBottom = false) {
   const webhook = env.DISCORD_CAMPAIGN_WEBHOOK_URL;
   if (!webhook) return camp.discord_msg_id || null;
-  const label = { live: "🟢 LIVE", recruiting: "🟡 Recruiting", active: "🔵 Active", completed: "🏆 Completed" }[camp.status] || camp.status;
+  const label = formatLiveLabel(camp);
   const startDt = camp.next_session_utc ? new Date(camp.next_session_utc) : null;
   const epoch = startDt && !Number.isNaN(startDt.getTime()) ? Math.floor(startDt.getTime() / 1000) : null;
   let nextField = camp.schedule_text || "TBD";
@@ -325,11 +332,20 @@ export default {
 
         if (parts.length === 4 && parts[3] === "go-live" && req.method === "POST") {
           const body = await req.json();
-          await env.DB.prepare("UPDATE campaigns SET status = 'live', live_join_info = ?, updated_at = ? WHERE id = ?")
-            .bind((body.live_join_info || "").trim(), now, cid).run();
+          const hasJoinInfo = body.live_join_info !== undefined && body.live_join_info !== null;
+          const joinInfo = hasJoinInfo ? String(body.live_join_info).trim() : (row.live_join_info || "");
+          const rawState = String(body.live_state || "").trim().toLowerCase();
+          const liveState = (rawState === "lobby" || rawState === "in_game")
+            ? rawState
+            : (joinInfo ? "in_game" : "lobby");
+          const changed = row.status !== "live" || (row.live_state || null) !== liveState || (row.live_join_info || "") !== joinInfo;
+          await env.DB.prepare("UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, updated_at = ? WHERE id = ?")
+            .bind(joinInfo, liveState, now, cid).run();
           const updated = await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(cid).first();
           const camp = sanitizeCampaign(updated, true);
-          await syncDiscordWithCount(env, camp, cid, row.status !== "live");
+          if (changed) {
+            await syncDiscordWithCount(env, camp, cid, row.status !== "live");
+          }
           return jsonResp(camp);
         }
 
@@ -351,7 +367,7 @@ export default {
           const hostCharHash = body.host_char_hash ? String(body.host_char_hash).trim().slice(0, 64) : (row.host_char_hash || null);
           const invalReason = row.pilgrimage_invalidated_reason || (body.pilgrimage_invalidated_reason ? String(body.pilgrimage_invalidated_reason).trim().slice(0, 200) : null);
           await env.DB.prepare(
-            "UPDATE campaigns SET status = 'active', live_join_info = NULL, current_level = ?, current_wp = ?, has_cube = ?, host_progress_b64 = ?, total_play_seconds = ?, host_char_name = ?, host_char_hash = ?, pilgrimage_invalidated_reason = ?, next_session_utc = ?, updated_at = ? WHERE id = ?"
+            "UPDATE campaigns SET status = 'active', live_join_info = NULL, live_state = NULL, current_level = ?, current_wp = ?, has_cube = ?, host_progress_b64 = ?, total_play_seconds = ?, host_char_name = ?, host_char_hash = ?, pilgrimage_invalidated_reason = ?, next_session_utc = ?, updated_at = ? WHERE id = ?"
           ).bind(Number(body.current_level ?? row.current_level), nextWp, hasCube, hostProg, totalSec, hostCharName, hostCharHash, invalReason, nextUtc, now, cid).run();
           const updated = await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(cid).first();
           const camp = sanitizeCampaign(updated, false);
@@ -404,7 +420,7 @@ export default {
             await env.DB.prepare("SELECT * FROM rsvps WHERE campaign_id = ? AND status = 'confirmed'").bind(cid).all()
           ).results.map(sanitizeRsvp);
           const chid = `chron-${randHex(4)}`;
-          await env.DB.prepare("UPDATE campaigns SET status = 'completed', live_join_info = NULL, updated_at = ? WHERE id = ?")
+          await env.DB.prepare("UPDATE campaigns SET status = 'completed', live_join_info = NULL, live_state = NULL, updated_at = ? WHERE id = ?")
             .bind(now, cid).run();
           await env.DB.prepare(
             "INSERT INTO chronicles (id, campaign_id, completed_at, sessions_played, death_count, total_play_seconds, pilgrimage_scope, party_roster_json, summary, screenshot_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"

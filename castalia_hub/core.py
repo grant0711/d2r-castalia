@@ -41,7 +41,17 @@ STASH_EXTS = (".d2i",)
 SAVE_EXTS = CHAR_EXTS + STASH_EXTS
 GAME_ID_LOG_RE = re.compile(r"(?:Game\s*ID|game_id|advertised_id)\s*[:=]\s*([A-Za-z0-9_-]{4,24})", re.I)
 LISTENER_READY_RE = re.compile(r"Listener ready:\s*bound_port=(\d+)", re.I)
+HOST_GAME_START_RE = re.compile(
+    r"Starting TCP/IP listener:|The game listener and first player are ready",
+    re.I,
+)
+LOCAL_GAME_JOIN_RE = re.compile(r"System join suppressed:\s*reason=local", re.I)
+HOST_GAME_STOP_RE = re.compile(
+    r"Active game shutdown requested\.|Stopping the server packet queue and listener\.|Host state stopped and cleared\.|System leave suppressed:\s*reason=local",
+    re.I,
+)
 HOST_CHAR_LOG_RE = re.compile(r'\[HOST TRACE\].*character\.name="([^"]+)"')
+CHAR_SAVE_LOG_RE = re.compile(r'Character save environment:\s*name="([^"]+)"')
 
 
 def _sha256_file(path: str) -> str:
@@ -578,6 +588,108 @@ class CastaliaHub:
         return parse_d2s_telemetry(dst_d2s, d2r_game_dir=self.config.get("d2r_game_dir"))
 
     @staticmethod
+    def suggest_solo_clone_name(char_name: str) -> str:
+        """Build a valid D2R (<=15 char) temp solo clone name like '<Name>_Solo'."""
+        raw = re.sub(r"[_-]solo$", "", str(char_name or "").strip(), flags=re.I)
+        base = re.sub(r"[^A-Za-z]", "", raw)[:10] or "Hero"
+        return f"{base}_Solo"
+
+    def _is_solo_live(self) -> bool:
+        """True if live d2r_save_dir currently holds the solo profile (not a swapped-in campaign)."""
+        if not os.path.isfile(self.active_profile_path):
+            return True
+        ap = self._load_json(self.active_profile_path, {})
+        return str(ap.get("profile_id") or "solo") == "solo"
+
+    def clone_campaign_char_to_solo(
+        self,
+        campaign_id: str,
+        char_name: str,
+        new_name: Optional[str] = None,
+        overwrite: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        One-way read-only clone of a campaign character into profiles/solo/ with a renamed
+        in-game character name (default '<Name>_Solo') so the player knows it is a temporary
+        solo copy and the campaign .d2s / Pilgrimage SHA-256 remains 100% untouched.
+        """
+        import struct
+        from mod_builder.char_manager import calc_d2s_checksum, set_name_and_class
+
+        src_dir = self.profile_dir_for(campaign_id)
+        low_src = f"{char_name.strip().lower()}.d2s"
+        match = next((f for f in os.listdir(src_dir) if f.lower() == low_src), None)
+        if not match:
+            raise FileNotFoundError(f"Character '{char_name}' not found in campaign profile '{campaign_id}'.")
+        src_d2s = os.path.join(src_dir, match)
+        src_stem = os.path.splitext(match)[0]
+
+        clean_new = re.sub(r"[^A-Za-z_-]", "", (new_name or "").strip())[:15]
+        if not clean_new:
+            clean_new = self.suggest_solo_clone_name(src_stem)
+
+        solo_dir = self.profile_dir_for("solo")
+        existing = next((f for f in os.listdir(solo_dir) if f.lower() == f"{clean_new.lower()}.d2s"), None)
+        if existing and not overwrite:
+            raise FileExistsError(f"Solo character '{clean_new}' already exists.")
+
+        with open(src_d2s, "rb") as f:
+            raw = bytearray(f.read())
+        set_name_and_class(raw, clean_new)
+        struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
+
+        dst_d2s = os.path.join(solo_dir, f"{clean_new}.d2s")
+        with open(dst_d2s, "wb") as f:
+            f.write(raw)
+
+        # Copy non-map sidecars (.key, .ctl) under the new name
+        for ext in (".key", ".ctl"):
+            side = next((f for f in os.listdir(src_dir) if f.lower() == f"{src_stem.lower()}{ext}"), None)
+            if side:
+                shutil.copy2(os.path.join(src_dir, side), os.path.join(solo_dir, f"{clean_new}{ext}"))
+
+        # Keep live save folder in sync when solo is currently active
+        live_dir = self.config.get("d2r_save_dir") or ""
+        if live_dir and os.path.isdir(live_dir) and self._is_solo_live():
+            shutil.copy2(dst_d2s, os.path.join(live_dir, f"{clean_new}.d2s"))
+            for ext in (".key", ".ctl"):
+                sp = os.path.join(solo_dir, f"{clean_new}{ext}")
+                if os.path.isfile(sp):
+                    shutil.copy2(sp, os.path.join(live_dir, f"{clean_new}{ext}"))
+
+        return parse_d2s_telemetry(dst_d2s, d2r_game_dir=self.config.get("d2r_game_dir"))
+
+    def delete_solo_char(self, char_name: str) -> Dict[str, Any]:
+        """Delete a character (and its non-stash sidecars) from profiles/solo/ and live solo saves."""
+        clean = os.path.basename(str(char_name or "").strip())
+        if not clean:
+            raise ValueError("Character name is required.")
+        stem_low = clean.lower()
+        deletable_exts = CHAR_EXTS + (".d2s.env", ".d2s.bak")
+
+        def _purge_in(directory: str) -> List[str]:
+            removed: List[str] = []
+            if not directory or not os.path.isdir(directory):
+                return removed
+            for fn in list(os.listdir(directory)):
+                low = fn.lower()
+                if any(low == f"{stem_low}{ext}" for ext in deletable_exts):
+                    os.remove(os.path.join(directory, fn))
+                    removed.append(fn)
+            return removed
+
+        solo_dir = self.profile_dir_for("solo")
+        removed_solo = _purge_in(solo_dir)
+        if not removed_solo:
+            raise FileNotFoundError(f"Solo character '{clean}' not found.")
+
+        live_dir = self.config.get("d2r_save_dir") or ""
+        if live_dir and os.path.isdir(live_dir) and self._is_solo_live():
+            _purge_in(live_dir)
+
+        return {"deleted": clean, "files_removed": len(removed_solo)}
+
+    @staticmethod
     def browse_directory(title: str = "Select Folder", initial_dir: Optional[str] = None) -> Optional[str]:
         """Open a native OS folder picker dialog and return the chosen path (or None if cancelled)."""
         if sys.platform == "win32":
@@ -943,12 +1055,16 @@ class CastaliaHub:
         except Exception:
             pass
 
-    def go_live(self, campaign_id: str, game_id: str) -> Dict[str, Any]:
+    def go_live(self, campaign_id: str, game_id: str = "", live_state: Optional[str] = None) -> Dict[str, Any]:
         tok = self.get_token(campaign_id, "host_token")
         if not tok:
             raise RuntimeError(f"No local host_token found for campaign '{campaign_id}'")
-        self._refresh_playit_tunnel_if_stale()
-        return self._api("POST", f"/api/campaigns/{campaign_id}/go-live", body={"live_join_info": game_id}, token=tok)
+        if live_state != "lobby":
+            self._refresh_playit_tunnel_if_stale()
+        body: Dict[str, Any] = {"live_join_info": game_id}
+        if live_state in ("lobby", "in_game", "local_game"):
+            body["live_state"] = live_state
+        return self._api("POST", f"/api/campaigns/{campaign_id}/go-live", body=body, token=tok)
 
     def end_session(
         self,
@@ -1059,7 +1175,7 @@ class CastaliaHub:
 
     def cancel_rsvp(self, campaign_id: str, rsvp_id: Optional[str] = None) -> Dict[str, Any]:
         rid = rsvp_id or self.get_token(campaign_id, "rsvp_id")
-        tok = self.get_token(campaign_id, "rsvp_token") or self.get_token(campaign_id, "host_token")
+        tok = self.get_token(campaign_id, "host_token") or self.get_token(campaign_id, "rsvp_token")
         if not rid or not tok:
             raise RuntimeError("No RSVP id or token found for this campaign.")
         return self._api("DELETE", f"/api/campaigns/{campaign_id}/rsvp/{rid}", token=tok)
@@ -1134,16 +1250,38 @@ class CastaliaHub:
             pass
         return None
 
+    def _find_live_d2s(self, char_name: str) -> Optional[str]:
+        """Locate <d2r_save_dir>/<char_name>.d2s (case-insensitive)."""
+        save_dir = self.config.get("d2r_save_dir") or ""
+        if not char_name or not save_dir or not os.path.isdir(save_dir):
+            return None
+        target_low = f"{char_name.strip().lower()}.d2s"
+        try:
+            for fn in os.listdir(save_dir):
+                if fn.lower() == target_low:
+                    return os.path.join(save_dir, fn)
+        except Exception:
+            pass
+        return None
+
     def _tail_d2rloader_log_for_game_id(
         self,
         campaign_id: str,
         stop_event: threading.Event,
         hosted_char_names: Optional[List[str]] = None,
+        initial_state: str = "lobby",
+        initial_join_info: str = "",
+        initial_level: Optional[int] = None,
+        initial_wp: Optional[str] = None,
     ) -> None:
         log_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "logs", "d2rloader.log")
         offset = os.path.getsize(log_path) if os.path.isfile(log_path) else 0
-        published_id = False
-        published_fallback = False
+        current_state = initial_state
+        current_join_info = initial_join_info
+        is_tcpip_hosting = initial_state == "in_game"
+        last_level: Optional[int] = int(initial_level) if initial_level is not None else None
+        last_wp: Optional[str] = str(initial_wp).strip().lower() if initial_wp else None
+        fallback_addr = (self.config.get("host_connect_address") or "").strip()
         while not stop_event.is_set():
             if os.path.isfile(log_path):
                 try:
@@ -1154,26 +1292,61 @@ class CastaliaHub:
                         f.seek(offset)
                         chunk = f.read()
                         offset = f.tell()
-                    if hosted_char_names is not None and chunk:
-                        for cm in HOST_CHAR_LOG_RE.finditer(chunk):
-                            cname = cm.group(1).strip()
-                            if cname and cname not in hosted_char_names:
-                                hosted_char_names.append(cname)
-                    if not published_id:
-                        m = GAME_ID_LOG_RE.search(chunk)
-                        if m:
-                            gid = m.group(1)
+                    if chunk:
+                        desired_state = current_state
+                        desired_join_info = current_join_info
+                        saved_char_name: Optional[str] = None
+                        for line in chunk.splitlines():
+                            if hosted_char_names is not None:
+                                cm = HOST_CHAR_LOG_RE.search(line)
+                                if cm:
+                                    cname = cm.group(1).strip()
+                                    if cname and cname not in hosted_char_names:
+                                        hosted_char_names.append(cname)
+                            sm = CHAR_SAVE_LOG_RE.search(line)
+                            if sm:
+                                saved_char_name = sm.group(1).strip()
+                            gm = GAME_ID_LOG_RE.search(line)
+                            if gm:
+                                is_tcpip_hosting = True
+                                desired_state = "in_game"
+                                desired_join_info = gm.group(1)
+                            elif LISTENER_READY_RE.search(line) or HOST_GAME_START_RE.search(line):
+                                is_tcpip_hosting = True
+                                desired_state = "in_game"
+                                if not desired_join_info:
+                                    desired_join_info = fallback_addr
+                            elif LOCAL_GAME_JOIN_RE.search(line):
+                                if not is_tcpip_hosting:
+                                    desired_state = "local_game"
+                            elif HOST_GAME_STOP_RE.search(line):
+                                is_tcpip_hosting = False
+                                desired_state = "lobby"
+                                desired_join_info = fallback_addr
+                        if desired_state != current_state or (
+                            desired_state == "in_game" and desired_join_info != current_join_info
+                        ):
                             try:
-                                self.go_live(campaign_id, gid)
-                                published_id = True
+                                self.go_live(campaign_id, desired_join_info, live_state=desired_state)
+                                current_state = desired_state
+                                current_join_info = desired_join_info
                             except Exception:
                                 pass
-                        elif not published_fallback and LISTENER_READY_RE.search(chunk):
-                            addr = (self.config.get("host_connect_address") or "").strip()
-                            if addr:
+                        if saved_char_name:
+                            d2s_path = self._find_live_d2s(saved_char_name)
+                            if d2s_path:
                                 try:
-                                    self.go_live(campaign_id, addr)
-                                    published_fallback = True
+                                    telem = parse_d2s_telemetry(d2s_path, d2r_game_dir=self.config.get("d2r_game_dir"))
+                                    lvl = int(telem.get("char_level") or 0)
+                                    wp = str(telem.get("char_wp") or "").strip().lower()
+                                    if lvl > 0 and wp and (lvl != last_level or wp != last_wp):
+                                        self.update_campaign(campaign_id, {"current_level": lvl, "current_wp": wp})
+                                        last_level = lvl
+                                        last_wp = wp
+                                        try:
+                                            self.send_telemetry(campaign_id, telem)
+                                        except Exception:
+                                            pass
                                 except Exception:
                                     pass
                 except Exception:
@@ -1689,9 +1862,23 @@ class CastaliaHub:
         tail_thread = None
         hosted_char_names: List[str] = []
         if campaign and is_host:
+            host_addr = (self.config.get("host_connect_address") or "").strip()
+            try:
+                self._refresh_playit_tunnel_if_stale()
+                self.go_live(target, host_addr, live_state="lobby")
+            except Exception:
+                pass
             tail_thread = threading.Thread(
                 target=self._tail_d2rloader_log_for_game_id,
-                args=(target, stop_evt, hosted_char_names),
+                args=(
+                    target,
+                    stop_evt,
+                    hosted_char_names,
+                    "lobby",
+                    host_addr,
+                    campaign.get("current_level"),
+                    campaign.get("current_wp"),
+                ),
                 daemon=True,
             )
             tail_thread.start()
@@ -1766,4 +1953,9 @@ class CastaliaHub:
                     result["rollover_error"] = str(e)
                 if self.pilgrimage_victory_met(latest_char, campaign.get("pilgrimage_scope")) and not inval_reason and not campaign.get("pilgrimage_invalidated_reason"):
                     result["hell_baal_victory_prompt"] = True
+        elif campaign and is_host:
+            try:
+                result["host_rollover"] = self.end_session(target, session_seconds=session_seconds)
+            except Exception as e:
+                result["rollover_error"] = str(e)
         return result

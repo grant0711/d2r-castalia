@@ -202,6 +202,26 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertEqual(rsp["char_name"], "HttpBarb")
 
+            # Clone campaign char -> solo with _Solo rename (campaign save must remain untouched!)
+            camp_d2s = os.path.join(self.hub.profile_dir_for("camp-http-1"), "HttpBarb.d2s")
+            with open(camp_d2s, "rb") as f:
+                camp_bytes_before = f.read()
+            st, cloned = _req("POST", "/local/clone-to-solo", {
+                "campaign_id": "camp-http-1",
+                "char_name": "HttpBarb",
+            })
+            self.assertEqual(st, 201)
+            self.assertEqual(cloned["char_name"], "HttpBarb_Solo")
+            with open(camp_d2s, "rb") as f:
+                self.assertEqual(f.read(), camp_bytes_before)
+
+            # Delete solo clone without touching campaign save
+            st, dres = _req("POST", "/local/delete-solo-char", {"char_name": "HttpBarb_Solo"})
+            self.assertEqual(st, 200)
+            self.assertEqual(dres["deleted"], "HttpBarb_Solo")
+            self.assertFalse(os.path.exists(os.path.join(self.hub.profile_dir_for("solo"), "HttpBarb_Solo.d2s")))
+            self.assertTrue(os.path.exists(camp_d2s))
+
             st, probe = _req("POST", "/local/test-host", {"address": "127.0.0.1:1"})
             self.assertEqual(st, 200)
             self.assertFalse(probe["reachable"])

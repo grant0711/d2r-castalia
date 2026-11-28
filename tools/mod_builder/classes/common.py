@@ -187,8 +187,8 @@ def build_states(cfg: dict) -> str:
             r["stambarblue"] = ""
             r["overlay1"] = "innersight"
         elif st == "thawing":
-            # Monster-only Korlic cold pierce aura overlay while active.
-            r["overlay1"] = "korliccoldpierce"
+            # Resist Cold aura ground ring overlay while active (distinct from Sorceress Cryostasis holyfreeze).
+            r["overlay1"] = "aura_resistcold"
         elif st == "antidote":
             # Monster-only Terror overlay (green swirl in D2R HD) while active.
             r["overlay1"] = "curseterror"

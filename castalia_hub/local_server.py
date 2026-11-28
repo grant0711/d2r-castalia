@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   next_session_utc  TEXT,
   status            TEXT NOT NULL DEFAULT 'recruiting',
   live_join_info    TEXT,
+  live_state        TEXT,
   discord_msg_id    TEXT,
   created_at        TEXT NOT NULL,
   updated_at        TEXT NOT NULL
@@ -111,6 +112,9 @@ class CampaignDB:
         self._lock = threading.Lock()
         with self._conn() as conn:
             conn.executescript(SCHEMA_SQL)
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(campaigns)").fetchall()}
+            if "live_state" not in cols:
+                conn.execute("ALTER TABLE campaigns ADD COLUMN live_state TEXT")
 
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)
@@ -156,9 +160,17 @@ class CampaignDB:
     def _sync_campaign_discord(self, camp: Dict[str, Any], confirmed_count: int) -> Optional[str]:
         if not self.discord_webhook:
             return camp.get("discord_msg_id")
-        status_emoji = {"live": "🟢 LIVE", "recruiting": "🟡 Recruiting", "active": "🔵 Active", "completed": "🏆 Completed"}.get(
-            camp["status"], camp["status"]
-        )
+        if camp["status"] == "live":
+            if camp.get("live_state") == "in_game":
+                status_emoji = "🟢 LIVE — IN GAME"
+            elif camp.get("live_state") == "local_game":
+                status_emoji = "🟠 LIVE — LOCAL GAME (NOT HOSTING)"
+            else:
+                status_emoji = "🟢 LIVE — IN LOBBY"
+        else:
+            status_emoji = {"recruiting": "🟡 Recruiting", "active": "🔵 Active", "completed": "🏆 Completed"}.get(
+                camp["status"], camp["status"]
+            )
         embed = {
             "title": f"{status_emoji} — {camp['title']} (v{camp['castalia_version']})",
             "description": camp["description"][:1500],
@@ -316,12 +328,15 @@ class CampaignDB:
             conn.execute("DELETE FROM campaigns WHERE id = ?", (cid,))
             return {"deleted": cid}
 
-    def go_live(self, cid: str, join_info: str, bearer: Optional[str]) -> Dict[str, Any]:
+    def go_live(self, cid: str, join_info: Optional[str], bearer: Optional[str], live_state: Optional[str] = None) -> Dict[str, Any]:
         with self._lock, self._conn() as conn:
-            self._require_host(conn, cid, bearer)
+            prev = self._require_host(conn, cid, bearer)
+            effective_join = prev["live_join_info"] or "" if join_info is None else str(join_info).strip()
+            raw_state = str(live_state or "").strip().lower()
+            effective_state = raw_state if raw_state in ("lobby", "in_game", "local_game") else ("in_game" if effective_join else "lobby")
             conn.execute(
-                "UPDATE campaigns SET status = 'live', live_join_info = ?, updated_at = ? WHERE id = ?",
-                (join_info.strip(), _now_iso(), cid),
+                "UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, updated_at = ? WHERE id = ?",
+                (effective_join, effective_state, _now_iso(), cid),
             )
             row = conn.execute("SELECT * FROM campaigns WHERE id = ?", (cid,)).fetchone()
             rsvps = [
@@ -357,7 +372,7 @@ class CampaignDB:
             )
             conn.execute(
                 """UPDATE campaigns
-                   SET status = 'active', live_join_info = NULL,
+                   SET status = 'active', live_join_info = NULL, live_state = NULL,
                        current_level = ?, current_wp = ?, has_cube = ?, host_progress_b64 = ?,
                        total_play_seconds = ?, host_char_name = ?, host_char_hash = ?,
                        pilgrimage_invalidated_reason = ?, next_session_utc = ?, updated_at = ?
@@ -490,7 +505,7 @@ class CampaignDB:
             chid = f"chron-{secrets.token_hex(4)}"
             roster_json = json.dumps(rsvps)
             conn.execute(
-                "UPDATE campaigns SET status = 'completed', live_join_info = NULL, updated_at = ? WHERE id = ?",
+                "UPDATE campaigns SET status = 'completed', live_join_info = NULL, live_state = NULL, updated_at = ? WHERE id = ?",
                 (now, cid),
             )
             conn.execute(
@@ -602,7 +617,8 @@ def make_handler(db: CampaignDB):
                         return self._send(200, db.delete_campaign(cid, bearer))
                     if len(parts) == 4 and parts[3] == "go-live" and method == "POST":
                         body = self._read_json()
-                        return self._send(200, db.go_live(cid, str(body.get("live_join_info", "")), bearer))
+                        join_info = body.get("live_join_info") if "live_join_info" in body else None
+                        return self._send(200, db.go_live(cid, join_info, bearer, live_state=body.get("live_state")))
                     if len(parts) == 4 and parts[3] == "end-session" and method == "POST":
                         return self._send(200, db.end_session(cid, self._read_json(), bearer))
                     if len(parts) == 4 and parts[3] == "rsvp" and method == "POST":

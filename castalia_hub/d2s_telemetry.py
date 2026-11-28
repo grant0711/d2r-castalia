@@ -242,9 +242,12 @@ def generate_dropin_character(
     is_act1_normal = wp_norm in ("start", "a1n")
     # Only grant a Cube-bearing starter template if the host actually has the Horadric Cube
     # (automatically True past a2n; strictly False in a1n; gated on host telemetry in a2n).
-    allow_cube = False if is_act1_normal else (
-        bool(has_cube) if has_cube is not None else (wp_norm != "a2n")
-    )
+    if is_act1_normal:
+        allow_cube = False
+    elif wp_norm == "a2n":
+        allow_cube = bool(has_cube) if has_cube is not None else False
+    else:
+        allow_cube = True
 
     if eff_level == 1:
         template_name = "default"

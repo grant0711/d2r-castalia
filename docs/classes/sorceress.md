@@ -133,7 +133,7 @@ Each tree supports a **60-pt Hybrid** combo (`~0.80×` of same-tree Capstone) an
 | 5.2 | 32 | **Overcharge** (`overcharge`) | `done` / `final5` | `func -/18` `CD 3s` `state:sorc_stance_light` `ltng` | Stance / Become supercharged, boosting lightning damage and speed / at the cost of reduced defense / Only one stance may be active at a time |
 | 5.3 | 32 | **Blink** (`phase_step`) | `done` / `p10_scaling_frenzy` | `func -/166` `CD 1.52s` `req:sorc_stance_light` `state:sorc_tempo` `ltng` | Requires Overcharge to cast / Blink to a location, shocking foes in your path |
 | 6.1 | 40 | **Conduction** (`afterglow`) | `done` / `final1` | `func -/22` `CD 1s` `req:sorc_stance_fire` `state:sorc_conduction` | Requires an active stance / Radiates your active stance element onto nearby allies and hirelings |
-| 6.3 | 40 | **Thunder Storm** (`heavens_wrath`) | `done` / `p6_stance_cancel` | `func 13/29` `CD 11s` `state:thunderstorm` `ltng` `Conduction` | Summons a storm around you that calls down / chaining lightning bolts on nearby enemies |
+| 6.3 | 40 | **Thunder Storm** (`heavens_wrath`) | `done` / `p6_stance_cancel` | `func 13/29` `state:thunderstorm` `ltng` `Conduction` | Summons a storm around you that calls down / chaining lightning bolts on nearby enemies |
 
 ### Shared Helpers (`specs/_shared.json` — variant `anim_v3`)
 

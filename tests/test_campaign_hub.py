@@ -275,6 +275,12 @@ class TestCampaignHub(unittest.TestCase):
         r3 = self.hub.rsvp_campaign(c1, char_name="thor", char_class="pal")
         self.assertEqual(r3["rsvp"]["char_name"], "thor")
 
+        # Host kicking an earlier RSVP after overwriting local rsvp_token must use host_token (not 403)
+        r4 = self.hub.rsvp_campaign(c1, char_name="Odin", char_class="pal")
+        self.assertEqual(r4["rsvp"]["char_name"], "Odin")
+        kicked = self.hub.cancel_rsvp(c1, rsvp_id=r3["rsvp"]["id"])
+        self.assertEqual(kicked["cancelled"], r3["rsvp"]["id"])
+
     def test_security_guards_path_sanitization_and_ui_csrf(self):
         import re as _re
         import urllib.error
@@ -318,6 +324,103 @@ class TestCampaignHub(unittest.TestCase):
             self.assertEqual(ctx2.exception.code, 403)
         finally:
             ui_srv.shutdown()
+
+    def test_live_state_lobby_and_in_game_transitions(self):
+        import time
+        c = self.hub.create_campaign({"title": "Presence Test", "castalia_version": "0.5.0"})["campaign"]
+        cid = c["id"]
+        self.hub.config["host_connect_address"] = "playit.example:12345"
+
+        # 1. Host launches D2R -> LIVE IN LOBBY
+        live_lobby = self.hub.go_live(cid, "playit.example:12345", live_state="lobby")
+        self.assertEqual(live_lobby["status"], "live")
+        self.assertEqual(live_lobby["live_state"], "lobby")
+
+        # 2. Log tailer transitions lobby -> in_game -> lobby -> in_game across multiple games
+        log_dir = os.path.join(self.game_dir, "d2rloader", "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        log_path = os.path.join(log_dir, "d2rloader.log")
+        with open(log_path, "w", encoding="utf-8") as f:
+            f.write("[INFO] D2RLoader started\n")
+
+        stop_evt = threading.Event()
+        tail_t = threading.Thread(
+            target=self.hub._tail_d2rloader_log_for_game_id,
+            args=(cid, stop_evt, [], "lobby", "playit.example:12345"),
+            daemon=True,
+        )
+        tail_t.start()
+        try:
+            def _wait_state(expected: str, timeout: float = 5.0):
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    cur = self.hub.get_campaign(cid)
+                    if cur.get("live_state") == expected:
+                        return cur
+                    time.sleep(0.2)
+                return self.hub.get_campaign(cid)
+
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[HOST TRACE] attempt=1 +1457ms Starting TCP/IP listener: native_port=4000 effective_port=4000 tcp_ip_host=true\n")
+            cur = _wait_state("in_game")
+            self.assertEqual(cur["live_state"], "in_game")
+            self.assertEqual(cur["live_join_info"], "playit.example:12345")
+
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[HOST TRACE] attempt=1 +1597746ms Active game shutdown requested.\n")
+                f.write("[HOST TRACE] attempt=1 +1598029ms Host state stopped and cleared.\n")
+            cur = _wait_state("lobby")
+            self.assertEqual(cur["live_state"], "lobby")
+
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[HOST TRACE] attempt=2 +853ms Starting TCP/IP listener: native_port=4000 effective_port=4000 tcp_ip_host=true\n")
+            cur = _wait_state("in_game")
+            self.assertEqual(cur["live_state"], "in_game")
+
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[INFO] System leave suppressed: reason=local unitId=1\n")
+            cur = _wait_state("lobby")
+            self.assertEqual(cur["live_state"], "lobby")
+
+            # Local single-player join (no TCP/IP listener) -> local_game (NOT hosting!)
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[INFO] System join suppressed: reason=local unitId=1\n")
+            cur = _wait_state("local_game")
+            self.assertEqual(cur["live_state"], "local_game")
+
+            # Leave local game -> back to lobby, then TCP/IP host + local join stays in_game
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[INFO] System leave suppressed: reason=local unitId=1\n")
+            cur = _wait_state("lobby")
+            self.assertEqual(cur["live_state"], "lobby")
+
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[HOST TRACE] attempt=3 +500ms Starting TCP/IP listener: native_port=4000 effective_port=4000 tcp_ip_host=true\n")
+                f.write("[INFO] System join suppressed: reason=local unitId=1\n")
+            cur = _wait_state("in_game")
+            self.assertEqual(cur["live_state"], "in_game")
+
+            # 2b. Live 30s .d2s save event refreshes current_level & current_wp in-place
+            from castalia_hub.d2s_telemetry import generate_dropin_character
+            generate_dropin_character(self.save_dir, "LiveSorc", "sor", 62, "a3nm")
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write('[INFO] Character save environment: name="LiveSorc" size=1919 checksum=0x12345678\n')
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                cur = self.hub.get_campaign(cid)
+                if cur.get("current_level") == 62 and cur.get("current_wp") == "a3nm":
+                    break
+                time.sleep(0.2)
+            self.assertEqual(cur["current_level"], 62)
+            self.assertEqual(cur["current_wp"], "a3nm")
+        finally:
+            stop_evt.set()
+            tail_t.join(timeout=3)
+
+        # 3. End session clears live_state back to None and status to active
+        ended = self.hub.end_session(cid)
+        self.assertEqual(ended["status"], "active")
+        self.assertIsNone(ended.get("live_state"))
 
 
 if __name__ == "__main__":

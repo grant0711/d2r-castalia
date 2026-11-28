@@ -710,7 +710,7 @@ def build_site() -> str:
             "sor",
             "Sorceress",
             "Elemental Stance-Dancer, Directional Blinks & Co-Op Conduction",
-            {3: "Cold Spells", 2: "Lightning Spells", 1: "Fire Spells"},
+            {3: "Fire Spells", 2: "Cold Spells", 1: "Lightning Spells"},
         ),
     ]
 

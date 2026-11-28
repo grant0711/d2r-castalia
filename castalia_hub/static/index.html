@@ -358,7 +358,7 @@ async function loadCampaignList() {
       <div class="card ${c.status === 'live' ? 'live' : ''}">
         <div class="space-between">
           <div>
-            ${c.status === 'live' ? `<span class="pill live">&#128994; ${c.live_state === 'in_game' ? 'LIVE &mdash; IN GAME' : 'LIVE &mdash; IN LOBBY'}</span>` : `<span class="pill">${esc(String(c.status || "").toUpperCase())}</span>`}
+            ${c.status === 'live' ? `<span class="pill live">${c.live_state === 'in_game' ? '&#128994; LIVE &mdash; IN GAME' : (c.live_state === 'local_game' ? '&#128992; LOCAL GAME (NOT HOSTING)' : '&#128994; LIVE &mdash; IN LOBBY')}</span>` : `<span class="pill">${esc(String(c.status || "").toUpperCase())}</span>`}
             <b class="serif" style="font-size:16px;color:var(--gold);">${esc(c.title)}</b>
             <span class="pill">v${esc(c.castalia_version)}</span>
             <span class="pill">${fmtModeBadge(c)}</span>
@@ -389,14 +389,18 @@ async function openCampaign(cid) {
 
   const isPilgrimage = (c.campaign_mode || "pilgrimage") === "pilgrimage";
   const joinerWaitingForLive = isPilgrimage && !c.is_host && c.status !== "live";
-  const liveLabel = c.live_state === "in_game" ? "LIVE &mdash; IN GAME" : "LIVE &mdash; IN LOBBY";
+  const liveLabel = c.live_state === "in_game"
+    ? "&#128994; LIVE &mdash; IN GAME"
+    : (c.live_state === "local_game" ? "&#128992; LIVE &mdash; LOCAL GAME (NOT HOSTING)" : "&#128994; LIVE &mdash; IN LOBBY");
   const liveBanner = c.status === "live" ? `
     <div class="card live space-between">
       <div>
-        <div class="ok">&#128994; ${liveLabel}</div>
-        ${c.live_join_info ? `<div>Join Address: <b style="font-size:14px;color:#fff;">${esc(c.live_join_info)}</b>
+        <div class="ok">${liveLabel}</div>
+        ${c.live_state === "local_game"
+          ? `<div style="font-size:12px;color:#ffb86c;">&#9888; Host is in a local single-player game (not TCP/IP). Exit to lobby and click <b>TCP/IP &rarr; Host Game</b> so players can join.</div>`
+          : (c.live_join_info ? `<div>Join Address: <b style="font-size:14px;color:#fff;">${esc(c.live_join_info)}</b>
           <button class="btn ghost" style="padding:3px 8px;margin-left:6px;" onclick="copyText(STATE.activeCampaign.live_join_info)">Copy</button>
-        </div>` : `<div style="font-size:12px;color:var(--muted);">Host is in lobby &mdash; game address will appear once a game is created.</div>`}
+        </div>` : `<div style="font-size:12px;color:var(--muted);">Host is in lobby &mdash; game address will appear once a game is created.</div>`)}
       </div>
       <button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play Campaign</button>
     </div>` : `

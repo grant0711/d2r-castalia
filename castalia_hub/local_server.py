@@ -161,7 +161,12 @@ class CampaignDB:
         if not self.discord_webhook:
             return camp.get("discord_msg_id")
         if camp["status"] == "live":
-            status_emoji = "🟢 LIVE — IN GAME" if camp.get("live_state") == "in_game" else "🟢 LIVE — IN LOBBY"
+            if camp.get("live_state") == "in_game":
+                status_emoji = "🟢 LIVE — IN GAME"
+            elif camp.get("live_state") == "local_game":
+                status_emoji = "🟠 LIVE — LOCAL GAME (NOT HOSTING)"
+            else:
+                status_emoji = "🟢 LIVE — IN LOBBY"
         else:
             status_emoji = {"recruiting": "🟡 Recruiting", "active": "🔵 Active", "completed": "🏆 Completed"}.get(
                 camp["status"], camp["status"]
@@ -328,7 +333,7 @@ class CampaignDB:
             prev = self._require_host(conn, cid, bearer)
             effective_join = prev["live_join_info"] or "" if join_info is None else str(join_info).strip()
             raw_state = str(live_state or "").strip().lower()
-            effective_state = raw_state if raw_state in ("lobby", "in_game") else ("in_game" if effective_join else "lobby")
+            effective_state = raw_state if raw_state in ("lobby", "in_game", "local_game") else ("in_game" if effective_join else "lobby")
             conn.execute(
                 "UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, updated_at = ? WHERE id = ?",
                 (effective_join, effective_state, _now_iso(), cid),

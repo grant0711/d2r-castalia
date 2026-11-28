@@ -54,7 +54,9 @@ function sanitizeRsvp(row) {
 
 function formatLiveLabel(camp) {
   if (camp.status === "live") {
-    return camp.live_state === "in_game" ? "🟢 LIVE — IN GAME" : "🟢 LIVE — IN LOBBY";
+    if (camp.live_state === "in_game") return "🟢 LIVE — IN GAME";
+    if (camp.live_state === "local_game") return "🟠 LIVE — LOCAL GAME (NOT HOSTING)";
+    return "🟢 LIVE — IN LOBBY";
   }
   return { recruiting: "🟡 Recruiting", active: "🔵 Active", completed: "🏆 Completed" }[camp.status] || camp.status;
 }
@@ -86,17 +88,31 @@ async function syncDiscord(env, camp, confirmed, bumpToBottom = false) {
   const stashLabel = camp.shared_stash ? "📦 Global Shared Stash" : "🔒 Isolated Stash";
   const playSec = Number(camp.total_play_seconds || 0);
   const playStr = isPilgrimage && playSec >= 60 ? ` · ⏱ ${Math.floor(playSec / 3600)}h ${Math.floor((playSec % 3600) / 60)}m` : "";
+  const embedColor =
+    camp.status !== "live"
+      ? 0xc89b3c
+      : camp.live_state === "local_game"
+        ? 0xfaa61a
+        : 0x43b581;
+  const fields = [
+    { name: "Host", value: camp.host_name, inline: true },
+    { name: "Seats", value: `${confirmed}/${camp.max_seats}`, inline: true },
+    { name: "Progress", value: `Lvl ${camp.current_level} · \`${camp.current_wp}\`${playStr}`, inline: true },
+    { name: "Ruleset", value: `${modeLabel} · ${camp.ruleset} · ${stashLabel}`, inline: false },
+    { name: "Next Session", value: nextField, inline: false },
+  ];
+  if (camp.status === "live" && camp.live_state === "local_game") {
+    fields.unshift({
+      name: "⚠️ Local Single-Player Game",
+      value: "Host entered a **local** game (not TCP/IP) — players cannot join yet. Host: exit to character select and use **TCP/IP → Host Game**.",
+      inline: false,
+    });
+  }
   const embed = {
     title: `${label} — ${camp.title} (v${camp.castalia_version})`,
     description: (camp.description || "").slice(0, 1500),
-    color: camp.status === "live" ? 0x43b581 : 0xc89b3c,
-    fields: [
-      { name: "Host", value: camp.host_name, inline: true },
-      { name: "Seats", value: `${confirmed}/${camp.max_seats}`, inline: true },
-      { name: "Progress", value: `Lvl ${camp.current_level} · \`${camp.current_wp}\`${playStr}`, inline: true },
-      { name: "Ruleset", value: `${modeLabel} · ${camp.ruleset} · ${stashLabel}`, inline: false },
-      { name: "Next Session", value: nextField, inline: false },
-    ],
+    color: embedColor,
+    fields,
   };
 
   if (bumpToBottom && camp.discord_msg_id) {
@@ -335,7 +351,7 @@ export default {
           const hasJoinInfo = body.live_join_info !== undefined && body.live_join_info !== null;
           const joinInfo = hasJoinInfo ? String(body.live_join_info).trim() : (row.live_join_info || "");
           const rawState = String(body.live_state || "").trim().toLowerCase();
-          const liveState = (rawState === "lobby" || rawState === "in_game")
+          const liveState = ["lobby", "in_game", "local_game"].includes(rawState)
             ? rawState
             : (joinInfo ? "in_game" : "lobby");
           const changed = row.status !== "live" || (row.live_state || null) !== liveState || (row.live_join_info || "") !== joinInfo;

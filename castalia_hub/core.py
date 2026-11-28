@@ -42,9 +42,10 @@ SAVE_EXTS = CHAR_EXTS + STASH_EXTS
 GAME_ID_LOG_RE = re.compile(r"(?:Game\s*ID|game_id|advertised_id)\s*[:=]\s*([A-Za-z0-9_-]{4,24})", re.I)
 LISTENER_READY_RE = re.compile(r"Listener ready:\s*bound_port=(\d+)", re.I)
 HOST_GAME_START_RE = re.compile(
-    r"Starting TCP/IP listener:|The game listener and first player are ready|System join suppressed:\s*reason=local",
+    r"Starting TCP/IP listener:|The game listener and first player are ready",
     re.I,
 )
+LOCAL_GAME_JOIN_RE = re.compile(r"System join suppressed:\s*reason=local", re.I)
 HOST_GAME_STOP_RE = re.compile(
     r"Active game shutdown requested\.|Stopping the server packet queue and listener\.|Host state stopped and cleared\.|System leave suppressed:\s*reason=local",
     re.I,
@@ -959,7 +960,7 @@ class CastaliaHub:
         if live_state != "lobby":
             self._refresh_playit_tunnel_if_stale()
         body: Dict[str, Any] = {"live_join_info": game_id}
-        if live_state in ("lobby", "in_game"):
+        if live_state in ("lobby", "in_game", "local_game"):
             body["live_state"] = live_state
         return self._api("POST", f"/api/campaigns/{campaign_id}/go-live", body=body, token=tok)
 
@@ -1175,6 +1176,7 @@ class CastaliaHub:
         offset = os.path.getsize(log_path) if os.path.isfile(log_path) else 0
         current_state = initial_state
         current_join_info = initial_join_info
+        is_tcpip_hosting = initial_state == "in_game"
         last_level: Optional[int] = int(initial_level) if initial_level is not None else None
         last_wp: Optional[str] = str(initial_wp).strip().lower() if initial_wp else None
         fallback_addr = (self.config.get("host_connect_address") or "").strip()
@@ -1204,13 +1206,19 @@ class CastaliaHub:
                                 saved_char_name = sm.group(1).strip()
                             gm = GAME_ID_LOG_RE.search(line)
                             if gm:
+                                is_tcpip_hosting = True
                                 desired_state = "in_game"
                                 desired_join_info = gm.group(1)
                             elif LISTENER_READY_RE.search(line) or HOST_GAME_START_RE.search(line):
+                                is_tcpip_hosting = True
                                 desired_state = "in_game"
                                 if not desired_join_info:
                                     desired_join_info = fallback_addr
+                            elif LOCAL_GAME_JOIN_RE.search(line):
+                                if not is_tcpip_hosting:
+                                    desired_state = "local_game"
                             elif HOST_GAME_STOP_RE.search(line):
+                                is_tcpip_hosting = False
                                 desired_state = "lobby"
                                 desired_join_info = fallback_addr
                         if desired_state != current_state or (

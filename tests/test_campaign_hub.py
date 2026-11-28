@@ -382,7 +382,20 @@ class TestCampaignHub(unittest.TestCase):
             cur = _wait_state("lobby")
             self.assertEqual(cur["live_state"], "lobby")
 
+            # Local single-player join (no TCP/IP listener) -> local_game (NOT hosting!)
             with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[INFO] System join suppressed: reason=local unitId=1\n")
+            cur = _wait_state("local_game")
+            self.assertEqual(cur["live_state"], "local_game")
+
+            # Leave local game -> back to lobby, then TCP/IP host + local join stays in_game
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[INFO] System leave suppressed: reason=local unitId=1\n")
+            cur = _wait_state("lobby")
+            self.assertEqual(cur["live_state"], "lobby")
+
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[HOST TRACE] attempt=3 +500ms Starting TCP/IP listener: native_port=4000 effective_port=4000 tcp_ip_host=true\n")
                 f.write("[INFO] System join suppressed: reason=local unitId=1\n")
             cur = _wait_state("in_game")
             self.assertEqual(cur["live_state"], "in_game")

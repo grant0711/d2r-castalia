@@ -376,6 +376,20 @@ class TestCampaignHub(unittest.TestCase):
                 f.write("[HOST TRACE] attempt=2 +853ms Starting TCP/IP listener: native_port=4000 effective_port=4000 tcp_ip_host=true\n")
             cur = _wait_state("in_game")
             self.assertEqual(cur["live_state"], "in_game")
+
+            # 2b. Live 30s .d2s save event refreshes current_level & current_wp in-place
+            from castalia_hub.d2s_telemetry import generate_dropin_character
+            generate_dropin_character(self.save_dir, "LiveSorc", "sor", 62, "a3nm")
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write('[INFO] Character save environment: name="LiveSorc" size=1919 checksum=0x12345678\n')
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                cur = self.hub.get_campaign(cid)
+                if cur.get("current_level") == 62 and cur.get("current_wp") == "a3nm":
+                    break
+                time.sleep(0.2)
+            self.assertEqual(cur["current_level"], 62)
+            self.assertEqual(cur["current_wp"], "a3nm")
         finally:
             stop_evt.set()
             tail_t.join(timeout=3)

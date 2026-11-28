@@ -50,6 +50,7 @@ HOST_GAME_STOP_RE = re.compile(
     re.I,
 )
 HOST_CHAR_LOG_RE = re.compile(r'\[HOST TRACE\].*character\.name="([^"]+)"')
+CHAR_SAVE_LOG_RE = re.compile(r'Character save environment:\s*name="([^"]+)"')
 
 
 def _sha256_file(path: str) -> str:
@@ -1146,6 +1147,20 @@ class CastaliaHub:
             pass
         return None
 
+    def _find_live_d2s(self, char_name: str) -> Optional[str]:
+        """Locate <d2r_save_dir>/<char_name>.d2s (case-insensitive)."""
+        save_dir = self.config.get("d2r_save_dir") or ""
+        if not char_name or not save_dir or not os.path.isdir(save_dir):
+            return None
+        target_low = f"{char_name.strip().lower()}.d2s"
+        try:
+            for fn in os.listdir(save_dir):
+                if fn.lower() == target_low:
+                    return os.path.join(save_dir, fn)
+        except Exception:
+            pass
+        return None
+
     def _tail_d2rloader_log_for_game_id(
         self,
         campaign_id: str,
@@ -1153,11 +1168,15 @@ class CastaliaHub:
         hosted_char_names: Optional[List[str]] = None,
         initial_state: str = "lobby",
         initial_join_info: str = "",
+        initial_level: Optional[int] = None,
+        initial_wp: Optional[str] = None,
     ) -> None:
         log_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "logs", "d2rloader.log")
         offset = os.path.getsize(log_path) if os.path.isfile(log_path) else 0
         current_state = initial_state
         current_join_info = initial_join_info
+        last_level: Optional[int] = int(initial_level) if initial_level is not None else None
+        last_wp: Optional[str] = str(initial_wp).strip().lower() if initial_wp else None
         fallback_addr = (self.config.get("host_connect_address") or "").strip()
         while not stop_event.is_set():
             if os.path.isfile(log_path):
@@ -1172,6 +1191,7 @@ class CastaliaHub:
                     if chunk:
                         desired_state = current_state
                         desired_join_info = current_join_info
+                        saved_char_name: Optional[str] = None
                         for line in chunk.splitlines():
                             if hosted_char_names is not None:
                                 cm = HOST_CHAR_LOG_RE.search(line)
@@ -1179,6 +1199,9 @@ class CastaliaHub:
                                     cname = cm.group(1).strip()
                                     if cname and cname not in hosted_char_names:
                                         hosted_char_names.append(cname)
+                            sm = CHAR_SAVE_LOG_RE.search(line)
+                            if sm:
+                                saved_char_name = sm.group(1).strip()
                             gm = GAME_ID_LOG_RE.search(line)
                             if gm:
                                 desired_state = "in_game"
@@ -1199,6 +1222,23 @@ class CastaliaHub:
                                 current_join_info = desired_join_info
                             except Exception:
                                 pass
+                        if saved_char_name:
+                            d2s_path = self._find_live_d2s(saved_char_name)
+                            if d2s_path:
+                                try:
+                                    telem = parse_d2s_telemetry(d2s_path, d2r_game_dir=self.config.get("d2r_game_dir"))
+                                    lvl = int(telem.get("char_level") or 0)
+                                    wp = str(telem.get("char_wp") or "").strip().lower()
+                                    if lvl > 0 and wp and (lvl != last_level or wp != last_wp):
+                                        self.update_campaign(campaign_id, {"current_level": lvl, "current_wp": wp})
+                                        last_level = lvl
+                                        last_wp = wp
+                                        try:
+                                            self.send_telemetry(campaign_id, telem)
+                                        except Exception:
+                                            pass
+                                except Exception:
+                                    pass
                 except Exception:
                     pass
             stop_event.wait(1.5)
@@ -1720,7 +1760,15 @@ class CastaliaHub:
                 pass
             tail_thread = threading.Thread(
                 target=self._tail_d2rloader_log_for_game_id,
-                args=(target, stop_evt, hosted_char_names, "lobby", host_addr),
+                args=(
+                    target,
+                    stop_evt,
+                    hosted_char_names,
+                    "lobby",
+                    host_addr,
+                    campaign.get("current_level"),
+                    campaign.get("current_wp"),
+                ),
                 daemon=True,
             )
             tail_thread.start()

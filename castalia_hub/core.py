@@ -42,11 +42,11 @@ SAVE_EXTS = CHAR_EXTS + STASH_EXTS
 GAME_ID_LOG_RE = re.compile(r"(?:Game\s*ID|game_id|advertised_id)\s*[:=]\s*([A-Za-z0-9_-]{4,24})", re.I)
 LISTENER_READY_RE = re.compile(r"Listener ready:\s*bound_port=(\d+)", re.I)
 HOST_GAME_START_RE = re.compile(
-    r"Starting TCP/IP listener:|The game listener and first player are ready",
+    r"Starting TCP/IP listener:|The game listener and first player are ready|System join suppressed:\s*reason=local",
     re.I,
 )
 HOST_GAME_STOP_RE = re.compile(
-    r"Active game shutdown requested\.|Stopping the server packet queue and listener\.|Host state stopped and cleared\.",
+    r"Active game shutdown requested\.|Stopping the server packet queue and listener\.|Host state stopped and cleared\.|System leave suppressed:\s*reason=local",
     re.I,
 )
 HOST_CHAR_LOG_RE = re.compile(r'\[HOST TRACE\].*character\.name="([^"]+)"')

@@ -377,6 +377,16 @@ class TestCampaignHub(unittest.TestCase):
             cur = _wait_state("in_game")
             self.assertEqual(cur["live_state"], "in_game")
 
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[INFO] System leave suppressed: reason=local unitId=1\n")
+            cur = _wait_state("lobby")
+            self.assertEqual(cur["live_state"], "lobby")
+
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("[INFO] System join suppressed: reason=local unitId=1\n")
+            cur = _wait_state("in_game")
+            self.assertEqual(cur["live_state"], "in_game")
+
             # 2b. Live 30s .d2s save event refreshes current_level & current_wp in-place
             from castalia_hub.d2s_telemetry import generate_dropin_character
             generate_dropin_character(self.save_dir, "LiveSorc", "sor", 62, "a3nm")

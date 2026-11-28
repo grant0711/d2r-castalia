@@ -18,7 +18,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  build-launcher:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/build-launcher.yml
+
   publish:
+    needs: [build-launcher]
+    if: always() && (needs.build-launcher.result == 'success' || needs.build-launcher.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout release branch
@@ -64,6 +70,13 @@ jobs:
                   gf.write(f"{k}={v}\n")
           PY
 
+      - name: Download Windows launcher artifact
+        if: steps.meta.outputs.should_publish == 'true' && needs.build-launcher.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: castalia-launcher-win64
+          path: launcher-dist
+
       - name: Promote Draft GitHub Release to Published
         if: steps.meta.outputs.should_publish == 'true'
         id: promote
@@ -71,6 +84,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
+          if [ -f launcher-dist/CastaliaLauncher-Setup.exe ] && [ -f launcher-dist/castalia-launcher-win64.zip ]; then
+            gh release upload "$TAG" launcher-dist/CastaliaLauncher-Setup.exe launcher-dist/castalia-launcher-win64.zip --clobber
+          fi
           gh release edit "$TAG" --draft=false --latest --target release
           URL=$(gh release view "$TAG" --json url -q .url)
           echo "release_url=$URL" >> "$GITHUB_OUTPUT"

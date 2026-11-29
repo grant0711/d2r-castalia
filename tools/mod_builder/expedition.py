@@ -1,11 +1,15 @@
 """
-Castalia Expedition Mode Builder (Prototype):
+Castalia Expedition Mode Builder:
   1. Disables all 34 out-of-town field Waypoints in `levels.txt` (`Waypoint = 255`),
      preserving ONLY the 5 Town Waypoints (Act 1-5 Towns) for Act-to-Act travel.
-  2. Repurposes `tsc` in `misc.txt` + `item-names.json` as the purchasable
-     `Totem of Resurrection` (sold by Town magic vendors, single-use, never dropped in TCs).
-     Paired with the Host-side `castalia-expedition.dll` server plugin, casting a Totem
-     in the field opens a 25-second ONE-WAY Town -> Field portal for fallen allies.
+  2. Hides the 11 strictly field-only Waypoint objects in `objects.txt` and clears
+     non-Town Waypoint minimap overlay icons (`Cel 307`) in `automap.txt`.
+  3. Adds the Expedition-exclusive **Summoning Stone** (`est` / Unique Large Charm 1x2):
+     - Cannot drop from monsters (`spawnable = 0`, absent from all TreasureClasses)
+     - Strictly 1 per character (`carry1 = 1099`)
+     - Cannot be placed in Shared Stash (`quest = 10`)
+     - Grants `Summon Ally` (`Townportal O Skill`, *Id 411) with **7 charges** (~3,500g repair/charge)
+     - Paired with `castalia-expedition.dll`, opens a 25-second ONE-WAY Town -> Field portal.
 """
 
 from __future__ import annotations
@@ -17,23 +21,38 @@ import sys
 from typing import Dict, List, Optional, Set, Tuple
 
 try:
-    from .common import MOD_EXCEL, VANILLA_ROOT, update_mod_strings_json
+    from .common import (
+        MOD_EXCEL,
+        VANILLA_ROOT,
+        update_mod_hd_items_json,
+        update_mod_strings_json,
+    )
 except ImportError:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from mod_builder.common import MOD_EXCEL, VANILLA_ROOT, update_mod_strings_json
+    from mod_builder.common import (
+        MOD_EXCEL,
+        VANILLA_ROOT,
+        update_mod_hd_items_json,
+        update_mod_strings_json,
+    )
 
 # Only the 5 Act Towns keep their Waypoint active in Expedition Mode.
 TOWN_LEVEL_IDS: Set[int] = {1, 40, 75, 103, 109}
 
 # Strictly field-only Waypoint object IDs in objects.txt (never used in any of the 5 Towns).
-# Hiding these erases their stone graphic, collision, hover text, and minimap icon cleanly.
-# (The 3 shared Town/Field IDs 119, 237, 429 are erased at runtime on non-Town levels by castalia-expedition.dll.)
 FIELD_ONLY_WP_OBJECT_IDS: Set[int] = {145, 157, 238, 288, 323, 324, 402, 494, 496, 511, 539}
 
-# Town magic vendors who sell the Totem of Resurrection.
-TOTEM_VENDORS: Tuple[str, ...] = ("Akara", "Drognan", "Ormus", "Jamella", "Malah")
-TOTEM_GOLD_COST: int = 3500
-TOTEM_NAME: str = "Totem of Resurrection"
+# Summoning Stone constants
+SUMMON_STONE_TYPE = "esum"
+SUMMON_STONE_CODE = "est"
+SUMMON_STONE_NAME = "Summoning Stone"
+SUMMON_STONE_UNIQUE_ID = "483"
+SUMMON_STONE_CARRY1 = "1099"
+SUMMON_STONE_CHARGES = "7"
+SUMMON_ALLY_SKILL_ID = "411"
+SUMMON_ALLY_COST_MULT = "1024"
+SUMMON_ALLY_COST_ADD = "24000"
+VENDORS_CLEAR = ("Akara", "Drognan", "Ormus", "Jamella", "Malah")
 
 
 def _read_tsv_path(path: str) -> Tuple[List[str], List[Dict[str, str]]]:
@@ -59,14 +78,150 @@ def _write_tsv_path(path: str, headers: List[str], rows: List[Dict[str, str]]) -
             writer.writerow({h: row.get(h, "") for h in headers})
 
 
+def _ensure_summoning_stone_tables(
+    target_excel: str,
+    ref_excel: str,
+    enabled: bool,
+    seed_recipe: bool = False,
+) -> Dict[str, int]:
+    """Configure itemtypes.txt, misc.txt, uniqueitems.txt, skills.txt (and optional seed cube recipe)."""
+    # A. itemtypes.txt: add `esum` (Equiv1=mcha, Repair=1, StorePage=misc)
+    it_path = os.path.join(target_excel, "itemtypes.txt")
+    v_it = os.path.join(ref_excel, "itemtypes.txt")
+    if os.path.isfile(it_path) or os.path.isfile(v_it):
+        it_headers, it_rows = _read_tsv_path(it_path if os.path.isfile(it_path) else v_it)
+        it_rows = [r for r in it_rows if (r.get("Code") or "").strip() != SUMMON_STONE_TYPE]
+        if enabled:
+            mcha = next((r for r in it_rows if (r.get("Code") or "").strip() == "mcha"), None)
+            if mcha:
+                esum = dict(mcha)
+                esum["ItemType"] = SUMMON_STONE_NAME
+                esum["Code"] = SUMMON_STONE_TYPE
+                esum["Equiv1"] = "mcha"
+                esum["Equiv2"] = ""
+                esum["Repair"] = "1"
+                esum["Body"] = "0"
+                esum["Normal"] = "0"
+                esum["Magic"] = "1"
+                esum["Rare"] = "0"
+                esum["StorePage"] = "misc"
+                it_rows.append(esum)
+        _write_tsv_path(it_path, it_headers, it_rows)
+
+    # B. misc.txt: add `est` (cloned from `cm2`, 1x2 Large Charm, spawnable=0, quest=10 blocks Shared Stash)
+    #    and keep `tsc` / `tbk` unpurchasable at vendors.
+    misc_path = os.path.join(target_excel, "misc.txt")
+    m_headers, m_rows = _read_tsv_path(misc_path)
+    m_rows = [r for r in m_rows if (r.get("code") or "").strip() != SUMMON_STONE_CODE]
+    for row in m_rows:
+        code = (row.get("code") or "").strip()
+        if code in ("tsc", "tbk"):
+            for v in VENDORS_CLEAR:
+                for suf in ("Min", "Max", "MagicMin", "MagicMax"):
+                    if f"{v}{suf}" in row:
+                        row[f"{v}{suf}"] = ""
+    stone_added = 0
+    if enabled:
+        cm2 = next((r for r in m_rows if (r.get("code") or "").strip() == "cm2"), None)
+        if cm2:
+            est = dict(cm2)
+            est["name"] = SUMMON_STONE_NAME
+            est["code"] = SUMMON_STONE_CODE
+            est["namestr"] = SUMMON_STONE_CODE
+            est["type"] = SUMMON_STONE_TYPE
+            est["level"] = "1"
+            est["rarity"] = "0"
+            est["spawnable"] = "0"
+            est["unique"] = "1"
+            est["quest"] = "10"  # Blocks Shared Stash (same mechanism as Horadric Cube)
+            est["cost"] = "5000"
+            est["gamble cost"] = ""
+            est["nodurability"] = "1"
+            est["invwidth"] = "1"
+            est["invheight"] = "2"
+            m_rows.append(est)
+            stone_added = 1
+    _write_tsv_path(misc_path, m_headers, m_rows)
+
+    # C. uniqueitems.txt: add `Summoning Stone` (carry1=1099, 7 charges of Townportal O Skill 411)
+    u_path = os.path.join(target_excel, "uniqueitems.txt")
+    v_u = os.path.join(ref_excel, "uniqueitems.txt")
+    unique_added = 0
+    if os.path.isfile(u_path) or os.path.isfile(v_u):
+        u_headers, u_rows = _read_tsv_path(u_path if os.path.isfile(u_path) else v_u)
+        u_rows = [r for r in u_rows if (r.get("index") or "").strip() != SUMMON_STONE_NAME]
+        if enabled:
+            urow = {h: "" for h in u_headers}
+            urow["index"] = SUMMON_STONE_NAME
+            urow["*ID"] = SUMMON_STONE_UNIQUE_ID
+            urow["version"] = "100"
+            urow["enabled"] = "1"
+            urow["firstLadderSeason"] = ""
+            urow["lastLadderSeason"] = ""
+            urow["rarity"] = "1"
+            urow["nolimit"] = "1"
+            urow["lvl"] = "1"
+            urow["lvl req"] = "1"
+            urow["code"] = SUMMON_STONE_CODE
+            urow["*ItemName"] = SUMMON_STONE_NAME
+            urow["carry1"] = SUMMON_STONE_CARRY1
+            urow["cost mult"] = "1"
+            urow["cost add"] = "0"
+            urow["prop1"] = "charged"
+            urow["par1"] = SUMMON_ALLY_SKILL_ID
+            urow["min1"] = SUMMON_STONE_CHARGES
+            urow["max1"] = "1"
+            urow["*eol"] = "0"
+            u_rows.append(urow)
+            unique_added = 1
+        _write_tsv_path(u_path, u_headers, u_rows)
+
+    # D. skills.txt: tune `Townportal O Skill` (*Id 411) charge repair cost (~3,500g/charge)
+    s_path = os.path.join(target_excel, "skills.txt")
+    v_s = os.path.join(ref_excel, "skills.txt")
+    if os.path.isfile(s_path) or os.path.isfile(v_s):
+        s_headers, s_rows = _read_tsv_path(s_path if os.path.isfile(s_path) else v_s)
+        for row in s_rows:
+            if (row.get("*Id") or "").strip() == SUMMON_ALLY_SKILL_ID:
+                if enabled:
+                    row["cost mult"] = SUMMON_ALLY_COST_MULT
+                    row["cost add"] = SUMMON_ALLY_COST_ADD
+                else:
+                    row["cost mult"] = ""
+                    row["cost add"] = "0"
+                break
+        _write_tsv_path(s_path, s_headers, s_rows)
+
+    # E. Optional temporary dev/template-seeding Cube recipe: 1 Identify Scroll -> Summoning Stone
+    c_path = os.path.join(target_excel, "cubemain.txt")
+    if os.path.isfile(c_path):
+        c_headers, c_rows = _read_tsv_path(c_path)
+        c_rows = [r for r in c_rows if (r.get("description") or "").strip() != "Castalia Expedition: Mint Summoning Stone (Template Seed)"]
+        if enabled and seed_recipe:
+            crow = {h: "" for h in c_headers}
+            crow["description"] = "Castalia Expedition: Mint Summoning Stone (Template Seed)"
+            crow["enabled"] = "1"
+            crow["version"] = "100"
+            crow["numinputs"] = "1"
+            crow["input 1"] = "isc"
+            crow["output"] = f"{SUMMON_STONE_CODE},uni"
+            crow["ilvl"] = "10"
+            crow["*eol"] = "0"
+            c_rows.append(crow)
+        _write_tsv_path(c_path, c_headers, c_rows)
+
+    return {"stone_added": stone_added, "unique_added": unique_added}
+
+
 def apply_expedition_mode(
     enabled: bool = True,
     excel_dir: Optional[str] = None,
     vanilla_excel_dir: Optional[str] = None,
     update_strings: bool = True,
+    seed_recipe: bool = False,
 ) -> Dict[str, int]:
     """
-    Apply or revert Expedition Mode `.txt` changes in `excel_dir` (defaults to `MOD_EXCEL`).
+    Apply or revert Expedition Mode `.txt`, HD item asset, and string changes.
     """
     target_excel = excel_dir or MOD_EXCEL
     ref_excel = vanilla_excel_dir or os.path.join(VANILLA_ROOT, "data/global/excel")
@@ -109,40 +264,8 @@ def apply_expedition_mode(
 
     _write_tsv_path(levels_path, l_headers, l_rows)
 
-    # 2. misc.txt: configure `tsc` as purchasable Totem of Resurrection (when enabled)
-    misc_path = os.path.join(target_excel, "misc.txt")
-    m_headers, m_rows = _read_tsv_path(misc_path)
-    totem_configured = 0
-    for row in m_rows:
-        code = (row.get("code") or "").strip()
-        if code == "tsc":
-            if enabled:
-                row["cost"] = str(TOTEM_GOLD_COST)
-                row["gamble cost"] = ""
-                for v in TOTEM_VENDORS:
-                    if f"{v}Min" in row:
-                        row[f"{v}Min"] = "1"
-                    if f"{v}Max" in row:
-                        row[f"{v}Max"] = "1"
-                    if f"{v}MagicMin" in row:
-                        row[f"{v}MagicMin"] = ""
-                    if f"{v}MagicMax" in row:
-                        row[f"{v}MagicMax"] = ""
-                totem_configured = 1
-            else:
-                row["cost"] = "400"
-                for v in TOTEM_VENDORS:
-                    for suf in ("Min", "Max", "MagicMin", "MagicMax"):
-                        if f"{v}{suf}" in row:
-                            row[f"{v}{suf}"] = ""
-        elif code == "tbk":
-            # Tome of Town Portal remains completely unpurchasable in both modes
-            for v in TOTEM_VENDORS:
-                for suf in ("Min", "Max", "MagicMin", "MagicMax"):
-                    if f"{v}{suf}" in row:
-                        row[f"{v}{suf}"] = ""
-
-    _write_tsv_path(misc_path, m_headers, m_rows)
+    # 2. Summoning Stone (itemtypes.txt, misc.txt, uniqueitems.txt, skills.txt)
+    stone_res = _ensure_summoning_stone_tables(target_excel, ref_excel, enabled=enabled, seed_recipe=seed_recipe)
 
     # 3. objects.txt: hide strictly field-only Waypoint objects (keep Town WPs untouched)
     objects_path = os.path.join(target_excel, "objects.txt")
@@ -194,16 +317,37 @@ def apply_expedition_mode(
                         automap_wps_cleared += 1
         _write_tsv_path(automap_path, a_headers, a_rows)
 
-    # 5. item-names.json: display name for `tsc`
+    # 5. Strings & HD asset mapping
     if update_strings:
-        label = TOTEM_NAME if enabled else "Scroll of Town Portal"
-        update_mod_strings_json("item-names.json", [(0, "tsc", label)])
+        update_mod_hd_items_json([(SUMMON_STONE_CODE, "charm/charm_medium")])
+        update_mod_strings_json(
+            "item-names.json",
+            [
+                (0, "tsc", "Scroll of Town Portal"),
+                (63500, SUMMON_STONE_CODE, SUMMON_STONE_NAME),
+                (63501, SUMMON_STONE_NAME, SUMMON_STONE_NAME),
+            ],
+        )
+        update_mod_strings_json(
+            "skills.json",
+            [
+                (5008, "skillan219", "Summon Ally" if enabled else "Town Portal"),
+                (
+                    5007,
+                    "skillld219",
+                    "Opens a 25-second one-way portal from Town for fallen allies"
+                    if enabled
+                    else "create a magic portal to the nearest town",
+                ),
+            ],
+        )
 
     return {
         "enabled": int(enabled),
         "field_wps_disabled": field_wps_disabled,
         "town_wps_kept": town_wps_kept,
-        "totem_configured": totem_configured,
+        "stone_added": stone_res["stone_added"],
+        "unique_added": stone_res["unique_added"],
         "field_wp_objs_hidden": field_wp_objs_hidden,
         "automap_wps_cleared": automap_wps_cleared,
     }
@@ -214,14 +358,20 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--enable", action="store_true", help="Enable Expedition Mode (default)")
     group.add_argument("--disable", action="store_true", help="Revert Expedition Mode to base Castalia")
+    parser.add_argument(
+        "--seed-recipe",
+        action="store_true",
+        help="Add temporary Cube recipe (1 Identify Scroll -> Summoning Stone) for starter template creation",
+    )
     args = parser.parse_args()
     enabled = not args.disable
-    res = apply_expedition_mode(enabled=enabled)
+    res = apply_expedition_mode(enabled=enabled, seed_recipe=args.seed_recipe)
     state = "ENABLED" if enabled else "DISABLED"
     print(
         f"[expedition] {state}: field_wps_disabled={res['field_wps_disabled']}, "
-        f"town_wps_kept={res['town_wps_kept']}, totem_configured={res['totem_configured']}, "
-        f"field_wp_objs_hidden={res['field_wp_objs_hidden']}, automap_wps_cleared={res['automap_wps_cleared']}"
+        f"town_wps_kept={res['town_wps_kept']}, stone_added={res['stone_added']}, "
+        f"unique_added={res['unique_added']}, field_wp_objs_hidden={res['field_wp_objs_hidden']}, "
+        f"automap_wps_cleared={res['automap_wps_cleared']}"
     )
     return 0
 

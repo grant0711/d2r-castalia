@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   host_progress_b64 TEXT,
   shared_stash      INTEGER NOT NULL DEFAULT 0,
   atmosphere_addon  INTEGER NOT NULL DEFAULT 0,
+  expedition_mode   INTEGER NOT NULL DEFAULT 0,
   campaign_mode     TEXT NOT NULL DEFAULT 'pilgrimage',
   pilgrimage_scope  TEXT NOT NULL DEFAULT 'full',
   total_play_seconds INTEGER NOT NULL DEFAULT 0,
@@ -118,6 +119,8 @@ class CampaignDB:
                 conn.execute("ALTER TABLE campaigns ADD COLUMN live_state TEXT")
             if "atmosphere_addon" not in cols:
                 conn.execute("ALTER TABLE campaigns ADD COLUMN atmosphere_addon INTEGER NOT NULL DEFAULT 0")
+            if "expedition_mode" not in cols:
+                conn.execute("ALTER TABLE campaigns ADD COLUMN expedition_mode INTEGER NOT NULL DEFAULT 0")
 
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)
@@ -250,10 +253,10 @@ class CampaignDB:
             conn.execute(
                 """INSERT INTO campaigns (
                     id, host_name, host_token_hash, title, description, ruleset,
-                    castalia_version, current_level, current_wp, shared_stash, atmosphere_addon, campaign_mode, pilgrimage_scope, max_seats,
+                    castalia_version, current_level, current_wp, shared_stash, atmosphere_addon, expedition_mode, campaign_mode, pilgrimage_scope, max_seats,
                     schedule_text, recurrence_days, next_session_utc, status,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'recruiting', ?, ?)""",
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'recruiting', ?, ?)""",
                 (
                     cid,
                     str(body.get("host_name") or "Host").strip(),
@@ -266,6 +269,7 @@ class CampaignDB:
                     start_wp,
                     1 if body.get("shared_stash") else 0,
                     1 if body.get("atmosphere_addon", True) else 0,
+                    1 if body.get("expedition_mode") else 0,
                     mode,
                     scope,
                     max(2, min(8, int(body.get("max_seats", 5)))),

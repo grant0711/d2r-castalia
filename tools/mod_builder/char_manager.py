@@ -451,6 +451,48 @@ def apply_waypoints_and_quests(raw: bytearray, wp_target: str) -> None:
             raw[off : off + 7] = b"\x02\x01" + mask_bytes
 
 
+def grant_completed_act_waypoints(raw: bytearray) -> int:
+    """
+    Inspect the 'Woo!' quest section across Normal, Nightmare, and Hell and unlock
+    all Waypoints for every Act the character has already completed (plus the next
+    Act's Town Waypoint), preserving any existing unlocked Waypoint bits.
+    Returns the total number of new Waypoint bits granted.
+    """
+    woo = raw.find(b"Woo!")
+    ws = raw.find(b"WS", woo if woo != -1 else 0)
+    if woo == -1 or ws == -1:
+        return 0
+
+    boss_checks = (
+        (1, (6, 7)),    # Andariel / Traveled East
+        (2, (14, 15)),  # Duriel / Traveled East
+        (3, (22, 23)),  # Mephisto / Stepped through Red Portal
+        (4, (26, 28)),  # Diablo / Traveled to Harrogath
+        (5, (40,)),     # Baal
+    )
+
+    granted = 0
+    for diff in range(3):
+        qbase = woo + 10 + diff * 96
+        highest_completed = 0
+        for act_num, words in boss_checks:
+            if any((struct.unpack_from("<H", raw, qbase + w * 2)[0] & 0x0001) for w in words):
+                highest_completed = act_num
+        if highest_completed <= 0:
+            continue
+
+        off = ws + 8 + diff * 24
+        cur_mask = int.from_bytes(raw[off + 2 : off + 7], byteorder="little")
+        add_mask = (1 << ACT_CUMULATIVE_WPS[highest_completed]) - 1
+        if highest_completed < 5:
+            add_mask |= 1 << ACT_TOWN_WP_BIT[highest_completed + 1]
+        new_mask = cur_mask | add_mask
+        if new_mask != cur_mask:
+            granted += bin(new_mask ^ cur_mask).count("1")
+            raw[off : off + 7] = b"\x02\x01" + new_mask.to_bytes(5, byteorder="little")
+    return granted
+
+
 def compute_completed_quest_bonuses(raw: bytes) -> Tuple[int, int, int]:
     """
     Inspect the 'Woo!' quest section across Normal, Nightmare, and Hell and return

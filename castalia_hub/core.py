@@ -40,6 +40,7 @@ CHAR_EXTS = (".d2s", ".key", ".ctl", ".map", ".ma0", ".ma1", ".ma2", ".ma3", ".m
 STASH_EXTS = (".d2i",)
 SAVE_EXTS = CHAR_EXTS + STASH_EXTS
 ATMOSPHERE_DLL_NAME = "d2rl-horror-night.dll"
+EXPEDITION_DLL_NAME = "castalia-expedition.dll"
 DEFAULT_ATMOSPHERE_CONFIG: Dict[str, Any] = {
     "enabled": True,
     "lighting_mode": "heart_of_darkness",  # heart_of_darkness | indoor_only | always_night
@@ -625,7 +626,11 @@ class CastaliaHub:
         solo copy and the campaign .d2s / Pilgrimage SHA-256 remains 100% untouched.
         """
         import struct
-        from mod_builder.char_manager import calc_d2s_checksum, set_name_and_class
+        from mod_builder.char_manager import (
+            calc_d2s_checksum,
+            grant_completed_act_waypoints,
+            set_name_and_class,
+        )
 
         src_dir = self.profile_dir_for(campaign_id)
         low_src = f"{char_name.strip().lower()}.d2s"
@@ -647,6 +652,7 @@ class CastaliaHub:
         with open(src_d2s, "rb") as f:
             raw = bytearray(f.read())
         set_name_and_class(raw, clean_new)
+        wps_granted = grant_completed_act_waypoints(raw)
         struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
 
         dst_d2s = os.path.join(solo_dir, f"{clean_new}.d2s")
@@ -668,7 +674,9 @@ class CastaliaHub:
                 if os.path.isfile(sp):
                     shutil.copy2(sp, os.path.join(live_dir, f"{clean_new}{ext}"))
 
-        return parse_d2s_telemetry(dst_d2s, d2r_game_dir=self.config.get("d2r_game_dir"))
+        res = parse_d2s_telemetry(dst_d2s, d2r_game_dir=self.config.get("d2r_game_dir"))
+        res["waypoints_granted"] = wps_granted
+        return res
 
     def delete_solo_char(self, char_name: str) -> Dict[str, Any]:
         """Delete a character (and its non-stash sidecars) from profiles/solo/ and live solo saves."""
@@ -1614,10 +1622,14 @@ class CastaliaHub:
             effective_atmo_enabled = bool(campaign.get("atmosphere_addon", True))
         prev_atmo_enabled = bool(personal_atmo.get("enabled"))
         self.apply_atmosphere_addon(effective_atmo_enabled, cfg=personal_atmo)
+        prev_exp_enabled = self.get_solo_expedition_enabled()
+        effective_exp_enabled = bool(campaign.get("expedition_mode"))
+        self.apply_expedition_mode_addon(effective_exp_enabled)
         snapshot = {
             "prev_toml_overrides": prev_toml,
             "prev_settings_overrides": prev_settings,
             "prev_atmosphere_enabled": prev_atmo_enabled,
+            "prev_expedition_enabled": prev_exp_enabled,
         }
         if persist_to_active_profile and os.path.isfile(self.active_profile_path):
             ap = self._load_json(self.active_profile_path, {})
@@ -1626,11 +1638,12 @@ class CastaliaHub:
             if prev_settings:
                 ap["prev_settings_overrides"] = prev_settings
             ap["prev_atmosphere_enabled"] = prev_atmo_enabled
+            ap["prev_expedition_enabled"] = prev_exp_enabled
             self._save_json(self.active_profile_path, ap)
         return snapshot
 
     def restore_launch_rules(self, snapshot: Optional[Dict[str, Any]]) -> None:
-        """Restore exact pre-launch d2rloader.toml, Settings.json, and atmosphere addon state."""
+        """Restore exact pre-launch d2rloader.toml, Settings.json, atmosphere, and expedition state."""
         if not snapshot:
             return
         prev_toml = snapshot.get("prev_toml_overrides")
@@ -1644,6 +1657,62 @@ class CastaliaHub:
                 self.apply_atmosphere_addon(bool(snapshot["prev_atmosphere_enabled"]))
             except Exception:
                 pass
+        if "prev_expedition_enabled" in snapshot:
+            try:
+                self.apply_expedition_mode_addon(bool(snapshot["prev_expedition_enabled"]))
+            except Exception:
+                pass
+
+    def get_solo_expedition_enabled(self) -> bool:
+        """Return whether Solo Play currently has Expedition Mode enabled (default False)."""
+        return bool(self.config.get("solo_expedition_mode", False))
+
+    def set_solo_expedition_enabled(self, enabled: bool) -> Dict[str, Any]:
+        """Persist Solo Play Expedition Mode preference and apply immediately on disk."""
+        val = bool(enabled)
+        self.config["solo_expedition_mode"] = val
+        self._save_json(self.config_path, self.config)
+        st = self.apply_expedition_mode_addon(val)
+        return {"enabled": val, **st}
+
+    def apply_expedition_mode_addon(self, enabled: bool) -> Dict[str, Any]:
+        """
+        Toggle Expedition Mode cleanly on disk:
+          - Moves castalia-expedition.dll between plugins/ and plugins_disabled/
+          - Applies or reverts Expedition `.txt` tables in castalia.mpq/data/global/excel/
+        """
+        gdir = self.config.get("d2r_game_dir") or ""
+        if not gdir or not os.path.isdir(gdir):
+            return {"expedition_applied": False, "dll_installed": False}
+
+        mod_dir = os.path.join(gdir, "mods", "castalia")
+        plugins_dir = os.path.join(mod_dir, "d2rloader", "plugins")
+        disabled_dir = os.path.join(mod_dir, "d2rloader", "plugins_disabled")
+        active_dll = os.path.join(plugins_dir, EXPEDITION_DLL_NAME)
+        disabled_dll = os.path.join(disabled_dir, EXPEDITION_DLL_NAME)
+
+        if enabled:
+            os.makedirs(plugins_dir, exist_ok=True)
+            if not os.path.isfile(active_dll) and os.path.isfile(disabled_dll):
+                shutil.move(disabled_dll, active_dll)
+        else:
+            if os.path.isfile(active_dll):
+                os.makedirs(disabled_dir, exist_ok=True)
+                shutil.move(active_dll, disabled_dll)
+
+        excel_dir = os.path.join(mod_dir, "castalia.mpq", "data", "global", "excel")
+        if os.path.isfile(os.path.join(excel_dir, "levels.txt")) and os.path.isfile(os.path.join(excel_dir, "misc.txt")):
+            try:
+                from mod_builder.expedition import apply_expedition_mode
+                apply_expedition_mode(enabled=enabled, excel_dir=excel_dir, update_strings=True)
+            except Exception:
+                pass
+
+        return {
+            "expedition_applied": True,
+            "expedition_enabled": bool(enabled),
+            "dll_installed": os.path.isfile(active_dll),
+        }
 
     def get_atmosphere_config(self) -> Dict[str, Any]:
         """Return merged user settings for the optional Castalia Atmosphere Addon."""

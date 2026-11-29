@@ -81,6 +81,70 @@ class TestExpeditionMode(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_grant_completed_act_waypoints_for_act2_nm_clone(self):
+        from mod_builder.char_manager import (
+            TEMPLATE_DIR,
+            apply_waypoints_and_quests,
+            grant_completed_act_waypoints,
+        )
+
+        tmpl = os.path.join(TEMPLATE_DIR, "default.d2s")
+        with open(tmpl, "rb") as f:
+            raw = bytearray(f.read())
+        # Simulate an Expedition char that completed Act 2 NM (quests done through Act 2 NM)
+        apply_waypoints_and_quests(raw, "a2nm-done")
+        # Strip all field WPs from WS (leaving only Town WPs, as in Expedition Mode)
+        woo = raw.find(b"Woo!")
+        ws = raw.find(b"WS", woo)
+        town_only_mask = (1 << 0) | (1 << 9) | (1 << 18) | (1 << 27) | (1 << 30)
+        for diff in range(3):
+            off = ws + 8 + diff * 24
+            raw[off : off + 7] = b"\x02\x01" + town_only_mask.to_bytes(5, byteorder="little")
+
+        granted = grant_completed_act_waypoints(raw)
+        self.assertGreater(granted, 40)
+        # Normal (diff=0): all 39 WPs unlocked
+        norm_mask = int.from_bytes(raw[ws + 8 + 2 : ws + 8 + 7], byteorder="little")
+        self.assertEqual(norm_mask, (1 << 39) - 1)
+        # Nightmare (diff=1): Act 1 (0..8) + Act 2 (9..17) + Act 3 Town (18) unlocked; Act 3 field (19..26) NOT unlocked!
+        nm_mask = int.from_bytes(raw[ws + 8 + 24 + 2 : ws + 8 + 24 + 7], byteorder="little")
+        for bit in range(0, 19):
+            self.assertTrue(bool(nm_mask & (1 << bit)), f"NM WP bit {bit} should be unlocked")
+        for bit in range(19, 27):
+            self.assertFalse(bool(nm_mask & (1 << bit)), f"NM Act 3 field WP bit {bit} should stay locked")
+
+    def test_campaign_enforces_expedition_mode_and_restores_solo(self):
+        sys.path.insert(0, REPO_ROOT)
+        from castalia_hub.core import EXPEDITION_DLL_NAME, CastaliaHub
+
+        tmp = tempfile.mkdtemp(prefix="castalia_exp_hub_")
+        try:
+            gdir = os.path.join(tmp, "game")
+            sdir = os.path.join(tmp, "saves")
+            hdir = os.path.join(tmp, "hub")
+            os.makedirs(sdir, exist_ok=True)
+            disabled_dir = os.path.join(gdir, "mods", "castalia", "d2rloader", "plugins_disabled")
+            os.makedirs(disabled_dir, exist_ok=True)
+            with open(os.path.join(disabled_dir, EXPEDITION_DLL_NAME), "wb") as f:
+                f.write(b"FAKE_EXP_DLL")
+
+            hub = CastaliaHub(data_dir=hdir, d2r_game_dir=gdir, d2r_save_dir=sdir)
+            self.assertFalse(hub.get_solo_expedition_enabled())
+            active_dll = os.path.join(gdir, "mods", "castalia", "d2rloader", "plugins", EXPEDITION_DLL_NAME)
+
+            # Expedition campaign forces castalia-expedition.dll ON, then restores OFF on exit
+            snap = hub.apply_launch_rules(
+                {"campaign_mode": "pilgrimage", "expedition_mode": 1},
+                is_host=False,
+                persist_to_active_profile=False,
+            )
+            self.assertTrue(os.path.isfile(active_dll))
+            hub.restore_launch_rules(snap)
+            self.assertFalse(os.path.isfile(active_dll))
+            self.assertTrue(os.path.isfile(os.path.join(disabled_dir, EXPEDITION_DLL_NAME)))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

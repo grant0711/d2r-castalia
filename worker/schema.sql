@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   atmosphere_addon  INTEGER NOT NULL DEFAULT 0,
   campaign_mode     TEXT NOT NULL DEFAULT 'pilgrimage',
   pilgrimage_scope  TEXT NOT NULL DEFAULT 'full',
+  expedition_mode   INTEGER NOT NULL DEFAULT 0,
   total_play_seconds INTEGER NOT NULL DEFAULT 0,
   host_char_name    TEXT,
   host_char_hash    TEXT,

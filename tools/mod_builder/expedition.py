@@ -325,8 +325,8 @@ def apply_expedition_mode(
             "item-names.json",
             [
                 (0, "tsc", "Scroll of Town Portal"),
-                (63500, SUMMON_STONE_CODE, SUMMON_STONE_NAME),
-                (63501, SUMMON_STONE_NAME, ""),
+                (63500, SUMMON_STONE_CODE, "Stone"),
+                (63501, SUMMON_STONE_NAME, "Summoning"),
             ],
         )
         update_mod_strings_json(

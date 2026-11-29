@@ -90,48 +90,81 @@ STAGES: List[str] = ["dawn1", "dawn2", "day", "dusk1", "dusk2", "night"]
 RAIN_VFX = "data/hd/vfx/particles/env/common/weather/Rain.particles"
 SNOW_VFX = "data/hd/vfx/particles/env/common/weather/Snow.particles"
 
-# Castalia "Heart of Darkness" progression:
-# Levels explicitly kept BRIGHT (dark=0) in Heart of Darkness mode.
-# Every other level (deep Act 1 from Dark Wood -> Catacombs, indoor dungeons everywhere,
-# Act 3 from Flayer Jungle -> Travincal, all of Act 4, and Act 5 after Crystalline Passage)
-# gets dark=1.
-HEART_OF_DARKNESS_BRIGHT_LEVELS: Set[int] = {
-    # Act 1: Rogue Encampment, Blood Moor, Cold Plains, Stony Field, Burial Grounds, Moo Moo Farm
-    1, 2, 3, 4, 17, 39,
-    # Act 2: Lut Gholein, Rocky Waste, Dry Hills, Far Oasis, Lost City (vanilla Tainted Sun),
-    #        Valley of Snakes, Canyon of the Magi
-    40, 41, 42, 43, 44, 45, 46,
-    # Act 3: Kurast Docks, Spider Forest, Great Marsh
-    75, 76, 77,
-    # Act 5: Harrogath, Bloody Foothills, Frigid Highlands, Arreat Plateau
-    109, 110, 111, 112,
+# Castalia "Heart of Darkness" per-level (dark_pct, storm_pct) gradient (0..100 each):
+#   dark_pct  : 0 = full bright daylight (stage 4), 1..99 = smooth dusk/gloom blend, 100 = full dark night
+#   storm_pct : 0 = calm, 1..99 = scaled rain/snow density & progressive storm layers, 100 = full storm
+# Any level not listed below (all indoor dungeons, caves, crypts, tombs, temples, Worldstone, etc.)
+# defaults to (100, 0) — creepy dark interior with muffled exterior ambience.
+HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
+    # ── Act 1: Open Meadow -> Creepy Burial Grounds -> Dark Wood -> Howling Monastery ──
+    1:   (0,   0),   # Rogue Encampment (bright, safe camp)
+    2:   (0,   0),   # Blood Moor (bright open meadow)
+    3:   (15,  0),   # Cold Plains (subtle overcast chill)
+    17:  (70,  25),  # Burial Grounds (eerie twilight + light mist/drizzle)
+    4:   (25,  15),  # Stony Field (gathering clouds, light drizzle)
+    5:   (85,  55),  # Dark Wood (deep shadow + steady rain & mist)
+    6:   (95,  75),  # Black Marsh (near-night + heavy rain/fog)
+    7:   (100, 85),  # Tamoe Highland (full dark + heavy storm)
+    26:  (100, 95),  # Monastery Gate
+    27:  (100, 100), # Outer Cloister (full Heart of Darkness + howling storm)
+    32:  (100, 100), # Inner Cloister
+    38:  (100, 100), # Tristram
+    39:  (0,   0),   # Moo Moo Farm
+
+    # ── Act 2: Glaring Golden Desert Sun -> Lost City Tainted Sun -> Bright Canyon ──
+    40:  (0,   0),   # Lut Gholein (glaring bright sun)
+    41:  (0,   0),   # Rocky Waste
+    42:  (0,   0),   # Dry Hills
+    43:  (0,   0),   # Far Oasis
+    44:  (0,   60),  # Lost City (vanilla Tainted Sun darkness + moderate sandstorm)
+    45:  (0,   60),  # Valley of Snakes
+    46:  (0,   0),   # Canyon of the Magi (bright sun, matching vanilla)
+
+    # ── Act 3: Humid Jungle -> Deepening Monsoon into Travincal ──
+    75:  (0,   0),   # Kurast Docks
+    76:  (15,  20),  # Spider Forest (light tropical drizzle)
+    77:  (35,  35),  # Great Marsh (humid misty gloom)
+    78:  (85,  65),  # Flayer Jungle (dark canopy + building monsoon)
+    79:  (95,  80),  # Lower Kurast
+    80:  (95,  85),  # Kurast Bazaar
+    81:  (100, 95),  # Upper Kurast
+    82:  (100, 95),  # Kurast Causeway
+    83:  (100, 100), # Travincal (pitch dark + full torrential monsoon)
+
+    # ── Act 4: Dark & Escalating Hellscape ──
+    103: (100, 0),   # Pandemonium Fortress (sheltered, muffled ash wind)
+    104: (100, 60),  # Outer Steppes (ash haze building)
+    105: (100, 75),  # Plains of Despair
+    106: (100, 85),  # City of the Damned
+    107: (100, 95),  # River of Flame
+    108: (100, 100), # Chaos Sanctuary (full volcanic ash storm)
+
+    # ── Act 5: Crisp Mountain Daylight -> Howling Blizzard After Crystalline Passage ──
+    109: (0,   0),   # Harrogath
+    110: (0,   15),  # Bloody Foothills (bright crisp air, light flurries)
+    111: (15,  25),  # Frigid Highlands (cool mountain flurries)
+    112: (30,  35),  # Arreat Plateau (gathering alpine snow)
+    117: (95,  80),  # Frozen Tundra (dark howling tundra blizzard!)
+    120: (100, 100), # Arreat Summit (full mountain blizzard)
+    121: (100, 90),  # Nihlathak's Temple
+    136: (100, 100), # Uber Tristram
+    137: (100, 100), # Colossal Summit
 }
 
-# Castalia "Heart of Darkness" per-zone storm map:
-# Outdoor levels listed here consistently blow their Act-specific storm (rain/lightning,
-# sandstorm, monsoon, ash storm, or blizzard); all other outdoor levels stay consistently calm.
-HEART_OF_DARKNESS_STORM_LEVELS: Set[int] = {
-    # Act 1: Dark Wood -> Black Marsh -> Tamoe Highland -> Monastery Gate/Cloisters & Tristram
-    5, 6, 7, 26, 27, 32, 38,
-    # Act 2: Lost City & Valley of Snakes (tainted desert squall; rest of Act 2 stays bright & calm)
-    44, 45,
-    # Act 3: Flayer Jungle -> Kurast -> Travincal (consistent monsoon)
-    78, 79, 80, 81, 82, 83,
-    # Act 4: Outer Steppes -> Plains of Despair -> City of the Damned -> River of Flame -> Chaos Sanctuary
-    104, 105, 106, 107, 108,
-    # Act 5: Frozen Tundra -> Arreat Summit -> Nihlathak's Temple (+ Uber Tristram / Colossal Summit)
-    117, 120, 121, 136, 137,
-}
+
+def get_heart_of_darkness_profile(level_id: int) -> tuple:
+    """Return (dark_pct, storm_pct) in 0..100 for `level_id` under Heart of Darkness."""
+    return HEART_OF_DARKNESS_PROFILES.get(int(level_id), (100, 0))
 
 
 def is_heart_of_darkness_dark(level_id: int) -> bool:
-    """Return True if `level_id` is dark under Castalia's Heart of Darkness progression."""
-    return int(level_id) not in HEART_OF_DARKNESS_BRIGHT_LEVELS
+    """Return True if `level_id` has >= 50% darkness under Heart of Darkness."""
+    return get_heart_of_darkness_profile(level_id)[0] >= 50
 
 
 def is_heart_of_darkness_stormy(level_id: int) -> bool:
-    """Return True if `level_id` consistently blows an outdoor storm in Heart of Darkness."""
-    return int(level_id) in HEART_OF_DARKNESS_STORM_LEVELS
+    """Return True if `level_id` has > 0% outdoor storm density under Heart of Darkness."""
+    return get_heart_of_darkness_profile(level_id)[1] > 0
 
 
 def _entity(defn: dict, name: str) -> Optional[dict]:
@@ -472,11 +505,10 @@ def build_atmosphere_addon(
             elif is_town or under == 1:
                 monsoon = 2
 
-        dark = 1 if is_heart_of_darkness_dark(lid) else 0
-        stormy = is_heart_of_darkness_stormy(lid)
-        # Per-level storm consistency: only levels in HEART_OF_DARKNESS_STORM_LEVELS blow outdoor storms;
-        # all other outdoor levels (and bright towns) stay consistently calm.
-        if not stormy:
+        dark_pct, storm_pct = get_heart_of_darkness_profile(lid)
+        # Per-level storm consistency: levels with storm_pct == 0 stay completely calm;
+        # levels with storm_pct > 0 scale rain/snow density & storm layers smoothly 1..100%.
+        if storm_pct == 0:
             if not is_town:
                 weather = 0
             elif weather in (1, 2):
@@ -492,7 +524,10 @@ def build_atmosphere_addon(
             # but are open outdoor storm zones in Heart of Darkness.
             weather = 1
         tsv_lines.append(
-            "\t".join([str(lid), "", "", str(weather), "1" if is_town else "0", str(under), str(ash), str(blizzard), str(monsoon), str(dark)])
+            "\t".join([
+                str(lid), "", "", str(weather), "1" if is_town else "0", str(under),
+                str(ash), str(blizzard), str(monsoon), str(dark_pct), str(storm_pct),
+            ])
         )
 
     mod_header = "\t".join([
@@ -505,7 +540,7 @@ def build_atmosphere_addon(
         "monsoon=1",
         "heartOfDarkness=1",
     ])
-    col_header = "level\tnormal\tnightmare_hell\tweather\ttown\tunder\tash\tblizzard\tmonsoon\tdark"
+    col_header = "level\tnormal\tnightmare_hell\tweather\ttown\tunder\tash\tblizzard\tmonsoon\tdark\tstorm"
     with open(tsv_path, "w", encoding="utf-8", newline="") as f:
         f.write(mod_header + "\r\n" + col_header + "\r\n" + "\r\n".join(tsv_lines) + "\r\n")
 

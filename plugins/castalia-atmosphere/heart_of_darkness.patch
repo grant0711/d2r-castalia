@@ -12,49 +12,64 @@
  	{ nullptr, nullptr, nullptr, false, 0, 0, 0, "Plugin", nullptr },
  	{ "plugin", "enabled", &g_config.pluginEnabled, true, 0, 1, 0, "A Darker Atmosphere is on", "Everything the plugin does, at once: storms, lightning, phantoms, whispers. It is on a key too: the game's Options, Controls, under Extensions. The mod's darkness and fog are game data and stay." },
  	{ "plugin", "advanced_menu", &g_config.advancedMenu, true, 0, 1, 0, "List the fine-tuning settings here too", "Every setting of horror-night-advanced.toml in this menu. Takes effect the next time the game starts." },
-+	{ "plugin", "lighting_mode", &g_config.lightingMode, false, 0, 2, 1, "Lighting mode (0=Heart of Darkness, 1=Always Night, 2=Indoor Only)", "Castalia Heart of Darkness keeps early outdoor zones bright and darkens deep Act zones + indoors." },
++	{ "plugin", "lighting_mode", &g_config.lightingMode, false, 0, 2, 1, "Lighting mode (0=Heart of Darkness, 1=Always Night, 2=Indoor Only)", "Castalia Heart of Darkness scales darkness and storm density 0-100% per level." },
  
  	{ nullptr, nullptr, nullptr, false, 0, 0, 0, "Phantoms", nullptr },
  	{ "phantoms", "enabled", &g_config.phantomsEnabled, true, 0, 1, 0, "Phantoms appear", "False monsters: they cannot be killed, their hits drain life but never kill, and they vanish." },
-@@ -1357,6 +1359,7 @@
- 	uint8_t weather; // what falls in the level itself
- 	uint8_t under;   // what falls outside, for a level that is indoors or sheltered
+@@ -1354,9 +1356,11 @@
+ enum : uint8_t { kFallNone = 0, kFallRain = 1, kFallSnow = 2, kFallSand = 3, kFallAsh = 4, kFallBlizzard = 5, kFallMonsoon = 6 };
+ constexpr bool IsRain(int fall) { return fall == kFallRain || fall == kFallMonsoon; }
+ struct LevelInfo {
+-	uint8_t weather; // what falls in the level itself
+-	uint8_t under;   // what falls outside, for a level that is indoors or sheltered
++	uint8_t weather;  // what falls in the level itself
++	uint8_t under;    // what falls outside, for a level that is indoors or sheltered
  	uint8_t town;
-+	uint8_t dark;    // Castalia Heart of Darkness: 0 = bright daylight, 1 = dark night
++	uint8_t darkPct;  // Castalia Heart of Darkness: 0 = bright daylight .. 100 = full dark night
++	uint8_t stormPct; // Castalia Heart of Darkness: 0 = calm .. 100 = full storm density
  };
  LevelInfo        g_levelInfo[kMaxLevels];
  bool             g_levelTableFromMod = false;
-@@ -1366,6 +1369,7 @@
+@@ -1366,6 +1370,7 @@
  std::atomic<int> g_modAshstorm { 0 };  // the "day" lighting of Act 4 is the ash storm look
  std::atomic<int> g_modMonsoon { 0 };   // Act 3's outdoor lighting carries the monsoon looks (and the flash in another place)
  std::atomic<int> g_modBlizzard { 0 };  // the "day" lighting of Act 5's snow is the blizzard look
-+std::atomic<int> g_modHeartOfDarkness { 0 }; // Castalia: dusk2 (stage 4) holds bright vanilla daylight for dark=0 levels
++std::atomic<int> g_modHeartOfDarkness { 0 }; // Castalia: dusk2 (stage 4) blends 0-100% toward night (stage 5)
  
  void DefaultLevelInfo() {
  	memset(g_levelInfo, 0, sizeof(g_levelInfo));
-@@ -1408,6 +1412,21 @@
+@@ -1408,6 +1413,30 @@
  int LevelUnder(int level) {
  	return level > 0 && level < kMaxLevels ? g_levelInfo[level].under : 0;
  }
 +
-+bool LevelIsDark(int level) {
++int LevelDarkPct(int level) {
 +	if (g_config.lightingMode == 1) {
-+		return true; // Always Night
++		return 100; // Always Night
 +	}
 +	if (level <= 0 || level >= kMaxLevels) {
-+		return true;
++		return 100;
 +	}
 +	if (g_config.lightingMode == 2) {
-+		// Indoor Only: outdoor weather zones & towns stay bright
-+		return g_levelInfo[level].weather == kFallNone && g_levelInfo[level].town == 0;
++		// Indoor Only: outdoor zones & towns stay 0% dark, dungeons 100% dark
++		return (g_levelInfo[level].weather == kFallNone && g_levelInfo[level].town == 0) ? 100 : 0;
 +	}
-+	// Heart of Darkness (default = 0)
-+	return g_levelInfo[level].dark != 0;
++	return g_levelInfo[level].darkPct;
++}
++
++int LevelStormPct(int level) {
++	if (g_config.lightingMode == 1) {
++		return 100;
++	}
++	if (level <= 0 || level >= kMaxLevels) {
++		return 100;
++	}
++	return g_levelInfo[level].stormPct;
 +}
  std::atomic<bool> g_diabloDead { false }; // Diablo died in this game: no more phantoms
  
  ClassList         g_classes[4]; // by data bank 1..3
-@@ -2490,16 +2509,17 @@
+@@ -2490,16 +2519,17 @@
  			end[-1] = '\0';
  		}
  		if (line[0] == '#' && line[1] == 'm' && line[2] == 'o' && line[3] == 'd') {
@@ -75,36 +90,84 @@
 -			char* fields[9] = { line };
 -			int   count     = 1;
 -			for (char* c = line; *c != '\0' && count < 9; ++c) {
-+			char* fields[10] = { line };
++			char* fields[11] = { line };
 +			int   count      = 1;
-+			for (char* c = line; *c != '\0' && count < 10; ++c) {
++			for (char* c = line; *c != '\0' && count < 11; ++c) {
  				if (*c == '\t') {
  					*c              = '\0';
  					fields[count++] = c + 1;
-@@ -2565,6 +2585,11 @@
+@@ -2565,6 +2595,17 @@
  						g_levelInfo[level].under = kFallMonsoon;
  					}
  				}
 +				if (count >= 10) {
-+					g_levelInfo[level].dark = atoi(fields[9]) != 0 ? 1 : 0;
++					const int dval = atoi(fields[9]);
++					g_levelInfo[level].darkPct = static_cast<uint8_t>(dval == 1 ? 100 : Clamp(dval, 0, 100));
 +				} else {
-+					g_levelInfo[level].dark = 1;
++					g_levelInfo[level].darkPct = 100;
++				}
++				if (count >= 11) {
++					g_levelInfo[level].stormPct = static_cast<uint8_t>(Clamp(atoi(fields[10]), 0, 100));
++				} else {
++					g_levelInfo[level].stormPct = 100;
 +				}
  			}
  			++loaded;
  		}
-@@ -3600,6 +3625,14 @@
+@@ -3600,6 +3641,17 @@
  		SkyWrite(g_skyTestStage.load(std::memory_order_relaxed), g_skyTestBlend.load(std::memory_order_relaxed), 1);
  		return;
  	}
-+	// Castalia Heart of Darkness: bright outdoor zones (dark == 0) hold stage 4 (dusk2 = vanilla daylight)
-+	// with zero event suppression so vanilla quest events (e.g. Act 2 Tainted Sun in Lost City) play naturally.
++	// Castalia Heart of Darkness: smooth 0..99% dusk2 (bright) -> night (dark) blend per level.
++	// Zero event suppression so vanilla quest events (e.g. Act 2 Tainted Sun) play naturally.
 +	const int curLevel = g_level.load(std::memory_order_relaxed);
-+	if (g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0 && !LevelIsDark(curLevel)) {
-+		g_eventYield.store(0.0f, std::memory_order_relaxed);
-+		SkyWrite(4, 0.0f, 1);
-+		return;
++	if (g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0) {
++		const int darkPct = LevelDarkPct(curLevel);
++		if (darkPct < 100) {
++			g_eventYield.store(0.0f, std::memory_order_relaxed);
++			SkyWrite(4, static_cast<float>(darkPct) / 100.0f, 1);
++			return;
++		}
 +	}
  	// Act 3 with the mod's monsoons: there the lightning stays, so the mod gives those areas four
  	// looks in a row - the flash, the night, the monsoon, the monsoon lit by lightning - and the
  	// blend is between the two that are wanted: night and monsoon as a storm comes and goes, the
+@@ -3826,7 +3878,8 @@
+ 		if (kind.noLook) {
+ 			continue; // nothing of the lighting is its to change
+ 		}
+-		const float own = kind.state.level * static_cast<float>(kind.config->strength) / 100.0f;
++		const int   sPct = g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0 ? LevelStormPct(g_level.load(std::memory_order_relaxed)) : 100;
++		const float own  = kind.state.level * static_cast<float>(kind.config->strength) / 100.0f * static_cast<float>(sPct) / 100.0f;
+ 		blend           = own > blend ? own : blend;
+ 	}
+ 	return blend;
+@@ -3854,10 +3907,12 @@
+ 		if (configured == 0) {
+ 			return -1;
+ 		}
+-		int up = 0;
++		const int   sPct     = g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0 ? LevelStormPct(level) : 100;
++		const float effLevel = kind.state.level * static_cast<float>(sPct) / 100.0f;
++		int         up       = 0;
+ 		for (int i = 0; i < configured; ++i) {
+ 			const float threshold = 0.1f + (configured > 1 ? 0.6f * static_cast<float>(i) / static_cast<float>(configured - 1) : 0.0f);
+-			up += kind.state.level >= threshold ? 1 : 0;
++			up += effLevel >= threshold ? 1 : 0;
+ 		}
+ 		*which = &kind;
+ 		return up;
+@@ -4932,8 +4987,11 @@
+ 	// rain and snow: also where a storm could blow but its marker is not up (the blizzard's snow
+ 	// falls between blizzards, and while one is only beginning)
+ 	if (!probe && marker == 0 && g_config.weatherEnabled != 0 && (IsRain(fall) || fall == kFallSnow || fall == kFallBlizzard)) {
+-		type   = IsRain(fall) ? 0 : 1;
+-		amount = g_config.weatherIntensity;
++		const int sPct = g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0 ? LevelStormPct(level) : 100;
++		if (sPct > 0) {
++			type   = IsRain(fall) ? 0 : 1;
++			amount = Clamp((g_config.weatherIntensity * sPct) / 100, 5, 100);
++		}
+ 	}
+ 	const StormEffect* const markerEffect = marker == 0 ? nullptr : probe ? &kProbeEffects[marker] : &storm->effects[marker];
+ 	const int kind = marker == 0 ? type : probe ? kProbeKind + marker : kMarkerKind + kMarkerKind * static_cast<int>(storm - g_storms) + marker;

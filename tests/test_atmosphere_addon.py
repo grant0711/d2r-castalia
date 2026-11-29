@@ -15,11 +15,15 @@ from mod_builder.atmosphere import build_atmosphere_addon, is_heart_of_darkness_
 
 class TestAtmosphereAddon(unittest.TestCase):
     def test_heart_of_darkness_zone_progression_across_all_5_acts(self):
-        # Act 1: Bright Rogue Encampment..Stony Field -> Dark from Dark Wood through Catacombs
-        for lid in (1, 2, 3, 4, 17, 39):
-            self.assertFalse(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be bright")
-        for lid in (5, 6, 7, 8, 26, 27, 28, 32, 33, 34, 37, 38):
-            self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be dark")
+        from mod_builder.atmosphere import get_heart_of_darkness_profile
+        # Act 1: Bright Rogue Encampment/Blood Moor -> eerie Burial Grounds (70%) -> Dark Wood (85%) -> Cloister (100%)
+        for lid in (1, 2, 3, 4, 39):
+            self.assertFalse(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be bright (<50%)")
+        self.assertEqual(get_heart_of_darkness_profile(17), (70, 25))  # Burial Grounds eerie twilight
+        self.assertTrue(get_heart_of_darkness_profile(5)[0] > get_heart_of_darkness_profile(4)[0])
+        self.assertTrue(get_heart_of_darkness_profile(27)[1] > get_heart_of_darkness_profile(5)[1])
+        for lid in (5, 6, 7, 8, 17, 26, 27, 28, 32, 33, 34, 37, 38):
+            self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be dark (>=50%)")
 
         # Act 2: Bright outdoor desert (Lost City uses vanilla Tainted Sun) & dark indoor dungeons
         for lid in (40, 41, 42, 43, 44, 45, 46):
@@ -55,24 +59,19 @@ class TestAtmosphereAddon(unittest.TestCase):
             with open(tsv_out, "r", encoding="utf-8") as f:
                 lines = f.read().splitlines()
             self.assertIn("heartOfDarkness=1", lines[0])
-            self.assertTrue(lines[1].endswith("\tdark"))
+            self.assertTrue(lines[1].endswith("\tdark\tstorm"))
             by_id = {}
             for line in lines[2:]:
                 cols = line.split("\t")
                 by_id[int(cols[0])] = cols
-            # Blood Moor (2) = bright & calm, Dark Wood (5) = dark & rainy,
-            # Far Oasis (43) = bright & calm, Lost City (44) = sandstorm,
-            # Flayer Jungle (78) = dark & monsoon, Frozen Tundra (117) = dark & blizzard
-            self.assertEqual(by_id[2][9], "0")
-            self.assertEqual(by_id[2][3], "0")
-            self.assertEqual(by_id[5][9], "1")
-            self.assertEqual(by_id[5][3], "1")
-            self.assertEqual(by_id[43][3], "0")
-            self.assertEqual(by_id[44][3], "3")
-            self.assertEqual(by_id[78][9], "1")
-            self.assertEqual(by_id[78][8], "1")
-            self.assertEqual(by_id[117][9], "1")
-            self.assertEqual(by_id[117][7], "1")
+            # Verify 0-100% darkness & storm density columns
+            self.assertEqual((by_id[2][9], by_id[2][10]), ("0", "0"))      # Blood Moor
+            self.assertEqual((by_id[17][9], by_id[17][10]), ("70", "25"))  # Burial Grounds
+            self.assertEqual((by_id[5][9], by_id[5][10]), ("85", "55"))    # Dark Wood
+            self.assertEqual((by_id[43][9], by_id[43][10]), ("0", "0"))    # Far Oasis
+            self.assertEqual((by_id[44][9], by_id[44][10]), ("0", "60"))   # Lost City
+            self.assertEqual((by_id[78][9], by_id[78][10]), ("85", "65"))  # Flayer Jungle
+            self.assertEqual((by_id[117][9], by_id[117][10]), ("95", "80"))  # Frozen Tundra
 
             # If vanilla vis profiles are extracted locally, verify dusk2 (bright) > night (dark)
             if res["vis_written"] > 0:

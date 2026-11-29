@@ -18,14 +18,8 @@ jobs:
       - name: Install mingw-w64
         run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64
 
-      - name: Checkout D2RLoader PluginSDK
-        uses: actions/checkout@v4
-        with:
-          repository: D2RLoader/PluginSDK
-          path: PluginSDK
-
-      - name: Build d2rl-horror-night.dll
-        run: SDK="$PWD/PluginSDK/include" bash plugins/castalia-atmosphere/build.sh
+      - name: Build pinned d2rl-horror-night.dll
+        run: bash plugins/castalia-atmosphere/build_from_pin.sh
 
       - name: Upload d2rl-horror-night.dll artifact
         uses: actions/upload-artifact@v4

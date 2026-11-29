@@ -57,25 +57,27 @@ VENDORS_CLEAR = ("Akara", "Drognan", "Ormus", "Jamella", "Malah")
 
 def _read_tsv_path(path: str) -> Tuple[List[str], List[Dict[str, str]]]:
     with open(path, "r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f, delimiter="\t")
-        headers = list(reader.fieldnames or [])
-        rows = list(reader)
+        lines = f.read().splitlines()
+    if not lines:
+        return [], []
+    headers = lines[0].split("\t")
+    rows: List[Dict[str, str]] = []
+    for line in lines[1:]:
+        if not line:
+            continue
+        cols = line.split("\t")
+        if len(cols) < len(headers):
+            cols.extend([""] * (len(headers) - len(cols)))
+        rows.append(dict(zip(headers, cols)))
     return headers, rows
 
 
 def _write_tsv_path(path: str, headers: List[str], rows: List[Dict[str, str]]) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(
-            f,
-            fieldnames=headers,
-            delimiter="\t",
-            lineterminator="\r\n",
-            extrasaction="ignore",
-        )
-        writer.writeheader()
+        f.write("\t".join(headers) + "\r\n")
         for row in rows:
-            writer.writerow({h: row.get(h, "") for h in headers})
+            f.write("\t".join(str(row.get(h, "")) for h in headers) + "\r\n")
 
 
 def _ensure_summoning_stone_tables(

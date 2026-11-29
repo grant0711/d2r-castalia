@@ -206,9 +206,12 @@ static void MakeFieldPortalOneWay(Unit* fieldPortal, uint32_t guid, int32_t lvl)
 	LogLine("[Expedition] Field portal guid=%u (lvl=%d) ObjectData=%p [+8]=%08x [+C]=%08x [+10]=%08x [+14]=%08x (destLvl=%u)",
 		guid, lvl, (void*)objData, d0, d1, d2, d3, (unsigned)destLvl);
 
-	if (IsTownLevel(destLvl)) {
-		SafeWriteU8(reinterpret_cast<uint8_t*>(objData) + 0x08, 0);
-		LogLine("[Expedition] Zeroed Field->Town destLvl on field portal guid=%u (now one-way Town->Field!)", guid);
+	if (IsTownLevel(destLvl) && lvl > 0 && lvl <= 255) {
+		// Point Field portal to its OWN current level (always valid & loaded, never NULL like level 0!)
+		// so clicking it from the field is cleanly rejected while Town -> Field remains 100% functional.
+		SafeWriteU8(reinterpret_cast<uint8_t*>(objData) + 0x08, static_cast<uint8_t>(lvl));
+		LogLine("[Expedition] Redirected Field->Town destLvl (%u -> self %d) on field portal guid=%u",
+			(unsigned)destLvl, lvl, guid);
 	}
 }
 

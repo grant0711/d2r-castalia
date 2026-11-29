@@ -14,10 +14,151 @@ Step 7: Build itemstatcost.txt, magicprefix.txt, magicsuffix.txt, and item-namea
 from typing import Dict, List
 
 from mod_builder.common import (
+    MOD_EXCEL,
     read_excel_tsv,
     update_mod_strings_json,
     write_excel_tsv,
 )
+from mod_builder.itemtypes_automagic import VENDOR_TAG_CODE, VENDOR_TYPE_MAP
+
+# Core useful + Castalia-critical (light, stam/regen-stam, half-freeze) affix mod1codes
+# boosted on field-dropped items (excluded from vendor-shopped 'vshp' items via additive twin rows).
+_FIELD_BOOSTED_MODS = {
+    # Offensive / Weapon / Caster
+    "dmg%", "dmg-min", "dmg-max", "dmg/lvl", "att", "att/lvl", "att%/lvl",
+    "swing1", "swing2", "swing3", "cast1", "cast2", "cast3",
+    "skilltab", "ama", "ass", "bar", "dru", "nec", "pal", "sor", "war",
+    "fire-min", "ltng-min", "cold-min", "cold-len",
+    "dmg-fire", "dmg-ltng", "dmg-cold", "dmg-pois", "dmg-mag",
+    "extra-fire", "extra-ltng", "extra-cold",
+    "lifesteal", "manasteal", "sock", "ignore-ac", "noheal",
+    "pierce", "openwounds", "deadly", "crush", "slow",
+    # Defensive / Core Stats / Mobility
+    "ac", "ac%", "ac/lvl", "block", "hp", "hp/lvl", "mana", "mana/lvl",
+    "regen", "dmg-to-mana", "mana-kill",
+    "res-all", "res-fire", "res-cold", "res-ltng", "res-pois", "res-pois-len",
+    "red-dmg", "red-mag", "str", "dex", "vit", "enr",
+    "move1", "move2", "move3", "balance1", "balance2", "balance3",
+    "indestruct", "ease", "mag%",
+    # Critical Castalia Atmosphere & Mobility Affixes
+    "light", "stam", "regen-stam", "stamdrain", "half-freeze", "nofreeze",
+}
+
+
+def _get_vendor_ancestor_types() -> set:
+    import os
+
+    it_path = os.path.join(MOD_EXCEL, "itemtypes.txt")
+    if os.path.exists(it_path):
+        with open(it_path, "r", encoding="utf-8", errors="replace") as f:
+            lines = [ln.rstrip("\r\n") for ln in f if ln.strip()]
+        hdr = lines[0].split("\t")
+        it_rows = [
+            {hdr[i]: (p[i] if i < len(p) else "") for i in range(len(hdr))}
+            for p in (ln.split("\t") for ln in lines[1:])
+        ]
+    else:
+        _, it_rows = read_excel_tsv("itemtypes.txt")
+    parents = {
+        r["Code"]: [p for p in (r.get("Equiv1", ""), r.get("Equiv2", "")) if p]
+        for r in it_rows
+        if r.get("Code")
+    }
+    anc = set()
+    stack = list(VENDOR_TYPE_MAP.keys())
+    while stack:
+        cur = stack.pop()
+        if cur and cur not in anc:
+            anc.add(cur)
+            stack.extend(parents.get(cur, []))
+    return anc
+
+
+_CHARM_ONLY_TYPES = {"scha", "mcha", "lcha", "char"}
+
+
+def _prune_dead_affix_rows(rows: List[Dict[str, str]]) -> None:
+    """
+    Remove dead Classic-only (version=0) and charm-only (scha/mcha/lcha/char) rows
+    so magicprefix.txt and magicsuffix.txt stay well under D2R's 1,024-row/table cap
+    even with full field-boost twin rows across all tiers.
+    """
+    kept: List[Dict[str, str]] = []
+    for r in rows:
+        if r.get("Name") == "Expansion":
+            kept.append(r)
+            continue
+        if r.get("version") == "0":
+            continue
+        its = {r.get(f"itype{i}", "").strip() for i in range(1, 8) if r.get(f"itype{i}", "").strip()}
+        if its and its.issubset(_CHARM_ONLY_TYPES):
+            continue
+        kept.append(r)
+    rows[:] = kept
+
+
+def _apply_field_affix_boost(rows: List[Dict[str, str]], boost_pct: float) -> int:
+    """
+    Boost useful affixes on field drops via a single `economy.field_affix_boost_pct` knob
+    using the quadratic tier curve (`0.2 + 2.8 * tier_norm^2`):
+      - Prunes dead Classic-only (version=0) and charm-only rows first so both tables stay
+        well under D2R's 1,024-row/table (2,048 combined) engine limit.
+      - Non-vendor-overlapping affixes (Jewels, Rings, Amulets, Quivers) are boosted IN-PLACE.
+      - All vendor-overlapping Weapon/Armor useful affixes get a field-only additive twin row
+        (`etypeN = 'vshp'`), leaving vendor ('vshp') odds 100% unchanged.
+    """
+    _prune_dead_affix_rows(rows)
+    if boost_pct <= 0:
+        return 0
+
+    vendor_anc = _get_vendor_ancestor_types()
+    eligible: List[tuple] = []
+    grp_lvls: Dict[str, List[int]] = {}
+    for idx, r in enumerate(rows):
+        if r.get("spawnable") != "1" or r.get("version") == "0":
+            continue
+        if r.get("itype1", "").strip() == "malu":
+            continue
+        freq = int(r.get("frequency") or "0")
+        if freq <= 0:
+            continue
+        m1 = r.get("mod1code", "").strip()
+        if m1 not in _FIELD_BOOSTED_MODS:
+            continue
+        itypes = {r.get(f"itype{i}", "").strip() for i in range(1, 8) if r.get(f"itype{i}", "").strip()}
+        etypes = [r.get(f"etype{i}", "").strip() for i in range(1, 6) if r.get(f"etype{i}", "").strip()]
+        has_vendor_overlap = bool(itypes & vendor_anc)
+        if has_vendor_overlap and (VENDOR_TAG_CODE in etypes or len(etypes) >= 5):
+            continue
+        eligible.append((idx, has_vendor_overlap))
+        grp = r.get("group", "")
+        grp_lvls.setdefault(grp, []).append(int(r.get("level") or "1"))
+
+    grp_bounds: Dict[str, tuple] = {
+        g: (min(lvls), max(lvls)) for g, lvls in grp_lvls.items()
+    }
+
+    twins: List[Dict[str, str]] = []
+    scale = boost_pct / 100.0
+    for idx, has_vendor_overlap in eligible:
+        r = rows[idx]
+        grp = r.get("group", "")
+        lvl = int(r.get("level") or "1")
+        lo, hi = grp_bounds[grp]
+        tier_norm = (lvl - lo) / (hi - lo) if hi > lo else 1.0
+        orig_freq = int(r.get("frequency") or "0")
+        bonus_freq = max(1, int(round(orig_freq * scale * (0.2 + 2.8 * (tier_norm ** 2)))))
+        if not has_vendor_overlap:
+            # Jewels, Rings, Amulets, Quivers never spawn at vendors: boost in-place
+            r["frequency"] = str(orig_freq + bonus_freq)
+        else:
+            twin = dict(r)
+            _add_etypes(twin, [VENDOR_TAG_CODE])
+            twin["frequency"] = str(bonus_freq)
+            twins.append(twin)
+
+    rows.extend(twins)
+    return len(twins)
 
 
 def _add_itypes(row: Dict[str, str], new_types: List[str]) -> None:
@@ -684,6 +825,41 @@ def build_magicprefix(cfg: dict) -> str:
         if int(r.get("levelreq") or "0") > 74:
             r["levelreq"] = "74"
 
+    # Add higher-tier Light Radius prefixes (Luminous +3 Light, Solar +4 Light) in Group 112
+    # on armo (includes shld & tors), wand, staf, ring, amul, orb so players can offset enclosed-helm
+    # darkness penalties in Nightmare/Hell Heart of Darkness!
+    glowing_tmpl = None
+    for r in rows:
+        if (
+            r.get("Name") == "Glowing"
+            and r.get("group") == "112"
+            and r.get("version") != "0"
+            and r.get("spawnable") == "1"
+        ):
+            r["maxlevel"] = "47"
+            glowing_tmpl = r
+            break
+    if glowing_tmpl is not None:
+        for lname, llvl, lreq, lval in (
+            ("Luminous", "28", "21", "3"),
+            ("Solar", "48", "38", "4"),
+        ):
+            lr = dict(glowing_tmpl)
+            lr["Name"] = lname
+            lr["level"] = llvl
+            lr["maxlevel"] = ""
+            lr["levelreq"] = lreq
+            lr["rare"] = "1"
+            lr["frequency"] = "1"
+            lr["mod1code"] = "light"
+            lr["mod1min"] = lval
+            lr["mod1max"] = lval
+            rows.append(lr)
+
+    # Single-slider Field Affix Boost (excludes vendor-shopped 'vshp' items)
+    boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
+    _apply_field_affix_boost(rows, boost_pct)
+
     return write_excel_tsv("magicprefix.txt", headers, rows)
 
 
@@ -1120,6 +1296,29 @@ def build_magicsuffix(cfg: dict) -> str:
                 r["levelreq"] = "44"
         if int(r.get("levelreq") or "0") > 74:
             r["levelreq"] = "74"
+
+    # Enable High Light Radius suffixes (of Radiance +3 Light, of the Sun +5 Light) on Shields & Body Armor
+    sun_tors_rows: List[Dict[str, str]] = []
+    for r in rows:
+        if r.get("spawnable") != "1" or r.get("version") == "0" or r.get("group") != "25":
+            continue
+        if r.get("Name") == "of Radiance":
+            _add_itypes(r, ["shld", "tors"])
+        elif r.get("Name") == "of the Sun":
+            _add_itypes(r, ["shld"])
+            sun_tors_rows.append(
+                _clone_affix_for_types(
+                    r,
+                    ["tors"],
+                    freq=r.get("frequency", "1"),
+                    etypes=[],
+                )
+            )
+    rows.extend(sun_tors_rows)
+
+    # Single-slider Field Affix Boost (excludes vendor-shopped 'vshp' items)
+    boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
+    _apply_field_affix_boost(rows, boost_pct)
 
     return write_excel_tsv("magicsuffix.txt", headers, rows)
 
@@ -1665,6 +1864,8 @@ def build_affix_strings(cfg: dict) -> str:
         (60094, "Boundless", "Boundless"),
         (60095, "Untiring", "Untiring"),
         (60096, "Ceaseless", "Ceaseless"),
+        (60097, "Luminous", "Luminous"),
+        (60098, "Solar", "Solar"),
     ]
     return update_mod_strings_json("item-nameaffixes.json", updates)
 

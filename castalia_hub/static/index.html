@@ -114,6 +114,8 @@
   </div>
 </div>
 
+<div id="schema-notice" style="display:none;background:#2a1712;border-bottom:1px solid #8a4b38;padding:10px 18px;font-size:12px;color:#f3d7c6;"></div>
+
 <div class="shell">
   <div class="sidebar">
     <div>
@@ -138,61 +140,50 @@
     <label>Pinned Castalia Version</label>
     <select id="c-version" style="width:100%"></select>
     <div class="row">
-      <div style="flex:1">
-        <label>Campaign Mode (locked at creation)</label>
-        <select id="c-mode" style="width:100%" onchange="onCreateModeChange()">
-          <option value="pilgrimage">&#127942; Pilgrimage (Timed &amp; Hall of Heroes)</option>
-          <option value="open">&#9876; Open Party (Allow imported chars &middot; Untimed casual)</option>
+      <div style="flex:2">
+        <label>Campaign Style (locked at creation)</label>
+        <select id="c-style" style="width:100%" onchange="onCreateModeChange()">
+          <option value="pilgrimage:full">&#127942; Full Pilgrimage (Lvl 1 &rarr; Hell Baal &middot; Hall of Heroes)</option>
+          <option value="pilgrimage:normal">&#129353; Normal Pilgrimage (Lvl 1 &rarr; Norm Baal)</option>
+          <option value="pilgrimage:nightmare">&#129352; Nightmare Pilgrimage (Lvl 38 &rarr; NM Baal)</option>
+          <option value="pilgrimage:hell">&#129351; Hell Pilgrimage (Lvl 65 &rarr; Hell Baal)</option>
+          <option value="open:full">&#9876; Open Party (Casual &middot; Imports &amp; Custom Start)</option>
         </select>
       </div>
-      <div style="flex:1" id="c-scope-wrap">
-        <label>Pilgrimage Bracket (locked at creation)</label>
-        <select id="c-scope" style="width:100%" onchange="onCreateModeChange()">
-          <option value="full">&#127942; Full (Normal &rarr; Hell, Lvl 1)</option>
-          <option value="normal">&#129353; Normal Only (Lvl 1 &rarr; Norm Baal)</option>
-          <option value="nightmare">&#129352; Nightmare Only (Lvl 38 &rarr; NM Baal)</option>
-          <option value="hell">&#129351; Hell Only (Lvl 65 &rarr; Hell Baal)</option>
-        </select>
-      </div>
+      <div style="flex:1"><label>Max Seats</label><input id="c-seats" type="number" min="2" max="8" value="5" style="width:100%"></div>
     </div>
-    <div id="c-pilgrimage-rules" style="margin-top:8px;padding:8px 10px;border:1px solid var(--gold-dim);border-radius:6px;background:#1a150e;font-size:11.5px;color:var(--muted);line-height:1.45;">
-      <b style="color:var(--gold);">&#128220; Pilgrimage Rules (Hall of Heroes Eligible):</b>
-      <ul style="margin:4px 0 0 16px;padding:0;">
-        <li>Host starts fresh at Level 1 (Act 1 Normal) and plays the same character through Hell Baal.</li>
-        <li>Character saves are isolated &amp; SHA-256 checksum-verified between sessions — do not edit <code>.d2s</code> files externally.</li>
-        <li>Auto-enforced on launch: earned respecs only, <code>/players</code> scaling = 1 (follows real party size), fresh maps each session, console &amp; global plugins disabled.</li>
-        <li>Joiners launch once the Host is <b>&#128994; LIVE</b>.</li>
-      </ul>
-    </div>
-    <div class="row">
-      <div style="flex:1"><label>Start Level</label><input id="c-level" type="number" min="1" max="99" value="1" style="width:100%" disabled></div>
+    <div id="c-open-start-row" class="row" style="display:none;margin-top:6px;">
+      <div style="flex:1"><label>Start Level</label><input id="c-level" type="number" min="1" max="99" value="1" style="width:100%"></div>
       <div style="flex:1"><label>Start Act / WP</label>
-        <select id="c-wp" style="width:100%" disabled>
+        <select id="c-wp" style="width:100%">
           <option value="a1n">Normal Act 1 (a1n)</option><option value="a2n">Normal Act 2 (a2n)</option><option value="a3n">Normal Act 3 (a3n)</option><option value="a4n">Normal Act 4 (a4n)</option><option value="a5n">Normal Act 5 (a5n)</option>
           <option value="a1nm">Nightmare Act 1 (a1nm)</option><option value="a2nm">Nightmare Act 2 (a2nm)</option><option value="a3nm">Nightmare Act 3 (a3nm)</option><option value="a4nm">Nightmare Act 4 (a4nm)</option><option value="a5nm">Nightmare Act 5 (a5nm)</option>
           <option value="a1h">Hell Act 1 (a1h)</option><option value="a2h">Hell Act 2 (a2h)</option><option value="a3h">Hell Act 3 (a3h)</option><option value="a4h">Hell Act 4 (a4h)</option><option value="a5h">Hell Act 5 (a5h)</option>
         </select>
       </div>
-      <div style="flex:1"><label>Max Seats</label><input id="c-seats" type="number" min="2" max="8" value="5" style="width:100%"></div>
     </div>
-    <div class="row">
-      <div style="flex:1"><label>Schedule Text</label><input id="c-sched" style="width:100%" value="Thursdays 8:00–10:00 PM"></div>
+    <div class="row" style="margin-top:6px;">
+      <div style="flex:1"><label>Schedule Label</label><input id="c-sched" style="width:100%" value="Thursdays 8:00–10:00 PM"></div>
     </div>
     <div class="row">
       <div style="flex:2"><label>Next Session Date &amp; Time</label><input id="c-next" type="datetime-local" style="width:100%"></div>
       <div style="flex:1"><label>Timezone (GMT)</label><select id="c-tz" style="width:100%"></select></div>
     </div>
-    <label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer;">
-      <input type="checkbox" id="c-shared-stash" style="width:auto;">
-      <span>Allow Global Shared Stash <span style="color:var(--muted);font-size:11px;">(unchecked = isolated campaign-only stash; locked at creation)</span></span>
-    </label>
-    <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;">
-      <input type="checkbox" id="c-atmosphere" style="width:auto;" checked>
-      <span>&#127785; Enable Atmosphere &amp; Weather Addon by default <span style="color:var(--muted);font-size:11px;">(recommended — players can still uncheck it anytime for vanilla lighting or higher FPS)</span></span>
-    </label>
+    <div id="c-oath-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--gold-dim);border-radius:6px;background:#17130d;">
+      <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">&#128220; Campaign Oath &amp; Rules</div>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;">
+        <input type="checkbox" id="c-expedition" style="width:auto;" onchange="onCreateModeChange()">
+        <span><b>&#129517; Expedition Mode</b> <span style="color:var(--muted);font-size:11px;">(locked at creation &mdash; zero field Waypoints, 7-charge Summoning Stone, one-way 15s ally summon)</span></span>
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;cursor:pointer;font-size:12.5px;">
+        <input type="checkbox" id="c-shared-stash" style="width:auto;" onchange="onCreateModeChange()">
+        <span>Allow Global Shared Stash <span style="color:var(--muted);font-size:11px;">(unchecked = &#128274; Isolated Stash; locked at creation)</span></span>
+      </label>
+      <div id="c-oath-banner" style="margin-top:10px;padding:8px 10px;border-radius:5px;border:1px solid var(--gold-dim);background:#1f1910;font-size:11.5px;line-height:1.45;"></div>
+    </div>
     <div class="row" style="justify-content:flex-end; margin-top:14px;">
       <button class="btn ghost" onclick="closeModal('modal-create')">Cancel</button>
-      <button class="btn primary" onclick="submitCreateCampaign()">Create Campaign &amp; Publish</button>
+      <button class="btn primary" id="c-submit-btn" onclick="submitCreateCampaign()">Swear Pilgrimage &amp; Publish</button>
     </div>
   </div>
 </div>
@@ -211,6 +202,22 @@
       <option value="ass">Assassin</option>
       <option value="sor">Sorceress</option>
     </select>
+    <div id="di-solo-opts" class="row" style="display:none;margin-top:8px;">
+      <div style="flex:1">
+        <label>Starting Level (1&ndash;99)</label>
+        <input id="di-level" type="number" min="1" max="99" value="1" style="width:100%">
+      </div>
+      <div style="flex:2">
+        <label>Starting Act / Difficulty</label>
+        <select id="di-wp" style="width:100%">
+          <option value="a1n">Normal Act 1 (Fresh Start)</option>
+          <option value="a2n">Normal Act 2</option><option value="a3n">Normal Act 3</option><option value="a4n">Normal Act 4</option><option value="a5n">Normal Act 5</option>
+          <option value="a1nm">Nightmare Act 1</option><option value="a2nm">Nightmare Act 2</option><option value="a3nm">Nightmare Act 3</option><option value="a4nm">Nightmare Act 4</option><option value="a5nm">Nightmare Act 5</option>
+          <option value="a1h">Hell Act 1</option><option value="a2h">Hell Act 2</option><option value="a3h">Hell Act 3</option><option value="a4h">Hell Act 4</option><option value="a5h">Hell Act 5</option>
+          <option value="all">All Acts &amp; Waypoints Unlocked</option>
+        </select>
+      </div>
+    </div>
     <div class="row" style="justify-content:flex-end; margin-top:14px;">
       <button class="btn ghost" onclick="closeModal('modal-dropin')">Cancel</button>
       <button class="btn" id="di-save-btn" onclick="submitDropIn(false)">Create Character</button>
@@ -317,6 +324,7 @@ async function refreshState() {
   const s = await api("/local/state");
   STATE.config = s.config;
   STATE.atmosphere = s.atmosphere || {};
+  STATE.soloExpedition = Boolean(s.solo_expedition);
   STATE.env = s.env;
   STATE.versions = await api("/local/versions");
   const e = STATE.env;
@@ -324,6 +332,30 @@ async function refreshState() {
     `<div>D2RLoader: ${e.d2rloader_found ? '<span class="ok">Ready &#10003;</span>' : '<a href="#" onclick="showTab(\'settings\');return false;" class="warn" style="text-decoration:underline;" title="Click to set your D2R folder in Settings">Missing (Set Folder)</a>'}</div>` +
     `<div>Installed: <b>v${esc(e.installed_mod_version || "none")}</b></div>` +
     `<div>Name: <b>${esc(STATE.config.display_name || "Wanderer")}</b></div>`;
+  renderSchemaNotice();
+}
+
+function renderSchemaNotice() {
+  const el = document.getElementById("schema-notice");
+  const n = STATE.config && STATE.config.pending_schema_notice;
+  if (!el || !n) {
+    if (el) el.style.display = "none";
+    return;
+  }
+  el.style.display = "flex";
+  el.style.alignItems = "center";
+  el.style.justifyContent = "space-between";
+  el.style.gap = "14px";
+  el.innerHTML =
+    `<div><b style="color:#f5b87a;">&#9888; Fresh Start for Castalia v${esc(n.mod_version || "1.0.0")} (Save Schema v${esc(n.to_schema)})</b> &mdash; ` +
+    `Your previous saves (${esc(n.archived_count)} files) were safely archived to <code>${esc(n.archive_dir)}</code> so you can start fresh with zero corrupted items.</div>` +
+    `<button class="btn" style="flex-shrink:0;" onclick="dismissSchemaNotice()">Got it</button>`;
+}
+
+async function dismissSchemaNotice() {
+  await api("/local/dismiss-schema-notice", { method: "POST", body: "{}" });
+  if (STATE.config) delete STATE.config.pending_schema_notice;
+  renderSchemaNotice();
 }
 
 function showTab(tab) {
@@ -368,7 +400,7 @@ async function loadCampaignList() {
             <span class="pill">v${esc(c.castalia_version)}</span>
             <span class="pill">${fmtModeBadge(c)}</span>
             <span class="pill">${c.shared_stash ? '&#128230; Global Stash' : '&#128274; Isolated Stash'}</span>
-            ${c.atmosphere_addon ? '<span class="pill" title="Host is running Castalia Heart of Darkness lighting &amp; storms — recommended to keep enabled for shared light-radius tactics">&#127785; Host: Heart of Darkness</span>' : ''}
+            ${c.expedition_mode ? ((c.campaign_mode || 'pilgrimage') === 'pilgrimage' && (c.pilgrimage_scope || 'full') === 'full' && !c.shared_stash ? '<span class="pill" style="border-color:#d9534f;color:#f7c66a;">&#128081; Ascendant Expedition</span>' : '<span class="pill" style="border-color:var(--gold);color:var(--gold);">&#129517; Expedition</span>') : ''}
             ${(c.campaign_mode || 'pilgrimage') === 'pilgrimage' && Number(c.total_play_seconds) >= 60 ? `<span class="pill">&#9201; ${esc(fmtDuration(c.total_play_seconds))}</span>` : ''}
           </div>
           <button class="btn primary" data-cid="${esc(c.id)}" onclick="openCampaign(this.dataset.cid)">View / Join</button>
@@ -477,7 +509,7 @@ async function openCampaign(cid) {
         <span class="pill">v${esc(c.castalia_version)}</span>
         <span class="pill">${fmtModeBadge(c)}</span>
         <span class="pill">${c.shared_stash ? '&#128230; Global Stash' : '&#128274; Isolated Stash'}</span>
-        ${c.atmosphere_addon ? '<span class="pill" title="Host is running Castalia Heart of Darkness lighting &amp; storms — recommended to keep enabled for shared light-radius tactics">&#127785; Host: Heart of Darkness</span>' : ''}
+        ${c.expedition_mode ? ((c.campaign_mode || 'pilgrimage') === 'pilgrimage' && (c.pilgrimage_scope || 'full') === 'full' && !c.shared_stash ? '<span class="pill" style="border-color:#d9534f;color:#f7c66a;">&#128081; Ascendant Expedition</span>' : '<span class="pill" style="border-color:var(--gold);color:var(--gold);">&#129517; Expedition</span>') : ''}
       </div>
       <div style="font-size:12px;">Progress: <b>Lvl ${Number(c.current_level) || 1} (${esc(c.current_wp)})</b>${isPilgrimage ? ` &middot; Elapsed: <b>&#9201; ${esc(fmtDuration(c.total_play_seconds))}</b>` : ""} &middot; Next: <b>${esc(fmtLocalTime(c.next_session_utc))}</b>${buildGcalUrl(c) ? ` &middot; <a href="${esc(buildGcalUrl(c))}" target="_blank" rel="noopener">&#128197; Add to Google Calendar &#8599;</a>` : ""}</div>
     </div>
@@ -485,7 +517,7 @@ async function openCampaign(cid) {
     ${integrityBanner}
     <div class="card">
       <div class="space-between" style="margin-bottom:6px;">
-        <h3>Your Character (Isolated Campaign Profile)</h3>
+        <h3>Your Character</h3>
         <div class="row">
           ${!isPilgrimage ? `<button class="btn" onclick="openImportModal()">&#128194; Import Existing</button>` : ""}
           ${hostLockedChar
@@ -496,8 +528,8 @@ async function openCampaign(cid) {
       </div>
       ${charRows}
       <label style="display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);cursor:pointer;font-size:12px;">
-        <input type="checkbox" style="width:auto;" ${(STATE.atmosphere && STATE.atmosphere.enabled !== undefined ? STATE.atmosphere.enabled : (c.atmosphere_addon !== false)) ? "checked" : ""} onchange="toggleQuickAtmosphere(this.checked)">
-        <span><b>&#127785; Atmosphere &amp; Weather Addon</b> <span style="color:var(--muted);">(${c.atmosphere_addon ? "Host is playing with Heart of Darkness — recommended for shared light-radius tactics; uncheck only for vanilla lighting / higher FPS" : "Host is using vanilla lighting — optional; check if you'd still like Heart of Darkness"})</span></span>
+        <input type="checkbox" style="width:auto;" ${(STATE.atmosphere && STATE.atmosphere.enabled !== undefined ? STATE.atmosphere.enabled : true) ? "checked" : ""} onchange="toggleQuickAtmosphere(this.checked)">
+        <span><b>&#127785; Heart of Darkness Ambience</b></span>
       </label>
     </div>
     <div class="card">
@@ -527,12 +559,18 @@ async function renderSolo() {
     <div class="space-between" style="margin-bottom:12px;">
       <h2>Solo Play (Isolated Profile)</h2>
       <div class="row">
-        <button class="btn primary" onclick="openDropInModal(false, true)">+ New Level 1 Character</button>
+        <button class="btn primary" onclick="openDropInModal(false, true)">+ New Character</button>
         <button class="btn launch" onclick="launchTarget('solo')">&#9654; LAUNCH SOLO (D2RLOADER)</button>
       </div>
     </div>
     <div class="card">
-      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Characters in <code>profiles/solo/</code> are completely isolated from your co-op campaigns.</div>
+      <div class="space-between" style="margin-bottom:8px;">
+        <div style="font-size:12px;color:var(--muted);">Characters in <code>profiles/solo/</code> are completely isolated from your co-op campaigns.</div>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+          <input type="checkbox" style="width:auto;" ${STATE.soloExpedition ? "checked" : ""} onchange="toggleSoloExpedition(this.checked)">
+          <span><b>&#129517; Solo Expedition Mode</b> <span style="color:var(--muted);">(zero field Waypoints)</span></span>
+        </label>
+      </div>
       <table><thead><tr><th>Name</th><th>Class &amp; Level</th><th>Act / WP</th><th>Build</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     </div>`;
 }
@@ -617,7 +655,7 @@ async function renderSettings() {
       <div style="margin-top:10px;"><button class="btn primary" onclick="saveSettings()">Save Settings</button></div>
     </div>
     <div class="card">
-      <h3>&#127785; Atmosphere &amp; Weather (Optional Addon)</h3>
+      <h3>&#127785; Heart of Darkness Ambience</h3>
       <div style="font-size:12px;color:var(--muted);margin:4px 0 10px 0;">
         Adapted from <b>latedozer/Horror-mod</b> (MIT). Applies Castalia's <b>Heart of Darkness</b> lighting progression and Act-specific storms. Enabled by default — uncheck anytime if you prefer vanilla lighting or higher FPS.
       </div>
@@ -721,31 +759,72 @@ function openCreateModal() {
   if (nextEl && !nextEl.value) nextEl.value = _defaultNextSessionLocal();
   const atmoEl = document.getElementById("c-atmosphere");
   if (atmoEl) atmoEl.checked = true;
+  const expEl = document.getElementById("c-expedition");
+  if (expEl) expEl.checked = false;
+  const stashEl = document.getElementById("c-shared-stash");
+  if (stashEl) stashEl.checked = false;
   onCreateModeChange();
   openModal("modal-create");
 }
 
+function _parseCreateStyle() {
+  const raw = (document.getElementById("c-style") ? document.getElementById("c-style").value : "pilgrimage:full");
+  const [mode, scope] = raw.split(":");
+  return { mode: mode || "pilgrimage", scope: scope || "full" };
+}
+
 function onCreateModeChange() {
-  const isPilg = document.getElementById("c-mode").value === "pilgrimage";
+  const { mode, scope } = _parseCreateStyle();
+  const isPilg = mode === "pilgrimage";
+  const isExp = Boolean(document.getElementById("c-expedition") && document.getElementById("c-expedition").checked);
+  const isShared = Boolean(document.getElementById("c-shared-stash") && document.getElementById("c-shared-stash").checked);
+
+  const openRow = document.getElementById("c-open-start-row");
   const lvEl = document.getElementById("c-level");
   const wpEl = document.getElementById("c-wp");
-  const rulesEl = document.getElementById("c-pilgrimage-rules");
-  const scopeWrap = document.getElementById("c-scope-wrap");
-  const scopeEl = document.getElementById("c-scope");
-  lvEl.disabled = isPilg;
-  wpEl.disabled = isPilg;
-  if (scopeWrap) scopeWrap.style.display = isPilg ? "block" : "none";
+  if (openRow) openRow.style.display = isPilg ? "none" : "flex";
   if (isPilg) {
-    const sc = scopeEl ? scopeEl.value : "full";
     const starts = { full: ["1", "a1n"], normal: ["1", "a1n"], nightmare: ["38", "a1nm"], hell: ["65", "a1h"] };
-    const [lvl, wp] = starts[sc] || ["1", "a1n"];
+    const [lvl, wp] = starts[scope] || ["1", "a1n"];
     lvEl.value = lvl;
     wpEl.value = wp;
   }
-  if (rulesEl) rulesEl.style.display = isPilg ? "block" : "none";
+
+  const oathBox = document.getElementById("c-oath-box");
+  const banner = document.getElementById("c-oath-banner");
+  const submitBtn = document.getElementById("c-submit-btn");
+  if (!banner || !submitBtn) return;
+
+  const isAscendant = isPilg && scope === "full" && isExp && !isShared;
+  if (isAscendant) {
+    oathBox.style.borderColor = "#d9534f";
+    banner.style.borderColor = "#d9534f";
+    banner.style.background = "#2a1210";
+    banner.innerHTML = `<b style="color:#f7c66a;">&#128081; ASCENDANT EXPEDITION &mdash; Highest Hall of Heroes Tier</b><br><span style="color:#e6c9a8;">Full Lvl 1 &rarr; Hell Baal Pilgrimage &middot; Zero Field Waypoints (Summoning Stone only) &middot; Isolated Stash. All rules are sealed at creation.</span>`;
+    submitBtn.textContent = "\uD83D\uDD25 Swear Expedition Oath & Publish";
+  } else if (isPilg && isExp) {
+    oathBox.style.borderColor = "var(--gold)";
+    banner.style.borderColor = "var(--gold)";
+    banner.style.background = "#231a0d";
+    banner.innerHTML = `<b style="color:var(--gold);">&#129517; Expedition Pilgrimage Oath (Hall of Heroes)</b><br><span style="color:var(--muted);">Zero Field Waypoints &middot; Summoning Stone only &middot; ${isShared ? "Global Shared Stash" : "Isolated Self-Found Stash"} &middot; SHA-256 verified &amp; locked at creation.</span>`;
+    submitBtn.textContent = "Swear Expedition Pilgrimage & Publish";
+  } else if (isPilg) {
+    oathBox.style.borderColor = "var(--gold-dim)";
+    banner.style.borderColor = "var(--gold-dim)";
+    banner.style.background = "#1f1910";
+    banner.innerHTML = `<b style="color:var(--gold);">${isShared ? "&#129353; Pilgrimage &mdash; Standard" : "&#129352; Pilgrimage &mdash; Self-Found Oath (Hall of Heroes)"}</b><br><span style="color:var(--muted);">Timed SHA-256 verified saves &middot; earned respecs only &middot; fresh maps &middot; ${isShared ? "Global Shared Stash" : "Isolated Stash"}.</span>`;
+    submitBtn.textContent = isShared ? "Begin Pilgrimage & Publish" : "Swear Pilgrimage & Publish";
+  } else {
+    oathBox.style.borderColor = isExp ? "var(--gold)" : "var(--border)";
+    banner.style.borderColor = isExp ? "var(--gold-dim)" : "var(--border)";
+    banner.style.background = "#16161a";
+    banner.innerHTML = `<b>&#9876; Open Party${isExp ? " &middot; &#129517; Expedition Rules" : ""} (Unranked)</b><br><span style="color:var(--muted);">Casual co-op with custom start &amp; character imports.${isExp ? " Expedition Mode (zero field Waypoints) is locked for this party." : ""}</span>`;
+    submitBtn.textContent = isExp ? "Create Expedition Open Party" : "Create Open Party";
+  }
 }
 
 async function submitCreateCampaign() {
+  const { mode, scope } = _parseCreateStyle();
   const nextVal = document.getElementById("c-next").value;
   const tzVal = document.getElementById("c-tz").value;
   localStorage.setItem("castalia_tz_offset", tzVal);
@@ -755,14 +834,14 @@ async function submitCreateCampaign() {
       title: document.getElementById("c-title").value,
       description: document.getElementById("c-desc").value,
       ruleset: "standard",
-      campaign_mode: document.getElementById("c-mode").value,
-      pilgrimage_scope: document.getElementById("c-scope") ? document.getElementById("c-scope").value : "full",
+      campaign_mode: mode,
+      pilgrimage_scope: scope,
       castalia_version: document.getElementById("c-version").value,
       current_level: Number(document.getElementById("c-level").value || 1),
       current_wp: document.getElementById("c-wp").value,
       max_seats: Number(document.getElementById("c-seats").value || 5),
       shared_stash: Boolean(document.getElementById("c-shared-stash").checked),
-      atmosphere_addon: Boolean(document.getElementById("c-atmosphere") && document.getElementById("c-atmosphere").checked),
+      expedition_mode: Boolean(document.getElementById("c-expedition") && document.getElementById("c-expedition").checked),
       schedule_text: document.getElementById("c-sched").value,
       next_session_utc: _localInputToUtcIso(nextVal, tzVal),
     },
@@ -776,10 +855,14 @@ let DROPIN_CTX = { solo: false };
 
 function openDropInModal(autoPrompt = false, soloMode = false) {
   DROPIN_CTX = { solo: soloMode };
+  const soloOpts = document.getElementById("di-solo-opts");
+  if (soloOpts) soloOpts.style.display = soloMode ? "flex" : "none";
   if (soloMode) {
-    document.getElementById("di-title").textContent = "Create Fresh Level 1 Solo Character";
+    document.getElementById("di-title").textContent = "Create Solo Character";
     document.getElementById("di-banner").innerHTML =
-      `Creates a fresh <b>Level 1</b> character in <code>profiles/solo/</code> (Normal Act 1, 4x Minor Healing Potions + <b>2,000 Gold</b>) so you can buy starter gear and launch straight into play.`;
+      `Creates a new character in <code>profiles/solo/</code> with level-matched starter gold, Gem/Rune kit, and unlocked Act quests/waypoints.${STATE.soloExpedition ? " <b>&#129517; Solo Expedition Mode ON:</b> spawns with a 7-charge Summoning Stone." : ""}`;
+    document.getElementById("di-level").value = "1";
+    document.getElementById("di-wp").value = "a1n";
     document.getElementById("di-save-btn").textContent = "Create Character";
     document.getElementById("di-launch-btn").textContent = "Play Solo";
   } else {
@@ -804,14 +887,19 @@ async function submitDropIn(andLaunch = false) {
   const name = document.getElementById("di-name").value.trim();
   const cls = document.getElementById("di-class").value;
   if (!name) return toast("Enter a character name.");
+  if (!/^[A-Za-z][A-Za-z_-]{0,13}[A-Za-z]$/.test(name) || ((name.match(/[-_]/g) || []).length > 1)) {
+    return toast("D2R character names must be 2–15 letters only (no numbers or spaces, at most one '-' or '_').");
+  }
 
   if (DROPIN_CTX.solo) {
+    const lvl = Math.max(1, Math.min(99, Number(document.getElementById("di-level").value) || 1));
+    const wp = document.getElementById("di-wp").value || "a1n";
     const telem = await api("/local/dropin", {
       method: "POST",
-      body: { target: "solo", char_name: name, char_class: cls, level: 1, wp_code: "a1n" },
+      body: { target: "solo", char_name: name, char_class: cls, level: lvl, wp_code: wp },
     });
     closeModal("modal-dropin");
-    toast(`Created Level 1 ${telem.char_name}.d2s!`);
+    toast(`Created Level ${lvl} ${telem.char_name}.d2s (${wp})!`);
     if (andLaunch) await doLaunch("solo");
     renderSolo();
     return;
@@ -1058,6 +1146,11 @@ async function toggleQuickAtmosphere(enabled) {
   const res = await api("/local/atmosphere", { method: "POST", body: { enabled: Boolean(enabled) } });
   STATE.atmosphere = res;
   toast(res.enabled ? "Atmosphere Addon enabled!" : "Atmosphere Addon disabled (vanilla lighting restored).");
+}
+async function toggleSoloExpedition(enabled) {
+  const res = await api("/local/expedition", { method: "POST", body: { enabled: Boolean(enabled) } });
+  STATE.soloExpedition = Boolean(res.enabled);
+  toast(res.enabled ? "Solo Expedition Mode enabled (zero field Waypoints)!" : "Solo Expedition Mode disabled (all Waypoints restored).");
 }
 async function exportTokens() { const r = await api("/local/tokens/export"); await copyText(r.tokens_json); }
 async function importTokens() { const raw = prompt("Paste exported tokens.json:"); if (raw) { const r = await api("/local/tokens/import", { method: "POST", body: { tokens_json: raw } }); toast(`Imported ${r.imported} campaign tokens!`); } }

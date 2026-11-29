@@ -40,6 +40,7 @@ CHAR_EXTS = (".d2s", ".key", ".ctl", ".map", ".ma0", ".ma1", ".ma2", ".ma3", ".m
 STASH_EXTS = (".d2i",)
 SAVE_EXTS = CHAR_EXTS + STASH_EXTS
 ATMOSPHERE_DLL_NAME = "d2rl-horror-night.dll"
+EXPEDITION_DLL_NAME = "castalia-expedition.dll"
 DEFAULT_ATMOSPHERE_CONFIG: Dict[str, Any] = {
     "enabled": True,
     "lighting_mode": "heart_of_darkness",  # heart_of_darkness | indoor_only | always_night
@@ -264,8 +265,15 @@ class CastaliaHub:
         mod_dir = os.path.join(game_dir, "mods", "castalia", "castalia.mpq")
         ver_file = os.path.join(mod_dir, "castalia_version.json")
         installed_version = None
+        installed_save_schema = 1
         if os.path.isfile(ver_file):
-            installed_version = self._load_json(ver_file, {}).get("version")
+            vdata = self._load_json(ver_file, {})
+            installed_version = vdata.get("version")
+            try:
+                installed_save_schema = int(vdata.get("save_schema") or 1)
+            except Exception:
+                installed_save_schema = 1
+        self.check_save_schema_migration(installed_version=installed_version, installed_save_schema=installed_save_schema)
         return {
             "d2r_game_dir": game_dir,
             "d2r_save_dir": save_dir,
@@ -273,8 +281,116 @@ class CastaliaHub:
             "d2rloader_found": os.path.isfile(loader_exe),
             "d2rloader_toml_found": os.path.isfile(loader_toml),
             "installed_mod_version": installed_version,
+            "installed_save_schema": installed_save_schema,
             "cached_versions": self.list_cached_versions(),
         }
+
+    def check_save_schema_migration(
+        self,
+        installed_version: Optional[str] = None,
+        installed_save_schema: Optional[int] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        When a breaking mod release increments `save_schema` (e.g. 0.5.x schema 1 -> 1.0.0 schema 2),
+        automatically archive all pre-existing character & shared-stash saves from `profiles/` and
+        the live D2R save dir into `profiles_archive/schema_v<old>_<ts>/` so players start fresh
+        with zero corrupted items or crashes, and record a one-time UI notice banner.
+        """
+        if installed_save_schema is None:
+            game_dir = self.config.get("d2r_game_dir", "")
+            ver_file = os.path.join(game_dir, "mods", "castalia", "castalia.mpq", "castalia_version.json")
+            if not os.path.isfile(ver_file):
+                return None
+            vdata = self._load_json(ver_file, {})
+            installed_version = installed_version or vdata.get("version")
+            try:
+                installed_save_schema = int(vdata.get("save_schema") or 1)
+            except Exception:
+                installed_save_schema = 1
+
+        mod_schema = int(installed_save_schema or 1)
+        prev_schema_raw = self.config.get("save_schema")
+        prev_schema = int(prev_schema_raw) if prev_schema_raw is not None else 1
+
+        if mod_schema <= prev_schema:
+            if prev_schema_raw is None:
+                self.config["save_schema"] = mod_schema
+                self._save_json(self.config_path, self.config)
+            return None
+
+        # Check whether any old save/stash files actually exist to archive
+        live_dir = self.config.get("d2r_save_dir") or ""
+        profile_entries = [
+            e for e in os.listdir(self.profiles_dir)
+            if os.path.isdir(os.path.join(self.profiles_dir, e))
+        ]
+        has_any_saves = False
+        for entry in profile_entries:
+            pdir = os.path.join(self.profiles_dir, entry)
+            if any(_is_save_file(f) for f in os.listdir(pdir)):
+                has_any_saves = True
+                break
+        if not has_any_saves and live_dir and os.path.isdir(live_dir):
+            has_any_saves = any(_is_save_file(f) for f in os.listdir(live_dir))
+
+        if not has_any_saves:
+            self.config["save_schema"] = mod_schema
+            self._save_json(self.config_path, self.config)
+            return None
+
+        ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d_%H%M%S")
+        archive_dir = os.path.join(self.data_dir, "profiles_archive", f"schema_v{prev_schema}_{ts}")
+        os.makedirs(archive_dir, exist_ok=True)
+        archived_count = 0
+
+        for entry in profile_entries:
+            pdir = os.path.join(self.profiles_dir, entry)
+            dst_sub = os.path.join(archive_dir, entry)
+            for fn in list(os.listdir(pdir)):
+                src_p = os.path.join(pdir, fn)
+                if not os.path.isfile(src_p):
+                    continue
+                os.makedirs(dst_sub, exist_ok=True)
+                shutil.copy2(src_p, os.path.join(dst_sub, fn))
+                os.remove(src_p)
+                archived_count += 1
+
+        if live_dir and os.path.isdir(live_dir):
+            dst_live = os.path.join(archive_dir, "_live_d2r_saves")
+            for fn in list(os.listdir(live_dir)):
+                if not _is_save_file(fn):
+                    continue
+                src_p = os.path.join(live_dir, fn)
+                if not os.path.isfile(src_p):
+                    continue
+                os.makedirs(dst_live, exist_ok=True)
+                shutil.copy2(src_p, os.path.join(dst_live, fn))
+                os.remove(src_p)
+                archived_count += 1
+
+        if os.path.isfile(self.active_profile_path):
+            try:
+                os.remove(self.active_profile_path)
+            except OSError:
+                pass
+
+        notice = {
+            "from_schema": prev_schema,
+            "to_schema": mod_schema,
+            "mod_version": str(installed_version or ""),
+            "archived_count": archived_count,
+            "archive_dir": archive_dir,
+            "archived_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        }
+        self.config["save_schema"] = mod_schema
+        self.config["pending_schema_notice"] = notice
+        self._save_json(self.config_path, self.config)
+        return notice
+
+    def dismiss_schema_notice(self) -> Dict[str, Any]:
+        self.config.pop("pending_schema_notice", None)
+        self._save_json(self.config_path, self.config)
+        return {"dismissed": True}
 
     # ── Crash-Safe Per-Campaign Save Profile Swapper ─────────────────────────
 
@@ -625,7 +741,11 @@ class CastaliaHub:
         solo copy and the campaign .d2s / Pilgrimage SHA-256 remains 100% untouched.
         """
         import struct
-        from mod_builder.char_manager import calc_d2s_checksum, set_name_and_class
+        from mod_builder.char_manager import (
+            calc_d2s_checksum,
+            grant_completed_act_waypoints,
+            set_name_and_class,
+        )
 
         src_dir = self.profile_dir_for(campaign_id)
         low_src = f"{char_name.strip().lower()}.d2s"
@@ -647,6 +767,7 @@ class CastaliaHub:
         with open(src_d2s, "rb") as f:
             raw = bytearray(f.read())
         set_name_and_class(raw, clean_new)
+        wps_granted = grant_completed_act_waypoints(raw)
         struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
 
         dst_d2s = os.path.join(solo_dir, f"{clean_new}.d2s")
@@ -668,7 +789,9 @@ class CastaliaHub:
                 if os.path.isfile(sp):
                     shutil.copy2(sp, os.path.join(live_dir, f"{clean_new}{ext}"))
 
-        return parse_d2s_telemetry(dst_d2s, d2r_game_dir=self.config.get("d2r_game_dir"))
+        res = parse_d2s_telemetry(dst_d2s, d2r_game_dir=self.config.get("d2r_game_dir"))
+        res["waypoints_granted"] = wps_granted
+        return res
 
     def delete_solo_char(self, char_name: str) -> Dict[str, Any]:
         """Delete a character (and its non-stash sidecars) from profiles/solo/ and live solo saves."""
@@ -800,20 +923,31 @@ class CastaliaHub:
         has_cube: Optional[bool] = None,
         host_progress_b64: Optional[str] = None,
     ) -> Dict[str, Any]:
+        clean_name = (char_name or "").strip()
+        if (
+            not re.fullmatch(r"[A-Za-z][A-Za-z_-]{0,13}[A-Za-z]", clean_name)
+            or (clean_name.count("-") + clean_name.count("_")) > 1
+        ):
+            raise ValueError(
+                "Invalid D2R character name: must be 2–15 letters only (no numbers or spaces, at most one '-' or '_')."
+            )
         pdir = self.profile_dir_for(target)
-        # Enforce Pilgrimage Host single-character lock: Host creates 1 Level 1 char and sticks with it
-        if target != "solo" and self.get_token(target, "host_token"):
-            existing_d2s = [f for f in os.listdir(pdir) if f.lower().endswith(".d2s")]
-            if existing_d2s:
-                try:
-                    camp = self.get_campaign(target)
-                    if str(camp.get("campaign_mode") or "pilgrimage") == "pilgrimage":
+        is_expedition = False
+        if target == "solo":
+            is_expedition = self.get_solo_expedition_enabled()
+        else:
+            try:
+                camp = self.get_campaign(target)
+                is_expedition = bool(camp.get("expedition_mode"))
+                if self.get_token(target, "host_token"):
+                    existing_d2s = [f for f in os.listdir(pdir) if f.lower().endswith(".d2s")]
+                    if existing_d2s and str(camp.get("campaign_mode") or "pilgrimage") == "pilgrimage":
                         raise ValueError("Pilgrimage Hosts are locked to their original Level 1 character.")
-                except ValueError:
-                    raise
-                except Exception:
-                    pass
-        return generate_dropin_character(
+            except ValueError:
+                raise
+            except Exception:
+                pass
+        res = generate_dropin_character(
             pdir,
             char_name,
             class_code,
@@ -822,6 +956,13 @@ class CastaliaHub:
             has_cube=has_cube,
             host_progress_b64=host_progress_b64,
         )
+        if is_expedition:
+            d2s_path = res.get("d2s_path") or os.path.join(pdir, f"{char_name.strip()[:15]}.d2s")
+            if os.path.isfile(d2s_path):
+                from mod_builder.char_manager import inject_summoning_stone_file
+                if inject_summoning_stone_file(d2s_path):
+                    res["expedition_stone"] = True
+        return res
 
     # ── Multi-Version Mod Cache (GitHub Releases + SHA-256) ──────────────────
 
@@ -936,15 +1077,32 @@ class CastaliaHub:
             shutil.rmtree(mod_mpq)
         os.makedirs(os.path.dirname(mod_mpq), exist_ok=True)
         shutil.copytree(cache_mpq, mod_mpq)
-        # Also sync bundled D2RLoader plugins (e.g. castalia-autohost.dll) if included in the release zip
-        cache_plugins = os.path.join(cache_dir, "mods", "castalia", "d2rloader", "plugins")
-        if os.path.isdir(cache_plugins):
-            dst_plugins = os.path.join(game_dir, "mods", "castalia", "d2rloader", "plugins")
-            os.makedirs(dst_plugins, exist_ok=True)
-            for fn in os.listdir(cache_plugins):
-                src_p = os.path.join(cache_plugins, fn)
-                if os.path.isfile(src_p):
-                    shutil.copy2(src_p, os.path.join(dst_plugins, fn))
+        # Also sync bundled D2RLoader plugins (plugins/ + plugins_disabled/) and default configs if included
+        for sub in ("plugins", "plugins_disabled"):
+            cache_sub = os.path.join(cache_dir, "mods", "castalia", "d2rloader", sub)
+            if os.path.isdir(cache_sub):
+                dst_sub = os.path.join(game_dir, "mods", "castalia", "d2rloader", sub)
+                os.makedirs(dst_sub, exist_ok=True)
+                for fn in os.listdir(cache_sub):
+                    src_p = os.path.join(cache_sub, fn)
+                    if os.path.isfile(src_p):
+                        # If the plugin currently lives in the opposite folder (e.g. user toggled it), update it there too
+                        other_sub = "plugins_disabled" if sub == "plugins" else "plugins"
+                        other_p = os.path.join(game_dir, "mods", "castalia", "d2rloader", other_sub, fn)
+                        if os.path.isfile(other_p):
+                            shutil.copy2(src_p, other_p)
+                        else:
+                            shutil.copy2(src_p, os.path.join(dst_sub, fn))
+        cache_cfg = os.path.join(cache_dir, "mods", "castalia", "d2rloader", "config")
+        if os.path.isdir(cache_cfg):
+            dst_cfg = os.path.join(game_dir, "mods", "castalia", "d2rloader", "config")
+            os.makedirs(dst_cfg, exist_ok=True)
+            for fn in os.listdir(cache_cfg):
+                src_p = os.path.join(cache_cfg, fn)
+                dst_p = os.path.join(dst_cfg, fn)
+                if os.path.isfile(src_p) and not os.path.isfile(dst_p):
+                    shutil.copy2(src_p, dst_p)
+        self.check_save_schema_migration()
         return f"swapped:{ver}"
 
     # ── Campaign Hub REST API Client ─────────────────────────────────────────
@@ -1614,10 +1772,14 @@ class CastaliaHub:
             effective_atmo_enabled = bool(campaign.get("atmosphere_addon", True))
         prev_atmo_enabled = bool(personal_atmo.get("enabled"))
         self.apply_atmosphere_addon(effective_atmo_enabled, cfg=personal_atmo)
+        prev_exp_enabled = self.get_solo_expedition_enabled()
+        effective_exp_enabled = bool(campaign.get("expedition_mode"))
+        self.apply_expedition_mode_addon(effective_exp_enabled)
         snapshot = {
             "prev_toml_overrides": prev_toml,
             "prev_settings_overrides": prev_settings,
             "prev_atmosphere_enabled": prev_atmo_enabled,
+            "prev_expedition_enabled": prev_exp_enabled,
         }
         if persist_to_active_profile and os.path.isfile(self.active_profile_path):
             ap = self._load_json(self.active_profile_path, {})
@@ -1626,11 +1788,12 @@ class CastaliaHub:
             if prev_settings:
                 ap["prev_settings_overrides"] = prev_settings
             ap["prev_atmosphere_enabled"] = prev_atmo_enabled
+            ap["prev_expedition_enabled"] = prev_exp_enabled
             self._save_json(self.active_profile_path, ap)
         return snapshot
 
     def restore_launch_rules(self, snapshot: Optional[Dict[str, Any]]) -> None:
-        """Restore exact pre-launch d2rloader.toml, Settings.json, and atmosphere addon state."""
+        """Restore exact pre-launch d2rloader.toml, Settings.json, atmosphere, and expedition state."""
         if not snapshot:
             return
         prev_toml = snapshot.get("prev_toml_overrides")
@@ -1644,6 +1807,62 @@ class CastaliaHub:
                 self.apply_atmosphere_addon(bool(snapshot["prev_atmosphere_enabled"]))
             except Exception:
                 pass
+        if "prev_expedition_enabled" in snapshot:
+            try:
+                self.apply_expedition_mode_addon(bool(snapshot["prev_expedition_enabled"]))
+            except Exception:
+                pass
+
+    def get_solo_expedition_enabled(self) -> bool:
+        """Return whether Solo Play currently has Expedition Mode enabled (default False)."""
+        return bool(self.config.get("solo_expedition_mode", False))
+
+    def set_solo_expedition_enabled(self, enabled: bool) -> Dict[str, Any]:
+        """Persist Solo Play Expedition Mode preference and apply immediately on disk."""
+        val = bool(enabled)
+        self.config["solo_expedition_mode"] = val
+        self._save_json(self.config_path, self.config)
+        st = self.apply_expedition_mode_addon(val)
+        return {"enabled": val, **st}
+
+    def apply_expedition_mode_addon(self, enabled: bool) -> Dict[str, Any]:
+        """
+        Toggle Expedition Mode cleanly on disk:
+          - Moves castalia-expedition.dll between plugins/ and plugins_disabled/
+          - Applies or reverts Expedition `.txt` tables in castalia.mpq/data/global/excel/
+        """
+        gdir = self.config.get("d2r_game_dir") or ""
+        if not gdir or not os.path.isdir(gdir):
+            return {"expedition_applied": False, "dll_installed": False}
+
+        mod_dir = os.path.join(gdir, "mods", "castalia")
+        plugins_dir = os.path.join(mod_dir, "d2rloader", "plugins")
+        disabled_dir = os.path.join(mod_dir, "d2rloader", "plugins_disabled")
+        active_dll = os.path.join(plugins_dir, EXPEDITION_DLL_NAME)
+        disabled_dll = os.path.join(disabled_dir, EXPEDITION_DLL_NAME)
+
+        if enabled:
+            os.makedirs(plugins_dir, exist_ok=True)
+            if not os.path.isfile(active_dll) and os.path.isfile(disabled_dll):
+                shutil.move(disabled_dll, active_dll)
+        else:
+            if os.path.isfile(active_dll):
+                os.makedirs(disabled_dir, exist_ok=True)
+                shutil.move(active_dll, disabled_dll)
+
+        excel_dir = os.path.join(mod_dir, "castalia.mpq", "data", "global", "excel")
+        if os.path.isfile(os.path.join(excel_dir, "levels.txt")) and os.path.isfile(os.path.join(excel_dir, "misc.txt")):
+            try:
+                from mod_builder.expedition import apply_expedition_mode
+                apply_expedition_mode(enabled=enabled, excel_dir=excel_dir, update_strings=True)
+            except Exception:
+                pass
+
+        return {
+            "expedition_applied": True,
+            "expedition_enabled": bool(enabled),
+            "dll_installed": os.path.isfile(active_dll),
+        }
 
     def get_atmosphere_config(self) -> Dict[str, Any]:
         """Return merged user settings for the optional Castalia Atmosphere Addon."""

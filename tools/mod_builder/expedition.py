@@ -74,10 +74,12 @@ def _read_tsv_path(path: str) -> Tuple[List[str], List[Dict[str, str]]]:
 
 def _write_tsv_path(path: str, headers: List[str], rows: List[Dict[str, str]]) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="") as f:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write("\t".join(headers) + "\r\n")
         for row in rows:
             f.write("\t".join(str(row.get(h, "")) for h in headers) + "\r\n")
+    os.replace(tmp, path)
 
 
 def _ensure_summoning_stone_tables(
@@ -195,23 +197,24 @@ def _ensure_summoning_stone_tables(
                 break
         _write_tsv_path(s_path, s_headers, s_rows)
 
-    # E. Optional temporary dev/template-seeding Cube recipe: 1 Identify Scroll -> Summoning Stone
-    c_path = os.path.join(target_excel, "cubemain.txt")
-    if os.path.isfile(c_path):
-        c_headers, c_rows = _read_tsv_path(c_path)
-        c_rows = [r for r in c_rows if (r.get("description") or "").strip() != "Castalia Expedition: Mint Summoning Stone (Template Seed)"]
-        if enabled and seed_recipe:
-            crow = {h: "" for h in c_headers}
-            crow["description"] = "Castalia Expedition: Mint Summoning Stone (Template Seed)"
-            crow["enabled"] = "1"
-            crow["version"] = "100"
-            crow["numinputs"] = "1"
-            crow["input 1"] = "isc"
-            crow["output"] = f"{SUMMON_STONE_CODE},uni"
-            crow["ilvl"] = "10"
-            crow["*eol"] = "0"
-            c_rows.append(crow)
-        _write_tsv_path(c_path, c_headers, c_rows)
+    # E. Optional dev-only template-seeding Cube recipe: ONLY touch the 112MB cubemain.txt when seed_recipe=True!
+    if seed_recipe:
+        c_path = os.path.join(target_excel, "cubemain.txt")
+        if os.path.isfile(c_path):
+            c_headers, c_rows = _read_tsv_path(c_path)
+            c_rows = [r for r in c_rows if (r.get("description") or "").strip() != "Castalia Expedition: Mint Summoning Stone (Template Seed)"]
+            if enabled:
+                crow = {h: "" for h in c_headers}
+                crow["description"] = "Castalia Expedition: Mint Summoning Stone (Template Seed)"
+                crow["enabled"] = "1"
+                crow["version"] = "100"
+                crow["numinputs"] = "1"
+                crow["input 1"] = "isc"
+                crow["output"] = f"{SUMMON_STONE_CODE},uni"
+                crow["ilvl"] = "10"
+                crow["*eol"] = "0"
+                c_rows.append(crow)
+            _write_tsv_path(c_path, c_headers, c_rows)
 
     return {"stone_added": stone_added, "unique_added": unique_added}
 

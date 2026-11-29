@@ -100,14 +100,14 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     1:   (0,   0),   # Rogue Encampment (bright, safe camp)
     2:   (0,   0),   # Blood Moor (bright open meadow)
     3:   (15,  0),   # Cold Plains (subtle overcast chill)
-    17:  (70,  25),  # Burial Grounds (eerie twilight + light mist/drizzle)
+    17:  (60,  25),  # Burial Grounds (eerie twilight + light mist/drizzle)
     4:   (25,  15),  # Stony Field (gathering clouds, light drizzle)
-    5:   (85,  55),  # Dark Wood (deep shadow + steady rain & mist)
-    6:   (95,  75),  # Black Marsh (near-night + heavy rain/fog)
-    7:   (100, 85),  # Tamoe Highland (full dark + heavy storm)
-    26:  (100, 95),  # Monastery Gate
-    27:  (100, 100), # Outer Cloister (full Heart of Darkness + howling storm)
-    32:  (100, 100), # Inner Cloister
+    5:   (70,  50),  # Dark Wood (deep shadow + steady rain & mist)
+    6:   (78,  65),  # Black Marsh (deepening night + heavy rain/fog)
+    7:   (84,  75),  # Tamoe Highland (dark highland + building storm)
+    26:  (89,  85),  # Monastery Gate
+    27:  (94,  92),  # Outer Cloister (near-pitch dark + howling rain)
+    32:  (100, 100), # Inner Cloister (full Heart of Darkness + torrential storm)
     38:  (100, 100), # Tristram
     39:  (0,   0),   # Moo Moo Farm
 
@@ -124,29 +124,29 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     75:  (0,   0),   # Kurast Docks
     76:  (15,  20),  # Spider Forest (light tropical drizzle)
     77:  (35,  35),  # Great Marsh (humid misty gloom)
-    78:  (85,  65),  # Flayer Jungle (dark canopy + building monsoon)
-    79:  (95,  80),  # Lower Kurast
-    80:  (95,  85),  # Kurast Bazaar
-    81:  (100, 95),  # Upper Kurast
-    82:  (100, 95),  # Kurast Causeway
+    78:  (70,  55),  # Flayer Jungle (dark canopy + building monsoon)
+    79:  (78,  70),  # Lower Kurast
+    80:  (84,  80),  # Kurast Bazaar
+    81:  (90,  90),  # Upper Kurast
+    82:  (95,  95),  # Kurast Causeway
     83:  (100, 100), # Travincal (pitch dark + full torrential monsoon)
 
     # ── Act 4: Dark & Escalating Hellscape ──
     103: (100, 0),   # Pandemonium Fortress (sheltered, muffled ash wind)
-    104: (100, 60),  # Outer Steppes (ash haze building)
-    105: (100, 75),  # Plains of Despair
-    106: (100, 85),  # City of the Damned
-    107: (100, 95),  # River of Flame
-    108: (100, 100), # Chaos Sanctuary (full volcanic ash storm)
+    104: (75,  55),  # Outer Steppes (ash haze building)
+    105: (82,  70),  # Plains of Despair
+    106: (88,  85),  # City of the Damned
+    107: (94,  95),  # River of Flame
+    108: (100, 100), # Chaos Sanctuary (full pitch-dark volcanic ash storm)
 
     # ── Act 5: Crisp Mountain Daylight -> Howling Blizzard After Crystalline Passage ──
     109: (0,   0),   # Harrogath
     110: (0,   15),  # Bloody Foothills (bright crisp air, light flurries)
     111: (15,  25),  # Frigid Highlands (cool mountain flurries)
     112: (30,  35),  # Arreat Plateau (gathering alpine snow)
-    117: (95,  80),  # Frozen Tundra (dark howling tundra blizzard!)
-    120: (100, 100), # Arreat Summit (full mountain blizzard)
-    121: (100, 90),  # Nihlathak's Temple
+    117: (88,  80),  # Frozen Tundra (dark howling tundra blizzard!)
+    120: (100, 100), # Arreat Summit (full pitch-dark mountain blizzard)
+    121: (94,  90),  # Nihlathak's Temple
     136: (100, 100), # Uber Tristram
     137: (100, 100), # Colossal Summit
 }
@@ -313,11 +313,11 @@ def build_atmosphere_addon(
     os.makedirs(addon_vis, exist_ok=True)
     os.makedirs(os.path.dirname(tsv_path), exist_ok=True)
 
-    # Grounded tactical darkness tuning:
-    # - Outdoor dark zones (stage 5 `night`): 58% darkness (keep=0.42), 78% light radius, 32% monster self-light
-    # - Indoor dungeons: 48% darkness (keep=0.52), 82% light radius, 35% monster self-light, subtle fog (0.28)
-    # - Towns in dark areas (Act 4): gentle (keep=0.78)
-    # - Bright outdoor zones (stage 4 `dusk2`): crisp vanilla `day` lighting (untouched!)
+    # Deep Heart of Darkness tuning:
+    # - Outdoor dark zones (stage 5 `night` = 100%): 85% darker (keep=0.15), 58% light radius, 18% monster self-light
+    # - Indoor dungeons: 65% darker (keep=0.35), 68% light radius, 25% monster self-light, subtle fog (0.35)
+    # - Towns in dark areas (Act 4): moody (keep=0.65)
+    # - Bright outdoor zones (stage 4 `dusk2` = 0%): lifted bright daylight (glaring golden sun in Act 2)
     vis_written = 0
     if os.path.isdir(src_vis):
         def _load_vis(stem: str) -> Optional[dict]:
@@ -336,11 +336,11 @@ def build_atmosphere_addon(
             is_indoor = family in INDOOR_FAMILIES
 
             if is_indoor:
-                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.52, 1.6, 0.35, 0.82, 0.28
+                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.35, 1.0, 0.25, 0.68, 0.35
             elif is_town:
-                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.78, 2.2, 0.55, 0.90, 0.15
+                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.65, 1.8, 0.45, 0.85, 0.20
             else:
-                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.42, 1.3, 0.32, 0.78, 0.35
+                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.15, 0.45, 0.18, 0.58, 0.48
 
             for stage in STAGES:
                 original = _load_vis(f"{family}_{stage}") or night

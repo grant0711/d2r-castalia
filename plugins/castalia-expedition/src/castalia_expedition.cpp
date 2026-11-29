@@ -54,13 +54,19 @@ static OperateFn                  gOrigWP     = nullptr;
 static bool                       gHooked     = false;
 
 static void LogLine(const char* fmt, ...) {
-	if (!gLogFile) return;
+	char buf[512];
 	va_list ap;
 	va_start(ap, fmt);
-	std::vfprintf(gLogFile, fmt, ap);
+	std::vsnprintf(buf, sizeof(buf), fmt, ap);
 	va_end(ap);
-	std::fputc('\n', gLogFile);
-	std::fflush(gLogFile);
+	if (gCtx) {
+		gCtx->LogInfo(buf);
+	}
+	if (gLogFile) {
+		std::fputs(buf, gLogFile);
+		std::fputc('\n', gLogFile);
+		std::fflush(gLogFile);
+	}
 }
 
 static bool SafeReadPtr(const void* addr, uintptr_t* out) {
@@ -199,18 +205,15 @@ static void ShutdownPlugin() {
 
 } // namespace
 
-extern "C" {
-
-D2RL_PLUGIN_EXPORT auto D2RL_GetPluginInfo() -> const D2RL::PluginInfo* {
+D2RL_PLUGIN_EXPORT auto D2RLoaderGetPluginInfo() noexcept -> const D2RL::PluginInfo* {
 	return &PluginMetadata;
 }
 
-D2RL_PLUGIN_EXPORT auto D2RL_PluginInit(const D2RL::PluginContext* context) -> bool {
+D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) noexcept -> bool {
+	if (context == nullptr) return false;
 	return InitPlugin(context);
 }
 
-D2RL_PLUGIN_EXPORT void D2RL_PluginShutdown() {
+D2RL_PLUGIN_EXPORT void D2RLoaderUnloadPlugin() noexcept {
 	ShutdownPlugin();
 }
-
-} // extern "C"

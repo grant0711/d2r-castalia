@@ -122,9 +122,9 @@ static bool SafeReadU8(const void* addr, uint8_t* out) {
 	}
 }
 
-static bool SafeWriteU8(void* addr, uint8_t val) {
+static bool SafeWriteU32(void* addr, uint32_t val) {
 	__try {
-		*reinterpret_cast<uint8_t*>(addr) = val;
+		*reinterpret_cast<uint32_t*>(addr) = val;
 		return true;
 	} __except (EXCEPTION_EXECUTE_HANDLER) {
 		return false;
@@ -188,32 +188,16 @@ static uint32_t FindTwinTownPortal(Game* game, uint32_t fieldGuid) {
 	return 0;
 }
 
-// Disable Field -> Town travel on a Field-side Object 59 portal by zeroing its ObjectData destLevel,
-// while leaving the portal unit alive as the destination anchor for Town -> Field!
+// Disable Field -> Town travel on a Field-side Object 59 portal WITHOUT touching destLvl
+// (avoids NULL level crashes across all 5 Acts!): set dwMode = 1 (Selectable1 = 0 in objects.txt)
+// so the field portal is non-clickable while staying alive as the Town -> Field anchor!
 static void MakeFieldPortalOneWay(Unit* fieldPortal, uint32_t guid, int32_t lvl) {
-	uintptr_t objData = 0;
-	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(fieldPortal) + 0x10, &objData) || objData < 0x10000) {
-		LogLine("[Expedition] Field portal guid=%u has no pObjectData", guid);
-		return;
-	}
-	uint8_t destLvl = 0;
-	SafeReadU8(reinterpret_cast<const uint8_t*>(objData) + 0x08, &destLvl);
-	uint32_t d0 = 0, d1 = 0, d2 = 0, d3 = 0;
-	SafeReadU32(reinterpret_cast<const uint8_t*>(objData) + 0x08, &d0);
-	SafeReadU32(reinterpret_cast<const uint8_t*>(objData) + 0x0C, &d1);
-	SafeReadU32(reinterpret_cast<const uint8_t*>(objData) + 0x10, &d2);
-	SafeReadU32(reinterpret_cast<const uint8_t*>(objData) + 0x14, &d3);
-	LogLine("[Expedition] Field portal guid=%u (lvl=%d) ObjectData=%p [+8]=%08x [+C]=%08x [+10]=%08x [+14]=%08x (destLvl=%u)",
-		guid, lvl, (void*)objData, d0, d1, d2, d3, (unsigned)destLvl);
-
-	if (IsTownLevel(destLvl) && lvl > 0 && lvl <= 255) {
-		// Point Field portal to a valid Town in a DIFFERENT Act (Act 1 -> 109, Acts 2-5 -> 1):
-		// always a valid levels.txt ID (zero NULL crash), and D2R hard-blocks cross-Act TPs ("Impossible")
-		// while leaving Town -> Field 100% functional!
-		const uint8_t wrongActTown = (lvl < 40) ? 109 : 1;
-		SafeWriteU8(reinterpret_cast<uint8_t*>(objData) + 0x08, wrongActTown);
-		LogLine("[Expedition] Redirected Field->Town destLvl (%u -> cross-act %u) on field portal guid=%u",
-			(unsigned)destLvl, (unsigned)wrongActTown, guid);
+	uint32_t curMode = 0;
+	SafeReadU32(reinterpret_cast<const uint8_t*>(fieldPortal) + 0x0C, &curMode);
+	if (curMode != 1) {
+		SafeWriteU32(reinterpret_cast<uint8_t*>(fieldPortal) + 0x0C, 1);
+		LogLine("[Expedition] Set field portal guid=%u (lvl=%d) dwMode %u -> 1 (non-clickable one-way anchor)",
+			guid, lvl, curMode);
 	}
 }
 
@@ -284,6 +268,15 @@ static void ExpireTimedPortals(Game* game) {
 			}
 			gTimedPortals.erase(gTimedPortals.begin() + static_cast<ptrdiff_t>(i));
 		} else {
+			// Keep field portal at dwMode=1 (non-clickable) in case opening animation transitions it to 2
+			if (gTimedPortals[i].fieldGuid != 0) {
+				Unit* fu = findUnit(game, 2, gTimedPortals[i].fieldGuid);
+				if (fu) {
+					uint32_t m = 0;
+					SafeReadU32(reinterpret_cast<const uint8_t*>(fu) + 0x0C, &m);
+					if (m == 2) SafeWriteU32(reinterpret_cast<uint8_t*>(fu) + 0x0C, 1);
+				}
+			}
 			++i;
 		}
 	}

@@ -5,7 +5,7 @@
 //       * Keeps the Field-side Object 59 portal alive as the destination anchor for Town -> Field,
 //         but zeroes its ObjectData destination level (blocking Field -> Town escape!).
 //       * Leaves the Town-side Object 59 portal fully functional for Town -> Field entry.
-//       * Vanishes BOTH Field and Town portals automatically after 25 seconds (625 frames).
+//       * Vanishes BOTH Field and Town portals automatically after 15 seconds (375 frames).
 
 #define NOMINMAX
 #define _CRT_SECURE_NO_WARNINGS
@@ -44,7 +44,7 @@ static constexpr uint32_t kRvaRemoveUnit  = 0x48faa0;
 
 static constexpr int32_t  kRoomUnitFirstOff     = 0xa8;
 static constexpr int32_t  kUnitRoomNextOff      = 0x160;
-static constexpr uint32_t kPortalDurationFrames = 25 * 25; // 25 seconds @ 25 FPS
+static constexpr uint32_t kPortalDurationFrames = 15 * 25; // 15 seconds @ 25 FPS
 
 static constexpr uint8_t kFrameEntry[16] = {
 	0x48, 0x89, 0x74, 0x24, 0x20, 0x55, 0x57, 0x41,
@@ -231,7 +231,7 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 				MakeFieldPortalOneWay(reinterpret_cast<Unit*>(cur), uGuid, lvl);
 				const uint32_t townGuid = FindTwinTownPortal(game, uGuid);
 				gTimedPortals.push_back({ uGuid, townGuid, gTickCount + kPortalDurationFrames });
-				LogLine("[Expedition] Tracked Totem portal pair field=%u town=%u (expires in 25s at tick %u)",
+				LogLine("[Expedition] Tracked Totem portal pair field=%u town=%u (expires in 15s at tick %u)",
 					uGuid, townGuid, gTickCount + kPortalDurationFrames);
 			}
 		}
@@ -261,7 +261,7 @@ static void ExpireTimedPortals(Game* game) {
 					SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x00, &uType);
 					SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x04, &uClass);
 					if (uType == 2 && uClass == 59) {
-						LogLine("[Expedition] 25s expired -> vanishing Totem portal guid=%u", guid);
+						LogLine("[Expedition] 15s expired -> vanishing Totem portal guid=%u", guid);
 						VanishObject(game, u, guid);
 					}
 				}
@@ -321,7 +321,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 		LogLine("ERROR: ApiInstallInlineHook(Frame 0x406550) failed!");
 		return true;
 	}
-	LogLine("Expedition Mode v0.5.0 active (one-way 25s Totem portals + field WP stone removal)!");
+	LogLine("Expedition Mode v0.5.1 active (one-way 15s Totem portals + field WP stone removal)!");
 	return true;
 }
 

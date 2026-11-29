@@ -16,10 +16,10 @@ from mod_builder.atmosphere import build_atmosphere_addon, is_heart_of_darkness_
 class TestAtmosphereAddon(unittest.TestCase):
     def test_heart_of_darkness_zone_progression_across_all_5_acts(self):
         from mod_builder.atmosphere import get_heart_of_darkness_profile
-        # Act 1: Bright Rogue Encampment/Blood Moor -> eerie Burial Grounds (60%) -> Dark Wood (70%) -> Outer (94%) -> Inner Cloister (100%)
+        # Act 1: Bright Rogue Encampment/Blood Moor -> eerie Burial Grounds (65%) -> Dark Wood (75%) -> Outer (96%) -> Inner Cloister (100%)
         for lid in (1, 2, 3, 4, 39):
             self.assertFalse(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be bright (<50%)")
-        self.assertEqual(get_heart_of_darkness_profile(17), (60, 25))  # Burial Grounds eerie twilight
+        self.assertEqual(get_heart_of_darkness_profile(17), (65, 25))  # Burial Grounds eerie twilight
         self.assertTrue(get_heart_of_darkness_profile(5)[0] > get_heart_of_darkness_profile(4)[0])
         self.assertTrue(get_heart_of_darkness_profile(27)[1] > get_heart_of_darkness_profile(5)[1])
         self.assertTrue(get_heart_of_darkness_profile(32)[0] > get_heart_of_darkness_profile(27)[0])  # Inner > Outer Cloister
@@ -67,14 +67,14 @@ class TestAtmosphereAddon(unittest.TestCase):
                 by_id[int(cols[0])] = cols
             # Verify 0-100% darkness & storm density columns
             self.assertEqual((by_id[2][9], by_id[2][10]), ("0", "0"))      # Blood Moor
-            self.assertEqual((by_id[17][9], by_id[17][10]), ("60", "25"))  # Burial Grounds
-            self.assertEqual((by_id[5][9], by_id[5][10]), ("70", "50"))    # Dark Wood
-            self.assertEqual((by_id[27][9], by_id[27][10]), ("94", "92"))  # Outer Cloister
+            self.assertEqual((by_id[17][9], by_id[17][10]), ("65", "25"))  # Burial Grounds
+            self.assertEqual((by_id[5][9], by_id[5][10]), ("75", "50"))    # Dark Wood
+            self.assertEqual((by_id[27][9], by_id[27][10]), ("96", "92"))  # Outer Cloister
             self.assertEqual((by_id[32][9], by_id[32][10]), ("100", "100"))  # Inner Cloister
             self.assertEqual((by_id[43][9], by_id[43][10]), ("0", "0"))    # Far Oasis
             self.assertEqual((by_id[44][9], by_id[44][10]), ("0", "60"))   # Lost City
-            self.assertEqual((by_id[78][9], by_id[78][10]), ("70", "55"))  # Flayer Jungle
-            self.assertEqual((by_id[117][9], by_id[117][10]), ("88", "80"))  # Frozen Tundra
+            self.assertEqual((by_id[78][9], by_id[78][10]), ("75", "55"))  # Flayer Jungle
+            self.assertEqual((by_id[117][9], by_id[117][10]), ("100", "90"))  # Frozen Tundra
 
             # If vanilla vis profiles are extracted locally, verify dusk2 (bright) > night (dark)
             if res["vis_written"] > 0:

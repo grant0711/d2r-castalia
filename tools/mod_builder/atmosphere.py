@@ -100,14 +100,14 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     1:   (0,   0),   # Rogue Encampment (bright, safe camp)
     2:   (0,   0),   # Blood Moor (bright open meadow)
     3:   (15,  0),   # Cold Plains (subtle overcast chill)
-    17:  (60,  25),  # Burial Grounds (eerie twilight + light mist/drizzle)
+    17:  (65,  25),  # Burial Grounds (eerie twilight + light mist/drizzle)
     4:   (25,  15),  # Stony Field (gathering clouds, light drizzle)
-    5:   (70,  50),  # Dark Wood (deep shadow + steady rain & mist)
-    6:   (78,  65),  # Black Marsh (deepening night + heavy rain/fog)
-    7:   (84,  75),  # Tamoe Highland (dark highland + building storm)
-    26:  (89,  85),  # Monastery Gate
-    27:  (94,  92),  # Outer Cloister (near-pitch dark + howling rain)
-    32:  (100, 100), # Inner Cloister (full Heart of Darkness + torrential storm)
+    5:   (75,  50),  # Dark Wood (deep shadow + steady rain & mist)
+    6:   (82,  65),  # Black Marsh (deepening night + heavy rain/fog)
+    7:   (88,  75),  # Tamoe Highland (dark highland + building storm)
+    26:  (92,  85),  # Monastery Gate
+    27:  (96,  92),  # Outer Cloister (near-pitch dark + howling rain)
+    32:  (100, 100), # Inner Cloister (Travincal-grade pitch dark + torrential storm)
     38:  (100, 100), # Tristram
     39:  (0,   0),   # Moo Moo Farm
 
@@ -124,29 +124,29 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     75:  (0,   0),   # Kurast Docks
     76:  (15,  20),  # Spider Forest (light tropical drizzle)
     77:  (35,  35),  # Great Marsh (humid misty gloom)
-    78:  (70,  55),  # Flayer Jungle (dark canopy + building monsoon)
-    79:  (78,  70),  # Lower Kurast
-    80:  (84,  80),  # Kurast Bazaar
-    81:  (90,  90),  # Upper Kurast
-    82:  (95,  95),  # Kurast Causeway
-    83:  (100, 100), # Travincal (pitch dark + full torrential monsoon)
+    78:  (75,  55),  # Flayer Jungle (dark canopy + building monsoon)
+    79:  (82,  70),  # Lower Kurast
+    80:  (88,  80),  # Kurast Bazaar
+    81:  (92,  90),  # Upper Kurast
+    82:  (96,  95),  # Kurast Causeway
+    83:  (100, 100), # Travincal (near-perfect pitch dark + full torrential monsoon)
 
     # ── Act 4: Dark & Escalating Hellscape ──
     103: (100, 0),   # Pandemonium Fortress (sheltered, muffled ash wind)
-    104: (75,  55),  # Outer Steppes (ash haze building)
-    105: (82,  70),  # Plains of Despair
-    106: (88,  85),  # City of the Damned
-    107: (94,  95),  # River of Flame
-    108: (100, 100), # Chaos Sanctuary (full pitch-dark volcanic ash storm)
+    104: (78,  55),  # Outer Steppes (ash haze building)
+    105: (85,  70),  # Plains of Despair
+    106: (91,  85),  # City of the Damned
+    107: (96,  95),  # River of Flame
+    108: (100, 100), # Chaos Sanctuary (Travincal-grade pitch dark + volcanic ash storm)
 
-    # ── Act 5: Crisp Mountain Daylight -> Howling Blizzard After Crystalline Passage ──
+    # ── Act 5: Crisp Mountain Daylight -> Pitch-Dark Howling Blizzard After Crystalline Passage ──
     109: (0,   0),   # Harrogath
     110: (0,   15),  # Bloody Foothills (bright crisp air, light flurries)
     111: (15,  25),  # Frigid Highlands (cool mountain flurries)
     112: (30,  35),  # Arreat Plateau (gathering alpine snow)
-    117: (88,  80),  # Frozen Tundra (dark howling tundra blizzard!)
+    117: (100, 90),  # Frozen Tundra (Travincal-grade pitch dark + howling blizzard!)
     120: (100, 100), # Arreat Summit (full pitch-dark mountain blizzard)
-    121: (94,  90),  # Nihlathak's Temple
+    121: (100, 95),  # Nihlathak's Temple
     136: (100, 100), # Uber Tristram
     137: (100, 100), # Colossal Summit
 }
@@ -191,11 +191,14 @@ def _vis_data(defn: dict) -> Optional[dict]:
     return e["components"][0]
 
 
-def _darken(defn: dict, keep: float, key_cap: float, monster_keep: float, radius_scale: float) -> None:
+def _darken(defn: dict, keep: float, key_cap: float, monster_keep: float, radius_scale: float, ibl_cap: Optional[float] = None) -> None:
     data = _vis_data(defn)
     if data:
         if isinstance(data.get("iblIntensity"), (int, float)):
-            data["iblIntensity"] = round(data["iblIntensity"] * keep, 5)
+            val = data["iblIntensity"] * keep
+            if ibl_cap is not None:
+                val = min(val, ibl_cap)
+            data["iblIntensity"] = round(val, 5)
         if isinstance(data.get("playerUnitLightDistanceScaler"), (int, float)):
             data["playerUnitLightDistanceScaler"] = round(data["playerUnitLightDistanceScaler"] * radius_scale, 5)
     key = _light(defn, "global_key_light")
@@ -336,11 +339,11 @@ def build_atmosphere_addon(
             is_indoor = family in INDOOR_FAMILIES
 
             if is_indoor:
-                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.35, 1.0, 0.25, 0.68, 0.35
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.35, 1.0, 0.25, 0.68, 0.35, None
             elif is_town:
-                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.65, 1.8, 0.45, 0.85, 0.20
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.65, 1.8, 0.45, 0.85, 0.20, None
             else:
-                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.15, 0.45, 0.18, 0.58, 0.48
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.15, 0.08, 0.18, 0.58, 0.48, 0.07
 
             for stage in STAGES:
                 original = _load_vis(f"{family}_{stage}") or night
@@ -382,7 +385,7 @@ def build_atmosphere_addon(
                     out = copy.deepcopy(night)
                     if stage != "night":
                         _preserve_entity_ids(out, original)
-                    _darken(out, keep=keep, key_cap=key_cap, monster_keep=monster_keep, radius_scale=radius_scale)
+                    _darken(out, keep=keep, key_cap=key_cap, monster_keep=monster_keep, radius_scale=radius_scale, ibl_cap=ibl_cap)
                     _add_fog(out, fog_amt)
                     if not is_indoor:
                         _add_weather_vfx(out, family)

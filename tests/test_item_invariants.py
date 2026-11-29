@@ -78,9 +78,15 @@ class TestItemInvariants(unittest.TestCase):
                 exp_nm = r.get("ubercode") if r.get("ubercode") != code else "xxx"
                 exp_hell = r.get("ultracode") if r.get("ultracode") != code else "xxx"
                 self.assertEqual((r.get("NightmareUpgrade"), r.get("HellUpgrade")), (exp_nm, exp_hell))
-            # Field-dropped weapons (spawnable=1) must NOT be stocked by vendors (moved to hidden v* vendor clones)
-            for vn in self.VENDOR_NAMES:
-                self.assertFalse(r.get(f"{vn}MagicMin") or r.get(f"{vn}MagicMax"))
+            # Split field-dropped weapons (type in VENDOR_TYPE_MAP) must NOT be stocked by vendors
+            from mod_builder.itemtypes_automagic import VENDOR_TYPE_MAP
+            if wtype in VENDOR_TYPE_MAP:
+                for vn in self.VENDOR_NAMES:
+                    self.assertFalse(r.get(f"{vn}MagicMin") or r.get(f"{vn}MagicMax"))
+            elif code == r.get("normcode"):
+                stocked_vendors = [vn for vn in self.VENDOR_NAMES if int(r.get(f"{vn}MagicMax") or "0") >= 1]
+                self.assertEqual(len(stocked_vendors), 1)
+                self.assertEqual(r.get(f"{stocked_vendors[0]}MagicLvl"), "1")
 
             if wtype not in ranged_only_types:
                 self.assertGreaterEqual(int(r.get("rangeadder") or "0"), 1)
@@ -355,7 +361,10 @@ class TestItemInvariants(unittest.TestCase):
         v_weap_clones = [r for r in weap_rows if r.get("type") in vtype_set]
         v_arm_clones = [r for r in arm_rows if r.get("type") in vtype_set]
         self.assertGreater(len(v_weap_clones), 200)
-        self.assertGreater(len(v_arm_clones), 150)
+        self.assertGreater(len(v_arm_clones), 130)
+        # Guard D2R's verified ~915 spawnable=1 weapon+armor engine ceiling
+        spawnable_eq = sum(1 for r in weap_rows + arm_rows if r.get("spawnable") == "1")
+        self.assertLessEqual(spawnable_eq, 912, f"spawnable=1 weapons+armor ({spawnable_eq}) exceeds safe D2R ceiling (912)")
 
         for r in v_weap_clones + v_arm_clones:
             code = r["code"]
@@ -365,7 +374,7 @@ class TestItemInvariants(unittest.TestCase):
 
         # Every Normal vendor weapon clone has exactly 1 stocked Magic vendor & upgraded NM/Hell targets
         norm_v_weaps = [r for r in v_weap_clones if r.get("code") == r.get("normcode")]
-        self.assertGreater(len(norm_v_weaps), 80)
+        self.assertGreater(len(norm_v_weaps), 70)
         for r in norm_v_weaps:
             stocked = [vn for vn in self.VENDOR_NAMES if int(r.get(f"{vn}MagicMax") or "0") >= 1]
             self.assertEqual(len(stocked), 1, f"Vendor weapon {r['code']} expected 1 Magic vendor, got {stocked}")

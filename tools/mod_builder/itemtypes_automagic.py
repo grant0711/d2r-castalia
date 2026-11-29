@@ -20,8 +20,11 @@ from mod_builder.common import MOD_ROOT, VANILLA_ROOT, read_excel_tsv, write_exc
 # VENDOR_TYPE_MAP[orig_type] (Equiv1 = orig_type, Equiv2 = "vshp").
 # All 4-char codes are guaranteed collision-free with vanilla & Castalia itemtypes.txt.
 VENDOR_TAG_CODE = "vshp"
+# Core martial weapons (including scepters) & generic armor split between Vendor ('vshp') and Field drops.
+# Pure caster/class-offhand/helm types (staf, orb, wand, ashd, grim, head, pelt, phlm)
+# are intentionally unsplit to stay safely under D2R's ~915 spawnable=1 weapon+armor ceiling.
 VENDOR_TYPE_MAP: Dict[str, str] = {
-    # Weapons (22 types)
+    # Weapons (19 types)
     "abow": "vabw",
     "ajav": "vajv",
     "aspe": "vasp",
@@ -34,27 +37,19 @@ VENDOR_TYPE_MAP: Dict[str, str] = {
     "jave": "vjav",
     "knif": "vknf",
     "mace": "vmac",
-    "orb": "vorb",
     "pole": "vpol",
     "scep": "vscp",
     "spea": "vspe",
-    "staf": "vstf",
     "swor": "vswo",
     "taxe": "vtax",
     "tkni": "vtkn",
-    "wand": "vwnd",
     "xbow": "vxbw",
-    # Armor (12 types)
-    "ashd": "vash",
+    # Generic Armor (7 types)
     "belt": "vblt",
     "boot": "vbot",
     "circ": "vcir",
     "glov": "vglv",
-    "grim": "vgrm",
-    "head": "vhed",
     "helm": "vhlm",
-    "pelt": "vplt",
-    "phlm": "vphl",
     "shie": "vshi",
     "tors": "vtor",
 }

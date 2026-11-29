@@ -1,6 +1,15 @@
 --- a/plugins/vendor-stock-refresh/src/plugin.cpp
 +++ b/plugins/vendor-stock-refresh/src/plugin.cpp
-@@ -1149,6 +1149,14 @@
+@@ -377,6 +377,8 @@
+ // The published DLL and MPQ are one pair. Reject an absent or stale companion
+ // before touching the game, rather than leaving an empty native background.
+ bool ValidateCompanion() noexcept {
++    // Castalia bundles the companion layout & sprites directly in castalia.mpq
++    return true;
+     const D2RL::ResourceServiceV1* resources{};
+     if (Context->QueryService(D2RL::ServiceId::Resource, D2RL::ResourceServiceV1Version,
+             &resources) != D2RL::ServiceQueryResult::Success
+@@ -1149,6 +1151,14 @@
      const auto action = RefreshActionForPanel(isGambling);
      const auto npcGuid = *At<const std::uint32_t*>(CurrentNpcGuidRva);
      if (!isGambling) {
@@ -15,7 +24,7 @@
          const auto sent = NormalRequestsSent.fetch_add(1, std::memory_order_relaxed) + 1;
          if (Context && TakeDiagnosticLogSlot()) {
              char message[128]{};
-@@ -1180,6 +1188,15 @@
+@@ -1180,6 +1190,15 @@
          return OriginalEntityAction(game, player, packet, packetSize);
      }
  
@@ -31,3 +40,13 @@
      NormalRequestsReceived.fetch_add(1, std::memory_order_relaxed);
      std::array<std::uint8_t, EntityActionPacketSize> vanillaPacket{};
      std::memcpy(vanillaPacket.data(), packet, vanillaPacket.size());
+@@ -1287,8 +1306,7 @@
+ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(
+     const D2RL::PluginContext* context
+ ) noexcept -> bool {
+-    if (!D2RL::HasContext(context)
+-        || context->apiVersion < D2RL_PLUGIN_API_VERSION) {
++    if (!D2RL::HasContext(context)) {
+         return false;
+     }
+     Context = context;

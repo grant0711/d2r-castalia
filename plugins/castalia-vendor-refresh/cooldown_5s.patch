@@ -1,9 +1,6 @@
-diff --git a/plugins/vendor-stock-refresh/src/plugin.cpp b/plugins/vendor-stock-refresh/src/plugin.cpp
-index 1111111..2222222 100644
 --- a/plugins/vendor-stock-refresh/src/plugin.cpp
 +++ b/plugins/vendor-stock-refresh/src/plugin.cpp
-@@ -1147,10 +1147,20 @@ void __fastcall HookSendVendorRefresh() noexcept {
-     const auto isGambling = IsGambling() != 0;
+@@ -1149,6 +1149,14 @@
      const auto action = RefreshActionForPanel(isGambling);
      const auto npcGuid = *At<const std::uint32_t*>(CurrentNpcGuidRva);
      if (!isGambling) {
@@ -18,12 +15,10 @@ index 1111111..2222222 100644
          const auto sent = NormalRequestsSent.fetch_add(1, std::memory_order_relaxed) + 1;
          if (Context && TakeDiagnosticLogSlot()) {
              char message[128]{};
-             std::snprintf(
-@@ -1177,6 +1187,15 @@ std::int32_t __fastcall HookEntityAction(
-     if (action != NormalRefreshAction) {
+@@ -1180,6 +1188,15 @@
          return OriginalEntityAction(game, player, packet, packetSize);
      }
-+
+ 
 +    static constexpr std::uint64_t ServerNormalRefreshCooldownMs = 5000ULL;
 +    static std::atomic<std::uint64_t> LastServerNormalRefreshMs{0};
 +    const auto nowMs = static_cast<std::uint64_t>(GetTickCount64());
@@ -32,6 +27,7 @@ index 1111111..2222222 100644
 +        return 0;
 +    }
 +    LastServerNormalRefreshMs.store(nowMs, std::memory_order_relaxed);
- 
++
      NormalRequestsReceived.fetch_add(1, std::memory_order_relaxed);
      std::array<std::uint8_t, EntityActionPacketSize> vanillaPacket{};
+     std::memcpy(vanillaPacket.data(), packet, vanillaPacket.size());

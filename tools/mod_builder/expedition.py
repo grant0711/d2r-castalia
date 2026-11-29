@@ -155,7 +155,8 @@ def _ensure_summoning_stone_tables(
             urow["index"] = SUMMON_STONE_NAME
             urow["*ID"] = SUMMON_STONE_UNIQUE_ID
             urow["version"] = "100"
-            urow["enabled"] = "1"
+            urow["disabled"] = ""
+            urow["spawnable"] = "1"
             urow["firstLadderSeason"] = ""
             urow["lastLadderSeason"] = ""
             urow["rarity"] = "1"

@@ -6,6 +6,8 @@
 //     object/player level IDs on portal/waypoint interaction to verify layout
 //     before enabling one-way portal blocking + 25-second portal expiration.
 
+#define NOMINMAX
+#define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <D2RLPlugin/api.h>

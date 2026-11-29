@@ -1,0 +1,9 @@
+{
+  "upstream_repo": "latedozer/Horror-mod",
+  "upstream_name": "A Darker Atmosphere",
+  "upstream_version": "1.6.0",
+  "upstream_commit": "7b38123c8e87f990b6dec2cefcf5aa292b2c0259",
+  "upstream_license": "MIT",
+  "patch_file": "heart_of_darkness.patch",
+  "output_dll": "d2rl-horror-night.dll"
+}

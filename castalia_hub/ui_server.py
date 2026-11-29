@@ -92,6 +92,7 @@ def make_ui_handler(hub: CastaliaHub):
                 if p == "/local/state":
                     return self._send_json(200, {
                         "config": hub.get_config(),
+                        "atmosphere": hub.get_atmosphere_config(),
                         "env": hub.detect_d2r_env(),
                         "tokens": list(hub.load_tokens().keys()),
                     })
@@ -213,6 +214,9 @@ def make_ui_handler(hub: CastaliaHub):
                     return self._send_json(201, telem)
                 if p == "/local/delete-solo-char":
                     res = hub.delete_solo_char(body["char_name"])
+                    return self._send_json(200, res)
+                if p == "/local/atmosphere":
+                    res = hub.set_atmosphere_config(body)
                     return self._send_json(200, res)
                 if p == "/local/browse-dir":
                     chosen = hub.browse_directory(

@@ -1,0 +1,29 @@
+name: Build Castalia Atmosphere D2RLoader Plugin
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    paths:
+      - "plugins/castalia-atmosphere/**"
+      - ".github/workflows/build-atmosphere-plugin.yml"
+
+jobs:
+  build-win64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Castalia
+        uses: actions/checkout@v4
+
+      - name: Install mingw-w64
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64
+
+      - name: Build pinned d2rl-horror-night.dll
+        run: bash plugins/castalia-atmosphere/build_from_pin.sh
+
+      - name: Upload d2rl-horror-night.dll artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: castalia-atmosphere-win64
+          path: plugins/castalia-atmosphere/build/d2rl-horror-night.dll
+          if-no-files-found: error

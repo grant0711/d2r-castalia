@@ -39,6 +39,17 @@ DEFAULT_API_URL = os.environ.get("CASTALIA_API_URL", "https://castalia-campaign-
 CHAR_EXTS = (".d2s", ".key", ".ctl", ".map", ".ma0", ".ma1", ".ma2", ".ma3", ".ma4")
 STASH_EXTS = (".d2i",)
 SAVE_EXTS = CHAR_EXTS + STASH_EXTS
+ATMOSPHERE_DLL_NAME = "d2rl-horror-night.dll"
+DEFAULT_ATMOSPHERE_CONFIG: Dict[str, Any] = {
+    "enabled": True,
+    "lighting_mode": "heart_of_darkness",  # heart_of_darkness | indoor_only | always_night
+    "storms_enabled": True,
+    "storms_always": True,                 # True = consistent per-zone storms (HoD), False = dynamic squalls
+    "density": "balanced",                 # light (2) | balanced (3) | heavy (5)
+    "sounds_enabled": True,
+    "volume": 75,                          # 0..150
+    "hazards_enabled": False,              # dust devils & lightning/meteor/ice direct hits
+}
 GAME_ID_LOG_RE = re.compile(r"(?:Game\s*ID|game_id|advertised_id)\s*[:=]\s*([A-Za-z0-9_-]{4,24})", re.I)
 LISTENER_READY_RE = re.compile(r"Listener ready:\s*bound_port=(\d+)", re.I)
 HOST_GAME_START_RE = re.compile(
@@ -1594,9 +1605,19 @@ class CastaliaHub:
 
         prev_toml = self._apply_d2rloader_toml_overrides(toml_overrides, raw_literals=False)
         prev_settings = self._apply_settings_json_overrides(settings_overrides)
+        personal_atmo = self.get_atmosphere_config()
+        raw_atmo = self.config.get("atmosphere")
+        user_explicit_atmo = isinstance(raw_atmo, dict) and ("enabled" in raw_atmo)
+        if user_explicit_atmo:
+            effective_atmo_enabled = bool(personal_atmo.get("enabled"))
+        else:
+            effective_atmo_enabled = bool(campaign.get("atmosphere_addon", True))
+        prev_atmo_enabled = bool(personal_atmo.get("enabled"))
+        self.apply_atmosphere_addon(effective_atmo_enabled, cfg=personal_atmo)
         snapshot = {
             "prev_toml_overrides": prev_toml,
             "prev_settings_overrides": prev_settings,
+            "prev_atmosphere_enabled": prev_atmo_enabled,
         }
         if persist_to_active_profile and os.path.isfile(self.active_profile_path):
             ap = self._load_json(self.active_profile_path, {})
@@ -1604,11 +1625,12 @@ class CastaliaHub:
                 ap["prev_toml_overrides"] = prev_toml
             if prev_settings:
                 ap["prev_settings_overrides"] = prev_settings
+            ap["prev_atmosphere_enabled"] = prev_atmo_enabled
             self._save_json(self.active_profile_path, ap)
         return snapshot
 
     def restore_launch_rules(self, snapshot: Optional[Dict[str, Any]]) -> None:
-        """Restore exact pre-launch d2rloader.toml and Settings.json values from snapshot."""
+        """Restore exact pre-launch d2rloader.toml, Settings.json, and atmosphere addon state."""
         if not snapshot:
             return
         prev_toml = snapshot.get("prev_toml_overrides")
@@ -1617,6 +1639,176 @@ class CastaliaHub:
         prev_settings = snapshot.get("prev_settings_overrides")
         if isinstance(prev_settings, dict) and prev_settings:
             self._restore_settings_json_overrides(prev_settings)
+        if "prev_atmosphere_enabled" in snapshot:
+            try:
+                self.apply_atmosphere_addon(bool(snapshot["prev_atmosphere_enabled"]))
+            except Exception:
+                pass
+
+    def get_atmosphere_config(self) -> Dict[str, Any]:
+        """Return merged user settings for the optional Castalia Atmosphere Addon."""
+        raw = self.config.get("atmosphere")
+        cfg = dict(DEFAULT_ATMOSPHERE_CONFIG)
+        if isinstance(raw, dict):
+            for k in DEFAULT_ATMOSPHERE_CONFIG:
+                if k in raw and raw[k] is not None:
+                    cfg[k] = raw[k]
+        if cfg["lighting_mode"] not in ("heart_of_darkness", "indoor_only", "always_night"):
+            cfg["lighting_mode"] = "heart_of_darkness"
+        if cfg["density"] not in ("light", "balanced", "heavy"):
+            cfg["density"] = "balanced"
+        cfg["volume"] = max(0, min(150, int(cfg.get("volume", 75))))
+        return cfg
+
+    def set_atmosphere_config(self, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """Update and persist curated Atmosphere Addon settings, and sync disk state immediately."""
+        cfg = self.get_atmosphere_config()
+        for k in DEFAULT_ATMOSPHERE_CONFIG:
+            if k in updates and updates[k] is not None:
+                if isinstance(DEFAULT_ATMOSPHERE_CONFIG[k], bool):
+                    cfg[k] = bool(updates[k])
+                elif isinstance(DEFAULT_ATMOSPHERE_CONFIG[k], int):
+                    cfg[k] = int(updates[k])
+                else:
+                    cfg[k] = str(updates[k]).strip()
+        if cfg["lighting_mode"] not in ("heart_of_darkness", "indoor_only", "always_night"):
+            cfg["lighting_mode"] = "heart_of_darkness"
+        if cfg["density"] not in ("light", "balanced", "heavy"):
+            cfg["density"] = "balanced"
+        cfg["volume"] = max(0, min(150, int(cfg["volume"])))
+        self.config["atmosphere"] = cfg
+        self._save_json(self.config_path, self.config)
+        status = self.apply_atmosphere_addon(bool(cfg["enabled"]), cfg=cfg)
+        return {**cfg, **status}
+
+    @staticmethod
+    def render_atmosphere_toml(cfg: Dict[str, Any]) -> str:
+        """Render curated horror-night.toml from high-level Castalia Launcher settings."""
+        mode_map = {"heart_of_darkness": 0, "always_night": 1, "indoor_only": 2}
+        density_map = {"light": 2, "balanced": 3, "heavy": 5}
+        lighting_mode = mode_map.get(str(cfg.get("lighting_mode") or "heart_of_darkness"), 0)
+        radius = density_map.get(str(cfg.get("density") or "balanced"), 3)
+        storms_on = "true" if cfg.get("storms_enabled", True) else "false"
+        storms_always = "true" if cfg.get("storms_always", True) else "false"
+        sounds_on = "true" if cfg.get("sounds_enabled", True) else "false"
+        hazards_on = "true" if cfg.get("hazards_enabled", False) else "false"
+        vol = max(0, min(150, int(cfg.get("volume", 75))))
+        wind_vol = max(0, min(200, int(round(vol * 0.9))))
+        ash_wind = max(0, min(250, int(round(vol * 1.6))))
+        return (
+            "# Auto-generated by Castalia Launcher — Atmosphere & Weather Addon\n"
+            "# Based on latedozer/Horror-mod (MIT License)\n\n"
+            "[plugin]\n"
+            "enabled = true\n"
+            "advanced_menu = false\n"
+            f"lighting_mode = {lighting_mode}\n\n"
+            "[phantoms]\n"
+            "enabled = false\n\n"
+            "[sounds]\n"
+            f"enabled = {sounds_on}\n"
+            "min_interval = 90\n"
+            "max_interval = 240\n"
+            f"volume = {max(0, int(round(vol * 0.7)))}\n\n"
+            "[weather]\n"
+            f"enabled = {storms_on}\n"
+            "intensity = 100\n\n"
+            "[storm]\n"
+            f"enabled = {storms_on}\n"
+            "min_interval = 20\n"
+            "max_interval = 75\n"
+            f"volume = {vol}\n"
+            "sky_flash = true\n"
+            "lightning_bolts = true\n"
+            f"direct_hits = {hazards_on}\n"
+            "indoor_thunder = true\n\n"
+            "[rainstorm]\n"
+            f"enabled = {storms_on}\n"
+            f"always = {storms_always}\n"
+            f"field_radius = {radius}\n"
+            f"wind_volume = {max(0, int(round(vol * 0.55)))}\n\n"
+            "[sandstorm]\n"
+            f"enabled = {storms_on}\n"
+            f"always = {storms_always}\n"
+            "strength = 85\n"
+            f"field_radius = {radius}\n"
+            f"wind_volume = {wind_vol}\n"
+            f"devils = {hazards_on}\n\n"
+            "[monsoon]\n"
+            f"enabled = {storms_on}\n"
+            f"always = {storms_always}\n"
+            "strength = 90\n"
+            f"field_radius = {radius}\n"
+            f"wind_volume = {wind_vol}\n"
+            f"rain_volume = {vol}\n"
+            f"jungle_volume = {max(0, int(round(vol * 0.8)))}\n\n"
+            "[ashstorm]\n"
+            f"enabled = {storms_on}\n"
+            f"always = {storms_always}\n"
+            "strength = 90\n"
+            f"field_radius = {radius}\n"
+            f"wind_volume = {ash_wind}\n"
+            f"fire_volume = {max(0, int(round(vol * 0.8)))}\n"
+            f"burst_volume = {max(0, int(round(vol * 0.8)))}\n"
+            f"meteors = {storms_on}\n"
+            f"meteor_hits = {hazards_on}\n\n"
+            "[blizzard]\n"
+            f"enabled = {storms_on}\n"
+            f"always = {storms_always}\n"
+            "strength = 90\n"
+            f"field_radius = {radius}\n"
+            f"wind_volume = {vol}\n"
+            f"howl_volume = {max(0, int(round(vol * 0.8)))}\n"
+            f"gust_volume = {max(0, int(round(vol * 0.9)))}\n"
+            f"ice = {storms_on}\n"
+            f"ice_hits = {hazards_on}\n"
+        )
+
+    def apply_atmosphere_addon(self, enabled: bool, cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """
+        Toggle the optional Castalia Atmosphere Addon cleanly on disk:
+          - Moves d2rl-horror-night.dll between plugins/ and plugins_disabled/
+          - Syncs mods/castalia/atmosphere_addon/data/hd/env/vis/ <-> castalia.mpq/data/hd/env/vis/
+          - Writes mods/castalia/d2rloader/config/horror-night.toml when enabled
+        """
+        gdir = self.config.get("d2r_game_dir") or ""
+        if not gdir or not os.path.isdir(gdir):
+            return {"addon_applied": False, "dll_installed": False, "vis_installed": False}
+
+        mod_dir = os.path.join(gdir, "mods", "castalia")
+        plugins_dir = os.path.join(mod_dir, "d2rloader", "plugins")
+        disabled_dir = os.path.join(mod_dir, "d2rloader", "plugins_disabled")
+        cfg_dir = os.path.join(mod_dir, "d2rloader", "config")
+        active_dll = os.path.join(plugins_dir, ATMOSPHERE_DLL_NAME)
+        disabled_dll = os.path.join(disabled_dir, ATMOSPHERE_DLL_NAME)
+        src_vis = os.path.join(mod_dir, "atmosphere_addon", "data", "hd", "env", "vis")
+        live_vis = os.path.join(mod_dir, "castalia.mpq", "data", "hd", "env", "vis")
+
+        if enabled:
+            os.makedirs(plugins_dir, exist_ok=True)
+            if not os.path.isfile(active_dll) and os.path.isfile(disabled_dll):
+                shutil.move(disabled_dll, active_dll)
+            if os.path.isdir(src_vis):
+                os.makedirs(live_vis, exist_ok=True)
+                for fn in os.listdir(src_vis):
+                    if fn.endswith(".json"):
+                        shutil.copy2(os.path.join(src_vis, fn), os.path.join(live_vis, fn))
+            os.makedirs(cfg_dir, exist_ok=True)
+            eff_cfg = cfg or self.get_atmosphere_config()
+            with open(os.path.join(cfg_dir, "horror-night.toml"), "w", encoding="utf-8") as f:
+                f.write(self.render_atmosphere_toml(eff_cfg))
+        else:
+            if os.path.isfile(active_dll):
+                os.makedirs(disabled_dir, exist_ok=True)
+                shutil.move(active_dll, disabled_dll)
+            if os.path.isdir(live_vis):
+                shutil.rmtree(live_vis, ignore_errors=True)
+
+        return {
+            "addon_applied": True,
+            "addon_enabled": bool(enabled),
+            "dll_installed": os.path.isfile(active_dll) or os.path.isfile(disabled_dll),
+            "vis_installed": os.path.isdir(src_vis),
+        }
 
     def write_launch_intent(self, campaign: Optional[Dict[str, Any]], is_host: bool) -> Optional[str]:
         """Write or clear mods/castalia/d2rloader/config/castalia_launch_intent.json for castalia-autohost.dll."""

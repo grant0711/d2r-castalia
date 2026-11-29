@@ -291,12 +291,39 @@ def build_atmosphere_addon(
             for stage in STAGES:
                 original = _load_vis(f"{family}_{stage}") or night
 
-                # Stage 4 (`dusk2`) on outdoor families = BRIGHT VANILLA DAYLIGHT
+                # Stage 4 (`dusk2`) on outdoor families = BRIGHT, CRISP DAYLIGHT
                 # Used by the Castalia Atmosphere plugin whenever `dark == 0` in Heart of Darkness mode!
                 if stage == "dusk2" and not is_indoor:
                     out = copy.deepcopy(day_vanilla if day_vanilla and day_vanilla.get("entities") else original)
                     _preserve_entity_ids(out, original)
-                    # Keep bright zones clean and open (no forced dark fog or forced permanent rain/snow)
+                    # Lift overcast vanilla daylight slightly and clear heavy distance fog so bright
+                    # zones feel genuinely open and contrast starkly with Heart of Darkness zones.
+                    bdata = _vis_data(out)
+                    is_act2_desert = family in ("act2_town", "act2_outdoors", "act2_ruin", "act2_bigcliff")
+                    if bdata:
+                        if isinstance(bdata.get("iblIntensity"), (int, float)):
+                            if is_act2_desert:
+                                bdata["iblIntensity"] = round(max(0.75, bdata["iblIntensity"] * 2.0), 5)
+                            else:
+                                bdata["iblIntensity"] = round(bdata["iblIntensity"] * 1.4, 5)
+                        if isinstance(bdata.get("depthFogDensity"), (int, float)):
+                            bdata["depthFogDensity"] = round(min(bdata["depthFogDensity"], 0.08 if is_act2_desert else 0.16), 5)
+                        if isinstance(bdata.get("heightFogDensity"), (int, float)):
+                            bdata["heightFogDensity"] = round(min(bdata["heightFogDensity"], 0.05 if is_act2_desert else 0.12), 5)
+                        if isinstance(bdata.get("playerUnitLightDistanceScaler"), (int, float)):
+                            bdata["playerUnitLightDistanceScaler"] = round(max(bdata["playerUnitLightDistanceScaler"], 1.45), 5)
+                    bkey = _light(out, "global_key_light")
+                    if bkey and isinstance(bkey.get("power"), (int, float)):
+                        if is_act2_desert:
+                            bkey["power"] = round(max(85.0, bkey["power"] * 1.6), 5)
+                            bkey["color"] = {"x": 1.0, "y": 0.95, "z": 0.76}
+                        else:
+                            bkey["power"] = round(bkey["power"] * 1.25, 5)
+                    if is_act2_desert:
+                        bfill = _light(out, "global_fill_light")
+                        if bfill and isinstance(bfill.get("power"), (int, float)):
+                            bfill["power"] = round(max(6.0, bfill["power"]), 5)
+                            bfill["color"] = {"x": 0.95, "y": 0.85, "z": 0.65}
                 else:
                     out = copy.deepcopy(night)
                     if stage != "night":
@@ -425,6 +452,13 @@ def build_atmosphere_addon(
                 monsoon = 2
 
         dark = 1 if is_heart_of_darkness_dark(lid) else 0
+        # Keep bright Heart of Darkness zones (dark == 0) clear & calm so storms and darkness
+        # hit with full dramatic contrast when crossing into Dark Wood, Flayer Jungle, Act 4, and Frozen Tundra.
+        if dark == 0 and not is_town:
+            if weather in (1, 2):
+                weather = 0
+            monsoon = 0
+            blizzard = 0
         tsv_lines.append(
             "\t".join([str(lid), "", "", str(weather), "1" if is_town else "0", str(under), str(ash), str(blizzard), str(monsoon), str(dark)])
         )

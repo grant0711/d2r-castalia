@@ -31,10 +31,10 @@ static constexpr D2RL::PluginInfo PluginMetadata {
 	.flags       = D2RL::PluginFlags::Server | D2RL::PluginFlags::NativeHooks,
 };
 
-// Verified D2R 3.4.95032 RVAs
-static constexpr uintptr_t kRvaOperateTable   = 0x164db40;
-static constexpr uintptr_t kRvaOperatePortal  = 0x3faf40;  // table[15]
-static constexpr uintptr_t kRvaOperateWP      = 0x3ff880;  // table[23]
+// Verified D2R 3.4.95032 live RVAs
+static constexpr uintptr_t kRvaOperateTable   = 0x1d2a840;
+static constexpr uintptr_t kRvaOperatePortal  = 0x4b3780;  // table[15]
+static constexpr uintptr_t kRvaOperateWP      = 0x4ad5a0;  // table[23]
 static constexpr uintptr_t kRvaUnitRoom       = 0x34b440;
 static constexpr uintptr_t kRvaRoomLevel      = 0x2efc10;
 
@@ -190,14 +190,17 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 		(unsigned long long)(textStart - gBase), (unsigned long long)(textEnd - gBase),
 		(unsigned long long)(rdataStart - gBase), (unsigned long long)rdataSize);
 
-	// Scan .rdata for tables of 65..95 qwords where non-zero entries are in D2Game (0x3d0000..0x600000)
+	// Scan .rdata around 0x1d28000..0x1d2e000 for adjacent object tables (len >= 40)
 	const uintptr_t d2gLo = gBase + 0x3d0000;
 	const uintptr_t d2gHi = gBase + 0x600000;
-	if (rdataStart && rdataSize > 80 * 8) {
-		size_t i = 0;
-		while (i + 76 * 8 < rdataSize) {
+	if (rdataStart && rdataSize > 0x80000) {
+		size_t startOff = (0x1d28000 > (rdataStart - gBase)) ? (0x1d28000 - (rdataStart - gBase)) : 0;
+		size_t endOff   = (0x1d2e000 > (rdataStart - gBase)) ? (0x1d2e000 - (rdataStart - gBase)) : 0;
+		if (endOff > rdataSize) endOff = rdataSize;
+		size_t i = startOff;
+		while (i + 40 * 8 < endOff) {
 			size_t n = 0, nz = 0;
-			while (i + n * 8 < rdataSize && n < 220) {
+			while (i + n * 8 < endOff && n < 220) {
 				uintptr_t q = *reinterpret_cast<const uintptr_t*>(rdataStart + i + n * 8);
 				if (q == 0) {
 					++n;
@@ -208,23 +211,32 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 					break;
 				}
 			}
-			if (n >= 65 && nz >= 50) {
+			if (n >= 40 && nz >= 35) {
 				while (n > 0 && *reinterpret_cast<const uintptr_t*>(rdataStart + i + (n - 1) * 8) == 0) --n;
-				if (n >= 65 && n <= 105) {
-					uintptr_t q0  = *reinterpret_cast<const uintptr_t*>(rdataStart + i + 0 * 8);
-					uintptr_t q15 = *reinterpret_cast<const uintptr_t*>(rdataStart + i + 15 * 8);
-					uintptr_t q23 = *reinterpret_cast<const uintptr_t*>(rdataStart + i + 23 * 8);
-					LogLine("  D2Game table RVA=0x%llx len=%zu nz=%zu fn0=0x%llx fn15=0x%llx fn23=0x%llx",
-						(unsigned long long)(rdataStart + i - gBase), n, nz,
-						q0 ? (unsigned long long)(q0 - gBase) : 0ULL,
-						q15 ? (unsigned long long)(q15 - gBase) : 0ULL,
-						q23 ? (unsigned long long)(q23 - gBase) : 0ULL);
-				}
+				uintptr_t q0  = *reinterpret_cast<const uintptr_t*>(rdataStart + i + 0 * 8);
+				uintptr_t q15 = (n > 15) ? *reinterpret_cast<const uintptr_t*>(rdataStart + i + 15 * 8) : 0;
+				uintptr_t q23 = (n > 23) ? *reinterpret_cast<const uintptr_t*>(rdataStart + i + 23 * 8) : 0;
+				LogLine("  Nearby table RVA=0x%llx len=%zu nz=%zu fn0=0x%llx fn15=0x%llx fn23=0x%llx",
+					(unsigned long long)(rdataStart + i - gBase), n, nz,
+					q0 ? (unsigned long long)(q0 - gBase) : 0ULL,
+					q15 ? (unsigned long long)(q15 - gBase) : 0ULL,
+					q23 ? (unsigned long long)(q23 - gBase) : 0ULL);
 				i += (n > 0 ? n : 1) * 8;
 			} else {
 				i += 8;
 			}
 		}
+	}
+
+	// Hook live table 0x1d2a840[15] & [23] (diagnostic passthrough)
+	auto* table = reinterpret_cast<uintptr_t*>(gBase + kRvaOperateTable);
+	uintptr_t fn15 = 0, fn23 = 0;
+	if (SafeReadPtr(&table[15], &fn15) && SafeReadPtr(&table[23], &fn23) &&
+		(fn15 - gBase) == kRvaOperatePortal && (fn23 - gBase) == kRvaOperateWP) {
+		bool ok15 = SwapTableSlot(&table[15], reinterpret_cast<void*>(&HookedOperatePortal), reinterpret_cast<void**>(&gOrigPortal));
+		bool ok23 = SwapTableSlot(&table[23], reinterpret_cast<void*>(&HookedOperateWP), reinterpret_cast<void**>(&gOrigWP));
+		gHooked = ok15 && ok23;
+		LogLine("Hook installed on 0x1d2a840: fn15=%d fn23=%d", ok15 ? 1 : 0, ok23 ? 1 : 0);
 	}
 	return true;
 }

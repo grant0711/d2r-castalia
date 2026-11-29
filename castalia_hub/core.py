@@ -1111,6 +1111,12 @@ class CastaliaHub:
                 if os.path.isfile(src_p) and not os.path.isfile(dst_p):
                     shutil.copy2(src_p, dst_p)
         self.check_save_schema_migration(exclude_profile_id=active_target)
+        # Re-apply user's Solo Expedition & Atmosphere preferences onto the freshly swapped mod & plugins
+        try:
+            self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
+            self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
+        except Exception:
+            pass
         return f"swapped:{ver}"
 
     # ── Campaign Hub REST API Client ─────────────────────────────────────────
@@ -2277,6 +2283,12 @@ class CastaliaHub:
                 join_port=join_port,
                 persist_to_active_profile=True,
             )
+        elif not campaign and not dry_run:
+            try:
+                self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
+                self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
+            except Exception:
+                pass
         result: Dict[str, Any] = {
             "profile_id": pid,
             "version_status": ver_status,

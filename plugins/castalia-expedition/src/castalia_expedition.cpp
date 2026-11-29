@@ -1,13 +1,11 @@
 // Castalia Expedition Mode Server Plugin (D2RLoader PluginSDK ABI 4, MIT)
-// Prototype v0.4.0:
-//   - Verified D2R 3.4.95032 server offsets:
-//       Frame=0x406550, IterPlayers=0x490d00, UnitRoom=0x34b440, RoomLevel=0x2efc10,
-//       FindUnit=0x48fe80, DetachUnit=0x4a5800, RoomForget=0x2ef4d0, RemoveUnit=0x48faa0,
-//       Room::pUnitFirst=+0xa8, Unit::pRoomNext=+0x160
+// Prototype v0.5.0:
 //   - Feature 1: Erases field Waypoint stones on non-Town levels (keeps 5 Town WPs intact).
 //   - Feature 2: One-way 25-second Totem of Resurrection portals:
-//       * Immediately vanishes the Field-side Object 59 portal (blocking Field -> Town escape).
-//       * Tracks the linked Town-side Object 59 portal and vanishes it after 25 seconds (625 frames).
+//       * Keeps the Field-side Object 59 portal alive as the destination anchor for Town -> Field,
+//         but zeroes its ObjectData destination level (blocking Field -> Town escape!).
+//       * Leaves the Town-side Object 59 portal fully functional for Town -> Field entry.
+//       * Vanishes BOTH Field and Town portals automatically after 25 seconds (625 frames).
 
 #define NOMINMAX
 #define _CRT_SECURE_NO_WARNINGS
@@ -28,7 +26,7 @@ static constexpr D2RL::PluginInfo PluginMetadata {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "castalia-expedition",
 	.name        = "Castalia Expedition Mode",
-	.version     = "0.4.0",
+	.version     = "0.5.0",
 	.author      = "Castalia",
 	.description = "Expedition Mode server rules: one-way timed Totem of Resurrection portals & field WP removal.",
 	.flags       = D2RL::PluginFlags::Server | D2RL::PluginFlags::NativeHooks,
@@ -44,8 +42,8 @@ static constexpr uint32_t kRvaDetachUnit  = 0x4a5800;
 static constexpr uint32_t kRvaRoomForget  = 0x2ef4d0;
 static constexpr uint32_t kRvaRemoveUnit  = 0x48faa0;
 
-static constexpr int32_t  kRoomUnitFirstOff = 0xa8;
-static constexpr int32_t  kUnitRoomNextOff  = 0x160;
+static constexpr int32_t  kRoomUnitFirstOff     = 0xa8;
+static constexpr int32_t  kUnitRoomNextOff      = 0x160;
 static constexpr uint32_t kPortalDurationFrames = 25 * 25; // 25 seconds @ 25 FPS
 
 static constexpr uint8_t kFrameEntry[16] = {
@@ -68,6 +66,7 @@ using RoomForgetFn  = void (*)(Room* room, uint32_t type, uint32_t id);
 using RemoveUnitFn  = void (*)(Game* game, Unit* unit);
 
 struct TimedPortal {
+	uint32_t fieldGuid;
 	uint32_t townGuid;
 	uint32_t expiresTick;
 };
@@ -114,6 +113,24 @@ static bool SafeReadU32(const void* addr, uint32_t* out) {
 	}
 }
 
+static bool SafeReadU8(const void* addr, uint8_t* out) {
+	__try {
+		*out = *reinterpret_cast<const uint8_t*>(addr);
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static bool SafeWriteU8(void* addr, uint8_t val) {
+	__try {
+		*reinterpret_cast<uint8_t*>(addr) = val;
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
 static bool IsTownLevel(int32_t lvl) {
 	return lvl == 1 || lvl == 40 || lvl == 75 || lvl == 103 || lvl == 109;
 }
@@ -142,20 +159,17 @@ static void VanishObject(Game* game, Unit* unit, uint32_t guid) {
 	removeUnit(game, unit);
 }
 
-static void TrackTownPortal(uint32_t townGuid) {
+static bool IsPortalTracked(uint32_t guid) {
 	for (const auto& tp : gTimedPortals) {
-		if (tp.townGuid == townGuid) return;
+		if (tp.fieldGuid == guid || tp.townGuid == guid) return true;
 	}
-	gTimedPortals.push_back({ townGuid, gTickCount + kPortalDurationFrames });
-	LogLine("[Expedition] Tracking Town Totem portal guid=%u (expires in 25s at tick %u)",
-		townGuid, gTickCount + kPortalDurationFrames);
+	return false;
 }
 
-static void FindAndTrackTwinTownPortal(Game* game, uint32_t fieldGuid) {
+static uint32_t FindTwinTownPortal(Game* game, uint32_t fieldGuid) {
 	auto findUnit  = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
 	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
 	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
-	// Town twin is spawned immediately before or after the field portal (guid +/- 1..2)
 	const int32_t deltas[4] = { -1, 1, -2, 2 };
 	for (int32_t d : deltas) {
 		if (d < 0 && fieldGuid <= static_cast<uint32_t>(-d)) continue;
@@ -168,11 +182,33 @@ static void FindAndTrackTwinTownPortal(Game* game, uint32_t fieldGuid) {
 		if (cType == 2 && cClass == 59) {
 			Room* r = unitRoom(cand);
 			int32_t lvl = r ? roomLevel(r) : -1;
-			if (IsTownLevel(lvl)) {
-				TrackTownPortal(candGuid);
-				return;
-			}
+			if (IsTownLevel(lvl)) return candGuid;
 		}
+	}
+	return 0;
+}
+
+// Disable Field -> Town travel on a Field-side Object 59 portal by zeroing its ObjectData destLevel,
+// while leaving the portal unit alive as the destination anchor for Town -> Field!
+static void MakeFieldPortalOneWay(Unit* fieldPortal, uint32_t guid, int32_t lvl) {
+	uintptr_t objData = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(fieldPortal) + 0x10, &objData) || objData < 0x10000) {
+		LogLine("[Expedition] Field portal guid=%u has no pObjectData", guid);
+		return;
+	}
+	uint8_t destLvl = 0;
+	SafeReadU8(reinterpret_cast<const uint8_t*>(objData) + 0x08, &destLvl);
+	uint32_t d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+	SafeReadU32(reinterpret_cast<const uint8_t*>(objData) + 0x08, &d0);
+	SafeReadU32(reinterpret_cast<const uint8_t*>(objData) + 0x0C, &d1);
+	SafeReadU32(reinterpret_cast<const uint8_t*>(objData) + 0x10, &d2);
+	SafeReadU32(reinterpret_cast<const uint8_t*>(objData) + 0x14, &d3);
+	LogLine("[Expedition] Field portal guid=%u (lvl=%d) ObjectData=%p [+8]=%08x [+C]=%08x [+10]=%08x [+14]=%08x (destLvl=%u)",
+		guid, lvl, (void*)objData, d0, d1, d2, d3, (unsigned)destLvl);
+
+	if (IsTownLevel(destLvl)) {
+		SafeWriteU8(reinterpret_cast<uint8_t*>(objData) + 0x08, 0);
+		LogLine("[Expedition] Zeroed Field->Town destLvl on field portal guid=%u (now one-way Town->Field!)", guid);
 	}
 }
 
@@ -185,10 +221,9 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	const int32_t lvl = roomLevel(room);
 	const bool inTown = IsTownLevel(lvl);
 
-	// Collect targets first so modifying the room unit list never invalidates iteration
 	struct Target { Unit* unit; uint32_t cls; uint32_t guid; };
-	Target targets[16];
-	int targetCount = 0;
+	Target wpTargets[16];
+	int wpCount = 0;
 
 	uintptr_t cur = 0;
 	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(room) + kRoomUnitFirstOff, &cur)) return;
@@ -199,13 +234,16 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 		SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x04, &uClass);
 		SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x08, &uGuid);
 		if (uType == 2) {
-			if (!inTown && (uClass == 59 || IsWaypointClass(uClass))) {
-				if (targetCount < 16) {
-					targets[targetCount++] = { reinterpret_cast<Unit*>(cur), uClass, uGuid };
+			if (!inTown && IsWaypointClass(uClass)) {
+				if (wpCount < 16) {
+					wpTargets[wpCount++] = { reinterpret_cast<Unit*>(cur), uClass, uGuid };
 				}
-			} else if (inTown && uClass == 59) {
-				// Also track any Town-side Object 59 portal in case it wasn't caught from the field
-				TrackTownPortal(uGuid);
+			} else if (!inTown && uClass == 59 && !IsPortalTracked(uGuid)) {
+				MakeFieldPortalOneWay(reinterpret_cast<Unit*>(cur), uGuid, lvl);
+				const uint32_t townGuid = FindTwinTownPortal(game, uGuid);
+				gTimedPortals.push_back({ uGuid, townGuid, gTickCount + kPortalDurationFrames });
+				LogLine("[Expedition] Tracked Totem portal pair field=%u town=%u (expires in 25s at tick %u)",
+					uGuid, townGuid, gTickCount + kPortalDurationFrames);
 			}
 		}
 		uintptr_t nxt = 0;
@@ -213,17 +251,10 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 		cur = nxt;
 	}
 
-	for (int i = 0; i < targetCount; ++i) {
-		if (targets[i].cls == 59) {
-			LogLine("[Expedition] Vanishing Field-side Totem portal (level=%d guid=%u) -> one-way Town->Field!",
-				lvl, targets[i].guid);
-			FindAndTrackTwinTownPortal(game, targets[i].guid);
-			VanishObject(game, targets[i].unit, targets[i].guid);
-		} else {
-			LogLine("[Expedition] Erasing Field Waypoint stone (level=%d classId=%u guid=%u)",
-				lvl, targets[i].cls, targets[i].guid);
-			VanishObject(game, targets[i].unit, targets[i].guid);
-		}
+	for (int i = 0; i < wpCount; ++i) {
+		LogLine("[Expedition] Erasing Field Waypoint stone (level=%d classId=%u guid=%u)",
+			lvl, wpTargets[i].cls, wpTargets[i].guid);
+		VanishObject(game, wpTargets[i].unit, wpTargets[i].guid);
 	}
 }
 
@@ -232,15 +263,18 @@ static void ExpireTimedPortals(Game* game) {
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
 	for (size_t i = 0; i < gTimedPortals.size(); ) {
 		if (gTickCount >= gTimedPortals[i].expiresTick) {
-			const uint32_t guid = gTimedPortals[i].townGuid;
-			Unit* u = findUnit(game, 2, guid);
-			if (u) {
-				uint32_t uType = 0xFFFFFFFF, uClass = 0xFFFFFFFF;
-				SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x00, &uType);
-				SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x04, &uClass);
-				if (uType == 2 && uClass == 59) {
-					LogLine("[Expedition] 25s expired -> vanishing Town Totem portal guid=%u", guid);
-					VanishObject(game, u, guid);
+			const uint32_t guids[2] = { gTimedPortals[i].townGuid, gTimedPortals[i].fieldGuid };
+			for (uint32_t guid : guids) {
+				if (guid == 0) continue;
+				Unit* u = findUnit(game, 2, guid);
+				if (u) {
+					uint32_t uType = 0xFFFFFFFF, uClass = 0xFFFFFFFF;
+					SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x00, &uType);
+					SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x04, &uClass);
+					if (uType == 2 && uClass == 59) {
+						LogLine("[Expedition] 25s expired -> vanishing Totem portal guid=%u", guid);
+						VanishObject(game, u, guid);
+					}
 				}
 			}
 			gTimedPortals.erase(gTimedPortals.begin() + static_cast<ptrdiff_t>(i));
@@ -260,7 +294,6 @@ static void FrameHook(Game* game) {
 		LogLine("[Expedition] New server game=%p", game);
 	}
 	++gTickCount;
-	// Check active rooms every 5 frames (~200ms) for instant field WP removal & one-way portal enforcement
 	if ((gTickCount % 5) == 0) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &ProcessPlayerRoom, nullptr);
@@ -276,7 +309,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 	if (!gLogFile) {
 		gLogFile = std::fopen("castalia-expedition.log", "w");
 	}
-	LogLine("castalia-expedition v0.4.0 init: D2R base=0x%llx", (unsigned long long)gBase);
+	LogLine("castalia-expedition v0.5.0 init: D2R base=0x%llx", (unsigned long long)gBase);
 
 	const D2RL::PluginApi* api = gCtx->GetApi();
 	D2RL::InlineHookRegistration hook = D2RL::MakeInlineHook(
@@ -290,7 +323,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 		LogLine("ERROR: ApiInstallInlineHook(Frame 0x406550) failed!");
 		return true;
 	}
-	LogLine("Expedition Mode server rules active (one-way 25s Totem portals + field WP stone removal)!");
+	LogLine("Expedition Mode v0.5.0 active (one-way 25s Totem portals + field WP stone removal)!");
 	return true;
 }
 

@@ -325,7 +325,7 @@ def apply_expedition_mode(
             "item-names.json",
             [
                 (0, "tsc", "Scroll of Town Portal"),
-                (63500, SUMMON_STONE_CODE, SUMMON_STONE_NAME),
+                (63500, SUMMON_STONE_CODE, "Expedition Charm"),
                 (63501, SUMMON_STONE_NAME, SUMMON_STONE_NAME),
             ],
         )

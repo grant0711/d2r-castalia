@@ -451,6 +451,51 @@ def apply_waypoints_and_quests(raw: bytearray, wp_target: str) -> None:
             raw[off : off + 7] = b"\x02\x01" + mask_bytes
 
 
+SUMMONING_STONE_ITEM_PATH = os.path.join(TEMPLATE_DIR, "summoning_stone.item")
+
+
+def inject_summoning_stone(raw: bytearray) -> bool:
+    """
+    Splice the engine-generated 40-byte Expedition `Summoning Stone` (1x2 Unique Large Charm,
+    7/7 Summon Ally charges, placed at inventory upper-right x=9, y=0) into a .d2s bytearray.
+    Updates JM item count, file size (offset 8), and checksum (offset 12).
+    Returns True if injected, False if already present or fixture missing.
+    """
+    if not os.path.isfile(SUMMONING_STONE_ITEM_PATH):
+        return False
+    with open(SUMMONING_STONE_ITEM_PATH, "rb") as f:
+        stone_bytes = f.read()
+    if len(stone_bytes) != 40:
+        return False
+
+    jm = raw.find(b"JM")
+    if jm == -1:
+        return False
+    jm2 = raw.find(b"JM", jm + 4)
+    if jm2 == -1:
+        return False
+    if stone_bytes in raw[jm + 4 : jm2]:
+        return False
+
+    cnt = struct.unpack_from("<H", raw, jm + 2)[0]
+    struct.pack_into("<H", raw, jm + 2, cnt + 1)
+    raw[jm2:jm2] = stone_bytes
+    struct.pack_into("<I", raw, 8, len(raw))
+    struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
+    return True
+
+
+def inject_summoning_stone_file(d2s_path: str) -> bool:
+    """Inject the Expedition Summoning Stone into an existing .d2s file in-place."""
+    with open(d2s_path, "rb") as f:
+        raw = bytearray(f.read())
+    if not inject_summoning_stone(raw):
+        return False
+    with open(d2s_path, "wb") as f:
+        f.write(raw)
+    return True
+
+
 def grant_completed_act_waypoints(raw: bytearray) -> int:
     """
     Inspect the 'Woo!' quest section across Normal, Nightmare, and Hell and unlock
@@ -772,6 +817,7 @@ def create_character_from_template(
     template_name: Optional[str] = None,
     save_dir: str = DEFAULT_SAVE_DIR,
     export_path: Optional[str] = None,
+    expedition_mode: bool = False,
 ) -> Dict[str, object]:
     """
     Create a new character save <CHAR_NAME>.d2s in `save_dir` from a template .d2s in
@@ -821,6 +867,10 @@ def create_character_from_template(
         inv_gold=inv_gold,
         reroll_seed=True,
     )
+    if expedition_mode:
+        if inject_summoning_stone_file(dst_d2s):
+            summary["items"] = int(summary.get("items", 0)) + 1
+            summary["expedition_stone"] = True
     summary["template_used"] = os.path.basename(src_d2s)
 
     if export_path:

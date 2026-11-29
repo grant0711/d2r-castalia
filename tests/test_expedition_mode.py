@@ -145,6 +145,29 @@ class TestExpeditionMode(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_inject_summoning_stone_into_level1_and_nightmare_templates(self):
+        import struct
+        from mod_builder.char_manager import (
+            TEMPLATE_DIR,
+            calc_d2s_checksum,
+            inject_summoning_stone,
+        )
+
+        for tmpl_name in ("default.d2s", "tier3_normal.d2s"):
+            with open(os.path.join(TEMPLATE_DIR, tmpl_name), "rb") as f:
+                raw = bytearray(f.read())
+            orig_len = len(raw)
+            jm = raw.find(b"JM")
+            orig_cnt = struct.unpack_from("<H", raw, jm + 2)[0]
+
+            self.assertTrue(inject_summoning_stone(raw), f"Should inject into {tmpl_name}")
+            self.assertEqual(len(raw), orig_len + 40)
+            self.assertEqual(struct.unpack_from("<I", raw, 8)[0], len(raw))
+            self.assertEqual(struct.unpack_from("<I", raw, 12)[0], calc_d2s_checksum(raw))
+            self.assertEqual(struct.unpack_from("<H", raw, jm + 2)[0], orig_cnt + 1)
+            # Idempotent: calling again does not duplicate
+            self.assertFalse(inject_summoning_stone(raw))
+
 
 if __name__ == "__main__":
     unittest.main()

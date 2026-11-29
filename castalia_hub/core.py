@@ -809,19 +809,22 @@ class CastaliaHub:
         host_progress_b64: Optional[str] = None,
     ) -> Dict[str, Any]:
         pdir = self.profile_dir_for(target)
-        # Enforce Pilgrimage Host single-character lock: Host creates 1 Level 1 char and sticks with it
-        if target != "solo" and self.get_token(target, "host_token"):
-            existing_d2s = [f for f in os.listdir(pdir) if f.lower().endswith(".d2s")]
-            if existing_d2s:
-                try:
-                    camp = self.get_campaign(target)
-                    if str(camp.get("campaign_mode") or "pilgrimage") == "pilgrimage":
+        is_expedition = False
+        if target == "solo":
+            is_expedition = self.get_solo_expedition_enabled()
+        else:
+            try:
+                camp = self.get_campaign(target)
+                is_expedition = bool(camp.get("expedition_mode"))
+                if self.get_token(target, "host_token"):
+                    existing_d2s = [f for f in os.listdir(pdir) if f.lower().endswith(".d2s")]
+                    if existing_d2s and str(camp.get("campaign_mode") or "pilgrimage") == "pilgrimage":
                         raise ValueError("Pilgrimage Hosts are locked to their original Level 1 character.")
-                except ValueError:
-                    raise
-                except Exception:
-                    pass
-        return generate_dropin_character(
+            except ValueError:
+                raise
+            except Exception:
+                pass
+        res = generate_dropin_character(
             pdir,
             char_name,
             class_code,
@@ -830,6 +833,13 @@ class CastaliaHub:
             has_cube=has_cube,
             host_progress_b64=host_progress_b64,
         )
+        if is_expedition:
+            d2s_path = res.get("d2s_path") or os.path.join(pdir, f"{char_name.strip()[:15]}.d2s")
+            if os.path.isfile(d2s_path):
+                from mod_builder.char_manager import inject_summoning_stone_file
+                if inject_summoning_stone_file(d2s_path):
+                    res["expedition_stone"] = True
+        return res
 
     # ── Multi-Version Mod Cache (GitHub Releases + SHA-256) ──────────────────
 

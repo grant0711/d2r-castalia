@@ -86,7 +86,7 @@ async function syncDiscord(env, camp, confirmed, bumpToBottom = false) {
   const isPilgrimage = (camp.campaign_mode || "pilgrimage") === "pilgrimage";
   const modeLabel = isPilgrimage ? "🏆 Pilgrimage" : "⚔️ Open Party";
   const stashLabel = camp.shared_stash ? "📦 Global Shared Stash" : "🔒 Isolated Stash";
-  const atmoLabel = camp.atmosphere_addon ? " · 🌩 Atmosphere" : "";
+  const atmoLabel = camp.atmosphere_addon ? " · 🌩 Host: Heart of Darkness" : "";
   const playSec = Number(camp.total_play_seconds || 0);
   const playStr = isPilgrimage && playSec >= 60 ? ` · ⏱ ${Math.floor(playSec / 3600)}h ${Math.floor((playSec % 3600) / 60)}m` : "";
   const embedColor =

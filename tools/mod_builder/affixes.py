@@ -87,7 +87,7 @@ def _apply_field_affix_boost(rows: List[Dict[str, str]], boost_pct: float) -> in
         lo, hi = grp_bounds[grp]
         tier_norm = (lvl - lo) / (hi - lo) if hi > lo else 1.0
         orig_freq = int(r.get("frequency") or "0")
-        bonus_freq = max(1, int(round(orig_freq * scale * (0.5 + 1.5 * tier_norm))))
+        bonus_freq = max(1, int(round(orig_freq * scale * (0.2 + 2.8 * (tier_norm ** 2)))))
         twin = dict(r)
         _add_etypes(twin, [VENDOR_TAG_CODE])
         twin["frequency"] = str(bonus_freq)

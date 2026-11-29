@@ -154,6 +154,49 @@ static bool SwapTableSlot(uintptr_t* slot, void* replacement, void** outOrig) {
 	return true;
 }
 
+static void ScanSectionForTables(const char* secName, uintptr_t start, size_t size, uintptr_t lo, uintptr_t hi) {
+	if (!start || size < 75 * 8) return;
+	size_t i = 0;
+	int found = 0;
+	while (i + 70 * 8 < size && found < 30) {
+		size_t n = 0, nz = 0;
+		while (i + n * 8 < size && n < 120) {
+			uintptr_t q = 0;
+			if (!SafeReadPtr(reinterpret_cast<const void*>(start + i + n * 8), &q)) break;
+			if (q == 0) {
+				++n;
+			} else if (q >= lo && q < hi) {
+				++n;
+				++nz;
+			} else {
+				break;
+			}
+		}
+		if (n >= 70 && nz >= 60) {
+			while (n > 0) {
+				uintptr_t q = 0;
+				SafeReadPtr(reinterpret_cast<const void*>(start + i + (n - 1) * 8), &q);
+				if (q == 0) --n; else break;
+			}
+			if (n >= 70 && n <= 90) {
+				uintptr_t q0 = 0, q15 = 0, q23 = 0;
+				SafeReadPtr(reinterpret_cast<const void*>(start + i + 0 * 8), &q0);
+				SafeReadPtr(reinterpret_cast<const void*>(start + i + 15 * 8), &q15);
+				SafeReadPtr(reinterpret_cast<const void*>(start + i + 23 * 8), &q23);
+				LogLine("  [%s] table RVA=0x%llx len=%zu nz=%zu fn0=0x%llx fn15=0x%llx fn23=0x%llx",
+					secName, (unsigned long long)(start + i - gBase), n, nz,
+					q0 ? (unsigned long long)(q0 - gBase) : 0ULL,
+					q15 ? (unsigned long long)(q15 - gBase) : 0ULL,
+					q23 ? (unsigned long long)(q23 - gBase) : 0ULL);
+				++found;
+			}
+			i += (n > 0 ? n : 1) * 8;
+		} else {
+			i += 8;
+		}
+	}
+}
+
 static bool InitPlugin(const D2RL::PluginContext* ctx) {
 	gCtx = ctx;
 	gBase = ctx->exeBase ? static_cast<uintptr_t>(ctx->exeBase) : reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -162,81 +205,20 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 	if (!gLogFile) {
 		gLogFile = std::fopen("castalia-expedition.log", "w");
 	}
-	LogLine("castalia-expedition v0.1.1 init: D2R base=0x%llx", (unsigned long long)gBase);
+	LogLine("castalia-expedition v0.1.2 init: D2R base=0x%llx", (unsigned long long)gBase);
 
-	// 1. Verify .text is decrypted by checking kUnitRoom (0x34b440) first 4 bytes (expected 40 53 48 83)
-	uint32_t unitRoomSig = 0;
-	SafeReadU32(reinterpret_cast<const void*>(gBase + kRvaUnitRoom), &unitRoomSig);
-	LogLine("kUnitRoom (0x34b440) bytes=0x%08x (expected 0x83485340)", unitRoomSig);
-
-	// 2. Parse PE sections from live gBase and scan .rdata for D2Game OperateFn/InitFn tables
 	auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(gBase);
 	auto* nt  = reinterpret_cast<const IMAGE_NT_HEADERS64*>(gBase + dos->e_lfanew);
 	auto* sec = IMAGE_FIRST_SECTION(nt);
-	uintptr_t rdataStart = 0, rdataSize = 0;
-	uintptr_t textStart = 0, textEnd = 0;
+	const uintptr_t gameLo = gBase + 0x100000;
+	const uintptr_t gameHi = gBase + 0x900000;
 	for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
 		char sname[9] = {};
 		std::memcpy(sname, sec[i].Name, 8);
-		if (std::strcmp(sname, ".text") == 0) {
-			textStart = gBase + sec[i].VirtualAddress;
-			textEnd   = textStart + sec[i].Misc.VirtualSize;
-		} else if (std::strcmp(sname, ".rdata") == 0) {
-			rdataStart = gBase + sec[i].VirtualAddress;
-			rdataSize  = sec[i].Misc.VirtualSize;
+		if (std::strcmp(sname, ".rdata") == 0 || std::strcmp(sname, ".data") == 0) {
+			LogLine("Scanning %s RVA=0x%x sz=0x%x...", sname, sec[i].VirtualAddress, sec[i].Misc.VirtualSize);
+			ScanSectionForTables(sname, gBase + sec[i].VirtualAddress, sec[i].Misc.VirtualSize, gameLo, gameHi);
 		}
-	}
-	LogLine("Live PE: .text=0x%llx..0x%llx, .rdata=0x%llx (sz=0x%llx)",
-		(unsigned long long)(textStart - gBase), (unsigned long long)(textEnd - gBase),
-		(unsigned long long)(rdataStart - gBase), (unsigned long long)rdataSize);
-
-	// Scan .rdata around 0x1d28000..0x1d2e000 for adjacent object tables (len >= 40)
-	const uintptr_t d2gLo = gBase + 0x3d0000;
-	const uintptr_t d2gHi = gBase + 0x600000;
-	if (rdataStart && rdataSize > 0x80000) {
-		size_t startOff = (0x1d28000 > (rdataStart - gBase)) ? (0x1d28000 - (rdataStart - gBase)) : 0;
-		size_t endOff   = (0x1d2e000 > (rdataStart - gBase)) ? (0x1d2e000 - (rdataStart - gBase)) : 0;
-		if (endOff > rdataSize) endOff = rdataSize;
-		size_t i = startOff;
-		while (i + 40 * 8 < endOff) {
-			size_t n = 0, nz = 0;
-			while (i + n * 8 < endOff && n < 220) {
-				uintptr_t q = *reinterpret_cast<const uintptr_t*>(rdataStart + i + n * 8);
-				if (q == 0) {
-					++n;
-				} else if (q >= d2gLo && q < d2gHi) {
-					++n;
-					++nz;
-				} else {
-					break;
-				}
-			}
-			if (n >= 40 && nz >= 35) {
-				while (n > 0 && *reinterpret_cast<const uintptr_t*>(rdataStart + i + (n - 1) * 8) == 0) --n;
-				uintptr_t q0  = *reinterpret_cast<const uintptr_t*>(rdataStart + i + 0 * 8);
-				uintptr_t q15 = (n > 15) ? *reinterpret_cast<const uintptr_t*>(rdataStart + i + 15 * 8) : 0;
-				uintptr_t q23 = (n > 23) ? *reinterpret_cast<const uintptr_t*>(rdataStart + i + 23 * 8) : 0;
-				LogLine("  Nearby table RVA=0x%llx len=%zu nz=%zu fn0=0x%llx fn15=0x%llx fn23=0x%llx",
-					(unsigned long long)(rdataStart + i - gBase), n, nz,
-					q0 ? (unsigned long long)(q0 - gBase) : 0ULL,
-					q15 ? (unsigned long long)(q15 - gBase) : 0ULL,
-					q23 ? (unsigned long long)(q23 - gBase) : 0ULL);
-				i += (n > 0 ? n : 1) * 8;
-			} else {
-				i += 8;
-			}
-		}
-	}
-
-	// Hook live table 0x1d2a840[15] & [23] (diagnostic passthrough)
-	auto* table = reinterpret_cast<uintptr_t*>(gBase + kRvaOperateTable);
-	uintptr_t fn15 = 0, fn23 = 0;
-	if (SafeReadPtr(&table[15], &fn15) && SafeReadPtr(&table[23], &fn23) &&
-		(fn15 - gBase) == kRvaOperatePortal && (fn23 - gBase) == kRvaOperateWP) {
-		bool ok15 = SwapTableSlot(&table[15], reinterpret_cast<void*>(&HookedOperatePortal), reinterpret_cast<void**>(&gOrigPortal));
-		bool ok23 = SwapTableSlot(&table[23], reinterpret_cast<void*>(&HookedOperateWP), reinterpret_cast<void**>(&gOrigWP));
-		gHooked = ok15 && ok23;
-		LogLine("Hook installed on 0x1d2a840: fn15=%d fn23=%d", ok15 ? 1 : 0, ok23 ? 1 : 0);
 	}
 	return true;
 }

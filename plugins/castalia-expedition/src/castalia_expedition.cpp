@@ -28,7 +28,7 @@ static constexpr D2RL::PluginInfo PluginMetadata {
 	.version     = "0.1.0",
 	.author      = "Castalia",
 	.description = "Expedition Mode server rules: one-way timed Totem of Resurrection portals.",
-	.flags       = D2RL::PluginFlags::Server,
+	.flags       = D2RL::PluginFlags::Server | D2RL::PluginFlags::NativeHooks,
 };
 
 // Verified D2R 3.4.95032 RVAs

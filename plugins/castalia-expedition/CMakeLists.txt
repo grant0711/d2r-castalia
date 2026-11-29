@@ -19,6 +19,7 @@ FetchContent_MakeAvailable(D2RLPluginSDK)
 
 add_library(castalia-expedition SHARED
   src/castalia_expedition.cpp
+  src/castalia_expedition.rc
 )
 
 target_link_libraries(castalia-expedition PRIVATE D2RLPlugin::D2RLPlugin)

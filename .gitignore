@@ -13,3 +13,6 @@ __pycache__/
 *.pyo
 *.so
 .wrangler/
+
+# Local extracted D2R HD env lighting reference (never commit Blizzard assets)
+vanilla-reference/data/hd/env/

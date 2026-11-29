@@ -316,8 +316,9 @@ class TestSkillIds(unittest.TestCase):
             ("LightBot", ["boot", "lbot"]), ("MedBot", ["boot", "mbot"]), ("HeavyBot", ["boot", "hbot"]),
             ("Belt", ["belt"]), ("Arrows", ["bowq"]), ("Bolts", ["xboq"]),
         ]
-        # No single Rare affix group may exceed 58% of the pool (catches accidental monopolies)
-        MAX_SHARE = 0.58
+        # No single Rare affix group may exceed 65% of the pool (catches accidental monopolies while
+        # allowing Heavy Armor %Def with 200% quadratic field-drop weighting)
+        MAX_SHARE = 0.65
         for kind, arows in (("prefix", mp_rows), ("suffix", ms_rows)):
             for label, types in slots:
                 a = set()

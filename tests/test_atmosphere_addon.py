@@ -108,15 +108,35 @@ class TestAtmosphereAddon(unittest.TestCase):
                 f.write('{"test":true}')
 
             hub = CastaliaHub(data_dir=hdir, d2r_game_dir=gdir, d2r_save_dir=sdir)
-            # Default: disabled
-            self.assertFalse(hub.get_atmosphere_config()["enabled"])
+            # Default: enabled (opt-out)
+            self.assertTrue(hub.get_atmosphere_config()["enabled"])
+
+            active_dll = os.path.join(mod_dir, "d2rloader", "plugins", ATMOSPHERE_DLL_NAME)
+            live_vis = os.path.join(mod_dir, "castalia.mpq", "data", "hd", "env", "vis", "act1_outdoors_night.json")
+            toml_path = os.path.join(mod_dir, "d2rloader", "config", "horror-night.toml")
+
+            # Unconfigured player joining a Pilgrimage with atmosphere_addon=1 gets it ON by default
+            snap_on = hub.apply_launch_rules(
+                {"campaign_mode": "pilgrimage", "atmosphere_addon": 1},
+                is_host=False,
+                persist_to_active_profile=False,
+            )
+            self.assertTrue(os.path.isfile(active_dll))
+            self.assertTrue(os.path.isfile(live_vis))
+            hub.restore_launch_rules(snap_on)
+
+            # Unconfigured player joining a campaign where Host unchecked atmosphere_addon gets it OFF
+            snap_off = hub.apply_launch_rules(
+                {"campaign_mode": "pilgrimage", "atmosphere_addon": 0},
+                is_host=False,
+                persist_to_active_profile=False,
+            )
+            self.assertFalse(os.path.isfile(active_dll))
+            hub.restore_launch_rules(snap_off)
 
             # Enable via curated settings -> DLL moves to plugins/, vis copied to castalia.mpq, TOML written
             st = hub.set_atmosphere_config({"enabled": True, "lighting_mode": "heart_of_darkness", "density": "light", "volume": 60})
             self.assertTrue(st["addon_enabled"])
-            active_dll = os.path.join(mod_dir, "d2rloader", "plugins", ATMOSPHERE_DLL_NAME)
-            live_vis = os.path.join(mod_dir, "castalia.mpq", "data", "hd", "env", "vis", "act1_outdoors_night.json")
-            toml_path = os.path.join(mod_dir, "d2rloader", "config", "horror-night.toml")
             self.assertTrue(os.path.isfile(active_dll))
             self.assertTrue(os.path.isfile(live_vis))
             self.assertTrue(os.path.isfile(toml_path))
@@ -125,23 +145,21 @@ class TestAtmosphereAddon(unittest.TestCase):
             self.assertIn("lighting_mode = 0", toml_txt)
             self.assertIn("field_radius = 2", toml_txt)
 
-            # Disable -> DLL moves back to plugins_disabled/, live vis removed cleanly
+            # Explicit player opt-out -> DLL moves back to plugins_disabled/, live vis removed cleanly
             hub.set_atmosphere_config({"enabled": False})
             self.assertFalse(os.path.isfile(active_dll))
             self.assertTrue(os.path.isfile(os.path.join(disabled_dir, ATMOSPHERE_DLL_NAME)))
             self.assertFalse(os.path.exists(live_vis))
 
-            # Pilgrimage with atmosphere_addon=1 forces addon ON during launch, then restores OFF on exit!
+            # Explicit opt-out is respected even when joining a Pilgrimage with atmosphere_addon=1!
             snap = hub.apply_launch_rules(
                 {"campaign_mode": "pilgrimage", "atmosphere_addon": 1},
                 is_host=False,
                 persist_to_active_profile=False,
             )
-            self.assertTrue(os.path.isfile(active_dll))
-            self.assertTrue(os.path.isfile(live_vis))
-            hub.restore_launch_rules(snap)
             self.assertFalse(os.path.isfile(active_dll))
             self.assertFalse(os.path.exists(live_vis))
+            hub.restore_launch_rules(snap)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

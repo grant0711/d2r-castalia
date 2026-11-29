@@ -265,7 +265,7 @@ class CampaignDB:
                     start_lvl,
                     start_wp,
                     1 if body.get("shared_stash") else 0,
-                    1 if body.get("atmosphere_addon") else 0,
+                    1 if body.get("atmosphere_addon", True) else 0,
                     mode,
                     scope,
                     max(2, min(8, int(body.get("max_seats", 5)))),

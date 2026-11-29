@@ -41,7 +41,7 @@ STASH_EXTS = (".d2i",)
 SAVE_EXTS = CHAR_EXTS + STASH_EXTS
 ATMOSPHERE_DLL_NAME = "d2rl-horror-night.dll"
 DEFAULT_ATMOSPHERE_CONFIG: Dict[str, Any] = {
-    "enabled": False,
+    "enabled": True,
     "lighting_mode": "heart_of_darkness",  # heart_of_darkness | indoor_only | always_night
     "storms_enabled": True,
     "storms_always": True,                 # True = consistent per-zone storms (HoD), False = dynamic squalls
@@ -1606,7 +1606,12 @@ class CastaliaHub:
         prev_toml = self._apply_d2rloader_toml_overrides(toml_overrides, raw_literals=False)
         prev_settings = self._apply_settings_json_overrides(settings_overrides)
         personal_atmo = self.get_atmosphere_config()
-        effective_atmo_enabled = bool(campaign.get("atmosphere_addon")) if mode == "pilgrimage" else bool(personal_atmo.get("enabled"))
+        raw_atmo = self.config.get("atmosphere")
+        user_explicit_atmo = isinstance(raw_atmo, dict) and ("enabled" in raw_atmo)
+        if user_explicit_atmo:
+            effective_atmo_enabled = bool(personal_atmo.get("enabled"))
+        else:
+            effective_atmo_enabled = bool(campaign.get("atmosphere_addon", True))
         prev_atmo_enabled = bool(personal_atmo.get("enabled"))
         self.apply_atmosphere_addon(effective_atmo_enabled, cfg=personal_atmo)
         snapshot = {

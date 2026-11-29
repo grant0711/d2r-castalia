@@ -187,8 +187,8 @@
       <span>Allow Global Shared Stash <span style="color:var(--muted);font-size:11px;">(unchecked = isolated campaign-only stash; locked at creation)</span></span>
     </label>
     <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;">
-      <input type="checkbox" id="c-atmosphere" style="width:auto;">
-      <span>&#127785; Enable Atmosphere &amp; Weather Addon <span style="color:var(--muted);font-size:11px;">(shared across all players in Pilgrimage mode; optional in Open Party)</span></span>
+      <input type="checkbox" id="c-atmosphere" style="width:auto;" checked>
+      <span>&#127785; Enable Atmosphere &amp; Weather Addon by default <span style="color:var(--muted);font-size:11px;">(recommended — players can still uncheck it anytime for vanilla lighting or higher FPS)</span></span>
     </label>
     <div class="row" style="justify-content:flex-end; margin-top:14px;">
       <button class="btn ghost" onclick="closeModal('modal-create')">Cancel</button>
@@ -495,6 +495,10 @@ async function openCampaign(cid) {
         </div>
       </div>
       ${charRows}
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);cursor:pointer;font-size:12px;">
+        <input type="checkbox" style="width:auto;" ${(STATE.atmosphere && STATE.atmosphere.enabled !== undefined ? STATE.atmosphere.enabled : (c.atmosphere_addon !== false)) ? "checked" : ""} onchange="toggleQuickAtmosphere(this.checked)">
+        <span><b>&#127785; Atmosphere &amp; Weather Addon</b> <span style="color:var(--muted);">(Heart of Darkness — on by default; uncheck anytime for vanilla lighting or higher FPS)</span></span>
+      </label>
     </div>
     <div class="card">
       <h3>Session Roster (${Number(c.confirmed_seats) || 0}/${Number(c.max_seats) || 5} Confirmed)</h3>
@@ -615,11 +619,11 @@ async function renderSettings() {
     <div class="card">
       <h3>&#127785; Atmosphere &amp; Weather (Optional Addon)</h3>
       <div style="font-size:12px;color:var(--muted);margin:4px 0 10px 0;">
-        Adapted from <b>latedozer/Horror-mod</b> (MIT). Applies Castalia's <b>Heart of Darkness</b> lighting progression and Act-specific storms. Shared automatically in Pilgrimage campaigns that enable it; freely toggleable in Solo &amp; Open Party.
+        Adapted from <b>latedozer/Horror-mod</b> (MIT). Applies Castalia's <b>Heart of Darkness</b> lighting progression and Act-specific storms. Enabled by default — uncheck anytime if you prefer vanilla lighting or higher FPS.
       </div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-        <input type="checkbox" id="a-enabled" style="width:auto;" ${(STATE.atmosphere && STATE.atmosphere.enabled) ? "checked" : ""}>
-        <span><b>Enable Castalia Atmosphere Addon</b> (Solo &amp; Open Party default)</span>
+        <input type="checkbox" id="a-enabled" style="width:auto;" ${(STATE.atmosphere && STATE.atmosphere.enabled !== false) ? "checked" : ""}>
+        <span><b>Enable Castalia Atmosphere Addon</b></span>
       </label>
       <div style="margin-top:10px;max-width:420px;">
         <label>Atmosphere Audio Volume (<span id="a-vol-lbl">${Number(STATE.atmosphere?.volume ?? 75) === 0 ? 'Muted' : Number(STATE.atmosphere?.volume ?? 75) + '%'}</span>)</label>
@@ -715,6 +719,8 @@ function openCreateModal() {
   _populateTzSelect("c-tz");
   const nextEl = document.getElementById("c-next");
   if (nextEl && !nextEl.value) nextEl.value = _defaultNextSessionLocal();
+  const atmoEl = document.getElementById("c-atmosphere");
+  if (atmoEl) atmoEl.checked = true;
   onCreateModeChange();
   openModal("modal-create");
 }
@@ -1047,6 +1053,11 @@ async function saveAtmosphereSettings() {
   const res = await api("/local/atmosphere", { method: "POST", body: payload });
   STATE.atmosphere = res;
   toast(res.enabled ? "Atmosphere Addon enabled & saved!" : "Atmosphere Addon disabled (vanilla lighting restored).");
+}
+async function toggleQuickAtmosphere(enabled) {
+  const res = await api("/local/atmosphere", { method: "POST", body: { enabled: Boolean(enabled) } });
+  STATE.atmosphere = res;
+  toast(res.enabled ? "Atmosphere Addon enabled!" : "Atmosphere Addon disabled (vanilla lighting restored).");
 }
 async function exportTokens() { const r = await api("/local/tokens/export"); await copyText(r.tokens_json); }
 async function importTokens() { const raw = prompt("Paste exported tokens.json:"); if (raw) { const r = await api("/local/tokens/import", { method: "POST", body: { tokens_json: raw } }); toast(`Imported ${r.imported} campaign tokens!`); } }

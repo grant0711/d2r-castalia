@@ -221,7 +221,7 @@ export default {
           startLvl,
           startWp,
           body.shared_stash ? 1 : 0,
-          body.atmosphere_addon ? 1 : 0,
+          body.atmosphere_addon === undefined ? 1 : (body.atmosphere_addon ? 1 : 0),
           mode,
           scope,
           Math.max(2, Math.min(8, Number(body.max_seats || 5))),

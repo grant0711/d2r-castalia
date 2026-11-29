@@ -887,6 +887,9 @@ async function submitDropIn(andLaunch = false) {
   const name = document.getElementById("di-name").value.trim();
   const cls = document.getElementById("di-class").value;
   if (!name) return toast("Enter a character name.");
+  if (!/^[A-Za-z][A-Za-z_-]{0,13}[A-Za-z]$/.test(name) || ((name.match(/[-_]/g) || []).length > 1)) {
+    return toast("D2R character names must be 2–15 letters only (no numbers or spaces, at most one '-' or '_').");
+  }
 
   if (DROPIN_CTX.solo) {
     const lvl = Math.max(1, Math.min(99, Number(document.getElementById("di-level").value) || 1));

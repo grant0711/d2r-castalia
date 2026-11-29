@@ -208,12 +208,31 @@ def package_release_zip(version: str):
                 rel = os.path.relpath(full, real_castalia)
                 zf.write(full, f"{prefix}/{rel}")
 
-        # Bundle castalia-autohost.dll D2RLoader plugin if installed next to castalia.mpq
-        plugin_dll = os.path.join(
-            os.path.dirname(real_castalia), "d2rloader", "plugins", "castalia-autohost.dll"
+        # Bundle all Castalia D2RLoader plugins & default configs next to castalia.mpq
+        mod_d2rl = os.path.join(os.path.dirname(real_castalia), "d2rloader")
+        active_plugins = (
+            "castalia-autohost.dll",
+            "d2rl-horror-night.dll",
+            "d2rl-ruffneckk-vendor-stock-refresh.dll",
         )
-        if os.path.isfile(plugin_dll):
-            zf.write(plugin_dll, "mods/castalia/d2rloader/plugins/castalia-autohost.dll")
+        for dll_name in active_plugins:
+            for sub in ("plugins", "plugins_disabled"):
+                src = os.path.join(mod_d2rl, sub, dll_name)
+                if os.path.isfile(src):
+                    zf.write(src, f"mods/castalia/d2rloader/plugins/{dll_name}")
+                    break
+        # Expedition plugin ships in plugins_disabled/ by default; Castalia Hub toggles it ON for Expedition Mode
+        for sub in ("plugins_disabled", "plugins"):
+            exp_src = os.path.join(mod_d2rl, sub, "castalia-expedition.dll")
+            if os.path.isfile(exp_src):
+                zf.write(exp_src, "mods/castalia/d2rloader/plugins_disabled/castalia-expedition.dll")
+                break
+        cfg_dir = os.path.join(mod_d2rl, "config")
+        if os.path.isdir(cfg_dir):
+            for fn in sorted(os.listdir(cfg_dir)):
+                src = os.path.join(cfg_dir, fn)
+                if os.path.isfile(src):
+                    zf.write(src, f"mods/castalia/d2rloader/config/{fn}")
 
         zf.writestr("README-INSTALL.txt", INSTALL_README.format(tag=tag))
         if os.path.isfile(CHANGELOG_PATH):

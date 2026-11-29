@@ -185,9 +185,13 @@ class TestSkillIds(unittest.TestCase):
 
         # Verify Staff-only +% Elemental Skill Damage prefixes (grp 147) spawn on staf and NOT on orb
         _, mp_rows = read_mod_tsv("magicprefix.txt")
-        elem_staf = [r for r in mp_rows if r.get("group") == "147" and r.get("spawnable") == "1"]
-        self.assertEqual(len(elem_staf), 6, "Expected 6 Staff-only +% Elemental Skill Damage prefix rows (grp 147)")
-        for r in elem_staf:
+        elem_staf_all = [r for r in mp_rows if r.get("group") == "147" and r.get("spawnable") == "1"]
+        elem_staf_base = [
+            r for r in elem_staf_all
+            if "vshp" not in {r.get(f"etype{i}", "").strip() for i in range(1, 6)}
+        ]
+        self.assertEqual(len(elem_staf_base), 6, "Expected 6 base Staff-only +% Elemental Skill Damage prefix rows (grp 147)")
+        for r in elem_staf_all:
             self.assertEqual(r.get("itype1"), "staf")
             self.assertGreaterEqual(int(r.get("level") or "0"), 32)
             self.assertLessEqual(int(r.get("mod1max") or "0"), 25)
@@ -312,8 +316,9 @@ class TestSkillIds(unittest.TestCase):
             ("LightBot", ["boot", "lbot"]), ("MedBot", ["boot", "mbot"]), ("HeavyBot", ["boot", "hbot"]),
             ("Belt", ["belt"]), ("Arrows", ["bowq"]), ("Bolts", ["xboq"]),
         ]
-        # No single Rare affix group may exceed 58% of the pool (catches accidental monopolies)
-        MAX_SHARE = 0.58
+        # No single Rare affix group may exceed 65% of the pool (catches accidental monopolies while
+        # allowing Heavy Armor %Def with 200% quadratic field-drop weighting)
+        MAX_SHARE = 0.65
         for kind, arows in (("prefix", mp_rows), ("suffix", ms_rows)):
             for label, types in slots:
                 a = set()

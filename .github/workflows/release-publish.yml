@@ -18,7 +18,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  build-launcher:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/build-launcher.yml
+
   publish:
+    needs: [build-launcher]
+    if: always() && (needs.build-launcher.result == 'success' || needs.build-launcher.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout release branch
@@ -64,6 +70,13 @@ jobs:
                   gf.write(f"{k}={v}\n")
           PY
 
+      - name: Download Windows launcher artifact
+        if: steps.meta.outputs.should_publish == 'true' && needs.build-launcher.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: castalia-launcher-win64
+          path: launcher-dist
+
       - name: Promote Draft GitHub Release to Published
         if: steps.meta.outputs.should_publish == 'true'
         id: promote
@@ -71,6 +84,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
+          if [ -f launcher-dist/CastaliaLauncher-Setup.exe ] && [ -f launcher-dist/castalia-launcher-win64.zip ]; then
+            gh release upload "$TAG" launcher-dist/CastaliaLauncher-Setup.exe launcher-dist/castalia-launcher-win64.zip --clobber
+          fi
           gh release edit "$TAG" --draft=false --latest --target release
           URL=$(gh release view "$TAG" --json url -q .url)
           echo "release_url=$URL" >> "$GITHUB_OUTPUT"
@@ -94,6 +110,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           TAG: ${{ github.event.inputs.repost_tag != '' && github.event.inputs.repost_tag || steps.meta.outputs.tag }}
+          COMPAT: ${{ steps.meta.outputs.compat }}
           RELEASE_URL: ${{ steps.promote.outputs.release_url }}
           NEXUS_MOD_ID: ${{ vars.NEXUSMODS_MOD_ID }}
         run: |
@@ -137,11 +154,41 @@ jobs:
           has_exe = "CastaliaLauncher-Setup.exe" in asset_names
           exe_url = f"https://github.com/grant0711/d2r-castalia/releases/download/{tag}/CastaliaLauncher-Setup.exe"
 
+          # Read save_compat from mod_config.json at this tag (fallback to COMPAT env)
+          compat = (os.environ.get("COMPAT") or "compatible").strip().lower()
+          try:
+              cfg_raw = subprocess.check_output(["git", "show", f"{tag}:tools/mod_builder/mod_config.json"], text=True)
+              compat = (json.loads(cfg_raw).get("save_compat") or compat).strip().lower()
+          except Exception:
+              pass
+
           fields = []
+          if compat == "breaking":
+              fields.append({
+                  "name": "⚠️ Fresh Start Required (Save Schema Updated)",
+                  "value": (
+                      "This major release overhauls itemization & affix tables and requires **new characters & campaigns**. "
+                      "When you open the Castalia Launcher, your previous saves and shared stash are **automatically archived** "
+                      "to `profiles_archive/` so you start fresh with zero corrupted items."
+                  ),
+                  "inline": False,
+              })
+          elif compat == "respec":
+              fields.append({
+                  "name": "🟡 Free Respec Recommended",
+                  "value": "Existing saves remain compatible — use the Launcher's **Respec** button on your characters to re-allocate updated skills.",
+                  "inline": False,
+              })
+
           if launcher_changed and has_exe:
+              preserve_note = (
+                  "settings are preserved; pre-update saves are automatically archived on first launch"
+                  if compat == "breaking"
+                  else "saves & settings are preserved"
+              )
               fields.append({
                   "name": "⬇️ Launcher Update Included (Windows)",
-                  "value": f"[Download CastaliaLauncher-Setup.exe]({exe_url}) — run over your existing install (saves & settings are preserved).",
+                  "value": f"[Download CastaliaLauncher-Setup.exe]({exe_url}) — run over your existing install ({preserve_note}).",
                   "inline": False,
               })
           else:
@@ -162,12 +209,18 @@ jobs:
                   "inline": True,
               })
 
+          embed_title = (
+              f"🔥 Castalia {tag} Released — Fresh Start Major Update"
+              if compat == "breaking"
+              else f"🔥 Castalia {tag} Released"
+          )
+          embed_color = 0xD94B38 if compat == "breaking" else 0xC89B3C
           payload = {
               "embeds": [{
-                  "title": f"🔥 Castalia {tag} Released",
+                  "title": embed_title,
                   "url": release_url,
                   "description": body[:3600] if body else f"Castalia {tag} is now live!",
-                  "color": 0xC89B3C,
+                  "color": embed_color,
                   "fields": fields,
               }]
           }

@@ -1,0 +1,168 @@
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, REPO_ROOT)
+sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
+
+from castalia_hub.core import ATMOSPHERE_DLL_NAME, CastaliaHub  # noqa: E402
+from mod_builder.atmosphere import build_atmosphere_addon, is_heart_of_darkness_dark  # noqa: E402
+
+
+class TestAtmosphereAddon(unittest.TestCase):
+    def test_heart_of_darkness_zone_progression_across_all_5_acts(self):
+        from mod_builder.atmosphere import get_heart_of_darkness_profile
+        # Act 1: Bright Rogue Encampment/Blood Moor -> eerie Burial Grounds (65%) -> Dark Wood (75%) -> Outer (96%) -> Inner Cloister (100%)
+        for lid in (1, 2, 3, 4, 39):
+            self.assertFalse(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be bright (<50%)")
+        self.assertEqual(get_heart_of_darkness_profile(17), (65, 25))  # Burial Grounds eerie twilight
+        self.assertTrue(get_heart_of_darkness_profile(5)[0] > get_heart_of_darkness_profile(4)[0])
+        self.assertTrue(get_heart_of_darkness_profile(27)[1] > get_heart_of_darkness_profile(5)[1])
+        self.assertTrue(get_heart_of_darkness_profile(32)[0] > get_heart_of_darkness_profile(27)[0])  # Inner > Outer Cloister
+        for lid in (5, 6, 7, 8, 17, 26, 27, 28, 32, 33, 34, 37, 38):
+            self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be dark (>=50%)")
+
+        # Act 2: Bright outdoor desert (Lost City uses vanilla Tainted Sun) & dark indoor dungeons
+        for lid in (40, 41, 42, 43, 44, 45, 46):
+            self.assertFalse(is_heart_of_darkness_dark(lid), f"Act 2 outdoor level {lid} should be bright")
+        for lid in (47, 55, 62, 66, 73, 74):
+            self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 2 dungeon level {lid} should be dark")
+
+        # Act 3: Bright Docks/Spider Forest/Great Marsh -> Dark Flayer Jungle through Travincal & dungeons
+        for lid in (75, 76, 77):
+            self.assertFalse(is_heart_of_darkness_dark(lid), f"Act 3 level {lid} should be bright")
+        for lid in (78, 79, 80, 81, 82, 83, 84, 92, 100, 102):
+            self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 3 level {lid} should be dark")
+
+        # Act 4: Dark throughout
+        for lid in (103, 104, 105, 106, 107, 108):
+            self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 4 level {lid} should be dark")
+
+        # Act 5: Bright Harrogath..Arreat Plateau -> Dark Crystalline Passage, Frozen Tundra..Worldstone
+        for lid in (109, 110, 111, 112):
+            self.assertFalse(is_heart_of_darkness_dark(lid), f"Act 5 level {lid} should be bright")
+        for lid in (113, 117, 118, 120, 121, 128, 131, 132):
+            self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 5 level {lid} should be dark")
+
+    def test_atmosphere_builder_generates_bright_dusk2_dark_night_and_levels_tsv(self):
+        tmp = tempfile.mkdtemp(prefix="castalia_atmo_build_")
+        try:
+            vis_out = os.path.join(tmp, "vis")
+            tsv_out = os.path.join(tmp, "levels.tsv")
+            res = build_atmosphere_addon(addon_out_dir=vis_out, levels_tsv_out=tsv_out)
+            self.assertGreater(res["level_count"], 130)
+            self.assertTrue(os.path.isfile(tsv_out))
+
+            with open(tsv_out, "r", encoding="utf-8") as f:
+                lines = f.read().splitlines()
+            self.assertIn("heartOfDarkness=1", lines[0])
+            self.assertTrue(lines[1].endswith("\tdark\tstorm"))
+            by_id = {}
+            for line in lines[2:]:
+                cols = line.split("\t")
+                by_id[int(cols[0])] = cols
+            # Verify 0-100% darkness & storm density columns
+            self.assertEqual((by_id[2][9], by_id[2][10]), ("0", "0"))      # Blood Moor
+            self.assertEqual((by_id[17][9], by_id[17][10]), ("65", "25"))  # Burial Grounds
+            self.assertEqual((by_id[5][9], by_id[5][10]), ("75", "50"))    # Dark Wood
+            self.assertEqual((by_id[27][9], by_id[27][10]), ("96", "92"))  # Outer Cloister
+            self.assertEqual((by_id[32][9], by_id[32][10]), ("100", "100"))  # Inner Cloister
+            self.assertEqual((by_id[43][9], by_id[43][10]), ("0", "0"))    # Far Oasis
+            self.assertEqual((by_id[44][9], by_id[44][10]), ("0", "60"))   # Lost City
+            self.assertEqual((by_id[78][9], by_id[78][10]), ("75", "55"))  # Flayer Jungle
+            self.assertEqual((by_id[117][9], by_id[117][10]), ("100", "90"))  # Frozen Tundra
+
+            # If vanilla vis profiles are extracted locally, verify dusk2 (bright) > night (dark)
+            if res["vis_written"] > 0:
+                with open(os.path.join(vis_out, "act1_outdoors_dusk2.json"), "r", encoding="utf-8") as f:
+                    bright = json.load(f)
+                with open(os.path.join(vis_out, "act1_outdoors_night.json"), "r", encoding="utf-8") as f:
+                    dark = json.load(f)
+                b_ibl = next(e for e in bright["entities"] if e["name"] == "vis_data")["components"][0]["iblIntensity"]
+                d_ibl = next(e for e in dark["entities"] if e["name"] == "vis_data")["components"][0]["iblIntensity"]
+                self.assertGreater(b_ibl, d_ibl)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_launcher_toggle_and_pilgrimage_shared_enforcement(self):
+        tmp = tempfile.mkdtemp(prefix="castalia_atmo_hub_")
+        try:
+            gdir = os.path.join(tmp, "game")
+            sdir = os.path.join(tmp, "saves")
+            hdir = os.path.join(tmp, "hub")
+            os.makedirs(sdir, exist_ok=True)
+
+            # Seed fake plugin DLL in plugins_disabled + fake addon vis file
+            mod_dir = os.path.join(gdir, "mods", "castalia")
+            disabled_dir = os.path.join(mod_dir, "d2rloader", "plugins_disabled")
+            src_vis = os.path.join(mod_dir, "atmosphere_addon", "data", "hd", "env", "vis")
+            os.makedirs(disabled_dir, exist_ok=True)
+            os.makedirs(src_vis, exist_ok=True)
+            with open(os.path.join(disabled_dir, ATMOSPHERE_DLL_NAME), "wb") as f:
+                f.write(b"FAKE_DLL")
+            with open(os.path.join(src_vis, "act1_outdoors_night.json"), "w", encoding="utf-8") as f:
+                f.write('{"test":true}')
+
+            hub = CastaliaHub(data_dir=hdir, d2r_game_dir=gdir, d2r_save_dir=sdir)
+            # Default: enabled (opt-out)
+            self.assertTrue(hub.get_atmosphere_config()["enabled"])
+
+            active_dll = os.path.join(mod_dir, "d2rloader", "plugins", ATMOSPHERE_DLL_NAME)
+            live_vis = os.path.join(mod_dir, "castalia.mpq", "data", "hd", "env", "vis", "act1_outdoors_night.json")
+            toml_path = os.path.join(mod_dir, "d2rloader", "config", "horror-night.toml")
+
+            # Unconfigured player joining a Pilgrimage with atmosphere_addon=1 gets it ON by default
+            snap_on = hub.apply_launch_rules(
+                {"campaign_mode": "pilgrimage", "atmosphere_addon": 1},
+                is_host=False,
+                persist_to_active_profile=False,
+            )
+            self.assertTrue(os.path.isfile(active_dll))
+            self.assertTrue(os.path.isfile(live_vis))
+            hub.restore_launch_rules(snap_on)
+
+            # Unconfigured player joining a campaign where Host unchecked atmosphere_addon gets it OFF
+            snap_off = hub.apply_launch_rules(
+                {"campaign_mode": "pilgrimage", "atmosphere_addon": 0},
+                is_host=False,
+                persist_to_active_profile=False,
+            )
+            self.assertFalse(os.path.isfile(active_dll))
+            hub.restore_launch_rules(snap_off)
+
+            # Enable via curated settings -> DLL moves to plugins/, vis copied to castalia.mpq, TOML written
+            st = hub.set_atmosphere_config({"enabled": True, "lighting_mode": "heart_of_darkness", "density": "light", "volume": 60})
+            self.assertTrue(st["addon_enabled"])
+            self.assertTrue(os.path.isfile(active_dll))
+            self.assertTrue(os.path.isfile(live_vis))
+            self.assertTrue(os.path.isfile(toml_path))
+            with open(toml_path, "r", encoding="utf-8") as f:
+                toml_txt = f.read()
+            self.assertIn("lighting_mode = 0", toml_txt)
+            self.assertIn("field_radius = 2", toml_txt)
+
+            # Explicit player opt-out -> DLL moves back to plugins_disabled/, live vis removed cleanly
+            hub.set_atmosphere_config({"enabled": False})
+            self.assertFalse(os.path.isfile(active_dll))
+            self.assertTrue(os.path.isfile(os.path.join(disabled_dir, ATMOSPHERE_DLL_NAME)))
+            self.assertFalse(os.path.exists(live_vis))
+
+            # Explicit opt-out is respected even when joining a Pilgrimage with atmosphere_addon=1!
+            snap = hub.apply_launch_rules(
+                {"campaign_mode": "pilgrimage", "atmosphere_addon": 1},
+                is_host=False,
+                persist_to_active_profile=False,
+            )
+            self.assertFalse(os.path.isfile(active_dll))
+            self.assertFalse(os.path.exists(live_vis))
+            hub.restore_launch_rules(snap)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

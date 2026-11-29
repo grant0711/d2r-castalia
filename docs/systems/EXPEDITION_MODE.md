@@ -15,14 +15,21 @@ Castalia already removes Town Portals and Runewords, enforces real Mana/Stamina 
 
 ---
 
-## 2. Technical Implementation (Minimal `.txt` Changes)
+## 2. Technical Implementation (Minimal `.txt` + Host Server Plugin)
 
 1. **`levels.txt`:**
    - Set `Waypoint = 255` on all **34 field levels**.
    - **Keep the 5 Town Waypoints** (`Act 1 - Town` through `Act 5 - Town`) active so characters can still travel backward from Act 4 / Act 5 to earlier Acts (since no NPC sails back from Act 4 → Act 3 or Act 5 → Act 4).
 2. **`objects.txt`:**
    - Keep Town Waypoint pads active (`OperateFn = 23`), or selectively disable field Waypoint objects if any preset map tiles still spawn them when `Waypoint = 255` (`OperateFn = 0`, `Selectable0 = 0`, `Draw = 0`, `AutoMap = 0`).
-3. **Optional Config Flag (`mod_config.json`):**
+3. **Totem of Resurrection (One-Way Short-Duration Summoning Portal):**
+   - **Why:** Prevents the worst Expedition Mode friction — a single party member dying at Andariel/Mephisto/Baal and having to run all the way back from Town across the entire Act — without re-introducing Town Portal resupply abuse.
+   - **Item (`misc.txt`, repurposed `tsc`):** Renamed to **Totem of Resurrection**, sold by Town magic vendors (Akara, Drognan, Ormus, Jamella, Malah) at a meaningful gold cost (never dropped in field TCs, no Tome stacking). Uses vanilla `srvdofunc = 113` so a surviving teammate casts it in the field to open a linked Object 59 portal pair.
+   - **Host-Side Server Plugin (`castalia-expedition.dll`):**
+     - **One-Way Enforcement (`OperateFn = 15` hook):** Rejects any click on an Object 59 Town Portal from a **non-Town level** (blocking Field → Town escape/resupply). Clicking the twin portal **in Town** teleports fallen teammates straight back into the expedition.
+     - **Short Duration (`GameTick` timer):** Automatically vanishes both linked portal objects after **25 seconds** (625 server frames) so it cannot be left open as a permanent checkpoint.
+     - **Balanced Death Penalty:** Allowing the resurrected player to buy potions in Town before stepping through is intentional — the gold cost of the Totem, death gold/XP penalty, and inventory space of carrying Totems already provide a fair, meaningful cost.
+4. **Optional Config Flag (`mod_config.json`):**
    - Gate behind `"expedition_mode": true/false` so it can be toggled cleanly during development and testing without breaking existing saves.
 
 ---

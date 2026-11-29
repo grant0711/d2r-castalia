@@ -8,6 +8,17 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.0] - 2026-11-29
+
+**Save Compatibility:** 🔴 New Campaign Required (save schema changed)
+
+### Headline Features (v1.0.0 Fresh Start)
+- **Expedition Mode & Summoning Stone:** Optional locked campaign & solo ruleset disabling all 34 field Waypoints and equipping every fresh character with a 7-charge **Summoning Stone** (one-way 15-second Town-to-Field ally summon portal). Introduces the **Ascendant Expedition** top Hall of Heroes tier and automatic completed-Act Waypoint grant when cloning an Expedition character to Solo.
+- **Heart of Darkness Ambience:** Progressive 0–100% per-zone atmospheric lighting and Act-specific storms (adapted from latedozer/Horror-mod, MIT), available as a simple client-side toggle with volume slider in the Launcher.
+- **Town Vendor Stock Refresh:** Instant in-town vendor stock refresh button (adapted from RuffnecKk-D2RLoader-Suite, MIT).
+- **Field-Drop Affix Overhaul & High Light Radius:** Hidden Vendor-vs-Field item split keeps town vendor odds balanced while monster field drops receive a 200% quadratic boost toward useful and top-tier affixes (including Light Radius, Stamina/Recovery, and Half Freeze). Added **Luminous** (+3 Light) & **Solar** (+4 Light) prefixes plus **of Radiance** (+3 Light) & **of the Sun** (+5 Light) suffixes to Shields and Body Armor.
+- **Launcher & Save Schema v2:** Added custom-level Solo character creation, D2R character-name validation, reworked-only class selection, and automatic pre-1.0 save archiving to `profiles_archive/` on first launch.
+
 ## [v0.5.1] - 2026-11-28
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

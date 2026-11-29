@@ -1,8 +1,8 @@
 {
   "mod_name": "castalia",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "save_schema": 2,
-  "save_compat": "breaking",
+  "save_compat": "compatible",
   "d2r_patch": "95032",
   "austerity_level": 1.0,
   "economy": {

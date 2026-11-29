@@ -8,6 +8,16 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.1] - 2026-11-29
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+### Launcher & Windows Fixes (v1.0.1)
+- **Windows Expedition Mode Fix:** Bundled `tools/mod_builder/expedition.py` and vanilla reference tables (`levels.txt`, `objects.txt`, `automap.txt`) in the Windows Launcher package so Expedition Mode characters (with the Summoning Stone) load cleanly on Windows.
+- **1-Click Mod Update & Solo Auto-Update:** Added a sidebar **Update Mod** button and automatic mod version syncing on **Launch Solo**.
+- **Clean Windows Upgrades:** `Launch Castalia.bat` and `CastaliaLauncher-Setup.exe` now automatically stop any stale background `pythonw.exe` Launcher process before starting or upgrading.
+- **First-Launch Schema Migration Guard:** Excluded the active launch target profile from auto-archiving during a first-launch breaking-release upgrade.
+
 ## [v1.0.0] - 2026-11-29
 
 **Save Compatibility:** 🔴 New Campaign Required (save schema changed)

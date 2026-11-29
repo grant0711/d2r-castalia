@@ -1,0 +1,27 @@
+name: Build Castalia Expedition D2RLoader Plugin
+
+on:
+  push:
+    paths:
+      - "plugins/castalia-expedition/**"
+      - ".github/workflows/build-expedition-plugin.yml"
+  workflow_dispatch:
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (MSVC x64)
+        run: cmake -S plugins/castalia-expedition -B build -A x64
+
+      - name: Build castalia-expedition.dll (Release)
+        run: cmake --build build --config Release --target castalia-expedition
+
+      - name: Upload castalia-expedition.dll artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: castalia-expedition-win64
+          path: build/Release/castalia-expedition.dll

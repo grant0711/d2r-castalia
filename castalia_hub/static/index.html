@@ -203,7 +203,26 @@
       <option value="bar">Barbarian</option>
       <option value="ass">Assassin</option>
       <option value="sor">Sorceress</option>
+      <option value="ama">Amazon</option>
+      <option value="dru">Druid</option>
+      <option value="nec">Necromancer</option>
     </select>
+    <div id="di-solo-opts" class="row" style="display:none;margin-top:8px;">
+      <div style="flex:1">
+        <label>Starting Level (1&ndash;99)</label>
+        <input id="di-level" type="number" min="1" max="99" value="1" style="width:100%">
+      </div>
+      <div style="flex:2">
+        <label>Starting Act / Difficulty</label>
+        <select id="di-wp" style="width:100%">
+          <option value="a1n">Normal Act 1 (Fresh Start)</option>
+          <option value="a2n">Normal Act 2</option><option value="a3n">Normal Act 3</option><option value="a4n">Normal Act 4</option><option value="a5n">Normal Act 5</option>
+          <option value="a1nm">Nightmare Act 1</option><option value="a2nm">Nightmare Act 2</option><option value="a3nm">Nightmare Act 3</option><option value="a4nm">Nightmare Act 4</option><option value="a5nm">Nightmare Act 5</option>
+          <option value="a1h">Hell Act 1</option><option value="a2h">Hell Act 2</option><option value="a3h">Hell Act 3</option><option value="a4h">Hell Act 4</option><option value="a5h">Hell Act 5</option>
+          <option value="all">All Acts &amp; Waypoints Unlocked</option>
+        </select>
+      </div>
+    </div>
     <div class="row" style="justify-content:flex-end; margin-top:14px;">
       <button class="btn ghost" onclick="closeModal('modal-dropin')">Cancel</button>
       <button class="btn" id="di-save-btn" onclick="submitDropIn(false)">Create Character</button>
@@ -523,7 +542,7 @@ async function renderSolo() {
     <div class="space-between" style="margin-bottom:12px;">
       <h2>Solo Play (Isolated Profile)</h2>
       <div class="row">
-        <button class="btn primary" onclick="openDropInModal(false, true)">+ New Level 1 Character</button>
+        <button class="btn primary" onclick="openDropInModal(false, true)">+ New Character</button>
         <button class="btn launch" onclick="launchTarget('solo')">&#9654; LAUNCH SOLO (D2RLOADER)</button>
       </div>
     </div>
@@ -821,10 +840,14 @@ let DROPIN_CTX = { solo: false };
 
 function openDropInModal(autoPrompt = false, soloMode = false) {
   DROPIN_CTX = { solo: soloMode };
+  const soloOpts = document.getElementById("di-solo-opts");
+  if (soloOpts) soloOpts.style.display = soloMode ? "flex" : "none";
   if (soloMode) {
-    document.getElementById("di-title").textContent = "Create Fresh Level 1 Solo Character";
+    document.getElementById("di-title").textContent = "Create Solo Character";
     document.getElementById("di-banner").innerHTML =
-      `Creates a fresh <b>Level 1</b> character in <code>profiles/solo/</code> (Normal Act 1, 4x Minor Healing Potions + <b>2,000 Gold</b>) so you can buy starter gear and launch straight into play.`;
+      `Creates a new character in <code>profiles/solo/</code> with level-matched starter gold, Gem/Rune kit, and unlocked Act quests/waypoints.${STATE.soloExpedition ? " <b>&#129517; Solo Expedition Mode ON:</b> spawns with a 7-charge Summoning Stone." : ""}`;
+    document.getElementById("di-level").value = "1";
+    document.getElementById("di-wp").value = "a1n";
     document.getElementById("di-save-btn").textContent = "Create Character";
     document.getElementById("di-launch-btn").textContent = "Play Solo";
   } else {
@@ -851,12 +874,14 @@ async function submitDropIn(andLaunch = false) {
   if (!name) return toast("Enter a character name.");
 
   if (DROPIN_CTX.solo) {
+    const lvl = Math.max(1, Math.min(99, Number(document.getElementById("di-level").value) || 1));
+    const wp = document.getElementById("di-wp").value || "a1n";
     const telem = await api("/local/dropin", {
       method: "POST",
-      body: { target: "solo", char_name: name, char_class: cls, level: 1, wp_code: "a1n" },
+      body: { target: "solo", char_name: name, char_class: cls, level: lvl, wp_code: wp },
     });
     closeModal("modal-dropin");
-    toast(`Created Level 1 ${telem.char_name}.d2s!`);
+    toast(`Created Level ${lvl} ${telem.char_name}.d2s (${wp})!`);
     if (andLaunch) await doLaunch("solo");
     renderSolo();
     return;

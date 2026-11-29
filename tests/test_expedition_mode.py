@@ -30,6 +30,8 @@ class TestExpeditionMode(unittest.TestCase):
             self.assertEqual(res_on["field_wps_disabled"], 34)
             self.assertEqual(res_on["town_wps_kept"], 5)
             self.assertEqual(res_on["totem_configured"], 1)
+            self.assertEqual(res_on["field_wp_objs_hidden"], 11)
+            self.assertGreater(res_on["automap_wps_cleared"], 15)
 
             with open(os.path.join(tmp, "levels.txt"), "r", encoding="utf-8-sig", newline="") as f:
                 active_wps = {

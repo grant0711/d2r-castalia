@@ -25,6 +25,11 @@ except ImportError:
 # Only the 5 Act Towns keep their Waypoint active in Expedition Mode.
 TOWN_LEVEL_IDS: Set[int] = {1, 40, 75, 103, 109}
 
+# Strictly field-only Waypoint object IDs in objects.txt (never used in any of the 5 Towns).
+# Hiding these erases their stone graphic, collision, hover text, and minimap icon cleanly.
+# (The 3 shared Town/Field IDs 119, 237, 429 are erased at runtime on non-Town levels by castalia-expedition.dll.)
+FIELD_ONLY_WP_OBJECT_IDS: Set[int] = {145, 157, 238, 288, 323, 324, 402, 494, 496, 511, 539}
+
 # Town magic vendors who sell the Totem of Resurrection.
 TOTEM_VENDORS: Tuple[str, ...] = ("Akara", "Drognan", "Ormus", "Jamella", "Malah")
 TOTEM_GOLD_COST: int = 3500
@@ -139,7 +144,57 @@ def apply_expedition_mode(
 
     _write_tsv_path(misc_path, m_headers, m_rows)
 
-    # 3. item-names.json: display name for `tsc`
+    # 3. objects.txt: hide strictly field-only Waypoint objects (keep Town WPs untouched)
+    objects_path = os.path.join(target_excel, "objects.txt")
+    v_objects_path = os.path.join(ref_excel, "objects.txt")
+    field_wp_objs_hidden = 0
+    if os.path.isfile(v_objects_path):
+        src_obj = objects_path if os.path.isfile(objects_path) else v_objects_path
+        o_headers, o_rows = _read_tsv_path(src_obj)
+        v_obj_by_id: Dict[int, Dict[str, str]] = {}
+        if not enabled:
+            _, vo_rows = _read_tsv_path(v_objects_path)
+            for vr in vo_rows:
+                rid = (vr.get("*ID") or "").strip()
+                if rid.isdigit():
+                    v_obj_by_id[int(rid)] = vr
+        for row in o_rows:
+            rid = (row.get("*ID") or "").strip()
+            if not rid.isdigit():
+                continue
+            oid = int(rid)
+            if oid not in FIELD_ONLY_WP_OBJECT_IDS:
+                continue
+            if enabled:
+                for col in ("Draw", "Selectable0", "Selectable1", "Selectable2", "HasCollision0", "OperateFn", "AutoMap"):
+                    if col in row:
+                        row[col] = "0"
+                field_wp_objs_hidden += 1
+            elif oid in v_obj_by_id:
+                for col in ("Draw", "Selectable0", "Selectable1", "Selectable2", "HasCollision0", "OperateFn", "AutoMap"):
+                    if col in row and col in v_obj_by_id[oid]:
+                        row[col] = v_obj_by_id[oid][col]
+        _write_tsv_path(objects_path, o_headers, o_rows)
+
+    # 4. automap.txt: remove Waypoint minimap overlay icon (Cel 307) from all non-Town levels
+    automap_path = os.path.join(target_excel, "automap.txt")
+    v_automap_path = os.path.join(ref_excel, "automap.txt")
+    automap_wps_cleared = 0
+    if os.path.isfile(v_automap_path):
+        src_am = automap_path if (enabled and os.path.isfile(automap_path)) else v_automap_path
+        a_headers, a_rows = _read_tsv_path(src_am)
+        if enabled:
+            for row in a_rows:
+                lname = (row.get("LevelName") or "").strip()
+                if lname.endswith("Town"):
+                    continue
+                for ccol in ("Cel1", "Cel2", "Cel3", "Cel4"):
+                    if (row.get(ccol) or "").strip() == "307":
+                        row[ccol] = "-1"
+                        automap_wps_cleared += 1
+        _write_tsv_path(automap_path, a_headers, a_rows)
+
+    # 5. item-names.json: display name for `tsc`
     if update_strings:
         label = TOTEM_NAME if enabled else "Scroll of Town Portal"
         update_mod_strings_json("item-names.json", [(0, "tsc", label)])
@@ -149,6 +204,8 @@ def apply_expedition_mode(
         "field_wps_disabled": field_wps_disabled,
         "town_wps_kept": town_wps_kept,
         "totem_configured": totem_configured,
+        "field_wp_objs_hidden": field_wp_objs_hidden,
+        "automap_wps_cleared": automap_wps_cleared,
     }
 
 
@@ -163,7 +220,8 @@ def main() -> int:
     state = "ENABLED" if enabled else "DISABLED"
     print(
         f"[expedition] {state}: field_wps_disabled={res['field_wps_disabled']}, "
-        f"town_wps_kept={res['town_wps_kept']}, totem_configured={res['totem_configured']}"
+        f"town_wps_kept={res['town_wps_kept']}, totem_configured={res['totem_configured']}, "
+        f"field_wp_objs_hidden={res['field_wp_objs_hidden']}, automap_wps_cleared={res['automap_wps_cleared']}"
     )
     return 0
 

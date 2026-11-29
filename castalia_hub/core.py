@@ -289,6 +289,7 @@ class CastaliaHub:
         self,
         installed_version: Optional[str] = None,
         installed_save_schema: Optional[int] = None,
+        exclude_profile_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         When a breaking mod release increments `save_schema` (e.g. 0.5.x schema 1 -> 1.0.0 schema 2),
@@ -325,7 +326,10 @@ class CastaliaHub:
             if os.path.isdir(os.path.join(self.profiles_dir, e))
         ]
         has_any_saves = False
+        excl_pid = self.profile_id_for(exclude_profile_id) if exclude_profile_id else None
         for entry in profile_entries:
+            if excl_pid and entry == excl_pid:
+                continue
             pdir = os.path.join(self.profiles_dir, entry)
             if any(_is_save_file(f) for f in os.listdir(pdir)):
                 has_any_saves = True
@@ -343,7 +347,10 @@ class CastaliaHub:
         os.makedirs(archive_dir, exist_ok=True)
         archived_count = 0
 
+        excl_pid = self.profile_id_for(exclude_profile_id) if exclude_profile_id else None
         for entry in profile_entries:
+            if excl_pid and entry == excl_pid:
+                continue
             pdir = os.path.join(self.profiles_dir, entry)
             dst_sub = os.path.join(archive_dir, entry)
             for fn in list(os.listdir(pdir)):
@@ -1031,7 +1038,7 @@ class CastaliaHub:
             return True
         return False
 
-    def ensure_version_installed(self, version: str) -> str:
+    def ensure_version_installed(self, version: str, active_target: Optional[str] = None) -> str:
         """
         Ensure <D2R>/mods/castalia/castalia.mpq matches `version`.
         Uses local versions/vX.Y.Z cache or downloads from GitHub Releases with SHA-256 check.
@@ -1103,7 +1110,7 @@ class CastaliaHub:
                 dst_p = os.path.join(dst_cfg, fn)
                 if os.path.isfile(src_p) and not os.path.isfile(dst_p):
                     shutil.copy2(src_p, dst_p)
-        self.check_save_schema_migration()
+        self.check_save_schema_migration(exclude_profile_id=active_target)
         return f"swapped:{ver}"
 
     # ── Campaign Hub REST API Client ─────────────────────────────────────────
@@ -2238,7 +2245,7 @@ class CastaliaHub:
                         campaign["pilgrimage_invalidated_reason"] = chk["reason"]
                     except Exception:
                         pass
-            ver_status = self.ensure_version_installed(campaign["castalia_version"])
+            ver_status = self.ensure_version_installed(campaign["castalia_version"], active_target=target)
             if campaign.get("live_join_info") and not is_host:
                 join_host, join_port = self.parse_host_port(str(campaign["live_join_info"]))
                 copied_game_id = join_host

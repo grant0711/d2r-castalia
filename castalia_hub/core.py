@@ -1077,15 +1077,31 @@ class CastaliaHub:
             shutil.rmtree(mod_mpq)
         os.makedirs(os.path.dirname(mod_mpq), exist_ok=True)
         shutil.copytree(cache_mpq, mod_mpq)
-        # Also sync bundled D2RLoader plugins (e.g. castalia-autohost.dll) if included in the release zip
-        cache_plugins = os.path.join(cache_dir, "mods", "castalia", "d2rloader", "plugins")
-        if os.path.isdir(cache_plugins):
-            dst_plugins = os.path.join(game_dir, "mods", "castalia", "d2rloader", "plugins")
-            os.makedirs(dst_plugins, exist_ok=True)
-            for fn in os.listdir(cache_plugins):
-                src_p = os.path.join(cache_plugins, fn)
-                if os.path.isfile(src_p):
-                    shutil.copy2(src_p, os.path.join(dst_plugins, fn))
+        # Also sync bundled D2RLoader plugins (plugins/ + plugins_disabled/) and default configs if included
+        for sub in ("plugins", "plugins_disabled"):
+            cache_sub = os.path.join(cache_dir, "mods", "castalia", "d2rloader", sub)
+            if os.path.isdir(cache_sub):
+                dst_sub = os.path.join(game_dir, "mods", "castalia", "d2rloader", sub)
+                os.makedirs(dst_sub, exist_ok=True)
+                for fn in os.listdir(cache_sub):
+                    src_p = os.path.join(cache_sub, fn)
+                    if os.path.isfile(src_p):
+                        # If the plugin currently lives in the opposite folder (e.g. user toggled it), update it there too
+                        other_sub = "plugins_disabled" if sub == "plugins" else "plugins"
+                        other_p = os.path.join(game_dir, "mods", "castalia", "d2rloader", other_sub, fn)
+                        if os.path.isfile(other_p):
+                            shutil.copy2(src_p, other_p)
+                        else:
+                            shutil.copy2(src_p, os.path.join(dst_sub, fn))
+        cache_cfg = os.path.join(cache_dir, "mods", "castalia", "d2rloader", "config")
+        if os.path.isdir(cache_cfg):
+            dst_cfg = os.path.join(game_dir, "mods", "castalia", "d2rloader", "config")
+            os.makedirs(dst_cfg, exist_ok=True)
+            for fn in os.listdir(cache_cfg):
+                src_p = os.path.join(cache_cfg, fn)
+                dst_p = os.path.join(dst_cfg, fn)
+                if os.path.isfile(src_p) and not os.path.isfile(dst_p):
+                    shutil.copy2(src_p, dst_p)
         self.check_save_schema_migration()
         return f"swapped:{ver}"
 

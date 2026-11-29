@@ -156,34 +156,75 @@ static bool SwapTableSlot(uintptr_t* slot, void* replacement, void** outOrig) {
 
 static bool InitPlugin(const D2RL::PluginContext* ctx) {
 	gCtx = ctx;
-	gBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+	gBase = ctx->exeBase ? static_cast<uintptr_t>(ctx->exeBase) : reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
 
-	// Open diagnostic log next to d2rloader logs
 	gLogFile = std::fopen("mods/castalia/d2rloader/logs/castalia-expedition.log", "w");
 	if (!gLogFile) {
 		gLogFile = std::fopen("castalia-expedition.log", "w");
 	}
-	LogLine("castalia-expedition v0.1.0 init: D2R base=0x%llx", (unsigned long long)gBase);
+	LogLine("castalia-expedition v0.1.1 init: D2R base=0x%llx", (unsigned long long)gBase);
 
-	auto* table = reinterpret_cast<uintptr_t*>(gBase + kRvaOperateTable);
-	uintptr_t fn15 = 0, fn23 = 0;
-	if (!SafeReadPtr(&table[15], &fn15) || !SafeReadPtr(&table[23], &fn23)) {
-		LogLine("ERROR: could not read OBJECTS_OperateFn table at RVA 0x%llx", (unsigned long long)kRvaOperateTable);
-		return true;
+	// 1. Verify .text is decrypted by checking kUnitRoom (0x34b440) first 4 bytes (expected 40 53 48 83)
+	uint32_t unitRoomSig = 0;
+	SafeReadU32(reinterpret_cast<const void*>(gBase + kRvaUnitRoom), &unitRoomSig);
+	LogLine("kUnitRoom (0x34b440) bytes=0x%08x (expected 0x83485340)", unitRoomSig);
+
+	// 2. Parse PE sections from live gBase and scan .rdata for D2Game OperateFn/InitFn tables
+	auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(gBase);
+	auto* nt  = reinterpret_cast<const IMAGE_NT_HEADERS64*>(gBase + dos->e_lfanew);
+	auto* sec = IMAGE_FIRST_SECTION(nt);
+	uintptr_t rdataStart = 0, rdataSize = 0;
+	uintptr_t textStart = 0, textEnd = 0;
+	for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+		char sname[9] = {};
+		std::memcpy(sname, sec[i].Name, 8);
+		if (std::strcmp(sname, ".text") == 0) {
+			textStart = gBase + sec[i].VirtualAddress;
+			textEnd   = textStart + sec[i].Misc.VirtualSize;
+		} else if (std::strcmp(sname, ".rdata") == 0) {
+			rdataStart = gBase + sec[i].VirtualAddress;
+			rdataSize  = sec[i].Misc.VirtualSize;
+		}
 	}
-	const uintptr_t rva15 = fn15 - gBase;
-	const uintptr_t rva23 = fn23 - gBase;
-	LogLine("Table[15] RVA=0x%llx (expected 0x%llx), Table[23] RVA=0x%llx (expected 0x%llx)",
-		(unsigned long long)rva15, (unsigned long long)kRvaOperatePortal,
-		(unsigned long long)rva23, (unsigned long long)kRvaOperateWP);
+	LogLine("Live PE: .text=0x%llx..0x%llx, .rdata=0x%llx (sz=0x%llx)",
+		(unsigned long long)(textStart - gBase), (unsigned long long)(textEnd - gBase),
+		(unsigned long long)(rdataStart - gBase), (unsigned long long)rdataSize);
 
-	if (rva15 == kRvaOperatePortal && rva23 == kRvaOperateWP) {
-		bool ok15 = SwapTableSlot(&table[15], reinterpret_cast<void*>(&HookedOperatePortal), reinterpret_cast<void**>(&gOrigPortal));
-		bool ok23 = SwapTableSlot(&table[23], reinterpret_cast<void*>(&HookedOperateWP), reinterpret_cast<void**>(&gOrigWP));
-		gHooked = ok15 && ok23;
-		LogLine("Hook install: portal=%d wp=%d", ok15 ? 1 : 0, ok23 ? 1 : 0);
-	} else {
-		LogLine("SKIP: D2R build RVAs do not match 3.4.95032; hooks not installed.");
+	// Scan .rdata for tables of 65..95 qwords where non-zero entries are in D2Game (0x3d0000..0x600000)
+	const uintptr_t d2gLo = gBase + 0x3d0000;
+	const uintptr_t d2gHi = gBase + 0x600000;
+	if (rdataStart && rdataSize > 80 * 8) {
+		size_t i = 0;
+		while (i + 76 * 8 < rdataSize) {
+			size_t n = 0, nz = 0;
+			while (i + n * 8 < rdataSize && n < 220) {
+				uintptr_t q = *reinterpret_cast<const uintptr_t*>(rdataStart + i + n * 8);
+				if (q == 0) {
+					++n;
+				} else if (q >= d2gLo && q < d2gHi) {
+					++n;
+					++nz;
+				} else {
+					break;
+				}
+			}
+			if (n >= 65 && nz >= 50) {
+				while (n > 0 && *reinterpret_cast<const uintptr_t*>(rdataStart + i + (n - 1) * 8) == 0) --n;
+				if (n >= 65 && n <= 105) {
+					uintptr_t q0  = *reinterpret_cast<const uintptr_t*>(rdataStart + i + 0 * 8);
+					uintptr_t q15 = *reinterpret_cast<const uintptr_t*>(rdataStart + i + 15 * 8);
+					uintptr_t q23 = *reinterpret_cast<const uintptr_t*>(rdataStart + i + 23 * 8);
+					LogLine("  D2Game table RVA=0x%llx len=%zu nz=%zu fn0=0x%llx fn15=0x%llx fn23=0x%llx",
+						(unsigned long long)(rdataStart + i - gBase), n, nz,
+						q0 ? (unsigned long long)(q0 - gBase) : 0ULL,
+						q15 ? (unsigned long long)(q15 - gBase) : 0ULL,
+						q23 ? (unsigned long long)(q23 - gBase) : 0ULL);
+				}
+				i += (n > 0 ? n : 1) * 8;
+			} else {
+				i += 8;
+			}
+		}
 	}
 	return true;
 }

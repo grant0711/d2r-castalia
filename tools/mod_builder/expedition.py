@@ -131,9 +131,9 @@ def _ensure_summoning_stone_tables(
             est["type"] = SUMMON_STONE_TYPE
             est["level"] = "1"
             est["rarity"] = "0"
-            est["spawnable"] = "0"
+            est["spawnable"] = "1"  # Required for Cube/starter minting; absent from all TCs so never drops
             est["unique"] = "1"
-            est["quest"] = "10"  # Blocks Shared Stash (same mechanism as Horadric Cube)
+            est["quest"] = ""
             est["cost"] = "5000"
             est["gamble cost"] = ""
             est["nodurability"] = "1"

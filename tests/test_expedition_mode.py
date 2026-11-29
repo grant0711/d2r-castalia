@@ -53,8 +53,8 @@ class TestExpeditionMode(unittest.TestCase):
             est = by_code[SUMMON_STONE_CODE]
             self.assertEqual(est["type"], SUMMON_STONE_TYPE)
             self.assertEqual((est["invwidth"], est["invheight"]), ("1", "2"))
-            self.assertEqual(est["spawnable"], "0")
-            self.assertEqual(est["quest"], "10")
+            self.assertEqual(est["rarity"], "0")
+            self.assertEqual(est["spawnable"], "1")
 
             # Verify Summoning Stone unique (carry1=1099, 7 charges of Townportal O Skill 411)
             with open(os.path.join(tmp, "uniqueitems.txt"), "r", encoding="utf-8-sig", newline="") as f:

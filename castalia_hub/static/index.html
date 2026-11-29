@@ -645,10 +645,10 @@ async function renderSettings() {
           <span>Act Weather Storms (Rain / Monsoon / Sand / Ash / Blizzard)</span>
         </label>
         <div style="flex:1">
-          <label>Storm Cadence</label>
+          <label>Storm Behavior</label>
           <select id="a-cadence" style="width:100%">
-            <option value="dynamic" ${!STATE.atmosphere?.storms_always ? 'selected' : ''}>Dynamic (Comes &amp; Goes)</option>
-            <option value="always" ${STATE.atmosphere?.storms_always ? 'selected' : ''}>Always Blowing</option>
+            <option value="always" ${STATE.atmosphere?.storms_always !== false ? 'selected' : ''}>Consistent per Zone (Heart of Darkness)</option>
+            <option value="dynamic" ${STATE.atmosphere?.storms_always === false ? 'selected' : ''}>Dynamic Squalls (Comes &amp; Goes)</option>
           </select>
         </div>
       </div>

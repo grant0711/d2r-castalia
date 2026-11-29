@@ -107,10 +107,31 @@ HEART_OF_DARKNESS_BRIGHT_LEVELS: Set[int] = {
     109, 110, 111, 112,
 }
 
+# Castalia "Heart of Darkness" per-zone storm map:
+# Outdoor levels listed here consistently blow their Act-specific storm (rain/lightning,
+# sandstorm, monsoon, ash storm, or blizzard); all other outdoor levels stay consistently calm.
+HEART_OF_DARKNESS_STORM_LEVELS: Set[int] = {
+    # Act 1: Dark Wood -> Black Marsh -> Tamoe Highland -> Monastery Gate/Cloisters & Tristram
+    5, 6, 7, 26, 27, 32, 38,
+    # Act 2: Lost City & Valley of Snakes (tainted desert squall; rest of Act 2 stays bright & calm)
+    44, 45,
+    # Act 3: Flayer Jungle -> Kurast -> Travincal (consistent monsoon)
+    78, 79, 80, 81, 82, 83,
+    # Act 4: Outer Steppes -> Plains of Despair -> City of the Damned -> River of Flame -> Chaos Sanctuary
+    104, 105, 106, 107, 108,
+    # Act 5: Frozen Tundra -> Arreat Summit -> Nihlathak's Temple (+ Uber Tristram / Colossal Summit)
+    117, 120, 121, 136, 137,
+}
+
 
 def is_heart_of_darkness_dark(level_id: int) -> bool:
     """Return True if `level_id` is dark under Castalia's Heart of Darkness progression."""
     return int(level_id) not in HEART_OF_DARKNESS_BRIGHT_LEVELS
+
+
+def is_heart_of_darkness_stormy(level_id: int) -> bool:
+    """Return True if `level_id` consistently blows an outdoor storm in Heart of Darkness."""
+    return int(level_id) in HEART_OF_DARKNESS_STORM_LEVELS
 
 
 def _entity(defn: dict, name: str) -> Optional[dict]:
@@ -452,13 +473,24 @@ def build_atmosphere_addon(
                 monsoon = 2
 
         dark = 1 if is_heart_of_darkness_dark(lid) else 0
-        # Keep bright Heart of Darkness zones (dark == 0) clear & calm so storms and darkness
-        # hit with full dramatic contrast when crossing into Dark Wood, Flayer Jungle, Act 4, and Frozen Tundra.
-        if dark == 0 and not is_town:
-            if weather in (1, 2):
+        stormy = is_heart_of_darkness_stormy(lid)
+        # Per-level storm consistency: only levels in HEART_OF_DARKNESS_STORM_LEVELS blow outdoor storms;
+        # all other outdoor levels (and bright towns) stay consistently calm.
+        if not stormy:
+            if not is_town:
                 weather = 0
-            monsoon = 0
-            blizzard = 0
+            elif weather in (1, 2):
+                weather = 0
+            if ash == 1:
+                ash = 0
+            if monsoon == 1:
+                monsoon = 0
+            if blizzard == 1:
+                blizzard = 0
+        elif act == 1 and weather == 0 and not is_town:
+            # Monastery Gate (26), Outer Cloister (27), Inner Cloister (32) have Rain=0 in vanilla levels.txt
+            # but are open outdoor storm zones in Heart of Darkness.
+            weather = 1
         tsv_lines.append(
             "\t".join([str(lid), "", "", str(weather), "1" if is_town else "0", str(under), str(ash), str(blizzard), str(monsoon), str(dark)])
         )

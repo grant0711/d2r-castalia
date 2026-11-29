@@ -44,7 +44,7 @@ DEFAULT_ATMOSPHERE_CONFIG: Dict[str, Any] = {
     "enabled": False,
     "lighting_mode": "heart_of_darkness",  # heart_of_darkness | indoor_only | always_night
     "storms_enabled": True,
-    "storms_always": False,                # False = dynamic (comes & goes), True = always blowing
+    "storms_always": True,                 # True = consistent per-zone storms (HoD), False = dynamic squalls
     "density": "balanced",                 # light (2) | balanced (3) | heavy (5)
     "sounds_enabled": True,
     "volume": 75,                          # 0..150
@@ -1684,7 +1684,7 @@ class CastaliaHub:
         lighting_mode = mode_map.get(str(cfg.get("lighting_mode") or "heart_of_darkness"), 0)
         radius = density_map.get(str(cfg.get("density") or "balanced"), 3)
         storms_on = "true" if cfg.get("storms_enabled", True) else "false"
-        storms_always = "true" if cfg.get("storms_always", False) else "false"
+        storms_always = "true" if cfg.get("storms_always", True) else "false"
         sounds_on = "true" if cfg.get("sounds_enabled", True) else "false"
         hazards_on = "true" if cfg.get("hazards_enabled", False) else "false"
         vol = max(0, min(150, int(cfg.get("volume", 75))))

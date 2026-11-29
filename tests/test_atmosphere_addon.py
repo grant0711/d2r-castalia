@@ -60,11 +60,19 @@ class TestAtmosphereAddon(unittest.TestCase):
             for line in lines[2:]:
                 cols = line.split("\t")
                 by_id[int(cols[0])] = cols
-            # Blood Moor (2) = bright (0), Dark Wood (5) = dark (1), Flayer Jungle (78) = dark (1), Frozen Tundra (117) = dark (1)
+            # Blood Moor (2) = bright & calm, Dark Wood (5) = dark & rainy,
+            # Far Oasis (43) = bright & calm, Lost City (44) = sandstorm,
+            # Flayer Jungle (78) = dark & monsoon, Frozen Tundra (117) = dark & blizzard
             self.assertEqual(by_id[2][9], "0")
+            self.assertEqual(by_id[2][3], "0")
             self.assertEqual(by_id[5][9], "1")
+            self.assertEqual(by_id[5][3], "1")
+            self.assertEqual(by_id[43][3], "0")
+            self.assertEqual(by_id[44][3], "3")
             self.assertEqual(by_id[78][9], "1")
+            self.assertEqual(by_id[78][8], "1")
             self.assertEqual(by_id[117][9], "1")
+            self.assertEqual(by_id[117][7], "1")
 
             # If vanilla vis profiles are extracted locally, verify dusk2 (bright) > night (dark)
             if res["vis_written"] > 0:

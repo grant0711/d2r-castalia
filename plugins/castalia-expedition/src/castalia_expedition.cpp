@@ -31,10 +31,10 @@ static constexpr D2RL::PluginInfo PluginMetadata {
 	.flags       = D2RL::PluginFlags::Server | D2RL::PluginFlags::NativeHooks,
 };
 
-// Verified D2R 3.4.95032 live RVAs
-static constexpr uintptr_t kRvaOperateTable   = 0x23a51b8; // Server OBJECTS_OperateFn (.data, len=76)
-static constexpr uintptr_t kRvaOperatePortal  = 0x58eed0;  // table[15] = Server OperatePortal
-static constexpr uintptr_t kRvaOperateWP      = 0x58fd00;  // table[23] = Server OperateWaypoint
+// Candidate live table 0x2358430 (.data, len=77)
+static constexpr uintptr_t kRvaOperateTable   = 0x2358430;
+static constexpr uintptr_t kRvaOperatePortal  = 0x1a7d60;  // table[15]
+static constexpr uintptr_t kRvaOperateWP      = 0x1a9170;  // table[23]
 static constexpr uintptr_t kRvaUnitRoom       = 0x34b440;
 static constexpr uintptr_t kRvaRoomLevel      = 0x2efc10;
 
@@ -241,6 +241,45 @@ static void ScanSectionForTables(const char* secName, uintptr_t start, size_t si
 	}
 }
 
+static void ScanPacketTables(const char* secName, uintptr_t start, size_t size, uintptr_t lo, uintptr_t hi) {
+	if (!start || size < 100 * 8) return;
+	size_t i = 0;
+	int found = 0;
+	while (i + 95 * 8 < size && found < 20) {
+		size_t n = 0, nz = 0;
+		while (i + n * 8 < size && n < 260) {
+			uintptr_t q = 0;
+			if (!SafeReadPtr(reinterpret_cast<const void*>(start + i + n * 8), &q)) break;
+			if (q == 0) {
+				++n;
+			} else if (q >= lo && q < hi) {
+				++n;
+				++nz;
+			} else {
+				break;
+			}
+		}
+		if (n >= 95 && nz >= 60) {
+			while (n > 0) {
+				uintptr_t q = 0;
+				SafeReadPtr(reinterpret_cast<const void*>(start + i + (n - 1) * 8), &q);
+				if (q == 0) --n; else break;
+			}
+			if (n >= 95 && n <= 160) {
+				uintptr_t q13 = 0;
+				SafeReadPtr(reinterpret_cast<const void*>(start + i + 0x13 * 8), &q13);
+				LogLine("  [%s] pkt-candidate RVA=0x%llx len=%zu nz=%zu fn[0x13]=0x%llx",
+					secName, (unsigned long long)(start + i - gBase), n, nz,
+					q13 ? (unsigned long long)(q13 - gBase) : 0ULL);
+				++found;
+			}
+			i += (n > 0 ? n : 1) * 8;
+		} else {
+			i += 8;
+		}
+	}
+}
+
 static bool InitPlugin(const D2RL::PluginContext* ctx) {
 	gCtx = ctx;
 	gBase = ctx->exeBase ? static_cast<uintptr_t>(ctx->exeBase) : reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -249,7 +288,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 	if (!gLogFile) {
 		gLogFile = std::fopen("castalia-expedition.log", "w");
 	}
-	LogLine("castalia-expedition v0.2.0 init: D2R base=0x%llx", (unsigned long long)gBase);
+	LogLine("castalia-expedition v0.2.1 init: D2R base=0x%llx", (unsigned long long)gBase);
 
 	auto* table = reinterpret_cast<uintptr_t*>(gBase + kRvaOperateTable);
 	uintptr_t fn15 = 0, fn23 = 0;
@@ -258,10 +297,20 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 		bool ok15 = SwapTableSlot(&table[15], reinterpret_cast<void*>(&HookedOperatePortal), reinterpret_cast<void**>(&gOrigPortal));
 		bool ok23 = SwapTableSlot(&table[23], reinterpret_cast<void*>(&HookedOperateWP), reinterpret_cast<void**>(&gOrigWP));
 		gHooked = ok15 && ok23;
-		LogLine("Hooked Server OBJECTS_OperateFn (0x23a51b8): portal(fn15)=%d wp(fn23)=%d", ok15 ? 1 : 0, ok23 ? 1 : 0);
-	} else {
-		LogLine("SKIP: 0x23a51b8 RVAs mismatch (fn15=0x%llx fn23=0x%llx)",
-			(unsigned long long)(fn15 - gBase), (unsigned long long)(fn23 - gBase));
+		LogLine("Hooked table 0x2358430: portal(fn15)=%d wp(fn23)=%d", ok15 ? 1 : 0, ok23 ? 1 : 0);
+	}
+
+	auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(gBase);
+	auto* nt  = reinterpret_cast<const IMAGE_NT_HEADERS64*>(gBase + dos->e_lfanew);
+	auto* sec = IMAGE_FIRST_SECTION(nt);
+	const uintptr_t d2gLo = gBase + 0x380000;
+	const uintptr_t d2gHi = gBase + 0x680000;
+	for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+		char sname[9] = {};
+		std::memcpy(sname, sec[i].Name, 8);
+		if (std::strcmp(sname, ".rdata") == 0 || std::strcmp(sname, ".data") == 0) {
+			ScanPacketTables(sname, gBase + sec[i].VirtualAddress, sec[i].Misc.VirtualSize, d2gLo, d2gHi);
+		}
 	}
 	return true;
 }

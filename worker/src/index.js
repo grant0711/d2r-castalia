@@ -87,9 +87,8 @@ async function syncDiscord(env, camp, confirmed, bumpToBottom = false) {
   const modeLabel = isPilgrimage ? "🏆 Pilgrimage" : "⚔️ Open Party";
   const stashLabel = camp.shared_stash ? "📦 Global Shared Stash" : "🔒 Isolated Stash";
   const isExpedition = Boolean(camp.expedition_mode);
-  const isAscendant = isPilgrimage && (camp.pilgrimage_scope || "full") === "full" && isExpedition && !camp.shared_stash && Boolean(camp.atmosphere_addon);
+  const isAscendant = isPilgrimage && (camp.pilgrimage_scope || "full") === "full" && isExpedition && !camp.shared_stash;
   const expLabel = isAscendant ? " · 👑 Ascendant Expedition" : (isExpedition ? " · 🧭 Expedition Mode" : "");
-  const atmoLabel = camp.atmosphere_addon ? " · 🌩 Host: Heart of Darkness" : "";
   const playSec = Number(camp.total_play_seconds || 0);
   const playStr = isPilgrimage && playSec >= 60 ? ` · ⏱ ${Math.floor(playSec / 3600)}h ${Math.floor((playSec % 3600) / 60)}m` : "";
   const embedColor =
@@ -102,7 +101,7 @@ async function syncDiscord(env, camp, confirmed, bumpToBottom = false) {
     { name: "Host", value: camp.host_name, inline: true },
     { name: "Seats", value: `${confirmed}/${camp.max_seats}`, inline: true },
     { name: "Progress", value: `Lvl ${camp.current_level} · \`${camp.current_wp}\`${playStr}`, inline: true },
-    { name: "Ruleset", value: `${modeLabel} · ${camp.ruleset} · ${stashLabel}${expLabel}${atmoLabel}`, inline: false },
+    { name: "Ruleset", value: `${modeLabel} · ${camp.ruleset} · ${stashLabel}${expLabel}`, inline: false },
     { name: "Next Session", value: nextField, inline: false },
   ];
   if (camp.status === "live" && camp.live_state === "local_game") {

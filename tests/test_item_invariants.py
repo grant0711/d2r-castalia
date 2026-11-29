@@ -381,6 +381,10 @@ class TestItemInvariants(unittest.TestCase):
 
         _, mp_rows = read_mod_tsv("magicprefix.txt")
         _, ms_rows = read_mod_tsv("magicsuffix.txt")
+        # Guard D2R's hardcoded magicprefix/magicsuffix table row limits (<1024 each, <2048 combined)
+        self.assertLess(len(mp_rows), 1024, f"magicprefix.txt ({len(mp_rows)}) exceeds 1024 D2R engine limit")
+        self.assertLess(len(ms_rows), 1024, f"magicsuffix.txt ({len(ms_rows)}) exceeds 1024 D2R engine limit")
+        self.assertLess(len(mp_rows) + len(ms_rows), 2048, "Combined magicprefix+magicsuffix exceeds 2048")
 
         def pool_prob(rows, itype: str, alvl: int, pred):
             a = anc(itype)

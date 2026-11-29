@@ -14,11 +14,12 @@ Step 7: Build itemstatcost.txt, magicprefix.txt, magicsuffix.txt, and item-namea
 from typing import Dict, List
 
 from mod_builder.common import (
+    MOD_EXCEL,
     read_excel_tsv,
     update_mod_strings_json,
     write_excel_tsv,
 )
-from mod_builder.itemtypes_automagic import VENDOR_TAG_CODE
+from mod_builder.itemtypes_automagic import VENDOR_TAG_CODE, VENDOR_TYPE_MAP
 
 # Core useful + Castalia-critical (light, stam/regen-stam, half-freeze) affix mod1codes
 # boosted on field-dropped items (excluded from vendor-shopped 'vshp' items via additive twin rows).
@@ -44,17 +45,51 @@ _FIELD_BOOSTED_MODS = {
 }
 
 
+def _get_vendor_ancestor_types() -> set:
+    import os
+
+    it_path = os.path.join(MOD_EXCEL, "itemtypes.txt")
+    if os.path.exists(it_path):
+        with open(it_path, "r", encoding="utf-8", errors="replace") as f:
+            lines = [ln.rstrip("\r\n") for ln in f if ln.strip()]
+        hdr = lines[0].split("\t")
+        it_rows = [
+            {hdr[i]: (p[i] if i < len(p) else "") for i in range(len(hdr))}
+            for p in (ln.split("\t") for ln in lines[1:])
+        ]
+    else:
+        _, it_rows = read_excel_tsv("itemtypes.txt")
+    parents = {
+        r["Code"]: [p for p in (r.get("Equiv1", ""), r.get("Equiv2", "")) if p]
+        for r in it_rows
+        if r.get("Code")
+    }
+    anc = set()
+    stack = list(VENDOR_TYPE_MAP.keys())
+    while stack:
+        cur = stack.pop()
+        if cur and cur not in anc:
+            anc.add(cur)
+            stack.extend(parents.get(cur, []))
+    return anc
+
+
 def _apply_field_affix_boost(rows: List[Dict[str, str]], boost_pct: float) -> int:
     """
-    Append field-only additive twin rows (etypeN = 'vshp') for every useful affix row.
-    Leaves all original rows untouched so vendor-shopped ('vshp') items retain 100%
-    identical probabilities, while field drops scale both useful-group weight and
-    within-group high-tier weight via a single `economy.field_affix_boost_pct` knob.
+    Boost useful affixes on field drops via a single `economy.field_affix_boost_pct` knob
+    while keeping `magicprefix.txt` and `magicsuffix.txt` safely under D2R's 1024-row/table
+    (2048 combined) engine limit:
+      - Non-vendor-overlapping affixes (Charms, Jewels, Rings, Amulets, Quivers) are boosted
+        IN-PLACE (zero new rows, zero effect on vendors).
+      - Vendor-overlapping Weapon/Armor affixes in the upper tier bracket (`tier_norm >= 0.55`)
+        get a field-only additive twin row (`etypeN = 'vshp'`), leaving vendor ('vshp') odds
+        100% unchanged while concentrating field drops on top-tier rolls.
     """
     if boost_pct <= 0:
         return 0
 
-    eligible_indices: List[int] = []
+    vendor_anc = _get_vendor_ancestor_types()
+    eligible: List[tuple] = []
     grp_lvls: Dict[str, List[int]] = {}
     for idx, r in enumerate(rows):
         if r.get("spawnable") != "1" or r.get("version") == "0":
@@ -67,10 +102,12 @@ def _apply_field_affix_boost(rows: List[Dict[str, str]], boost_pct: float) -> in
         m1 = r.get("mod1code", "").strip()
         if m1 not in _FIELD_BOOSTED_MODS:
             continue
+        itypes = {r.get(f"itype{i}", "").strip() for i in range(1, 8) if r.get(f"itype{i}", "").strip()}
         etypes = [r.get(f"etype{i}", "").strip() for i in range(1, 6) if r.get(f"etype{i}", "").strip()]
-        if VENDOR_TAG_CODE in etypes or len(etypes) >= 5:
+        has_vendor_overlap = bool(itypes & vendor_anc)
+        if has_vendor_overlap and (VENDOR_TAG_CODE in etypes or len(etypes) >= 5):
             continue
-        eligible_indices.append(idx)
+        eligible.append((idx, has_vendor_overlap))
         grp = r.get("group", "")
         grp_lvls.setdefault(grp, []).append(int(r.get("level") or "1"))
 
@@ -80,7 +117,7 @@ def _apply_field_affix_boost(rows: List[Dict[str, str]], boost_pct: float) -> in
 
     twins: List[Dict[str, str]] = []
     scale = boost_pct / 100.0
-    for idx in eligible_indices:
+    for idx, has_vendor_overlap in eligible:
         r = rows[idx]
         grp = r.get("group", "")
         lvl = int(r.get("level") or "1")
@@ -88,10 +125,14 @@ def _apply_field_affix_boost(rows: List[Dict[str, str]], boost_pct: float) -> in
         tier_norm = (lvl - lo) / (hi - lo) if hi > lo else 1.0
         orig_freq = int(r.get("frequency") or "0")
         bonus_freq = max(1, int(round(orig_freq * scale * (0.2 + 2.8 * (tier_norm ** 2)))))
-        twin = dict(r)
-        _add_etypes(twin, [VENDOR_TAG_CODE])
-        twin["frequency"] = str(bonus_freq)
-        twins.append(twin)
+        if not has_vendor_overlap:
+            # Charms, Jewels, Rings, Amulets, Quivers never spawn at vendors: boost in-place!
+            r["frequency"] = str(orig_freq + bonus_freq)
+        elif tier_norm >= 0.55:
+            twin = dict(r)
+            _add_etypes(twin, [VENDOR_TAG_CODE])
+            twin["frequency"] = str(bonus_freq)
+            twins.append(twin)
 
     rows.extend(twins)
     return len(twins)

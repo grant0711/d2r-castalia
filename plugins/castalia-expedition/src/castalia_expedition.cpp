@@ -31,10 +31,9 @@ static constexpr D2RL::PluginInfo PluginMetadata {
 	.flags       = D2RL::PluginFlags::Server | D2RL::PluginFlags::NativeHooks,
 };
 
-// Candidate live table 0x2358430 (.data, len=77)
-static constexpr uintptr_t kRvaOperateTable   = 0x2358430;
-static constexpr uintptr_t kRvaOperatePortal  = 0x1a7d60;  // table[15]
-static constexpr uintptr_t kRvaOperateWP      = 0x1a9170;  // table[23]
+// Candidate live table 0x238eac0 (.data, len=133)
+static constexpr uintptr_t kRvaOperateTable   = 0x238eac0;
+static constexpr uintptr_t kRvaPkt13          = 0x571400;  // table[0x13]
 static constexpr uintptr_t kRvaUnitRoom       = 0x34b440;
 static constexpr uintptr_t kRvaRoomLevel      = 0x2efc10;
 
@@ -241,39 +240,38 @@ static void ScanSectionForTables(const char* secName, uintptr_t start, size_t si
 	}
 }
 
-static void ScanPacketTables(const char* secName, uintptr_t start, size_t size, uintptr_t lo, uintptr_t hi) {
-	if (!start || size < 100 * 8) return;
+static void ScanStride16Tables(const char* secName, uintptr_t start, size_t size, uintptr_t lo, uintptr_t hi) {
+	if (!start || size < 70 * 16) return;
 	size_t i = 0;
 	int found = 0;
-	while (i + 95 * 8 < size && found < 20) {
+	while (i + 70 * 16 < size && found < 15) {
 		size_t n = 0, nz = 0;
-		while (i + n * 8 < size && n < 260) {
-			uintptr_t q = 0;
-			if (!SafeReadPtr(reinterpret_cast<const void*>(start + i + n * 8), &q)) break;
-			if (q == 0) {
+		while (i + n * 16 < size && n < 200) {
+			uintptr_t q0 = 0, q1 = 0;
+			if (!SafeReadPtr(reinterpret_cast<const void*>(start + i + n * 16), &q0)) break;
+			if (!SafeReadPtr(reinterpret_cast<const void*>(start + i + n * 16 + 8), &q1)) break;
+			bool fnOk = (q0 == 0) || (q0 >= lo && q0 < hi);
+			bool metaOk = (q1 <= 512) || (q1 == 0xFFFFFFFFULL) || ((q1 & 0xFFFFFFFFULL) <= 512);
+			if (fnOk && metaOk) {
 				++n;
-			} else if (q >= lo && q < hi) {
-				++n;
-				++nz;
+				if (q0 != 0) ++nz;
 			} else {
 				break;
 			}
 		}
-		if (n >= 95 && nz >= 60) {
-			while (n > 0) {
-				uintptr_t q = 0;
-				SafeReadPtr(reinterpret_cast<const void*>(start + i + (n - 1) * 8), &q);
-				if (q == 0) --n; else break;
-			}
-			if (n >= 95 && n <= 160) {
-				uintptr_t q13 = 0;
-				SafeReadPtr(reinterpret_cast<const void*>(start + i + 0x13 * 8), &q13);
-				LogLine("  [%s] pkt-candidate RVA=0x%llx len=%zu nz=%zu fn[0x13]=0x%llx",
-					secName, (unsigned long long)(start + i - gBase), n, nz,
-					q13 ? (unsigned long long)(q13 - gBase) : 0ULL);
-				++found;
-			}
-			i += (n > 0 ? n : 1) * 8;
+		if (n >= 70 && nz >= 40) {
+			uintptr_t f13 = 0, s13 = 0, f15 = 0, f23 = 0;
+			SafeReadPtr(reinterpret_cast<const void*>(start + i + 0x13 * 16), &f13);
+			SafeReadPtr(reinterpret_cast<const void*>(start + i + 0x13 * 16 + 8), &s13);
+			SafeReadPtr(reinterpret_cast<const void*>(start + i + 15 * 16), &f15);
+			SafeReadPtr(reinterpret_cast<const void*>(start + i + 23 * 16), &f23);
+			LogLine("  [%s] stride16 RVA=0x%llx len=%zu nz=%zu [0x13]=0x%llx(sz=%llu) [15]=0x%llx [23]=0x%llx",
+				secName, (unsigned long long)(start + i - gBase), n, nz,
+				f13 ? (unsigned long long)(f13 - gBase) : 0ULL, (unsigned long long)(s13 & 0xFFFFFFFFULL),
+				f15 ? (unsigned long long)(f15 - gBase) : 0ULL,
+				f23 ? (unsigned long long)(f23 - gBase) : 0ULL);
+			++found;
+			i += n * 16;
 		} else {
 			i += 8;
 		}
@@ -288,16 +286,14 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 	if (!gLogFile) {
 		gLogFile = std::fopen("castalia-expedition.log", "w");
 	}
-	LogLine("castalia-expedition v0.2.1 init: D2R base=0x%llx", (unsigned long long)gBase);
+	LogLine("castalia-expedition v0.2.2 init: D2R base=0x%llx", (unsigned long long)gBase);
 
 	auto* table = reinterpret_cast<uintptr_t*>(gBase + kRvaOperateTable);
-	uintptr_t fn15 = 0, fn23 = 0;
-	if (SafeReadPtr(&table[15], &fn15) && SafeReadPtr(&table[23], &fn23) &&
-		(fn15 - gBase) == kRvaOperatePortal && (fn23 - gBase) == kRvaOperateWP) {
-		bool ok15 = SwapTableSlot(&table[15], reinterpret_cast<void*>(&HookedOperatePortal), reinterpret_cast<void**>(&gOrigPortal));
-		bool ok23 = SwapTableSlot(&table[23], reinterpret_cast<void*>(&HookedOperateWP), reinterpret_cast<void**>(&gOrigWP));
-		gHooked = ok15 && ok23;
-		LogLine("Hooked table 0x2358430: portal(fn15)=%d wp(fn23)=%d", ok15 ? 1 : 0, ok23 ? 1 : 0);
+	uintptr_t fn13 = 0;
+	if (SafeReadPtr(&table[0x13], &fn13) && (fn13 - gBase) == kRvaPkt13) {
+		bool ok13 = SwapTableSlot(&table[0x13], reinterpret_cast<void*>(&HookedOperateWP), reinterpret_cast<void**>(&gOrigWP));
+		gHooked = ok13;
+		LogLine("Hooked 0x238eac0[0x13] (0x571400): ok=%d", ok13 ? 1 : 0);
 	}
 
 	auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(gBase);
@@ -309,7 +305,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 		char sname[9] = {};
 		std::memcpy(sname, sec[i].Name, 8);
 		if (std::strcmp(sname, ".rdata") == 0 || std::strcmp(sname, ".data") == 0) {
-			ScanPacketTables(sname, gBase + sec[i].VirtualAddress, sec[i].Misc.VirtualSize, d2gLo, d2gHi);
+			ScanStride16Tables(sname, gBase + sec[i].VirtualAddress, sec[i].Misc.VirtualSize, d2gLo, d2gHi);
 		}
 	}
 	return true;
@@ -320,7 +316,7 @@ static void ShutdownPlugin() {
 		auto* table = reinterpret_cast<uintptr_t*>(gBase + kRvaOperateTable);
 		void* dummy = nullptr;
 		if (gOrigPortal) SwapTableSlot(&table[15], reinterpret_cast<void*>(gOrigPortal), &dummy);
-		if (gOrigWP)     SwapTableSlot(&table[23], reinterpret_cast<void*>(gOrigWP), &dummy);
+		if (gOrigWP)     SwapTableSlot(&table[0x13], reinterpret_cast<void*>(gOrigWP), &dummy);
 		gHooked = false;
 	}
 	if (gLogFile) {

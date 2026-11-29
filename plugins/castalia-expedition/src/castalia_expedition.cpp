@@ -115,16 +115,19 @@ static bool IsWaypointClass(uint32_t cls) {
 }
 
 // Self-discover Room::pUnitFirst and Unit::pRoomNext by finding the player Unit* inside its own Room*
-static void DiscoverRoomOffsets(Room* room, Unit* player) {
+static void DiscoverRoomOffsets(Room* room, Unit* player, int32_t lvl) {
 	if (!room || !player) return;
-	for (int32_t roff = 0; roff <= 0x90; roff += 8) {
+	LogLine("DiscoverRoomOffsets: room=%p player=%p lvl=%d", room, player, lvl);
+	for (int32_t roff = 0; roff <= 0x180; roff += 8) {
 		uintptr_t head = 0;
 		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(room) + roff, &head)) continue;
 		if (head < 0x10000) continue;
+		if (head == reinterpret_cast<uintptr_t>(player)) {
+			LogLine("  direct hit: room[+0x%x] == player!", roff);
+		}
 		uint32_t hType = 0xFFFFFFFF;
 		if (!SafeReadU32(reinterpret_cast<const uint8_t*>(head) + 0x00, &hType) || hType > 5) continue;
-		// Check if head == player or we can walk a next pointer (at uoff 0xD0..0x160) to reach player
-		for (int32_t uoff = 0xC0; uoff <= 0x170; uoff += 8) {
+		for (int32_t uoff = 0x18; uoff <= 0x200; uoff += 8) {
 			uintptr_t cur = head;
 			bool hitPlayer = false;
 			int steps = 0;
@@ -140,7 +143,7 @@ static void DiscoverRoomOffsets(Room* room, Unit* player) {
 				cur = nxt;
 				++steps;
 			}
-			if (hitPlayer) {
+			if (hitPlayer && (steps > 0 || roff >= 0x20)) {
 				gRoomUnitFirstOff = roff;
 				gUnitRoomNextOff  = uoff;
 				LogLine("Discovered Room::pUnitFirst=+0x%x, Unit::pRoomNext=+0x%x (steps=%d)", roff, uoff, steps);
@@ -148,6 +151,7 @@ static void DiscoverRoomOffsets(Room* room, Unit* player) {
 			}
 		}
 	}
+	LogLine("DiscoverRoomOffsets: not found in roff<=0x180, uoff<=0x200");
 }
 
 static void InspectPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
@@ -159,7 +163,7 @@ static void InspectPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	const int32_t lvl = roomLevel(room);
 
 	if (gRoomUnitFirstOff < 0) {
-		DiscoverRoomOffsets(room, player);
+		DiscoverRoomOffsets(room, player, lvl);
 		if (gRoomUnitFirstOff < 0) return;
 	}
 
@@ -186,6 +190,9 @@ static void FrameHook(Game* game) {
 	if (gOrigFrame) gOrigFrame(game);
 	if (!game || !gBase) return;
 	++gTickCount;
+	if (gTickCount == 1) {
+		LogLine("FrameHook alive! game=%p", game);
+	}
 	if ((gTickCount % 50) == 0) { // every ~2 seconds
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &InspectPlayerRoom, nullptr);

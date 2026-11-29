@@ -186,6 +186,10 @@
       <input type="checkbox" id="c-shared-stash" style="width:auto;">
       <span>Allow Global Shared Stash <span style="color:var(--muted);font-size:11px;">(unchecked = isolated campaign-only stash; locked at creation)</span></span>
     </label>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;">
+      <input type="checkbox" id="c-atmosphere" style="width:auto;">
+      <span>&#127785; Enable Atmosphere &amp; Weather Addon <span style="color:var(--muted);font-size:11px;">(shared across all players in Pilgrimage mode; optional in Open Party)</span></span>
+    </label>
     <div class="row" style="justify-content:flex-end; margin-top:14px;">
       <button class="btn ghost" onclick="closeModal('modal-create')">Cancel</button>
       <button class="btn primary" onclick="submitCreateCampaign()">Create Campaign &amp; Publish</button>
@@ -312,6 +316,7 @@ function closeModal(id) { document.getElementById(id).classList.remove("open"); 
 async function refreshState() {
   const s = await api("/local/state");
   STATE.config = s.config;
+  STATE.atmosphere = s.atmosphere || {};
   STATE.env = s.env;
   STATE.versions = await api("/local/versions");
   const e = STATE.env;
@@ -363,6 +368,7 @@ async function loadCampaignList() {
             <span class="pill">v${esc(c.castalia_version)}</span>
             <span class="pill">${fmtModeBadge(c)}</span>
             <span class="pill">${c.shared_stash ? '&#128230; Global Stash' : '&#128274; Isolated Stash'}</span>
+            ${c.atmosphere_addon ? '<span class="pill">&#127785; Atmosphere</span>' : ''}
             ${(c.campaign_mode || 'pilgrimage') === 'pilgrimage' && Number(c.total_play_seconds) >= 60 ? `<span class="pill">&#9201; ${esc(fmtDuration(c.total_play_seconds))}</span>` : ''}
           </div>
           <button class="btn primary" data-cid="${esc(c.id)}" onclick="openCampaign(this.dataset.cid)">View / Join</button>
@@ -471,6 +477,7 @@ async function openCampaign(cid) {
         <span class="pill">v${esc(c.castalia_version)}</span>
         <span class="pill">${fmtModeBadge(c)}</span>
         <span class="pill">${c.shared_stash ? '&#128230; Global Stash' : '&#128274; Isolated Stash'}</span>
+        ${c.atmosphere_addon ? '<span class="pill">&#127785; Atmosphere</span>' : ''}
       </div>
       <div style="font-size:12px;">Progress: <b>Lvl ${Number(c.current_level) || 1} (${esc(c.current_wp)})</b>${isPilgrimage ? ` &middot; Elapsed: <b>&#9201; ${esc(fmtDuration(c.total_play_seconds))}</b>` : ""} &middot; Next: <b>${esc(fmtLocalTime(c.next_session_utc))}</b>${buildGcalUrl(c) ? ` &middot; <a href="${esc(buildGcalUrl(c))}" target="_blank" rel="noopener">&#128197; Add to Google Calendar &#8599;</a>` : ""}</div>
     </div>
@@ -606,6 +613,62 @@ async function renderSettings() {
       <div style="margin-top:10px;"><button class="btn primary" onclick="saveSettings()">Save Settings</button></div>
     </div>
     <div class="card">
+      <h3>&#127785; Atmosphere &amp; Weather (Optional Addon)</h3>
+      <div style="font-size:12px;color:var(--muted);margin:4px 0 10px 0;">
+        Adapted from <b>latedozer/Horror-mod</b> (MIT). Applies Castalia's <b>Heart of Darkness</b> lighting progression and Act-specific storms. Shared automatically in Pilgrimage campaigns that enable it; freely toggleable in Solo &amp; Open Party.
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+        <input type="checkbox" id="a-enabled" style="width:auto;" ${(STATE.atmosphere && STATE.atmosphere.enabled) ? "checked" : ""}>
+        <span><b>Enable Castalia Atmosphere Addon</b> (Solo &amp; Open Party default)</span>
+      </label>
+      <div class="row" style="margin-top:8px;">
+        <div style="flex:1">
+          <label>Lighting Progression</label>
+          <select id="a-mode" style="width:100%">
+            <option value="heart_of_darkness" ${(STATE.atmosphere?.lighting_mode || 'heart_of_darkness') === 'heart_of_darkness' ? 'selected' : ''}>Heart of Darkness (Act Progression)</option>
+            <option value="indoor_only" ${STATE.atmosphere?.lighting_mode === 'indoor_only' ? 'selected' : ''}>Indoor Dungeons Only</option>
+            <option value="always_night" ${STATE.atmosphere?.lighting_mode === 'always_night' ? 'selected' : ''}>Always Night (Full Darkness)</option>
+          </select>
+        </div>
+        <div style="flex:1">
+          <label>Storm Particle Density</label>
+          <select id="a-density" style="width:100%">
+            <option value="light" ${STATE.atmosphere?.density === 'light' ? 'selected' : ''}>Light (Best FPS)</option>
+            <option value="balanced" ${(STATE.atmosphere?.density || 'balanced') === 'balanced' ? 'selected' : ''}>Balanced (Recommended)</option>
+            <option value="heavy" ${STATE.atmosphere?.density === 'heavy' ? 'selected' : ''}>Heavy (Dense Storms)</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <label style="flex:1;display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="a-storms" style="width:auto;" ${STATE.atmosphere?.storms_enabled !== false ? "checked" : ""}>
+          <span>Act Weather Storms (Rain / Monsoon / Sand / Ash / Blizzard)</span>
+        </label>
+        <div style="flex:1">
+          <label>Storm Cadence</label>
+          <select id="a-cadence" style="width:100%">
+            <option value="dynamic" ${!STATE.atmosphere?.storms_always ? 'selected' : ''}>Dynamic (Comes &amp; Goes)</option>
+            <option value="always" ${STATE.atmosphere?.storms_always ? 'selected' : ''}>Always Blowing</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px;align-items:center;">
+        <label style="flex:1;display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="a-sounds" style="width:auto;" ${STATE.atmosphere?.sounds_enabled !== false ? "checked" : ""}>
+          <span>Ambient Sounds &amp; Whispers</span>
+        </label>
+        <div style="flex:1">
+          <label>Atmosphere Audio Volume (<span id="a-vol-lbl">${Number(STATE.atmosphere?.volume ?? 75)}%</span>)</label>
+          <input type="range" id="a-vol" min="0" max="150" value="${Number(STATE.atmosphere?.volume ?? 75)}" style="width:100%" oninput="document.getElementById('a-vol-lbl').textContent=this.value+'%'">
+        </div>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;cursor:pointer;">
+        <input type="checkbox" id="a-hazards" style="width:auto;" ${STATE.atmosphere?.hazards_enabled ? "checked" : ""}>
+        <span>Environmental Hazards <span style="color:var(--muted);font-size:11px;">(dust devils &amp; direct lightning/meteor/ice strikes — never lethal)</span></span>
+      </label>
+      <div style="margin-top:10px;"><button class="btn primary" onclick="saveAtmosphereSettings()">Save Atmosphere Settings</button></div>
+    </div>
+    <div class="card">
       <h3>D2RLoader Detection</h3>
       <div style="margin-top:6px;">D2RLoader.exe: ${e.d2rloader_found ? '<span class="ok">Detected &#10003;</span>' : '<span class="warn">Not Found — <a href="https://d2rloader.net" target="_blank">Download D2RLoader &#8599;</a></span>'}</div>
       <div>Cached Versions: ${esc((e.cached_versions || []).join(", ") || "(none)")}</div>
@@ -734,6 +797,7 @@ async function submitCreateCampaign() {
       current_wp: document.getElementById("c-wp").value,
       max_seats: Number(document.getElementById("c-seats").value || 5),
       shared_stash: Boolean(document.getElementById("c-shared-stash").checked),
+      atmosphere_addon: Boolean(document.getElementById("c-atmosphere") && document.getElementById("c-atmosphere").checked),
       schedule_text: document.getElementById("c-sched").value,
       next_session_utc: _localInputToUtcIso(nextVal, tzVal),
     },
@@ -1013,6 +1077,21 @@ async function deleteSoloChar(idx) {
   await api("/local/delete-solo-char", { method: "POST", body: { char_name: ch.char_name } });
   toast(`Deleted ${ch.char_name} from Solo Play.`);
   renderSolo();
+}
+async function saveAtmosphereSettings() {
+  const payload = {
+    enabled: document.getElementById("a-enabled").checked,
+    lighting_mode: document.getElementById("a-mode").value,
+    density: document.getElementById("a-density").value,
+    storms_enabled: document.getElementById("a-storms").checked,
+    storms_always: document.getElementById("a-cadence").value === "always",
+    sounds_enabled: document.getElementById("a-sounds").checked,
+    volume: Number(document.getElementById("a-vol").value || 75),
+    hazards_enabled: document.getElementById("a-hazards").checked,
+  };
+  const res = await api("/local/atmosphere", { method: "POST", body: payload });
+  STATE.atmosphere = res;
+  toast(res.enabled ? "Atmosphere Addon enabled & saved!" : "Atmosphere Addon disabled (vanilla lighting restored).");
 }
 async function exportTokens() { const r = await api("/local/tokens/export"); await copyText(r.tokens_json); }
 async function importTokens() { const raw = prompt("Paste exported tokens.json:"); if (raw) { const r = await api("/local/tokens/import", { method: "POST", body: { tokens_json: raw } }); toast(`Imported ${r.imported} campaign tokens!`); } }

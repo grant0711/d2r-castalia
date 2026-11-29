@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""
+atmosphere.py
+Builds the optional Castalia "Heart of Darkness" Atmospheric Lighting & Weather Addon
+(adapted from latedozer/Horror-mod "A Darker Atmosphere", MIT License).
+
+Design:
+  - Preserves bright, open vanilla daylight in stage 4 (`dusk2`) for outdoor families,
+    while stage 5 (`night`) carries grounded tactical darkness + fog + reduced monster
+    self-lighting + tighter light radius (80%, pairing with Castalia's Greathelm tradeoff).
+  - Stages 0..3 (`dawn1`, `dawn2`, `day`, `dusk1`) carry storm/flash/sandstorm/monsoon/
+    ash-storm/blizzard lighting profiles for runtime blending by the D2RLoader plugin.
+  - Indoor dungeons (caves, crypts, barracks, catacombs, sewers, tombs, maggot lair,
+    temples, durance, ice caves, worldstone) are slightly creepier/darker everywhere.
+  - Writes the optional vis pack to `mods/castalia/atmosphere_addon/data/hd/env/vis/`
+    so the Castalia Launcher can toggle it cleanly on/off without altering vanilla files.
+  - Writes `data/global/excel/d2rloader/horror-night/levels.tsv` with the `dark` column
+    encoding Castalia's Act 1..5 "Heart of Darkness" progression.
+"""
+import copy
+import json
+import os
+from typing import Dict, List, Optional, Set
+
+from mod_builder.common import (
+    MOD_EXCEL,
+    MOD_ROOT,
+    VANILLA_ROOT,
+    read_excel_tsv,
+)
+
+# 45 vanilla HD lighting families (6 time-of-day stages each)
+FAMILIES: List[str] = [
+    "act1_barracks", "act1_campfire", "act1_catacombs", "act1_cathedral", "act1_caves",
+    "act1_court", "act1_crypt", "act1_outdoors", "act1_tristram",
+    "act2_arcane", "act2_bigcliff", "act2_maggot", "act2_outdoors", "act2_palace",
+    "act2_palace_cells", "act2_palace_clean", "act2_ruin", "act2_sewer", "act2_tomb", "act2_town",
+    "act3_docktown", "act3_jungle", "act3_jungle_dungeon", "act3_kurast", "act3_kurast_stone_tile",
+    "act3_sewer", "act3_spider", "act3_temple", "act3_travincal",
+    "act4_diab", "act4_fort", "act4_lava", "act4_mesa",
+    "expansion_baallair", "expansion_baallair_throneroom", "expansion_icecave",
+    "expansion_mountaintop", "expansion_ruins", "expansion_ruins_snow", "expansion_siege",
+    "expansion_siege_town", "expansion_town", "expansion_wildtemple",
+    "expansion_wildtemple_tempenter", "uberarreatsummit",
+]
+
+# One-off vis profiles (terror zones, interiors, quest overrides)
+SINGLES: List[str] = [
+    "act1_barracks_desecrated", "act1_catacombs_desecrated", "act1_caves_desecrated",
+    "act1_court_desecrated", "act1_crypt_desecrated", "act1_outdoors_desecrated",
+    "act1_outdoors_interior01_vis", "act2_arcane_desecrated", "act2_maggot_desecrated",
+    "act2_palace_cells_desecrated", "act2_palace_desecrated", "act2_sewer_desecrated",
+    "act2_tainted_sun", "act2_tomb_desecrated", "act2_town_desecrated", "act2_town_interior_vis",
+    "act3_docktown_desecrated", "act3_jungle_dungeon_desecrated", "act3_sewer_desecrated",
+    "act3_spider_desecrated", "act3_temple_desecrated", "act3_travincal_desecrated",
+    "act4_fort_interior_vis", "act4_lava_desecrated", "act4_mesa_desecrated",
+    "denofevil_vis", "diabloappears_vis", "expansion_baallair_throneroom_desecrated",
+    "expansion_icecave_desecrated", "expansion_mountaintop_desecrated",
+    "expansion_siege_desecrated", "expansion_wildtemple_desecrated",
+    "expansion_wildtemple_tempenter_desecrated", "uberarreatsummit_desecrated",
+    "visbox_act1_cathedral_vis", "visbox_docktown_interior01_vis", "visbox_harrograth_vis",
+    "visbox_kurast_hut_ambient_vis", "visbox_kurast_temple_ambient_vis", "visbox_monastry_vis",
+    "visbox_tempenter_darkness_vis", "visbox_tempenter_roof_vis", "visbox_tower_vis",
+]
+
+TOWNS: Set[str] = {"act2_town", "act3_docktown", "act4_fort", "expansion_town", "expansion_siege_town"}
+INDOOR_FAMILIES: Set[str] = {
+    "act1_barracks", "act1_catacombs", "act1_cathedral", "act1_caves", "act1_crypt",
+    "act2_arcane", "act2_maggot", "act2_palace", "act2_palace_cells", "act2_palace_clean",
+    "act2_sewer", "act2_tomb",
+    "act3_jungle_dungeon", "act3_sewer", "act3_spider", "act3_temple",
+    "expansion_baallair", "expansion_baallair_throneroom", "expansion_icecave",
+    "expansion_wildtemple",
+}
+RAIN_FAMILIES: Set[str] = {
+    "act1_outdoors", "act1_court", "act1_tristram",
+    "act3_jungle", "act3_kurast", "act3_kurast_stone_tile", "act3_docktown", "act3_travincal",
+}
+SNOW_FAMILIES: Set[str] = {
+    "expansion_siege", "expansion_siege_town", "expansion_town", "expansion_mountaintop",
+    "expansion_ruins", "expansion_ruins_snow", "expansion_wildtemple_tempenter", "uberarreatsummit",
+}
+SAND_FAMILIES: Set[str] = {"act2_town", "act2_ruin"}
+ASH_FAMILIES: Set[str] = {"act4_mesa", "act4_lava", "act4_diab"}
+MONSOON_FAMILIES: Set[str] = {
+    "act3_jungle", "act3_kurast", "act3_kurast_stone_tile", "act3_docktown", "act3_travincal",
+}
+STAGES: List[str] = ["dawn1", "dawn2", "day", "dusk1", "dusk2", "night"]
+
+RAIN_VFX = "data/hd/vfx/particles/env/common/weather/Rain.particles"
+SNOW_VFX = "data/hd/vfx/particles/env/common/weather/Snow.particles"
+
+# Castalia "Heart of Darkness" progression:
+# Levels explicitly kept BRIGHT (dark=0) in Heart of Darkness mode.
+# Every other level (deep Act 1 from Dark Wood -> Catacombs, indoor dungeons everywhere,
+# Act 3 from Flayer Jungle -> Travincal, all of Act 4, and Act 5 after Crystalline Passage)
+# gets dark=1.
+HEART_OF_DARKNESS_BRIGHT_LEVELS: Set[int] = {
+    # Act 1: Rogue Encampment, Blood Moor, Cold Plains, Stony Field, Burial Grounds, Moo Moo Farm
+    1, 2, 3, 4, 17, 39,
+    # Act 2: Lut Gholein, Rocky Waste, Dry Hills, Far Oasis, Lost City (vanilla Tainted Sun),
+    #        Valley of Snakes, Canyon of the Magi
+    40, 41, 42, 43, 44, 45, 46,
+    # Act 3: Kurast Docks, Spider Forest, Great Marsh
+    75, 76, 77,
+    # Act 5: Harrogath, Bloody Foothills, Frigid Highlands, Arreat Plateau
+    109, 110, 111, 112,
+}
+
+
+def is_heart_of_darkness_dark(level_id: int) -> bool:
+    """Return True if `level_id` is dark under Castalia's Heart of Darkness progression."""
+    return int(level_id) not in HEART_OF_DARKNESS_BRIGHT_LEVELS
+
+
+def _entity(defn: dict, name: str) -> Optional[dict]:
+    for e in defn.get("entities") or []:
+        if e.get("name") == name:
+            return e
+    return None
+
+
+def _light(defn: dict, name: str) -> Optional[dict]:
+    e = _entity(defn, name)
+    if not e:
+        return None
+    for c in e.get("components") or []:
+        if c.get("type") == "DirectionalLightDefinitionComponent":
+            return c
+    return None
+
+
+def _vis_data(defn: dict) -> Optional[dict]:
+    e = _entity(defn, "vis_data")
+    if not e or not e.get("components"):
+        return None
+    return e["components"][0]
+
+
+def _darken(defn: dict, keep: float, key_cap: float, monster_keep: float, radius_scale: float) -> None:
+    data = _vis_data(defn)
+    if data:
+        if isinstance(data.get("iblIntensity"), (int, float)):
+            data["iblIntensity"] = round(data["iblIntensity"] * keep, 5)
+        if isinstance(data.get("playerUnitLightDistanceScaler"), (int, float)):
+            data["playerUnitLightDistanceScaler"] = round(data["playerUnitLightDistanceScaler"] * radius_scale, 5)
+    key = _light(defn, "global_key_light")
+    if key and isinstance(key.get("power"), (int, float)):
+        key["power"] = round(min(key["power"] * keep, key_cap), 5)
+    for lname in ("global_fill_light", "global_back_light"):
+        lcomp = _light(defn, lname)
+        if lcomp and isinstance(lcomp.get("power"), (int, float)):
+            lcomp["power"] = round(min(lcomp["power"] * keep, key_cap), 5)
+    for lname in ("monster_fill_light", "monster_back_light"):
+        lcomp = _light(defn, lname)
+        if lcomp and isinstance(lcomp.get("power"), (int, float)):
+            lcomp["power"] = round(lcomp["power"] * monster_keep, 5)
+
+
+def _add_fog(defn: dict, amount: float) -> None:
+    data = _vis_data(defn)
+    if not data or amount <= 0:
+        return
+    dark = {"x": 0.16, "y": 0.19, "z": 0.25}
+    if isinstance(data.get("depthFogDensity"), (int, float)):
+        if data["depthFogDensity"] <= 0:
+            data["depthFogColor"] = dict(dark)
+        data["depthFogDensity"] = round(max(data["depthFogDensity"], 0.9 * amount), 5)
+    if isinstance(data.get("heightFogDensity"), (int, float)):
+        if data["heightFogDensity"] <= 0:
+            data["heightFogColor"] = dict(dark)
+            if not (isinstance(data.get("heightFogPlane"), (int, float)) and data["heightFogPlane"] > 0):
+                data["heightFogPlane"] = 5
+        data["heightFogDensity"] = round(max(data["heightFogDensity"], 1.0 * amount), 5)
+
+
+def _add_weather_vfx(defn: dict, family: str) -> None:
+    vfx = RAIN_VFX if family in RAIN_FAMILIES else (SNOW_VFX if family in SNOW_FAMILIES else None)
+    data = _vis_data(defn)
+    if not vfx or not data or data.get("screenspaceVfx"):
+        return
+    data["screenspaceVfx"] = vfx
+    deps = defn.get("dependencies")
+    if isinstance(deps, dict) and isinstance(deps.get("particles"), list):
+        if not any(p.get("path") == vfx for p in deps["particles"] if isinstance(p, dict)):
+            deps["particles"].append({"path": vfx})
+
+
+def _make_flash(defn: dict, night: dict, flash_ambient: float = 0.65, flash_brightness: float = 8.0) -> None:
+    data = _vis_data(defn)
+    if data:
+        data["iblIntensity"] = flash_ambient
+    key = _light(defn, "global_key_light")
+    if key:
+        key["power"] = flash_brightness
+        key["color"] = {"x": 0.78, "y": 0.86, "z": 1.0}
+    for lname in ("monster_fill_light", "monster_back_light"):
+        lcomp = _light(defn, lname)
+        orig = _light(night, lname)
+        if lcomp and orig and "power" in orig:
+            lcomp["power"] = orig["power"]
+
+
+def _make_storm_vis(
+    defn: dict,
+    far_color: Dict[str, float],
+    low_color: Dict[str, float],
+    key_color: Dict[str, float],
+    thick: float = 0.55,
+) -> None:
+    data = _vis_data(defn)
+    if not data:
+        return
+    if isinstance(data.get("depthFogDensity"), (int, float)):
+        data["depthFogColor"] = dict(far_color)
+        data["depthFogDensity"] = round(max(data["depthFogDensity"], 1.0 + 2.5 * thick), 5)
+    if isinstance(data.get("heightFogDensity"), (int, float)):
+        data["heightFogColor"] = dict(low_color)
+        data["heightFogDensity"] = round(max(data["heightFogDensity"], 0.5 + 1.5 * thick), 5)
+        if not (isinstance(data.get("heightFogPlane"), (int, float)) and data["heightFogPlane"] > 0):
+            data["heightFogPlane"] = 5
+    if isinstance(data.get("windScale"), (int, float)):
+        data["windScale"] = 1.5
+    if isinstance(data.get("playerUnitLightDistanceScaler"), (int, float)):
+        data["playerUnitLightDistanceScaler"] = round(data["playerUnitLightDistanceScaler"] * (1.0 - 0.25 * thick), 5)
+    key = _light(defn, "global_key_light")
+    if key:
+        key["color"] = dict(key_color)
+
+
+def _preserve_entity_ids(out: dict, original: dict) -> None:
+    orig_ents = original.get("entities") or []
+    out_ents = out.get("entities") or []
+    for i, e in enumerate(orig_ents):
+        if i < len(out_ents) and out_ents[i].get("name") == e.get("name"):
+            out_ents[i]["id"] = e.get("id")
+    if original.get("name"):
+        out["name"] = original["name"]
+
+
+def build_atmosphere_addon(
+    vanilla_vis_dir: Optional[str] = None,
+    addon_out_dir: Optional[str] = None,
+    levels_tsv_out: Optional[str] = None,
+) -> Dict[str, object]:
+    """
+    Generate:
+      1. Optional HD lighting vis pack under `mods/castalia/atmosphere_addon/data/hd/env/vis/`
+      2. Plugin level table at `castalia.mpq/data/global/excel/d2rloader/horror-night/levels.tsv`
+    """
+    src_vis = vanilla_vis_dir or os.path.join(VANILLA_ROOT, "data/hd/env/vis")
+    if addon_out_dir is None:
+        mod_parent = os.path.dirname(MOD_ROOT)
+        addon_vis = os.path.join(mod_parent, "atmosphere_addon/data/hd/env/vis")
+    else:
+        addon_vis = addon_out_dir
+    tsv_path = levels_tsv_out or os.path.join(MOD_EXCEL, "d2rloader/horror-night/levels.tsv")
+
+    os.makedirs(addon_vis, exist_ok=True)
+    os.makedirs(os.path.dirname(tsv_path), exist_ok=True)
+
+    # Grounded tactical darkness tuning:
+    # - Outdoor dark zones (stage 5 `night`): 58% darkness (keep=0.42), 78% light radius, 32% monster self-light
+    # - Indoor dungeons: 48% darkness (keep=0.52), 82% light radius, 35% monster self-light, subtle fog (0.28)
+    # - Towns in dark areas (Act 4): gentle (keep=0.78)
+    # - Bright outdoor zones (stage 4 `dusk2`): crisp vanilla `day` lighting (untouched!)
+    vis_written = 0
+    if os.path.isdir(src_vis):
+        def _load_vis(stem: str) -> Optional[dict]:
+            p = os.path.join(src_vis, f"{stem}.json")
+            if not os.path.isfile(p):
+                return None
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+
+        for family in FAMILIES:
+            night = _load_vis(f"{family}_night")
+            day_vanilla = _load_vis(f"{family}_day")
+            if not night or not night.get("entities"):
+                continue
+            is_town = family in TOWNS
+            is_indoor = family in INDOOR_FAMILIES
+
+            if is_indoor:
+                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.52, 1.6, 0.35, 0.82, 0.28
+            elif is_town:
+                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.78, 2.2, 0.55, 0.90, 0.15
+            else:
+                keep, key_cap, monster_keep, radius_scale, fog_amt = 0.42, 1.3, 0.32, 0.78, 0.35
+
+            for stage in STAGES:
+                original = _load_vis(f"{family}_{stage}") or night
+
+                # Stage 4 (`dusk2`) on outdoor families = BRIGHT VANILLA DAYLIGHT
+                # Used by the Castalia Atmosphere plugin whenever `dark == 0` in Heart of Darkness mode!
+                if stage == "dusk2" and not is_indoor:
+                    out = copy.deepcopy(day_vanilla if day_vanilla and day_vanilla.get("entities") else original)
+                    _preserve_entity_ids(out, original)
+                    # Keep bright zones clean and open (no forced dark fog or forced permanent rain/snow)
+                else:
+                    out = copy.deepcopy(night)
+                    if stage != "night":
+                        _preserve_entity_ids(out, original)
+                    _darken(out, keep=keep, key_cap=key_cap, monster_keep=monster_keep, radius_scale=radius_scale)
+                    _add_fog(out, fog_amt)
+                    if not is_indoor:
+                        _add_weather_vfx(out, family)
+
+                    if family in MONSOON_FAMILIES:
+                        if stage in ("day", "dusk1"):
+                            _make_storm_vis(
+                                out,
+                                far_color={"x": 0.10, "y": 0.15, "z": 0.13},
+                                low_color={"x": 0.20, "y": 0.28, "z": 0.24},
+                                key_color={"x": 0.55, "y": 0.75, "z": 0.68},
+                                thick=0.55,
+                            )
+                        if stage in ("dawn1", "dusk1"):
+                            _make_flash(out, night)
+                    elif stage == "day" and family in RAIN_FAMILIES:
+                        _make_flash(out, night)
+                    elif stage == "day" and family in SNOW_FAMILIES:
+                        _make_storm_vis(
+                            out,
+                            far_color={"x": 0.30, "y": 0.33, "z": 0.38},
+                            low_color={"x": 0.44, "y": 0.48, "z": 0.55},
+                            key_color={"x": 0.62, "y": 0.74, "z": 1.00},
+                            thick=0.55,
+                        )
+                    elif stage == "day" and family in SAND_FAMILIES:
+                        _make_storm_vis(
+                            out,
+                            far_color={"x": 0.30, "y": 0.22, "z": 0.12},
+                            low_color={"x": 0.36, "y": 0.27, "z": 0.15},
+                            key_color={"x": 0.85, "y": 0.62, "z": 0.36},
+                            thick=0.55,
+                        )
+                    elif stage == "day" and family in ASH_FAMILIES:
+                        _make_storm_vis(
+                            out,
+                            far_color={"x": 0.20, "y": 0.12, "z": 0.09},
+                            low_color={"x": 0.42, "y": 0.20, "z": 0.10},
+                            key_color={"x": 1.00, "y": 0.50, "z": 0.25},
+                            thick=0.55,
+                        )
+
+                with open(os.path.join(addon_vis, f"{family}_{stage}.json"), "w", encoding="utf-8") as f:
+                    json.dump(out, f, separators=(",", ":"))
+                vis_written += 1
+
+        for name in SINGLES:
+            defn = _load_vis(name)
+            if not defn or not defn.get("entities"):
+                continue
+            out = copy.deepcopy(defn)
+            # Keep vanilla Tainted Sun dramatic without over-crushing it
+            if name == "act2_tainted_sun":
+                _darken(out, keep=0.72, key_cap=1.6, monster_keep=0.45, radius_scale=0.82)
+            else:
+                _darken(out, keep=0.52, key_cap=1.6, monster_keep=0.35, radius_scale=0.82)
+                _add_fog(out, 0.25)
+            with open(os.path.join(addon_vis, f"{name}.json"), "w", encoding="utf-8") as f:
+                json.dump(out, f, separators=(",", ":"))
+            vis_written += 1
+
+    # Build levels.tsv for the Castalia Atmosphere plugin (compatible with horror-night.dll + new `dark` column)
+    _, level_rows = read_excel_tsv("levels.txt")
+    _, type_rows = read_excel_tsv("lvltypes.txt")
+    type_act: Dict[str, int] = {}
+    type_name: Dict[str, str] = {}
+    for t in type_rows:
+        tid = (t.get("Id") or "").strip()
+        if tid.isdigit():
+            act_str = (t.get("Act") or "").strip()
+            if act_str.isdigit():
+                type_act[tid] = int(act_str)
+            type_name[tid] = (t.get("Name") or "").strip()
+
+    town_names = {"Act 1 - Town", "Act 2 - Town", "Act 3 - Town", "Act 4 - Town", "Act 5 - Town"}
+    tsv_lines: List[str] = []
+    for lv in level_rows:
+        lid_str = (lv.get("Id") or "").strip()
+        if not lid_str.isdigit() or lid_str == "0":
+            continue
+        lid = int(lid_str)
+        ltype = (lv.get("LevelType") or "").strip()
+        act = type_act.get(ltype, int(lv.get("Act") or 0) + 1)
+        tname = type_name.get(ltype, "")
+        lname = (lv.get("Name") or "").strip()
+        is_town = lname in town_names
+
+        weather = 0
+        under = 0
+        if (lv.get("Rain") or "").strip() == "1":
+            weather = 2 if act == 5 else 1
+        elif tname == "Act 2 - Desert" and not is_town:
+            weather = 3
+        elif act in (1, 3):
+            under = 1
+        elif act == 5:
+            under = 2
+        elif act == 2 and tname != "Act 2 - Arcane":
+            under = 3
+
+        ash = 0
+        if tname == "Act 4 - Mesa":
+            ash = 1
+        elif tname == "Act 4 - Lava":
+            ash = 1
+        elif is_town and act == 4:
+            ash = 2
+
+        blizzard = 0
+        if act == 5:
+            if weather == 2 and not is_town:
+                blizzard = 1
+            elif is_town or under == 2:
+                blizzard = 2
+
+        monsoon = 0
+        if act == 3:
+            if weather == 1 and not is_town:
+                monsoon = 1
+            elif is_town or under == 1:
+                monsoon = 2
+
+        dark = 1 if is_heart_of_darkness_dark(lid) else 0
+        tsv_lines.append(
+            "\t".join([str(lid), "", "", str(weather), "1" if is_town else "0", str(under), str(ash), str(blizzard), str(monsoon), str(dark)])
+        )
+
+    mod_header = "\t".join([
+        "#mod",
+        "alwaysNight=1",
+        "skyFlash=1",
+        "sandstorm=1",
+        "ashstorm=1",
+        "blizzard=1",
+        "monsoon=1",
+        "heartOfDarkness=1",
+    ])
+    col_header = "level\tnormal\tnightmare_hell\tweather\ttown\tunder\tash\tblizzard\tmonsoon\tdark"
+    with open(tsv_path, "w", encoding="utf-8", newline="") as f:
+        f.write(mod_header + "\r\n" + col_header + "\r\n" + "\r\n".join(tsv_lines) + "\r\n")
+
+    return {
+        "vis_written": vis_written,
+        "addon_vis_dir": addon_vis,
+        "levels_tsv": tsv_path,
+        "level_count": len(tsv_lines),
+    }
+
+
+if __name__ == "__main__":
+    res = build_atmosphere_addon()
+    print(f"[atmosphere] Built {res['vis_written']} HD vis profiles -> {res['addon_vis_dir']}")
+    print(f"[atmosphere] Built {res['level_count']} levels -> {res['levels_tsv']}")

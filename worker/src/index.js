@@ -86,6 +86,7 @@ async function syncDiscord(env, camp, confirmed, bumpToBottom = false) {
   const isPilgrimage = (camp.campaign_mode || "pilgrimage") === "pilgrimage";
   const modeLabel = isPilgrimage ? "🏆 Pilgrimage" : "⚔️ Open Party";
   const stashLabel = camp.shared_stash ? "📦 Global Shared Stash" : "🔒 Isolated Stash";
+  const atmoLabel = camp.atmosphere_addon ? " · 🌩 Atmosphere" : "";
   const playSec = Number(camp.total_play_seconds || 0);
   const playStr = isPilgrimage && playSec >= 60 ? ` · ⏱ ${Math.floor(playSec / 3600)}h ${Math.floor((playSec % 3600) / 60)}m` : "";
   const embedColor =
@@ -98,7 +99,7 @@ async function syncDiscord(env, camp, confirmed, bumpToBottom = false) {
     { name: "Host", value: camp.host_name, inline: true },
     { name: "Seats", value: `${confirmed}/${camp.max_seats}`, inline: true },
     { name: "Progress", value: `Lvl ${camp.current_level} · \`${camp.current_wp}\`${playStr}`, inline: true },
-    { name: "Ruleset", value: `${modeLabel} · ${camp.ruleset} · ${stashLabel}`, inline: false },
+    { name: "Ruleset", value: `${modeLabel} · ${camp.ruleset} · ${stashLabel}${atmoLabel}`, inline: false },
     { name: "Next Session", value: nextField, inline: false },
   ];
   if (camp.status === "live" && camp.live_state === "local_game") {
@@ -206,9 +207,9 @@ export default {
         await env.DB.prepare(
           `INSERT INTO campaigns (
             id, host_name, host_token_hash, title, description, ruleset,
-            castalia_version, current_level, current_wp, shared_stash, campaign_mode, pilgrimage_scope, max_seats,
+            castalia_version, current_level, current_wp, shared_stash, atmosphere_addon, campaign_mode, pilgrimage_scope, max_seats,
             schedule_text, recurrence_days, next_session_utc, status, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'recruiting', ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'recruiting', ?, ?)`
         ).bind(
           cid,
           String(body.host_name || "Host").trim().slice(0, 32),
@@ -220,6 +221,7 @@ export default {
           startLvl,
           startWp,
           body.shared_stash ? 1 : 0,
+          body.atmosphere_addon ? 1 : 0,
           mode,
           scope,
           Math.max(2, Math.min(8, Number(body.max_seats || 5))),

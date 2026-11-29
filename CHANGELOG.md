@@ -8,6 +8,13 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.2] - 2026-11-29
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+### Hotfix (v1.0.2)
+- **Fix `cubemain.txt` Load Error on Windows Expedition Toggle:** Stopped `expedition.py` from rewriting the 112 MB `cubemain.txt` on every Expedition toggle/launch (making toggling 100x faster and preventing mid-write truncation) and switched all Expedition TSV writes to atomic `os.replace`.
+
 ## [v1.0.1] - 2026-11-29
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

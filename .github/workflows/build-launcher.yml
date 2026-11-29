@@ -59,6 +59,7 @@ jobs:
           Get-ChildItem -Path "$appDir\castalia_hub" -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
           Copy-Item "tools\mod_builder\char_manager.py" "$appDir\tools\mod_builder\"
           Copy-Item "tools\mod_builder\common.py" "$appDir\tools\mod_builder\"
+          Copy-Item "tools\mod_builder\expedition.py" "$appDir\tools\mod_builder\"
           Copy-Item "tools\mod_builder\mod_config.json" "$appDir\tools\mod_builder\"
           if (Test-Path "tools\mod_builder\__init__.py") {
             Copy-Item "tools\mod_builder\__init__.py" "$appDir\tools\mod_builder\"
@@ -66,8 +67,11 @@ jobs:
           Copy-Item -Recurse "tools\char_templates" "$appDir\tools\char_templates"
           Copy-Item "vanilla-reference\data\global\excel\charstats.txt" "$appDir\vanilla-reference\data\global\excel\"
           Copy-Item "vanilla-reference\data\global\excel\experience.txt" "$appDir\vanilla-reference\data\global\excel\"
+          Copy-Item "vanilla-reference\data\global\excel\levels.txt" "$appDir\vanilla-reference\data\global\excel\"
+          Copy-Item "vanilla-reference\data\global\excel\objects.txt" "$appDir\vanilla-reference\data\global\excel\"
+          Copy-Item "vanilla-reference\data\global\excel\automap.txt" "$appDir\vanilla-reference\data\global\excel\"
 
-          # 3. Create 1-click launcher .bat (uses PSF-signed pythonw.exe — no console flash)
+          # 3. Create 1-click launcher .bat (kills any stale d2r-launcher pythonw.exe, then launches fresh)
           @"
           @echo off
           cd /d "%~dp0"
@@ -77,6 +81,7 @@ jobs:
             pause
             exit /b 1
           )
+          powershell -NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe'\" | Where-Object { `$_.CommandLine -like '*d2r-launcher*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
           start "" "%~dp0python\pythonw.exe" "%~dp0app\bin\d2r-launcher" %*
           "@ | Set-Content -Path "$stage\Launch Castalia.bat" -Encoding ASCII
 
@@ -125,6 +130,8 @@ jobs:
           DefaultDirName={localappdata}\CastaliaLauncher
           DefaultGroupName=Castalia Launcher
           PrivilegesRequired=lowest
+          CloseApplications=force
+          CloseApplicationsFilter=pythonw.exe,python.exe
           DisableProgramGroupPage=yes
           OutputDir=.
           OutputBaseFilename=CastaliaLauncher-Setup

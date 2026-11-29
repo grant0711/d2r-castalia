@@ -74,17 +74,40 @@ def _get_vendor_ancestor_types() -> set:
     return anc
 
 
+_CHARM_ONLY_TYPES = {"scha", "mcha", "lcha", "char"}
+
+
+def _prune_dead_affix_rows(rows: List[Dict[str, str]]) -> None:
+    """
+    Remove dead Classic-only (version=0) and charm-only (scha/mcha/lcha/char) rows
+    so magicprefix.txt and magicsuffix.txt stay well under D2R's 1,024-row/table cap
+    even with full field-boost twin rows across all tiers.
+    """
+    kept: List[Dict[str, str]] = []
+    for r in rows:
+        if r.get("Name") == "Expansion":
+            kept.append(r)
+            continue
+        if r.get("version") == "0":
+            continue
+        its = {r.get(f"itype{i}", "").strip() for i in range(1, 8) if r.get(f"itype{i}", "").strip()}
+        if its and its.issubset(_CHARM_ONLY_TYPES):
+            continue
+        kept.append(r)
+    rows[:] = kept
+
+
 def _apply_field_affix_boost(rows: List[Dict[str, str]], boost_pct: float) -> int:
     """
     Boost useful affixes on field drops via a single `economy.field_affix_boost_pct` knob
-    while keeping `magicprefix.txt` and `magicsuffix.txt` safely under D2R's 1024-row/table
-    (2048 combined) engine limit:
-      - Non-vendor-overlapping affixes (Charms, Jewels, Rings, Amulets, Quivers) are boosted
-        IN-PLACE (zero new rows, zero effect on vendors).
-      - Vendor-overlapping Weapon/Armor affixes in the upper tier bracket (`tier_norm >= 0.55`)
-        get a field-only additive twin row (`etypeN = 'vshp'`), leaving vendor ('vshp') odds
-        100% unchanged while concentrating field drops on top-tier rolls.
+    using the quadratic tier curve (`0.2 + 2.8 * tier_norm^2`):
+      - Prunes dead Classic-only (version=0) and charm-only rows first so both tables stay
+        well under D2R's 1,024-row/table (2,048 combined) engine limit.
+      - Non-vendor-overlapping affixes (Jewels, Rings, Amulets, Quivers) are boosted IN-PLACE.
+      - All vendor-overlapping Weapon/Armor useful affixes get a field-only additive twin row
+        (`etypeN = 'vshp'`), leaving vendor ('vshp') odds 100% unchanged.
     """
+    _prune_dead_affix_rows(rows)
     if boost_pct <= 0:
         return 0
 
@@ -126,9 +149,9 @@ def _apply_field_affix_boost(rows: List[Dict[str, str]], boost_pct: float) -> in
         orig_freq = int(r.get("frequency") or "0")
         bonus_freq = max(1, int(round(orig_freq * scale * (0.2 + 2.8 * (tier_norm ** 2)))))
         if not has_vendor_overlap:
-            # Charms, Jewels, Rings, Amulets, Quivers never spawn at vendors: boost in-place!
+            # Jewels, Rings, Amulets, Quivers never spawn at vendors: boost in-place
             r["frequency"] = str(orig_freq + bonus_freq)
-        elif tier_norm >= 0.55:
+        else:
             twin = dict(r)
             _add_etypes(twin, [VENDOR_TAG_CODE])
             twin["frequency"] = str(bonus_freq)

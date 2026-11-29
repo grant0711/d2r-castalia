@@ -168,6 +168,60 @@ class TestExpeditionMode(unittest.TestCase):
             # Idempotent: calling again does not duplicate
             self.assertFalse(inject_summoning_stone(raw))
 
+    def test_save_schema_breaking_migration_archives_old_saves(self):
+        import json
+        from castalia_hub.core import CastaliaHub
+
+        tmp = tempfile.mkdtemp(prefix="castalia_schema_test_")
+        try:
+            game_dir = os.path.join(tmp, "game")
+            save_dir = os.path.join(tmp, "live_saves")
+            data_dir = os.path.join(tmp, "hub_data")
+            mod_mpq = os.path.join(game_dir, "mods", "castalia", "castalia.mpq")
+            os.makedirs(mod_mpq, exist_ok=True)
+            os.makedirs(save_dir, exist_ok=True)
+
+            # Seed v0.5.1 (schema 1) and old solo + global stash + live saves
+            with open(os.path.join(mod_mpq, "castalia_version.json"), "w", encoding="utf-8") as f:
+                json.dump({"version": "0.5.1", "save_schema": 1}, f)
+            hub = CastaliaHub(data_dir=data_dir, d2r_game_dir=game_dir, d2r_save_dir=save_dir)
+            with open(os.path.join(hub.profiles_dir, "solo", "OldHero.d2s"), "wb") as f:
+                f.write(b"OLD_SOLO")
+            with open(os.path.join(hub.global_stash_dir, "ModernSharedStashSoftCoreV2.d2i"), "wb") as f:
+                f.write(b"OLD_STASH")
+            with open(os.path.join(save_dir, "OldLive.d2s"), "wb") as f:
+                f.write(b"OLD_LIVE")
+            with open(os.path.join(save_dir, "Settings.json"), "w", encoding="utf-8") as f:
+                f.write("{}")
+
+            # Same schema: no migration
+            self.assertIsNone(hub.check_save_schema_migration())
+            self.assertTrue(os.path.isfile(os.path.join(hub.profiles_dir, "solo", "OldHero.d2s")))
+
+            # Upgrade mod to v1.0.0 (schema 2): archives all saves, preserves Settings.json
+            with open(os.path.join(mod_mpq, "castalia_version.json"), "w", encoding="utf-8") as f:
+                json.dump({"version": "1.0.0", "save_schema": 2, "save_compat": "breaking"}, f)
+            env = hub.detect_d2r_env()
+            self.assertEqual(env["installed_save_schema"], 2)
+            notice = hub.get_config().get("pending_schema_notice")
+            self.assertIsNotNone(notice)
+            self.assertEqual(notice["from_schema"], 1)
+            self.assertEqual(notice["to_schema"], 2)
+            self.assertEqual(notice["archived_count"], 3)
+            self.assertTrue(os.path.isfile(os.path.join(notice["archive_dir"], "solo", "OldHero.d2s")))
+            self.assertTrue(os.path.isfile(os.path.join(notice["archive_dir"], "_global_stash", "ModernSharedStashSoftCoreV2.d2i")))
+            self.assertTrue(os.path.isfile(os.path.join(notice["archive_dir"], "_live_d2r_saves", "OldLive.d2s")))
+            self.assertFalse(os.path.isfile(os.path.join(hub.profiles_dir, "solo", "OldHero.d2s")))
+            self.assertFalse(os.path.isfile(os.path.join(save_dir, "OldLive.d2s")))
+            self.assertTrue(os.path.isfile(os.path.join(save_dir, "Settings.json")))
+
+            # Dismiss clears notice and second check is a no-op
+            hub.dismiss_schema_notice()
+            self.assertIsNone(hub.get_config().get("pending_schema_notice"))
+            self.assertIsNone(hub.check_save_schema_migration())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

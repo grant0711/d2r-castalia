@@ -114,6 +114,8 @@
   </div>
 </div>
 
+<div id="schema-notice" style="display:none;background:#2a1712;border-bottom:1px solid #8a4b38;padding:10px 18px;font-size:12px;color:#f3d7c6;"></div>
+
 <div class="shell">
   <div class="sidebar">
     <div>
@@ -337,6 +339,30 @@ async function refreshState() {
     `<div>D2RLoader: ${e.d2rloader_found ? '<span class="ok">Ready &#10003;</span>' : '<a href="#" onclick="showTab(\'settings\');return false;" class="warn" style="text-decoration:underline;" title="Click to set your D2R folder in Settings">Missing (Set Folder)</a>'}</div>` +
     `<div>Installed: <b>v${esc(e.installed_mod_version || "none")}</b></div>` +
     `<div>Name: <b>${esc(STATE.config.display_name || "Wanderer")}</b></div>`;
+  renderSchemaNotice();
+}
+
+function renderSchemaNotice() {
+  const el = document.getElementById("schema-notice");
+  const n = STATE.config && STATE.config.pending_schema_notice;
+  if (!el || !n) {
+    if (el) el.style.display = "none";
+    return;
+  }
+  el.style.display = "flex";
+  el.style.alignItems = "center";
+  el.style.justifyContent = "space-between";
+  el.style.gap = "14px";
+  el.innerHTML =
+    `<div><b style="color:#f5b87a;">&#9888; Fresh Start for Castalia v${esc(n.mod_version || "1.0.0")} (Save Schema v${esc(n.to_schema)})</b> &mdash; ` +
+    `Your previous saves (${esc(n.archived_count)} files) were safely archived to <code>${esc(n.archive_dir)}</code> so you can start fresh with zero corrupted items.</div>` +
+    `<button class="btn" style="flex-shrink:0;" onclick="dismissSchemaNotice()">Got it</button>`;
+}
+
+async function dismissSchemaNotice() {
+  await api("/local/dismiss-schema-notice", { method: "POST", body: "{}" });
+  if (STATE.config) delete STATE.config.pending_schema_notice;
+  renderSchemaNotice();
 }
 
 function showTab(tab) {

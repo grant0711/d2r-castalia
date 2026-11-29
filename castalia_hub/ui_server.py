@@ -222,6 +222,9 @@ def make_ui_handler(hub: CastaliaHub):
                 if p == "/local/expedition":
                     res = hub.set_solo_expedition_enabled(bool(body.get("enabled", False)))
                     return self._send_json(200, res)
+                if p == "/local/dismiss-schema-notice":
+                    res = hub.dismiss_schema_notice()
+                    return self._send_json(200, res)
                 if p == "/local/browse-dir":
                     chosen = hub.browse_directory(
                         title=str(body.get("title") or "Select Folder"),

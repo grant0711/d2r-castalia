@@ -265,8 +265,15 @@ class CastaliaHub:
         mod_dir = os.path.join(game_dir, "mods", "castalia", "castalia.mpq")
         ver_file = os.path.join(mod_dir, "castalia_version.json")
         installed_version = None
+        installed_save_schema = 1
         if os.path.isfile(ver_file):
-            installed_version = self._load_json(ver_file, {}).get("version")
+            vdata = self._load_json(ver_file, {})
+            installed_version = vdata.get("version")
+            try:
+                installed_save_schema = int(vdata.get("save_schema") or 1)
+            except Exception:
+                installed_save_schema = 1
+        self.check_save_schema_migration(installed_version=installed_version, installed_save_schema=installed_save_schema)
         return {
             "d2r_game_dir": game_dir,
             "d2r_save_dir": save_dir,
@@ -274,8 +281,116 @@ class CastaliaHub:
             "d2rloader_found": os.path.isfile(loader_exe),
             "d2rloader_toml_found": os.path.isfile(loader_toml),
             "installed_mod_version": installed_version,
+            "installed_save_schema": installed_save_schema,
             "cached_versions": self.list_cached_versions(),
         }
+
+    def check_save_schema_migration(
+        self,
+        installed_version: Optional[str] = None,
+        installed_save_schema: Optional[int] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        When a breaking mod release increments `save_schema` (e.g. 0.5.x schema 1 -> 1.0.0 schema 2),
+        automatically archive all pre-existing character & shared-stash saves from `profiles/` and
+        the live D2R save dir into `profiles_archive/schema_v<old>_<ts>/` so players start fresh
+        with zero corrupted items or crashes, and record a one-time UI notice banner.
+        """
+        if installed_save_schema is None:
+            game_dir = self.config.get("d2r_game_dir", "")
+            ver_file = os.path.join(game_dir, "mods", "castalia", "castalia.mpq", "castalia_version.json")
+            if not os.path.isfile(ver_file):
+                return None
+            vdata = self._load_json(ver_file, {})
+            installed_version = installed_version or vdata.get("version")
+            try:
+                installed_save_schema = int(vdata.get("save_schema") or 1)
+            except Exception:
+                installed_save_schema = 1
+
+        mod_schema = int(installed_save_schema or 1)
+        prev_schema_raw = self.config.get("save_schema")
+        prev_schema = int(prev_schema_raw) if prev_schema_raw is not None else 1
+
+        if mod_schema <= prev_schema:
+            if prev_schema_raw is None:
+                self.config["save_schema"] = mod_schema
+                self._save_json(self.config_path, self.config)
+            return None
+
+        # Check whether any old save/stash files actually exist to archive
+        live_dir = self.config.get("d2r_save_dir") or ""
+        profile_entries = [
+            e for e in os.listdir(self.profiles_dir)
+            if os.path.isdir(os.path.join(self.profiles_dir, e))
+        ]
+        has_any_saves = False
+        for entry in profile_entries:
+            pdir = os.path.join(self.profiles_dir, entry)
+            if any(_is_save_file(f) for f in os.listdir(pdir)):
+                has_any_saves = True
+                break
+        if not has_any_saves and live_dir and os.path.isdir(live_dir):
+            has_any_saves = any(_is_save_file(f) for f in os.listdir(live_dir))
+
+        if not has_any_saves:
+            self.config["save_schema"] = mod_schema
+            self._save_json(self.config_path, self.config)
+            return None
+
+        ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d_%H%M%S")
+        archive_dir = os.path.join(self.data_dir, "profiles_archive", f"schema_v{prev_schema}_{ts}")
+        os.makedirs(archive_dir, exist_ok=True)
+        archived_count = 0
+
+        for entry in profile_entries:
+            pdir = os.path.join(self.profiles_dir, entry)
+            dst_sub = os.path.join(archive_dir, entry)
+            for fn in list(os.listdir(pdir)):
+                src_p = os.path.join(pdir, fn)
+                if not os.path.isfile(src_p):
+                    continue
+                os.makedirs(dst_sub, exist_ok=True)
+                shutil.copy2(src_p, os.path.join(dst_sub, fn))
+                os.remove(src_p)
+                archived_count += 1
+
+        if live_dir and os.path.isdir(live_dir):
+            dst_live = os.path.join(archive_dir, "_live_d2r_saves")
+            for fn in list(os.listdir(live_dir)):
+                if not _is_save_file(fn):
+                    continue
+                src_p = os.path.join(live_dir, fn)
+                if not os.path.isfile(src_p):
+                    continue
+                os.makedirs(dst_live, exist_ok=True)
+                shutil.copy2(src_p, os.path.join(dst_live, fn))
+                os.remove(src_p)
+                archived_count += 1
+
+        if os.path.isfile(self.active_profile_path):
+            try:
+                os.remove(self.active_profile_path)
+            except OSError:
+                pass
+
+        notice = {
+            "from_schema": prev_schema,
+            "to_schema": mod_schema,
+            "mod_version": str(installed_version or ""),
+            "archived_count": archived_count,
+            "archive_dir": archive_dir,
+            "archived_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        }
+        self.config["save_schema"] = mod_schema
+        self.config["pending_schema_notice"] = notice
+        self._save_json(self.config_path, self.config)
+        return notice
+
+    def dismiss_schema_notice(self) -> Dict[str, Any]:
+        self.config.pop("pending_schema_notice", None)
+        self._save_json(self.config_path, self.config)
+        return {"dismissed": True}
 
     # ── Crash-Safe Per-Campaign Save Profile Swapper ─────────────────────────
 
@@ -963,6 +1078,7 @@ class CastaliaHub:
                 src_p = os.path.join(cache_plugins, fn)
                 if os.path.isfile(src_p):
                     shutil.copy2(src_p, os.path.join(dst_plugins, fn))
+        self.check_save_schema_migration()
         return f"swapped:{ver}"
 
     # ── Campaign Hub REST API Client ─────────────────────────────────────────

@@ -207,11 +207,13 @@ static void MakeFieldPortalOneWay(Unit* fieldPortal, uint32_t guid, int32_t lvl)
 		guid, lvl, (void*)objData, d0, d1, d2, d3, (unsigned)destLvl);
 
 	if (IsTownLevel(destLvl) && lvl > 0 && lvl <= 255) {
-		// Point Field portal to its OWN current level (always valid & loaded, never NULL like level 0!)
-		// so clicking it from the field is cleanly rejected while Town -> Field remains 100% functional.
-		SafeWriteU8(reinterpret_cast<uint8_t*>(objData) + 0x08, static_cast<uint8_t>(lvl));
-		LogLine("[Expedition] Redirected Field->Town destLvl (%u -> self %d) on field portal guid=%u",
-			(unsigned)destLvl, lvl, guid);
+		// Point Field portal to a valid Town in a DIFFERENT Act (Act 1 -> 109, Acts 2-5 -> 1):
+		// always a valid levels.txt ID (zero NULL crash), and D2R hard-blocks cross-Act TPs ("Impossible")
+		// while leaving Town -> Field 100% functional!
+		const uint8_t wrongActTown = (lvl < 40) ? 109 : 1;
+		SafeWriteU8(reinterpret_cast<uint8_t*>(objData) + 0x08, wrongActTown);
+		LogLine("[Expedition] Redirected Field->Town destLvl (%u -> cross-act %u) on field portal guid=%u",
+			(unsigned)destLvl, (unsigned)wrongActTown, guid);
 	}
 }
 

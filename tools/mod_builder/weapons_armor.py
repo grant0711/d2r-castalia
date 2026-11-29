@@ -10,14 +10,115 @@ Step 6: Build weapons.txt, armor.txt, and missiles.txt (plus HD item asset and s
 - Exaggerated Light (0.85x AC, 0 spd) / Medium (1.45x AC, 12 spd) / Heavy (2.20x AC, 22 spd, +10 shield block) Armor
 - Dedicated non-spawnable (spawnable=0) base weapons & armors for 4-Tier Valkyrie & Shadow Warrior/Master loadouts
 """
-from typing import Dict, List, Tuple
+import json
+import os
+from typing import Dict, List, Set, Tuple
 
 from mod_builder.common import (
+    MOD_ROOT,
+    VANILLA_ROOT,
     read_excel_tsv,
     update_mod_hd_items_json,
     update_mod_strings_json,
     write_excel_tsv,
 )
+from mod_builder.itemtypes_automagic import VENDOR_TYPE_MAP
+
+# Populated during build_weapons / build_armor: maps vendor clone code -> original field code
+_VENDOR_CLONE_MAP: Dict[str, str] = {}
+
+
+def _load_all_existing_item_codes() -> Set[str]:
+    codes: Set[str] = set()
+    for fn in ("weapons.txt", "armor.txt", "misc.txt"):
+        _, rows = read_excel_tsv(fn)
+        for r in rows:
+            c = r.get("code", "")
+            if c:
+                codes.add(c)
+    return codes
+
+
+def _append_vendor_clones(
+    rows: List[Dict[str, str]],
+    prefix_digits: str,
+    forbidden_codes: Set[str],
+) -> Dict[str, str]:
+    """
+    Hidden Vendor-vs-Field item split:
+    Clone every vendor-stocked weapon/armor (plus its NightmareUpgrade/HellUpgrade/norm/uber/ultra chain)
+    into a non-spawnable (spawnable=0) vendor-only row whose primary 'type' is VENDOR_TYPE_MAP[orig_type]
+    (Equiv1=orig_type, Equiv2='vshp'), preserving 'type2', 'namestr', stats, and vendor stocks, while
+    clearing vendor stocks from the original field-dropped row.
+    """
+    rows_by_code = {r["code"]: r for r in rows if r.get("code")}
+    all_forbidden = set(forbidden_codes) | set(rows_by_code.keys()) | set(_VENDOR_CLONE_MAP.keys())
+
+    # 1. Identify all rows that have vendor stock and belong to a split type
+    reachable: Set[str] = set()
+    for r in rows:
+        code = r.get("code", "")
+        itype = r.get("type", "")
+        if not code or itype not in VENDOR_TYPE_MAP:
+            continue
+        has_stock = any(
+            r.get(f"{v}{s}")
+            for v in VENDORS
+            for s in ("Min", "Max", "MagicMin", "MagicMax")
+        )
+        if has_stock:
+            reachable.add(code)
+
+    # 2. Close over NightmareUpgrade / HellUpgrade / normcode / ubercode / ultracode chains
+    changed = True
+    while changed:
+        changed = False
+        for c in list(reachable):
+            r = rows_by_code.get(c)
+            if not r:
+                continue
+            for col in ("NightmareUpgrade", "HellUpgrade", "normcode", "ubercode", "ultracode"):
+                t = r.get(col, "")
+                if t and t != "xxx" and t in rows_by_code and t not in reachable:
+                    if rows_by_code[t].get("type", "") in VENDOR_TYPE_MAP:
+                        reachable.add(t)
+                        changed = True
+
+    # 3. Allocate deterministic 3-char 'v??' codes in table row order (save-compatible append-only)
+    alphabet = "0123456789abcdefghijklmnopqrstuvwxyz"
+    pool = [f"v{d}{c}" for d in prefix_digits for c in alphabet if f"v{d}{c}" not in all_forbidden]
+    pool_idx = 0
+
+    orig_to_v: Dict[str, str] = {}
+    ordered_reachable: List[Dict[str, str]] = []
+    for r in rows:
+        c = r.get("code", "")
+        if c in reachable:
+            vcode = pool[pool_idx]
+            pool_idx += 1
+            orig_to_v[c] = vcode
+            ordered_reachable.append(r)
+
+    # 4. Build vendor clones and clear vendor stocks from field rows
+    clones: List[Dict[str, str]] = []
+    for orig in ordered_reachable:
+        oc = orig["code"]
+        vc = orig_to_v[oc]
+        clone = dict(orig)
+        clone["code"] = vc
+        clone["type"] = VENDOR_TYPE_MAP[orig["type"]]
+        clone["spawnable"] = "0"
+        clone["rarity"] = "0"
+        for col in ("normcode", "ubercode", "ultracode", "NightmareUpgrade", "HellUpgrade"):
+            val = clone.get(col, "")
+            if val and val in orig_to_v:
+                clone[col] = orig_to_v[val]
+        clones.append(clone)
+        _clear_vendors(orig)
+        _VENDOR_CLONE_MAP[vc] = oc
+
+    rows.extend(clones)
+    return orig_to_v
 
 VENDORS = [
     "Charsi", "Gheed", "Akara", "Fara", "Lysander", "Drognan",
@@ -741,6 +842,9 @@ def build_weapons(cfg: dict) -> str:
         _clear_vendors(wrow)
         rows.append(wrow)
 
+    # 6. Hidden Vendor-vs-Field item split (weapons use v00..v9z)
+    _append_vendor_clones(rows, "0123456789", _load_all_existing_item_codes())
+
     return write_excel_tsv("weapons.txt", headers, rows)
 
 
@@ -1024,6 +1128,9 @@ def build_armor(cfg: dict) -> str:
         _clear_vendors(arow)
         rows.append(arow)
 
+    # Hidden Vendor-vs-Field item split (armor uses vb0..vzz)
+    _append_vendor_clones(rows, "bcdefghijklmnopqrstuvwxyz", _load_all_existing_item_codes())
+
     return write_excel_tsv("armor.txt", headers, rows)
 
 
@@ -1146,6 +1253,23 @@ def build_weapons_armor_assets_and_strings(cfg: dict) -> Tuple[str, str]:
         ("sh3", "circlet/tiara"),
         ("sh4", "circlet/diadem"),
     ]
+    # Mirror HD assets from original field codes onto every vendor-cloned item code
+    if _VENDOR_CLONE_MAP:
+        mod_items_p = os.path.join(MOD_ROOT, "data/hd/items/items.json")
+        van_items_p = os.path.join(VANILLA_ROOT, "data/hd/items/items.json")
+        src_items_p = mod_items_p if os.path.exists(mod_items_p) else van_items_p
+        asset_by_code: Dict[str, str] = {}
+        if os.path.exists(src_items_p):
+            with open(src_items_p, "r", encoding="utf-8-sig") as f:
+                for entry in json.load(f):
+                    if isinstance(entry, dict):
+                        for k, v in entry.items():
+                            if isinstance(v, dict) and v.get("asset"):
+                                asset_by_code[k] = v["asset"]
+        for vcode, orig_code in sorted(_VENDOR_CLONE_MAP.items()):
+            asset = asset_by_code.get(orig_code)
+            if asset:
+                hd_additions.append((vcode, asset))
     hd_path = update_mod_hd_items_json(hd_additions)
 
     string_updates = [
@@ -1190,6 +1314,7 @@ def build_weapons_armor_assets_and_strings(cfg: dict) -> Tuple[str, str]:
 
 
 def build_weapons_armor_all(cfg: dict) -> str:
+    _VENDOR_CLONE_MAP.clear()
     p1 = build_weapons(cfg)
     p2 = build_armor(cfg)
     p3 = build_missiles(cfg)

@@ -15,6 +15,50 @@ from typing import Dict, List
 
 from mod_builder.common import MOD_ROOT, VANILLA_ROOT, read_excel_tsv, write_excel_tsv
 
+# Vendor-vs-Field hidden item split:
+# Every vendor-stocked weapon/armor gets a hidden clone whose primary itemtype is
+# VENDOR_TYPE_MAP[orig_type] (Equiv1 = orig_type, Equiv2 = "vshp").
+# All 4-char codes are guaranteed collision-free with vanilla & Castalia itemtypes.txt.
+VENDOR_TAG_CODE = "vshp"
+VENDOR_TYPE_MAP: Dict[str, str] = {
+    # Weapons (22 types)
+    "abow": "vabw",
+    "ajav": "vajv",
+    "aspe": "vasp",
+    "axe": "vaxe",
+    "bow": "vbow",
+    "club": "vclb",
+    "h2h": "vh2h",
+    "h2h2": "vh22",
+    "hamm": "vham",
+    "jave": "vjav",
+    "knif": "vknf",
+    "mace": "vmac",
+    "orb": "vorb",
+    "pole": "vpol",
+    "scep": "vscp",
+    "spea": "vspe",
+    "staf": "vstf",
+    "swor": "vswo",
+    "taxe": "vtax",
+    "tkni": "vtkn",
+    "wand": "vwnd",
+    "xbow": "vxbw",
+    # Armor (12 types)
+    "ashd": "vash",
+    "belt": "vblt",
+    "boot": "vbot",
+    "circ": "vcir",
+    "glov": "vglv",
+    "grim": "vgrm",
+    "head": "vhed",
+    "helm": "vhlm",
+    "pelt": "vplt",
+    "phlm": "vphl",
+    "shie": "vshi",
+    "tors": "vtor",
+}
+
 
 def build_itemtypes(cfg: dict) -> str:
     headers, rows = read_excel_tsv("itemtypes.txt")
@@ -237,6 +281,34 @@ def build_itemtypes(cfg: dict) -> str:
             wr["Rarity"] = "0"
             rows.append(wr)
             by_code[wcode] = wr
+
+    # 5e. Add 'vshp' (Vendor Shop Item) tag + thin 4-char vendor subtypes (Equiv1=orig_type, Equiv2=vshp)
+    # so vendor-shopped weapons & armor inherit 100% of crafting/equip/skill rules while field-only
+    # affix boost twin rows exclude 'vshp' via etype.
+    if VENDOR_TAG_CODE not in by_code and "armo" in by_code:
+        vshp = dict(by_code["armo"])
+        vshp["ItemType"] = "Vendor Shop Item"
+        vshp["Code"] = VENDOR_TAG_CODE
+        vshp["Equiv1"] = ""
+        vshp["Equiv2"] = ""
+        vshp["Body"] = "0"
+        vshp["BodyLoc1"] = ""
+        vshp["BodyLoc2"] = ""
+        vshp["TreasureClass"] = "0"
+        vshp["Rarity"] = "0"
+        rows.append(vshp)
+        by_code[VENDOR_TAG_CODE] = vshp
+    for orig_code, vcode in VENDOR_TYPE_MAP.items():
+        if vcode not in by_code and orig_code in by_code:
+            vr = dict(by_code[orig_code])
+            vr["ItemType"] = f"Vendor {by_code[orig_code]['ItemType']}"
+            vr["Code"] = vcode
+            vr["Equiv1"] = orig_code
+            vr["Equiv2"] = VENDOR_TAG_CODE
+            vr["TreasureClass"] = "0"
+            vr["Rarity"] = "0"
+            rows.append(vr)
+            by_code[vcode] = vr
 
     # 6. Clear hardcoded StaffMods in itemtypes.txt so our automagic.txt 'skill-rand' groups (303, 305, 310..315)
     # control 100% of class skill rolls across all 6 progression tiers (reqlevel 1/8/16/24/32/40)!

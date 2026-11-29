@@ -17,6 +17,7 @@
     "vendor_sell_cap_nm": 1500,
     "vendor_sell_cap_hell": 3500,
     "rune_drop_boost": 3.5,
+    "field_affix_boost_pct": 100,
     "qa_blood_moor_boost": false,
     "qa_cube_starter_kit": false,
     "qa_conduction_test": false

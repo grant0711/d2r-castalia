@@ -71,12 +71,9 @@ class TestItemInvariants(unittest.TestCase):
                 exp_nm = r.get("ubercode") if r.get("ubercode") != code else "xxx"
                 exp_hell = r.get("ultracode") if r.get("ultracode") != code else "xxx"
                 self.assertEqual((r.get("NightmareUpgrade"), r.get("HellUpgrade")), (exp_nm, exp_hell))
-                stocked_vendors = [vn for vn in self.VENDOR_NAMES if int(r.get(f"{vn}MagicMax") or "0") >= 1]
-                self.assertEqual(len(stocked_vendors), 1)
-                self.assertEqual(r.get(f"{stocked_vendors[0]}MagicLvl"), "1")
-            else:
-                for vn in self.VENDOR_NAMES:
-                    self.assertFalse(r.get(f"{vn}MagicMin") or r.get(f"{vn}MagicMax"))
+            # Field-dropped weapons (spawnable=1) must NOT be stocked by vendors (moved to hidden v* vendor clones)
+            for vn in self.VENDOR_NAMES:
+                self.assertFalse(r.get(f"{vn}MagicMin") or r.get(f"{vn}MagicMax"))
 
             if wtype not in ranged_only_types:
                 self.assertGreaterEqual(int(r.get("rangeadder") or "0"), 1)
@@ -324,6 +321,117 @@ class TestItemInvariants(unittest.TestCase):
                 van_headers,
                 f"locked_tables/{fn} column schema drifted from vanilla-reference/data/global/excel/{fn}",
             )
+
+    def test_vendor_field_split_and_high_light_radius(self):
+        """Verify hidden Vendor-vs-Field item split, field affix boost, and High Light Radius on shields/armor."""
+        import json
+        from mod_builder.common import MOD_ROOT
+        from mod_builder.itemtypes_automagic import VENDOR_TAG_CODE, VENDOR_TYPE_MAP
+
+        _, it_rows = read_mod_tsv("itemtypes.txt")
+        it_by_code = {r["Code"]: r for r in it_rows if r.get("Code")}
+        self.assertIn(VENDOR_TAG_CODE, it_by_code)
+        for orig_t, vt in VENDOR_TYPE_MAP.items():
+            self.assertIn(vt, it_by_code, f"Missing vendor itemtype {vt}")
+            self.assertLessEqual(len(vt), 4, f"Vendor itemtype {vt} exceeds 4-char FourCC limit")
+            self.assertEqual(it_by_code[vt].get("Equiv1"), orig_t)
+            self.assertEqual(it_by_code[vt].get("Equiv2"), VENDOR_TAG_CODE)
+            self.assertEqual(it_by_code[vt].get("TreasureClass"), "0")
+
+        vtype_set = set(VENDOR_TYPE_MAP.values())
+        _, weap_rows = read_mod_tsv("weapons.txt")
+        _, arm_rows = read_mod_tsv("armor.txt")
+
+        with open(os.path.join(MOD_ROOT, "data/hd/items/items.json"), "r", encoding="utf-8-sig") as f:
+            hd_codes = {k for entry in json.load(f) if isinstance(entry, dict) for k in entry}
+
+        v_weap_clones = [r for r in weap_rows if r.get("type") in vtype_set]
+        v_arm_clones = [r for r in arm_rows if r.get("type") in vtype_set]
+        self.assertGreater(len(v_weap_clones), 200)
+        self.assertGreater(len(v_arm_clones), 150)
+
+        for r in v_weap_clones + v_arm_clones:
+            code = r["code"]
+            self.assertEqual(r.get("spawnable"), "0", f"Vendor clone {code} must have spawnable=0")
+            self.assertIn(code, hd_codes, f"Vendor clone {code} missing from hd/items/items.json")
+
+        # Every Normal vendor weapon clone has exactly 1 stocked Magic vendor & upgraded NM/Hell targets
+        norm_v_weaps = [r for r in v_weap_clones if r.get("code") == r.get("normcode")]
+        self.assertGreater(len(norm_v_weaps), 80)
+        for r in norm_v_weaps:
+            stocked = [vn for vn in self.VENDOR_NAMES if int(r.get(f"{vn}MagicMax") or "0") >= 1]
+            self.assertEqual(len(stocked), 1, f"Vendor weapon {r['code']} expected 1 Magic vendor, got {stocked}")
+            self.assertEqual(r.get(f"{stocked[0]}MagicLvl"), "1")
+
+        # Verify High Light Radius options on shields & body armor + Field boost > Vendor
+        parents = {
+            r["Code"]: [p for p in (r.get("Equiv1", ""), r.get("Equiv2", "")) if p]
+            for r in it_rows
+            if r.get("Code")
+        }
+
+        def anc(code: str):
+            vis, st = set(), [code]
+            while st:
+                c = st.pop()
+                if c and c not in vis:
+                    vis.add(c)
+                    st.extend(parents.get(c, []))
+            return vis
+
+        _, mp_rows = read_mod_tsv("magicprefix.txt")
+        _, ms_rows = read_mod_tsv("magicsuffix.txt")
+
+        def pool_prob(rows, itype: str, alvl: int, pred):
+            a = anc(itype)
+            tot, hit = 0, 0
+            for r in rows:
+                if r.get("spawnable") != "1" or r.get("version") == "0" or r.get("classspecific"):
+                    continue
+                lvl = int(r.get("level") or "1")
+                mx = r.get("maxlevel", "").strip()
+                if alvl < lvl or (mx and alvl > int(mx)):
+                    continue
+                its = {r.get(f"itype{i}", "") for i in range(1, 8) if r.get(f"itype{i}", "")}
+                ets = {r.get(f"etype{i}", "") for i in range(1, 6) if r.get(f"etype{i}", "")}
+                if not (its & a) or (ets & a):
+                    continue
+                f = int(r.get("frequency") or "0")
+                if f <= 0:
+                    continue
+                tot += f
+                if pred(r):
+                    hit += f
+            return (hit / tot) if tot else 0.0
+
+        # Cruel & Quickness strictly higher on field swords than vendor swords
+        self.assertGreater(
+            pool_prob(mp_rows, "swor", 75, lambda r: r["Name"] == "Cruel"),
+            pool_prob(mp_rows, "vswo", 75, lambda r: r["Name"] == "Cruel"),
+        )
+        self.assertGreater(
+            pool_prob(ms_rows, "swor", 75, lambda r: r["Name"] == "of Quickness"),
+            pool_prob(ms_rows, "vswo", 75, lambda r: r["Name"] == "of Quickness"),
+        )
+        # Luminous (+3) / Solar (+4) prefixes and of Radiance (+3) / of the Sun (+5) suffixes roll on shields & body armor
+        for slot in ("shie", "tors"):
+            self.assertGreater(pool_prob(mp_rows, slot, 75, lambda r: r["Name"] == "Luminous"), 0.0)
+            self.assertGreater(pool_prob(mp_rows, slot, 75, lambda r: r["Name"] == "Solar"), 0.0)
+            self.assertGreater(pool_prob(ms_rows, slot, 75, lambda r: r["Name"] == "of Radiance"), 0.0)
+            self.assertGreater(pool_prob(ms_rows, slot, 75, lambda r: r["Name"] == "of the Sun"), 0.0)
+        # Critical Castalia affixes (light, stam/regen-stam, half-freeze) are boosted on field drops
+        self.assertGreater(
+            pool_prob(ms_rows, "shie", 75, lambda r: r["Name"] == "of the Sun"),
+            pool_prob(ms_rows, "vshi", 75, lambda r: r["Name"] == "of the Sun"),
+        )
+        self.assertGreater(
+            pool_prob(mp_rows, "boot", 75, lambda r: r["mod1code"] in ("stam", "regen-stam")),
+            pool_prob(mp_rows, "vbot", 75, lambda r: r["mod1code"] in ("stam", "regen-stam")),
+        )
+        self.assertGreater(
+            pool_prob(ms_rows, "boot", 75, lambda r: r["mod1code"] == "half-freeze"),
+            pool_prob(ms_rows, "vbot", 75, lambda r: r["mod1code"] == "half-freeze"),
+        )
 
 
 if __name__ == "__main__":

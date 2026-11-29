@@ -107,7 +107,9 @@ def _append_vendor_clones(
         clone = dict(orig)
         clone["code"] = vc
         clone["type"] = VENDOR_TYPE_MAP[orig["type"]]
-        clone["spawnable"] = "0"
+        # D2R vendors require spawnable=1 for non-PermStoreItem stock; monster auto-TCs
+        # exclude vendor clones via rarity=0 AND itemtypes.txt TreasureClass=0 / Rarity=0.
+        clone["spawnable"] = "1"
         clone["rarity"] = "0"
         for col in ("normcode", "ubercode", "ultracode", "NightmareUpgrade", "HellUpgrade"):
             val = clone.get(col, "")

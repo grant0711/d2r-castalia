@@ -20,6 +20,11 @@ class TestItemInvariants(unittest.TestCase):
         "Halbu", "Malah", "Larzuk", "Anya", "Jamella",
     )
 
+    @staticmethod
+    def _vendor_types():
+        from mod_builder.itemtypes_automagic import VENDOR_TYPE_MAP
+        return VENDOR_TYPE_MAP.values()
+
     def test_weapons_armor_and_vendor_progression_invariants(self):
         _, van_weap_rows = read_vanilla_tsv("weapons.txt")
         van_weap_by_code = {r["code"]: r for r in van_weap_rows if r.get("code")}
@@ -60,6 +65,8 @@ class TestItemInvariants(unittest.TestCase):
                 for vn in self.VENDOR_NAMES:
                     self.assertFalse(r.get(f"{vn}Min") or r.get(f"{vn}Max"))
             if r.get("spawnable") != "1" or wtype == "tpot" or code in ("bml", "um1"):
+                continue
+            if wtype in set(self._vendor_types()):
                 continue
             vw = van_weap_by_code.get(code)
             if vw and r.get("nodurability") != "1" and int(vw.get("durability") or "0") > 0:
@@ -352,7 +359,8 @@ class TestItemInvariants(unittest.TestCase):
 
         for r in v_weap_clones + v_arm_clones:
             code = r["code"]
-            self.assertEqual(r.get("spawnable"), "0", f"Vendor clone {code} must have spawnable=0")
+            self.assertEqual(r.get("spawnable"), "1", f"Vendor clone {code} must have spawnable=1 for vendor stock")
+            self.assertEqual(r.get("rarity"), "0", f"Vendor clone {code} must have rarity=0 to stay out of monster TCs")
             self.assertIn(code, hd_codes, f"Vendor clone {code} missing from hd/items/items.json")
 
         # Every Normal vendor weapon clone has exactly 1 stocked Magic vendor & upgraded NM/Hell targets

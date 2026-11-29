@@ -225,6 +225,12 @@ def make_ui_handler(hub: CastaliaHub):
                 if p == "/local/dismiss-schema-notice":
                     res = hub.dismiss_schema_notice()
                     return self._send_json(200, res)
+                if p == "/local/install-version":
+                    ver = str(body.get("version") or "").strip()
+                    if not ver:
+                        return self._send_json(400, {"error": "version is required"})
+                    status = hub.ensure_version_installed(ver)
+                    return self._send_json(200, {"status": status, "version": ver})
                 if p == "/local/browse-dir":
                     chosen = hub.browse_directory(
                         title=str(body.get("title") or "Select Folder"),

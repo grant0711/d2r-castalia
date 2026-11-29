@@ -991,9 +991,10 @@ class CastaliaHub:
                     zip_url = None
                     sha_url = None
                     for a in rel.get("assets", []):
-                        if a["name"].endswith(".zip"):
+                        aname = a.get("name", "")
+                        if aname.startswith("castalia-v") and aname.endswith(".zip"):
                             zip_url = a["browser_download_url"]
-                        elif a["name"].endswith(".sha256"):
+                        elif aname.startswith("castalia-v") and aname.endswith(".sha256"):
                             sha_url = a["browser_download_url"]
                     releases.append({
                         "version": ver,
@@ -2244,6 +2245,16 @@ class CastaliaHub:
                 self.copy_to_clipboard(join_host)
         else:
             ver_status = "solo_current"
+            if not dry_run:
+                try:
+                    env = self.detect_d2r_env()
+                    inst = str(env.get("installed_mod_version") or "").lstrip("v")
+                    rels = self.list_github_releases()
+                    latest = next((r["version"] for r in rels if r.get("zip_url")), None)
+                    if latest and inst != latest:
+                        ver_status = self.ensure_version_installed(latest)
+                except Exception:
+                    pass
 
         intent_path = self.write_launch_intent(campaign, is_host)
         if campaign and is_host and intent_path:

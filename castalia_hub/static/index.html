@@ -328,11 +328,26 @@ async function refreshState() {
   STATE.env = s.env;
   STATE.versions = await api("/local/versions");
   const e = STATE.env;
+  const latestRel = (STATE.versions || []).find(v => v && v.zip_url);
+  const needsUpdate = latestRel && latestRel.version && latestRel.version !== e.installed_mod_version;
   document.getElementById("status-box").innerHTML =
     `<div>D2RLoader: ${e.d2rloader_found ? '<span class="ok">Ready &#10003;</span>' : '<a href="#" onclick="showTab(\'settings\');return false;" class="warn" style="text-decoration:underline;" title="Click to set your D2R folder in Settings">Missing (Set Folder)</a>'}</div>` +
     `<div>Installed: <b>v${esc(e.installed_mod_version || "none")}</b></div>` +
-    `<div>Name: <b>${esc(STATE.config.display_name || "Wanderer")}</b></div>`;
+    `<div>Name: <b>${esc(STATE.config.display_name || "Wanderer")}</b></div>` +
+    (needsUpdate ? `<button class="btn primary" style="width:100%;margin-top:8px;font-size:11px;" onclick="installModVersion('${esc(latestRel.version)}')">&#11015; Update Mod to v${esc(latestRel.version)}</button>` : "");
   renderSchemaNotice();
+}
+
+async function installModVersion(ver) {
+  toast(`Downloading Castalia v${ver}...`);
+  try {
+    await api("/local/install-version", { method: "POST", body: { version: ver } });
+    await refreshState();
+    if (STATE.currentTab === "solo") renderSolo();
+    toast(`Updated Castalia to v${ver}!`);
+  } catch (e) {
+    toast("Update failed: " + e.message);
+  }
 }
 
 function renderSchemaNotice() {

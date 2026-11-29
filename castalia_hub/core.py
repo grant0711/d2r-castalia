@@ -923,6 +923,14 @@ class CastaliaHub:
         has_cube: Optional[bool] = None,
         host_progress_b64: Optional[str] = None,
     ) -> Dict[str, Any]:
+        clean_name = (char_name or "").strip()
+        if (
+            not re.fullmatch(r"[A-Za-z][A-Za-z_-]{0,13}[A-Za-z]", clean_name)
+            or (clean_name.count("-") + clean_name.count("_")) > 1
+        ):
+            raise ValueError(
+                "Invalid D2R character name: must be 2–15 letters only (no numbers or spaces, at most one '-' or '_')."
+            )
         pdir = self.profile_dir_for(target)
         is_expedition = False
         if target == "solo":

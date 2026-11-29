@@ -9,38 +9,7 @@
      const D2RL::ResourceServiceV1* resources{};
      if (Context->QueryService(D2RL::ServiceId::Resource, D2RL::ResourceServiceV1Version,
              &resources) != D2RL::ServiceQueryResult::Success
-@@ -1149,6 +1151,14 @@
-     const auto action = RefreshActionForPanel(isGambling);
-     const auto npcGuid = *At<const std::uint32_t*>(CurrentNpcGuidRva);
-     if (!isGambling) {
-+        static constexpr std::uint64_t NormalRefreshCooldownMs = 5000ULL;
-+        static std::atomic<std::uint64_t> LastClientNormalRefreshMs{0};
-+        const auto nowMs = static_cast<std::uint64_t>(GetTickCount64());
-+        const auto prevMs = LastClientNormalRefreshMs.load(std::memory_order_relaxed);
-+        if (prevMs != 0 && (nowMs - prevMs) < NormalRefreshCooldownMs) {
-+            return;
-+        }
-+        LastClientNormalRefreshMs.store(nowMs, std::memory_order_relaxed);
-         const auto sent = NormalRequestsSent.fetch_add(1, std::memory_order_relaxed) + 1;
-         if (Context && TakeDiagnosticLogSlot()) {
-             char message[128]{};
-@@ -1180,6 +1190,15 @@
-         return OriginalEntityAction(game, player, packet, packetSize);
-     }
- 
-+    static constexpr std::uint64_t ServerNormalRefreshCooldownMs = 5000ULL;
-+    static std::atomic<std::uint64_t> LastServerNormalRefreshMs{0};
-+    const auto nowMs = static_cast<std::uint64_t>(GetTickCount64());
-+    const auto prevMs = LastServerNormalRefreshMs.load(std::memory_order_relaxed);
-+    if (prevMs != 0 && (nowMs - prevMs) < ServerNormalRefreshCooldownMs) {
-+        return 0;
-+    }
-+    LastServerNormalRefreshMs.store(nowMs, std::memory_order_relaxed);
-+
-     NormalRequestsReceived.fetch_add(1, std::memory_order_relaxed);
-     std::array<std::uint8_t, EntityActionPacketSize> vanillaPacket{};
-     std::memcpy(vanillaPacket.data(), packet, vanillaPacket.size());
-@@ -1287,8 +1306,7 @@
+@@ -1287,8 +1289,7 @@
  D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(
      const D2RL::PluginContext* context
  ) noexcept -> bool {

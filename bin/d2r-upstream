@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""
+d2r-upstream
+Manage, verify, and dry-run upgrades for Castalia's pinned external D2RLoader plugins
+(plugins/*/UPSTREAM_PIN.json).
+
+Commands:
+  bin/d2r-upstream verify [--plugin NAME]
+      Offline provenance check: validates UPSTREAM_PIN.json schema v2, confirms patch
+      SHA-256 matches patch_sha256, and confirms the shipped DLL on disk matches dll_sha256.
+
+  bin/d2r-upstream check [--plugin NAME]
+      Queries upstream GitHub repos (and pinned PluginSDK), lists new commits since the
+      pinned SHA, dry-runs `git apply --check` against upstream HEAD, and checks companion
+      UI asset parity where configured.
+
+  bin/d2r-upstream sync-hashes [--plugin NAME]
+      Updates patch_sha256 and dll_sha256 in UPSTREAM_PIN.json from current local files
+      after dropping in a newly built CI DLL.
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from typing import Any, Dict, List, Optional, Tuple
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+PLUGINS_DIR = os.path.join(REPO_ROOT, "plugins")
+MOD_ROOT = os.path.join(REPO_ROOT, "my-mod")
+MOD_D2RL_DIR = os.path.join(REPO_ROOT, "game", "Diablo II Resurrected", "mods", "castalia", "d2rloader")
+
+REQUIRED_FIELDS = (
+    "schema_version",
+    "name",
+    "upstream_repo",
+    "upstream_branch",
+    "upstream_commit",
+    "upstream_license",
+    "patches",
+    "patch_sha256",
+    "output_dll",
+    "dll_sha256",
+)
+
+
+def _repo_url(repo: str) -> str:
+    return repo if repo.startswith(("http://", "https://")) else f"https://github.com/{repo}.git"
+
+
+def _sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def compute_patches_sha256(plugin_dir: str, patches: List[str]) -> str:
+    h = hashlib.sha256()
+    for pf in patches:
+        p = os.path.join(plugin_dir, pf)
+        with open(p, "rb") as f:
+            h.update(f.read())
+    return h.hexdigest()
+
+
+def find_shipped_dll(dll_name: str) -> Optional[str]:
+    for sub in ("plugins", "plugins_disabled"):
+        cand = os.path.join(MOD_D2RL_DIR, sub, dll_name)
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def discover_pins(plugin_filter: Optional[str] = None) -> List[Tuple[str, str, Dict[str, Any]]]:
+    pins: List[Tuple[str, str, Dict[str, Any]]] = []
+    if not os.path.isdir(PLUGINS_DIR):
+        return pins
+    for entry in sorted(os.listdir(PLUGINS_DIR)):
+        pdir = os.path.join(PLUGINS_DIR, entry)
+        pin_path = os.path.join(pdir, "UPSTREAM_PIN.json")
+        if not os.path.isfile(pin_path):
+            continue
+        if plugin_filter and entry != plugin_filter:
+            continue
+        with open(pin_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        pins.append((entry, pin_path, data))
+    return pins
+
+
+def verify_pin(plugin_name: str, pin_path: str, pin: Dict[str, Any], require_dll: bool = False) -> List[str]:
+    """Return a list of error strings (empty list means fully valid)."""
+    errors: List[str] = []
+    plugin_dir = os.path.dirname(pin_path)
+
+    for field in REQUIRED_FIELDS:
+        if field not in pin:
+            errors.append(f"{plugin_name}: missing required field {field!r} in UPSTREAM_PIN.json")
+    if pin.get("schema_version") != 2:
+        errors.append(f"{plugin_name}: expected schema_version=2, got {pin.get('schema_version')!r}")
+
+    patches = pin.get("patches")
+    if not isinstance(patches, list) or not patches:
+        errors.append(f"{plugin_name}: 'patches' must be a non-empty list")
+    else:
+        missing_patches = [pf for pf in patches if not os.path.isfile(os.path.join(plugin_dir, pf))]
+        if missing_patches:
+            errors.append(f"{plugin_name}: missing patch file(s): {missing_patches}")
+        else:
+            actual_patch_sha = compute_patches_sha256(plugin_dir, patches)
+            if actual_patch_sha != pin.get("patch_sha256"):
+                errors.append(
+                    f"{plugin_name}: patch_sha256 mismatch (pin={pin.get('patch_sha256')[:12]}, "
+                    f"disk={actual_patch_sha[:12]}). Rebuild DLL & run `bin/d2r-upstream sync-hashes`."
+                )
+
+    lic_path = os.path.join(plugin_dir, "LICENSE_UPSTREAM_MIT")
+    if not os.path.isfile(lic_path):
+        errors.append(f"{plugin_name}: missing LICENSE_UPSTREAM_MIT")
+
+    dll_name = pin.get("output_dll", "")
+    dll_path = find_shipped_dll(dll_name) if dll_name else None
+    if dll_path:
+        actual_dll_sha = _sha256_file(dll_path)
+        if actual_dll_sha != pin.get("dll_sha256"):
+            errors.append(
+                f"{plugin_name}: shipped DLL {dll_name} SHA-256 mismatch "
+                f"(pin={str(pin.get('dll_sha256'))[:12]}, disk={actual_dll_sha[:12]}). "
+                "Drop in the matching CI artifact or run `bin/d2r-upstream sync-hashes`."
+            )
+    elif require_dll:
+        errors.append(f"{plugin_name}: shipped DLL {dll_name!r} not found under {MOD_D2RL_DIR}")
+
+    return errors
+
+
+def _git_ls_remote_head(repo_url: str, branch: str = "HEAD") -> str:
+    ref = "HEAD" if branch == "HEAD" else f"refs/heads/{branch}"
+    out = subprocess.check_output(["git", "ls-remote", repo_url, ref], text=True, stderr=subprocess.PIPE).strip()
+    if not out:
+        raise RuntimeError(f"Ref {ref!r} not found on {repo_url}")
+    return out.split()[0]
+
+
+def cmd_verify(args) -> int:
+    pins = discover_pins(args.plugin)
+    if not pins:
+        print("No UPSTREAM_PIN.json files found.", file=sys.stderr)
+        return 1
+    all_errors: List[str] = []
+    for name, pin_path, pin in pins:
+        errs = verify_pin(name, pin_path, pin, require_dll=args.require_dll)
+        if errs:
+            all_errors.extend(errs)
+            for e in errs:
+                print(f"  [FAIL] {e}", file=sys.stderr)
+        else:
+            dll_status = "DLL verified" if find_shipped_dll(pin["output_dll"]) else "DLL not present locally (skipped)"
+            print(
+                f"  [OK] {name}: {pin['upstream_repo']}@{pin['upstream_commit'][:10]} "
+                f"(patch={pin['patch_sha256'][:10]}, {dll_status})"
+            )
+    return 1 if all_errors else 0
+
+
+def cmd_check(args) -> int:
+    pins = discover_pins(args.plugin)
+    if not pins:
+        print("No UPSTREAM_PIN.json files found.", file=sys.stderr)
+        return 1
+
+    had_conflicts = False
+    for name, pin_path, pin in pins:
+        plugin_dir = os.path.dirname(pin_path)
+        repo_url = _repo_url(pin["upstream_repo"])
+        branch = pin.get("upstream_branch", "main")
+        pinned_sha = pin["upstream_commit"]
+
+        print(f"\n=== {name} ({pin['upstream_repo']} [{branch}]) ===")
+        print(f"  Pinned commit : {pinned_sha[:12]} (v{pin.get('upstream_version', '?')})")
+
+        try:
+            remote_sha = _git_ls_remote_head(repo_url, branch)
+        except Exception as exc:
+            print(f"  [WARN] Could not query upstream: {exc}")
+            continue
+
+        # Also check pinned SDK if present
+        if pin.get("sdk_repo") and pin.get("sdk_commit"):
+            try:
+                sdk_remote = _git_ls_remote_head(_repo_url(pin["sdk_repo"]), "HEAD")
+                sdk_state = "UP TO DATE" if sdk_remote == pin["sdk_commit"] else f"UPDATE AVAILABLE ({sdk_remote[:12]})"
+                print(f"  PluginSDK     : {pin['sdk_commit'][:12]} -> {sdk_state}")
+            except Exception as exc:
+                print(f"  PluginSDK     : [WARN] {exc}")
+
+        if remote_sha == pinned_sha:
+            print(f"  Upstream HEAD : {remote_sha[:12]} — UP TO DATE")
+            continue
+
+        print(f"  Upstream HEAD : {remote_sha[:12]} — UPDATE AVAILABLE!")
+        tmp = tempfile.mkdtemp(prefix=f"castalia_up_{name}_")
+        try:
+            subprocess.check_call(
+                ["git", "clone", "--quiet", "--branch", branch, repo_url, tmp],
+                stdout=subprocess.DEVNULL,
+            )
+            log = subprocess.check_output(
+                ["git", "-C", tmp, "log", "--oneline", f"{pinned_sha}..{remote_sha}"],
+                text=True,
+            ).strip()
+            commits = log.splitlines() if log else []
+            print(f"  New commits ({len(commits)}):")
+            for line in commits[:15]:
+                print(f"    - {line}")
+            if len(commits) > 15:
+                print(f"    ... (+{len(commits) - 15} more)")
+
+            # Dry-run patch series against upstream HEAD
+            all_clean = True
+            for pf in pin.get("patches", []):
+                patch_path = os.path.join(plugin_dir, pf)
+                res = subprocess.run(
+                    ["git", "-C", tmp, "apply", "--check", "--ignore-whitespace", patch_path],
+                    text=True,
+                    capture_output=True,
+                )
+                if res.returncode == 0:
+                    print(f"  Patch check   : [CLEAN DROP-IN] {pf} applies cleanly to HEAD!")
+                else:
+                    all_clean = False
+                    had_conflicts = True
+                    print(f"  Patch check   : [CONFLICT] {pf} needs rebase against HEAD:")
+                    for err_line in res.stderr.strip().splitlines()[:8]:
+                        print(f"      {err_line}")
+
+            # Check companion assets drift if configured
+            comp_sub = pin.get("companion_assets_subdir")
+            if comp_sub:
+                up_assets = os.path.join(tmp, comp_sub)
+                if os.path.isdir(up_assets):
+                    drifted = []
+                    for root, _, files in os.walk(up_assets):
+                        for fn in sorted(files):
+                            up_f = os.path.join(root, fn)
+                            rel = os.path.relpath(up_f, up_assets)
+                            mod_f = os.path.join(MOD_ROOT, "data", rel)
+                            if not os.path.isfile(mod_f):
+                                drifted.append(f"MISSING in my-mod/data: {rel}")
+                            elif _sha256_file(up_f) != _sha256_file(mod_f):
+                                drifted.append(f"CHANGED vs my-mod/data: {rel}")
+                    if drifted:
+                        print(f"  Companion UI  : {len(drifted)} file(s) differ from upstream HEAD:")
+                        for d in drifted[:10]:
+                            print(f"      - {d}")
+                    else:
+                        print("  Companion UI  : [MATCH] all bundled companion assets match upstream HEAD")
+            if all_clean:
+                print(f"  Next step     : Safe to bump upstream_commit to {remote_sha} and trigger CI build.")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    return 2 if had_conflicts else 0
+
+
+def cmd_sync_hashes(args) -> int:
+    pins = discover_pins(args.plugin)
+    if not pins:
+        print("No UPSTREAM_PIN.json files found.", file=sys.stderr)
+        return 1
+    for name, pin_path, pin in pins:
+        plugin_dir = os.path.dirname(pin_path)
+        new_patch_sha = compute_patches_sha256(plugin_dir, pin.get("patches", []))
+        pin["patch_sha256"] = new_patch_sha
+        dll_path = find_shipped_dll(pin["output_dll"])
+        if dll_path:
+            pin["dll_sha256"] = _sha256_file(dll_path)
+        with open(pin_path, "w", encoding="utf-8") as f:
+            json.dump(pin, f, indent=2)
+            f.write("\n")
+        print(
+            f"  [SYNCED] {name}: patch_sha256={pin['patch_sha256'][:12]}, "
+            f"dll_sha256={str(pin.get('dll_sha256'))[:12]}"
+        )
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Castalia upstream plugin pin manager")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_ver = sub.add_parser("verify", help="Verify UPSTREAM_PIN.json schema, patch hashes & shipped DLL hashes")
+    p_ver.add_argument("--plugin", help="Check a single plugin directory name")
+    p_ver.add_argument("--require-dll", action="store_true", help="Fail if shipped DLL is missing locally")
+    p_ver.set_defaults(func=cmd_verify)
+
+    p_chk = sub.add_parser("check", help="Check upstream repos for new commits and dry-run patch cleanliness")
+    p_chk.add_argument("--plugin", help="Check a single plugin directory name")
+    p_chk.set_defaults(func=cmd_check)
+
+    p_syn = sub.add_parser("sync-hashes", help="Update patch_sha256 and dll_sha256 in UPSTREAM_PIN.json from disk")
+    p_syn.add_argument("--plugin", help="Sync a single plugin directory name")
+    p_syn.set_defaults(func=cmd_sync_hashes)
+
+    args = ap.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

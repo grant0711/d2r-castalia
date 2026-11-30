@@ -547,6 +547,25 @@ class TestEngineContracts(unittest.TestCase):
             if k.startswith("qa_"):
                 self.assertFalse(v, f"mod_config.json: economy.{k} must be False in production config")
 
+    def test_upstream_plugin_pins_and_provenance(self):
+        """Every plugins/*/UPSTREAM_PIN.json must match schema v2, patch SHA-256, LICENSE, and local DLL SHA-256."""
+        import importlib.machinery
+        import importlib.util
+        from mod_builder.common import REPO_ROOT
+
+        cli_path = os.path.join(REPO_ROOT, "bin", "d2r-upstream")
+        loader = importlib.machinery.SourceFileLoader("d2r_upstream_cli", cli_path)
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        up_mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(up_mod)
+
+        pins = up_mod.discover_pins()
+        self.assertGreaterEqual(len(pins), 2, "Expected at least 2 pinned upstream plugins")
+        all_errors = []
+        for name, pin_path, pin in pins:
+            all_errors.extend(up_mod.verify_pin(name, pin_path, pin, require_dll=False))
+        self.assertEqual(all_errors, [], "Upstream plugin pin provenance errors:\n" + "\n".join(all_errors))
+
 
 if __name__ == "__main__":
     unittest.main()

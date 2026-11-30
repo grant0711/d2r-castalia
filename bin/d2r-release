@@ -193,6 +193,12 @@ def package_release_zip(version: str):
         print(f"[d2r-release] ERROR: Built mod directory missing at {real_castalia}/data", file=sys.stderr)
         sys.exit(1)
 
+    # Verify upstream plugin pin provenance (patch + shipped DLL SHA-256) before packaging
+    upstream_cli = os.path.join(REPO_ROOT, "bin", "d2r-upstream")
+    if os.path.isfile(upstream_cli):
+        print("[d2r-release] Verifying upstream plugin pins & DLL SHA-256 provenance ...")
+        subprocess.check_call([sys.executable, upstream_cli, "verify", "--require-dll"])
+
     prefix = "mods/castalia/castalia.mpq"
     print(f"[d2r-release] Packaging {zip_path} ...")
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:

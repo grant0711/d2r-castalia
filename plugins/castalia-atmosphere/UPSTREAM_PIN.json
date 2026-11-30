@@ -1,9 +1,20 @@
 {
-  "upstream_repo": "latedozer/Horror-mod",
+  "schema_version": 2,
+  "name": "castalia-atmosphere",
   "upstream_name": "A Darker Atmosphere",
+  "upstream_repo": "latedozer/Horror-mod",
+  "upstream_branch": "main",
   "upstream_version": "1.6.0",
   "upstream_commit": "7b38123c8e87f990b6dec2cefcf5aa292b2c0259",
   "upstream_license": "MIT",
-  "patch_file": "heart_of_darkness.patch",
-  "output_dll": "d2rl-horror-night.dll"
+  "sdk_repo": "D2RLoader/PluginSDK",
+  "sdk_commit": "a8bdb409db325b41b0f376a9fbe633f3c6d040db",
+  "patches": [
+    "heart_of_darkness.patch"
+  ],
+  "patch_sha256": "81cf6f9495c14474084f184cb60d20e8d2e43a9538d9ee56b159a0bcd8018cb7",
+  "output_dll": "d2rl-horror-night.dll",
+  "dll_sha256": "f96d52c3d04bf1d7acf7b567775dce56a27d3ae19e8cfab100bd038cd8c50426",
+  "companion_assets_subdir": null,
+  "notes": "Castalia Heart of Darkness per-zone lighting & storm scaling adapter."
 }

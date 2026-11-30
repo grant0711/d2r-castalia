@@ -381,14 +381,14 @@ def build_atmosphere_addon(
             is_indoor = family in INDOOR_FAMILIES
 
             if is_indoor:
-                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.35, 1.0, 0.25, 0.68, 0.35, None
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.35, 1.0, 0.25, 1.10, 0.35, None
             elif is_town:
-                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.65, 1.8, 0.45, 0.85, 0.20, None
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.65, 1.8, 0.45, 1.38, 0.20, None
             elif family == "act1_court":
                 # Outer/Inner Cloister: extra-dark oppressive storm courtyard so rain & lightning flashes pop
-                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.08, 0.04, 0.14, 0.52, 0.65, 0.035
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.08, 0.04, 0.14, 0.85, 0.65, 0.035
             else:
-                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.15, 0.08, 0.18, 0.58, 0.48, 0.07
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.15, 0.08, 0.18, 0.94, 0.48, 0.07
 
             for stage in STAGES:
                 original = _load_vis(f"{family}_{stage}") or night
@@ -499,13 +499,13 @@ def build_atmosphere_addon(
             out = copy.deepcopy(defn)
             # Keep vanilla Tainted Sun dramatic without over-crushing it
             if name == "act2_tainted_sun":
-                _darken(out, keep=0.72, key_cap=1.6, monster_keep=0.45, radius_scale=0.82)
+                _darken(out, keep=0.72, key_cap=1.6, monster_keep=0.45, radius_scale=1.33)
             elif name == "visbox_monastry_vis":
                 # Match act1_court_night so Inner Cloister stays dark & lightning yields flash bright (never dark!)
-                _darken(out, keep=0.08, key_cap=0.04, monster_keep=0.14, radius_scale=0.52, ibl_cap=0.035)
+                _darken(out, keep=0.08, key_cap=0.04, monster_keep=0.14, radius_scale=0.85, ibl_cap=0.035)
                 _add_fog(out, 0.65)
             else:
-                _darken(out, keep=0.52, key_cap=1.6, monster_keep=0.35, radius_scale=0.82)
+                _darken(out, keep=0.52, key_cap=1.6, monster_keep=0.35, radius_scale=1.33)
                 _add_fog(out, 0.25)
             with open(os.path.join(addon_vis, f"{name}.json"), "w", encoding="utf-8") as f:
                 json.dump(out, f, separators=(",", ":"))

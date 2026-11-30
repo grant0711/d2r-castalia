@@ -2179,6 +2179,10 @@ def build_charstats(cfg: dict) -> str:
         row["HealthPotionPercent"] = "100"
         row["ManaPotionPercent"] = "100"
 
+        # 6. Lower Base LightRadius (13 -> 8) so stacking +Light Radius gear has +10 headroom (up to 18)
+        #    and -Light Radius tradeoffs (Greathelms) carry real tactical weight.
+        row["LightRadius"] = "8"
+
 
     return write_tsv("charstats.txt", headers, rows)
 

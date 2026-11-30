@@ -1955,7 +1955,7 @@ class CastaliaHub:
             f"enabled = {storms_on}\n"
             "min_interval = 20\n"
             "max_interval = 75\n"
-            f"volume = {vol}\n"
+            f"volume = {max(0, min(150, int(round(vol * 2.2))))}\n"
             "sky_flash = true\n"
             "lightning_bolts = true\n"
             f"direct_hits = {hazards_on}\n"

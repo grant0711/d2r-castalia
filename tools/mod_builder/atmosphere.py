@@ -285,7 +285,7 @@ def _add_weather_vfx(defn: dict, family: str) -> None:
             deps["particles"].append({"path": vfx})
 
 
-def _make_flash(defn: dict, night: dict, flash_ambient: float = 0.65, flash_brightness: float = 8.0) -> None:
+def _make_flash(defn: dict, night: dict, flash_ambient: float = 0.95, flash_brightness: float = 14.0) -> None:
     data = _vis_data(defn)
     if data:
         data["iblIntensity"] = flash_ambient
@@ -500,6 +500,10 @@ def build_atmosphere_addon(
             # Keep vanilla Tainted Sun dramatic without over-crushing it
             if name == "act2_tainted_sun":
                 _darken(out, keep=0.72, key_cap=1.6, monster_keep=0.45, radius_scale=0.82)
+            elif name == "visbox_monastry_vis":
+                # Match act1_court_night so Inner Cloister stays dark & lightning yields flash bright (never dark!)
+                _darken(out, keep=0.08, key_cap=0.04, monster_keep=0.14, radius_scale=0.52, ibl_cap=0.035)
+                _add_fog(out, 0.65)
             else:
                 _darken(out, keep=0.52, key_cap=1.6, monster_keep=0.35, radius_scale=0.82)
                 _add_fog(out, 0.25)

@@ -400,9 +400,9 @@ def build_levels(cfg: dict) -> str:
                         row[col] = OPT_MONSTER_REMAP[cur_m]
 
     # 5. Subterranean depth-based vanilla dungeon ambience attenuation (sounds.txt + soundenviron.txt + levels.txt):
-    #    - Depth 1: untouched vanilla ambience (100%)
-    #    - Depth 2: 40% ambient bed volume + 2x sparser random ambient events
-    #    - Depth 3+: silent ambient bed ("") + 3x sparser random ambient events (music & EAX reverb preserved)
+    #    - Depth 1: untouched vanilla ambience (100%, 1.0x events)
+    #    - Depth 2: 65% ambient bed volume + 1.5x sparser random ambient events
+    #    - Depth 3+: 35% quiet subterranean room tone + 2.0x sparser random ambient events (music & EAX reverb preserved)
     from mod_builder.atmosphere import INDOOR_DEPTH_2_IDS, INDOOR_DEPTH_3_PLUS_IDS
 
     snd_headers, snd_rows = read_tsv("sounds.txt")
@@ -413,28 +413,32 @@ def build_levels(cfg: dict) -> str:
     next_env_idx = max((parse_int(r.get("Index", "0")) for r in env_rows), default=0) + 1
 
     amb_cols = ("Day Ambience", "HD Day Ambience", "Night Ambience", "HD Night Ambience")
-    cloned_d2_sounds: Dict[str, str] = {}
+    depth_vol_scale = {2: 0.65, 3: 0.35}
+    depth_delay_mult = {2: 1.5, 3: 2.0}
+    cloned_sounds: Dict[Tuple[str, int], str] = {}
     cloned_env_map: Dict[Tuple[str, int], str] = {}
 
-    def _get_or_clone_d2_sound(orig_name: str) -> str:
+    def _get_or_clone_depth_sound(orig_name: str, depth_tier: int) -> str:
         nonlocal next_snd_idx
         if not orig_name or orig_name not in snd_by_name:
             return orig_name
-        if orig_name in cloned_d2_sounds:
-            return cloned_d2_sounds[orig_name]
-        new_name = f"castalia_d2_{orig_name}"
+        skey = (orig_name, depth_tier)
+        if skey in cloned_sounds:
+            return cloned_sounds[skey]
+        new_name = f"castalia_d{depth_tier}_{orig_name}"
         src = snd_by_name[orig_name]
         nr = dict(src)
         nr["Sound"] = new_name
         nr["*Index"] = str(next_snd_idx)
         next_snd_idx += 1
+        scale = depth_vol_scale[depth_tier]
         for vcol in ("Volume Min", "Volume Max"):
             vv = parse_int(src.get(vcol, "0"))
             if vv > 0:
-                nr[vcol] = str(max(1, int(round(vv * 0.40))))
+                nr[vcol] = str(max(1, int(round(vv * scale))))
         snd_rows.append(nr)
         snd_by_name[new_name] = nr
-        cloned_d2_sounds[orig_name] = new_name
+        cloned_sounds[skey] = new_name
         return new_name
 
     def _get_or_clone_env(orig_idx: str, depth_tier: int) -> str:
@@ -450,22 +454,15 @@ def build_levels(cfg: dict) -> str:
         next_env_idx += 1
         nr["Handle"] = f"{src.get('Handle', 'ESOUNDENVIRON')}_CASTALIA_D{depth_tier}"
         nr["Index"] = new_idx
-        if depth_tier == 2:
-            for acol in amb_cols:
-                val = (src.get(acol) or "").strip()
-                if val:
-                    nr[acol] = _get_or_clone_d2_sound(val)
-            for dcol in ("Event Delay", "HD Event Delay"):
-                dv = parse_int(src.get(dcol, "0"))
-                if dv > 0:
-                    nr[dcol] = str(dv * 2)
-        else:
-            for acol in amb_cols:
-                nr[acol] = ""
-            for dcol in ("Event Delay", "HD Event Delay"):
-                dv = parse_int(src.get(dcol, "0"))
-                if dv > 0:
-                    nr[dcol] = str(dv * 3)
+        for acol in amb_cols:
+            val = (src.get(acol) or "").strip()
+            if val:
+                nr[acol] = _get_or_clone_depth_sound(val, depth_tier)
+        mult = depth_delay_mult[depth_tier]
+        for dcol in ("Event Delay", "HD Event Delay"):
+            dv = parse_int(src.get(dcol, "0"))
+            if dv > 0:
+                nr[dcol] = str(int(round(dv * mult)))
         env_rows.append(nr)
         env_by_idx[new_idx] = nr
         cloned_env_map[key] = new_idx

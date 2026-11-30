@@ -186,7 +186,7 @@ class TestAtmosphereAddon(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_vanilla_dungeon_depth_soundenviron_attenuation(self):
-        """Depth 2 dungeons get 40% ambient volume & 2x sparser events; Depth 3+ get silent ambient beds & 3x sparser events."""
+        """Depth 2 dungeons get 65% ambient volume & 1.5x sparser events; Depth 3+ get 35% room tone & 2.0x sparser events."""
         from tests.fixture import read_mod_tsv
 
         _, lvl_rows = read_mod_tsv("levels.txt")
@@ -204,13 +204,13 @@ class TestAtmosphereAddon(unittest.TestCase):
         self.assertTrue(e3["Handle"].endswith("_CASTALIA_D3"))
         self.assertEqual(e1["Song"], e2["Song"])
         self.assertEqual(e1["Song"], e3["Song"])
-        # Depth 2 sound is ~40% of Depth 1 sound; Depth 3+ bed is silent
+        # Monotonic attenuation: Depth 1 (100%) > Depth 2 (65%) > Depth 3+ (35% quiet room tone > 0)
         v1 = int(snd_by_name[e1["HD Day Ambience"]]["Volume Max"])
         v2 = int(snd_by_name[e2["HD Day Ambience"]]["Volume Max"])
-        self.assertLess(v2, v1)
-        self.assertEqual(e3["HD Day Ambience"], "")
-        self.assertEqual(int(e2["HD Event Delay"]), int(e1["HD Event Delay"]) * 2)
-        self.assertEqual(int(e3["HD Event Delay"]), int(e1["HD Event Delay"]) * 3)
+        v3 = int(snd_by_name[e3["HD Day Ambience"]]["Volume Max"])
+        self.assertTrue(v1 > v2 > v3 > 0, f"Expected v1 > v2 > v3 > 0, got {(v1, v2, v3)}")
+        self.assertGreater(int(e2["HD Event Delay"]), int(e1["HD Event Delay"]))
+        self.assertGreater(int(e3["HD Event Delay"]), int(e2["HD Event Delay"]))
 
 
 if __name__ == "__main__":

@@ -96,7 +96,7 @@
             "MaxELev3": "24",
             "MaxELev4": "66",
             "MaxELev5": "105",
-            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? -100 : ((skill('Charged Bolt'.blvl) + skill('Lightning'.blvl)) * 10)"
+            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? (0 - 100) : ((skill('Charged Bolt'.blvl) + skill('Lightning'.blvl)) * 10)"
           },
           "spearbolt_chain": {
             "_clone": "chainlightning",
@@ -197,7 +197,7 @@
             "EMaxLev3": "80",
             "EMaxLev4": "220",
             "EMaxLev5": "349",
-            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? -100 : ((skill('Charged Bolt'.blvl) + skill('Lightning'.blvl)) * par8)",
+            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? (0 - 100) : ((skill('Charged Bolt'.blvl) + skill('Lightning'.blvl)) * par8)",
             "seqnum": "",
             "UseAttackRate": "",
             "monanim": "xx"

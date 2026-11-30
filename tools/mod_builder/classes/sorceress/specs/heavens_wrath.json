@@ -147,7 +147,7 @@
             "EMaxLev3": "169",
             "EMaxLev4": "465",
             "EMaxLev5": "740",
-            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? -100 : ((skill('Chain Lightning'.blvl) + skill('Lightning'.blvl)) * par8)",
+            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? (0 - 100) : ((skill('Chain Lightning'.blvl) + skill('Lightning'.blvl)) * par8)",
             "aurafilter": "",
             "aurastat1": "",
             "aurastatcalc1": "",

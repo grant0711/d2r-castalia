@@ -71,7 +71,7 @@
             "MaxELev3": "2",
             "MaxELev4": "3",
             "MaxELev5": "3",
-            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? -100 : 0",
+            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? (0 - 100) : 0",
             "CltCalc1": "2",
             "CltSubMissile1": "tesla_field_crackle",
             "HitSubMissile1": "",
@@ -153,7 +153,7 @@
             "MaxELev3": "108",
             "MaxELev4": "297",
             "MaxELev5": "479",
-            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? -100 : ((skill('Nova'.blvl) + skill('Thunder Storm'.blvl)) * 12)"
+            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? (0 - 100) : ((skill('Nova'.blvl) + skill('Thunder Storm'.blvl)) * 12)"
           }
         },
         "skills.txt": {
@@ -221,7 +221,7 @@
             "ELevLen1": "",
             "ELevLen2": "",
             "ELevLen3": "",
-            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? -100 : ((skill('Nova'.blvl) + skill('Thunder Storm'.blvl)) * par8)"
+            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? (0 - 100) : ((skill('Nova'.blvl) + skill('Thunder Storm'.blvl)) * par8)"
           }
         },
         "skilldesc.txt": {

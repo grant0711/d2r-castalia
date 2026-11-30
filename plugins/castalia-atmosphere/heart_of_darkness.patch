@@ -401,8 +401,8 @@ index c035296..05ca272 100644
 -			g_thunderGain = (0.7f + 0.3f * closeness) * (area == Area::Indoor ? 0.45f : 1.0f);
 +			const int curLv = g_level.load(std::memory_order_relaxed);
 +			const float thunderScale = (area == Area::Indoor && g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0)
-+				? (0.45f * static_cast<float>(LevelAudioPct(curLv)) / 100.0f)
-+				: (area == Area::Indoor ? 0.45f : 1.0f);
++				? (0.25f * static_cast<float>(LevelAudioPct(curLv)) / 100.0f)
++				: (area == Area::Indoor ? 0.25f : 1.0f);
 +			g_thunderGain    = (0.7f + 0.3f * closeness) * thunderScale;
 +			g_thunderLowPass = (area == Area::Indoor && g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0)
 +				? LevelIndoorLowPassHz(curLv)

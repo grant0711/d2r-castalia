@@ -384,6 +384,9 @@ def build_atmosphere_addon(
                 keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.35, 1.0, 0.25, 0.68, 0.35, None
             elif is_town:
                 keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.65, 1.8, 0.45, 0.85, 0.20, None
+            elif family == "act1_court":
+                # Outer/Inner Cloister: extra-dark oppressive storm courtyard so rain & lightning flashes pop
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.08, 0.04, 0.14, 0.52, 0.65, 0.035
             else:
                 keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.15, 0.08, 0.18, 0.58, 0.48, 0.07
 

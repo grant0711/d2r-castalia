@@ -1,5 +1,5 @@
 diff --git a/plugin/horror_night.cpp b/plugin/horror_night.cpp
-index c035296..05ca272 100644
+index c035296..7757ebb 100644
 --- a/plugin/horror_night.cpp
 +++ b/plugin/horror_night.cpp
 @@ -330,6 +330,7 @@ struct DevilConfig {
@@ -394,7 +394,31 @@ index c035296..05ca272 100644
  	}
  	const StormEffect* const markerEffect = marker == 0 ? nullptr : probe ? &kProbeEffects[marker] : &storm->effects[marker];
  	const int kind = marker == 0 ? type : probe ? kProbeKind + marker : kMarkerKind + kMarkerKind * static_cast<int>(storm - g_storms) + marker;
-@@ -6293,7 +6442,14 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6281,19 +6430,35 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+ 	const Area     area   = !on ? Area::None : forced ? Area::Outdoor : StormArea(g_level.load(std::memory_order_relaxed));
+ 
+ 	// no weather, no storm: lightning only comes with the rain and snow
+-	if (area == Area::None || ((g_config.stormEnabled == 0 || g_config.weatherEnabled == 0) && !forced)) {
++	const int  curStrikeLv    = g_level.load(std::memory_order_relaxed);
++	const bool hodOn          = g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0;
++	const int  curStormPct    = hodOn ? LevelStormPct(curStrikeLv) : 100;
++	const bool outdoorTooCalm = hodOn && area == Area::Outdoor && !forced && curStormPct < 25;
++	if (area == Area::None || outdoorTooCalm || ((g_config.stormEnabled == 0 || g_config.weatherEnabled == 0) && !forced)) {
+ 		g_nextStrike = 0;
+ 	} else {
++		const float intervalMult = !hodOn ? 1.0f
++			: area == Area::Indoor ? 1.5f
++			: (100.0f / static_cast<float>(curStormPct < 25 ? 25 : curStormPct));
++		const int effMin = static_cast<int>(static_cast<float>(g_config.stormMinInterval) * intervalMult + 0.5f);
++		const int effMax = static_cast<int>(static_cast<float>(g_config.stormMaxInterval) * intervalMult + 0.5f);
+ 		if (g_nextStrike == 0) {
+-			g_nextStrike = now + static_cast<uint64_t>(ClientRange(g_config.stormMinInterval, g_config.stormMaxInterval)) * 1000;
++			g_nextStrike = now + static_cast<uint64_t>(ClientRange(effMin, effMax)) * 1000;
+ 		}
+ 		if (forced || now >= g_nextStrike) {
+-			g_nextStrike = now + static_cast<uint64_t>(ClientRange(g_config.stormMinInterval, g_config.stormMaxInterval)) * 1000;
++			g_nextStrike = now + static_cast<uint64_t>(ClientRange(effMin, effMax)) * 1000;
+ 			// a close strike: bright flash, thunder right behind it, loud; far: the opposite
  			const int delay = ClientRange(150, 2600);
  			const float closeness = 1.0f - static_cast<float>(delay - 150) / 2450.0f;
  			g_thunderAt   = now + static_cast<uint64_t>(delay);
@@ -410,7 +434,7 @@ index c035296..05ca272 100644
  			if (++g_strikeCount <= 5) {
  				Log("storm: strike %d (%s), level %d, screen %.0fx%.0f, thunder in %d ms", g_strikeCount, forced ? "forced" : area == Area::Indoor ? "indoor" : "outdoor",
  					g_level.load(), frame->screenWidth, frame->screenHeight, delay);
-@@ -6331,7 +6487,9 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6331,7 +6496,9 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
  
  	if (g_thunderAt != 0 && now >= g_thunderAt) {
  		g_thunderAt = 0;

@@ -48,7 +48,7 @@ DEFAULT_ATMOSPHERE_CONFIG: Dict[str, Any] = {
     "storms_always": True,                 # True = consistent per-zone storms (HoD), False = dynamic squalls
     "density": "balanced",                 # light (2) | balanced (3) | heavy (5)
     "sounds_enabled": True,
-    "volume": 75,                          # 0..150
+    "volume": 22,                          # Calibrated baseline (~20% sweet spot) scaled live by D2R's in-game Sound slider
     "hazards_enabled": False,              # dust devils & lightning/meteor/ice direct hits
 }
 GAME_ID_LOG_RE = re.compile(r"(?:Game\s*ID|game_id|advertised_id)\s*[:=]\s*([A-Za-z0-9_-]{4,24})", re.I)

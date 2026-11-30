@@ -185,6 +185,33 @@ class TestAtmosphereAddon(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_vanilla_dungeon_depth_soundenviron_attenuation(self):
+        """Depth 2 dungeons get 40% ambient volume & 2x sparser events; Depth 3+ get silent ambient beds & 3x sparser events."""
+        from tests.fixture import read_mod_tsv
+
+        _, lvl_rows = read_mod_tsv("levels.txt")
+        _, env_rows = read_mod_tsv("soundenviron.txt")
+        _, snd_rows = read_mod_tsv("sounds.txt")
+        lvl_by_id = {int(r["Id"]): r for r in lvl_rows if (r.get("Id") or "").isdigit()}
+        env_by_idx = {r["Index"].strip(): r for r in env_rows if r.get("Index", "").strip()}
+        snd_by_name = {r["Sound"]: r for r in snd_rows if r.get("Sound")}
+
+        # Catacombs L1 (34, Depth 1) -> L2 (35, Depth 2) -> L3 (36, Depth 3+)
+        e1 = env_by_idx[lvl_by_id[34]["SoundEnv"].strip()]
+        e2 = env_by_idx[lvl_by_id[35]["SoundEnv"].strip()]
+        e3 = env_by_idx[lvl_by_id[36]["SoundEnv"].strip()]
+        self.assertTrue(e2["Handle"].endswith("_CASTALIA_D2"))
+        self.assertTrue(e3["Handle"].endswith("_CASTALIA_D3"))
+        self.assertEqual(e1["Song"], e2["Song"])
+        self.assertEqual(e1["Song"], e3["Song"])
+        # Depth 2 sound is ~40% of Depth 1 sound; Depth 3+ bed is silent
+        v1 = int(snd_by_name[e1["HD Day Ambience"]]["Volume Max"])
+        v2 = int(snd_by_name[e2["HD Day Ambience"]]["Volume Max"])
+        self.assertLess(v2, v1)
+        self.assertEqual(e3["HD Day Ambience"], "")
+        self.assertEqual(int(e2["HD Event Delay"]), int(e1["HD Event Delay"]) * 2)
+        self.assertEqual(int(e3["HD Event Delay"]), int(e1["HD Event Delay"]) * 3)
+
 
 if __name__ == "__main__":
     unittest.main()

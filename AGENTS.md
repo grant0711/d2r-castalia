@@ -67,6 +67,7 @@ If the user does not specify a character name (e.g., *"Create a lvl 55 paladin a
 
 ### Hard Boundaries
 - **Runewords are BANNED / DISABLED:** All Runewords in `runes.txt` are explicitly disabled (`complete = ""` in `tools/mod_builder/unique_sets.py`). Runes exist exclusively for direct socketing and Gem+Rune Horadric Cube crafting. **Never** suggest, analyze, or design around Runewords (`Enigma`, `Infinity`, `Dream`, `Dragon`, `Eternity`, `Spirit`, etc.) as playable items in Castalia.
+- **Gambling is REMOVED / DISABLED:** Castalia has no NPC gambling (`gamble.txt` / Gheed gambling is disabled). Gold is spent on vendor bases/magic gear, repairs, potions, mercenary revives, and crafting/economy sinks. **Never** suggest gambling as a gearing path.
 - **Zero Player Elemental / Sunder Pierce:** Player skills and summons must never grant `passive_*_pierce` or `item_pierce_*_immunity`.
 - **Controlled Vanilla Sync (`bin/d2r-vanilla-sync`):** After any Blizzard D2R patch, never blindly overwrite `vanilla-reference/` with `d2r-extract-txt`. Always run `bin/d2r-vanilla-sync stage` → `audit` → selective `apply` (`schema-only` / `accept` / `keep`).
 - **Additional Fast-Path CLIs:** `bin/d2r-balance` (skill DPS/mana benchmarking), `bin/d2r-launcher` (desktop Campaign & Solo Launcher), `bin/d2r-campaign` (Campaign Hub CLI), `bin/d2r-release` (gated release packaging & PR pipeline).

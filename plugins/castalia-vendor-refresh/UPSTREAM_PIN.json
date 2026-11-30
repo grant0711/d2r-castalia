@@ -5,5 +5,5 @@
   "target": "ruffneckk_vendor_stock_refresh",
   "output_dll": "d2rl-ruffneckk-vendor-stock-refresh.dll",
   "patch": "cooldown_5s.patch",
-  "notes": "Castalia pinned interface to RuffnecKk's MIT-licensed Vendor Stock Refresh plugin with a 5-second normal vendor refresh cooldown."
+  "notes": "Castalia pinned interface to RuffnecKk's MIT-licensed Vendor Stock Refresh plugin (instant refresh, bundled inside castalia.mpq)."
 }

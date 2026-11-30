@@ -39,17 +39,20 @@ Everything in the item and crafting economy revolves around **7 Horadric Cube re
 1. **Simple Pieces, Infinite Combinations**:
    - Traditional Runewords are removed. Instead, **7 Gem & Skull Families** and **33 Semantic Runes** each grant strictly **one property per slot** with zero overlap.
    - Placing **any Magic item + 1 Gem/Skull + 2 Runes** into the Horadric Cube stamps what you see on the Gem and the two Runes directly onto your item, scaled by the quality of the Gem.
-2. **Keeping the World Intact**:
-   - Town Portals, Rejuvenation potions, and universal `Teleport` do not exist.
-   - Health and Mana potions restore over time on a short cooldown, **Preparation Elixirs** (*Thawing*, *Antidote*, *Stamina*) provide long-duration expedition buffs, and **Wells** and **Recovery Shrines** act as tactical field checkpoints.
-3. **Every Item Color Has Its Own Crown & No Free Immunity Breakers**:
+2. **Keeping the World Intact (Expedition Mode & Heart of Darkness)**:
+   - Town Portals, Rejuvenation potions, and universal `Teleport` do not exist. Health and Mana potions restore over time on a short cooldown, **Preparation Elixirs** (*Thawing*, *Antidote*, *Stamina*) sustain long pushes, and **Wells** and **Recovery Shrines** act as tactical field checkpoints.
+   - **Expedition Mode (Optional Solo or Locked Campaign Ruleset):** Removes all 34 field Waypoints (keeping only the 5 Town WPs) and equips every fresh character with a 7-charge **Summoning Stone** that opens a **15-second one-way Town → Field portal** for fallen allies — unlocking the **Ascendant Expedition** top Hall of Heroes tier.
+   - **Heart of Darkness Ambience (Client-Side Optional Toggle):** Smooth 0–100% per-zone lighting and Act-specific storm progression (adapted from [`latedozer/Horror-mod`](https://github.com/latedozer/Horror-mod), MIT), making **Light Radius** — including new `Luminous`/`Solar` and `of Radiance`/`of the Sun` rolls on Shields & Body Armor — a real tactical stat.
+3. **Field-First Loot, Every Item Color Has Its Own Crown & No Free Immunity Breakers**:
+   - A hidden **Vendor-vs-Field item split** keeps town vendor odds balanced while monster field drops receive a **200% quadratic boost** toward useful and top-tier affixes (including Light Radius, Stamina, and Half Freeze).
    - **Magic (Blue)** items roll up to 2 affixes with higher single-stat ceilings and exclusive binary traits; **Rare (Yellow)** items roll up to 6 solid stats with low-level junk tiers pruned out; **Crafted (Orange)** items combine deterministic Gem + Rune stats with random rolls; **Uniques & Sets** offer build-defining traits or can be distilled into **Crafted Jewels**.
-   - Sunder Charms and player sources of `-Enemy Elemental Resistance %` pierce do not exist; overcoming heavily resistant monsters requires a rounded toolkit across elements, physical damage, crowd control, and **10-Slot Mercenaries**.
+   - Sunder Charms and player sources of `-Enemy Elemental Resistance %` pierce do not exist; monsters use a readable 2-step **`−70% / −35% / +35% / +70%`** affinity curve (capped at **99%**) so overcoming resistant foes rewards multi-element toolkits, crowd control, and **10-Slot Mercenaries**.
 4. **Less Screen Noise, Sharper Decisions & Rhythm in Combat**:
    - Monster density is lower, every combat zone spawns **strictly 1 random Unique Boss Pack**, breakable clutter is disabled, 100% of equipment drops are at least **Magic (Blue)**, and **26 Optional Exploration Dungeons** offer heightened challenge and rewards.
-   - Reworked classes (**Paladin**, **Barbarian**, **Assassin**, and **Sorceress**) revolve around active combat rhythms rather than passive town pre-buffs. See **[The Castalia Compendium](docs/site/index.html)** for all 120 skill descriptions and calculations.
-5. **A Gold Economy That Actually Matters**:
-   - Vendor sell-back prices are capped low so Gold is earned by fighting monsters, opening **Super Chests**, and stacking **Gold Find**—and spent on equipment repairs, **Blacksmith's Maluses**, **Lockbox Keys**, **Untempered Maluses**, and **Act-Partitioned Magic Vendors**.
+   - Reworked classes (**Paladin**, **Barbarian**, **Assassin**, and **Sorceress**) revolve around active combat rhythms rather than passive town pre-buffs. See **[The Castalia Compendium](https://grant0711.github.io/d2r-castalia/)** for all 120 skill descriptions and live calculators.
+5. **A Gold Economy That Matters & Castalia Launcher**:
+   - Vendor sell-back prices are capped low so Gold is earned from combat, **Super Chests**, and **Gold Find** — and spent on repairs, Maluses, Lockbox Keys, and Act-partitioned Magic vendors (with an instant **Town Vendor Stock Refresh** button adapted from [`RuffDood/RuffnecKk-D2RLoader-Suite`](https://github.com/RuffDood/RuffnecKk-D2RLoader-Suite), MIT).
+   - The **Castalia Launcher** (`CastaliaLauncher-Setup.exe` / `./bin/d2r-launcher`) handles 1-click Mod Updates, custom-level **Solo Play** (Level 1–99, any Act/WP, 1-click Respec), scheduled D&D-style **Co-Op Campaigns** with isolated profiles, and automatic save-schema archiving on major releases.
 
 ---
 

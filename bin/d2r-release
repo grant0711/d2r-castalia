@@ -2,7 +2,7 @@
 """
 bin/d2r-release — Castalia Gated Release Staging & PR Tool
 
-Workflow (see docs/systems/RELEASE_MANAGEMENT.md):
+Workflow (see docs/ARCHITECTURE.md):
   1. ./bin/d2r-release prepare <patch|minor|major|X.Y.Z> [--compat compatible|respec|breaking] [--notes "..."]
      - Verifies clean master branch & all qa_* flags false
      - Bumps version in tools/mod_builder/mod_config.json and prepends CHANGELOG.md entry

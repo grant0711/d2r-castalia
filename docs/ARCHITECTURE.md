@@ -2,7 +2,7 @@
 
 This document provides a technical orientation for developers working on **Castalia** (`d2r-castalia`). Everything in the mod is generated deterministically from pristine vanilla tables (`vanilla-reference/`) into `castalia/data/` (`game/Diablo II Resurrected/mods/castalia/castalia.mpq/data/`), verified by an automated invariant suite (`tools/mod_builder/verify.py`), and published to the strategy guide website (`docs/site/index.html`).
 
-> **New Session Orientation:** Read [`docs/ROADMAP.md`](file:///home/grant/games/d2r/docs/ROADMAP.md) (what is shipped & what is next), [`docs/DIAGNOSTIC_PROTOCOL.md`](file:///home/grant/games/d2r/docs/DIAGNOSTIC_PROTOCOL.md) (1-variable debugging standard), and [`docs/engine/STATS_AND_PITFALLS.md`](file:///home/grant/games/d2r/docs/engine/STATS_AND_PITFALLS.md) (repurposed stat registry & verified D2R C++ traps) before making skill or stat changes.
+> **New Session Orientation:** Read [`docs/ROADMAP.md`](file:///home/grant/games/d2r/docs/ROADMAP.md) (what is shipped & what is next) and [`docs/engine/STATS_AND_PITFALLS.md`](file:///home/grant/games/d2r/docs/engine/STATS_AND_PITFALLS.md) (1-variable diagnostic protocol, repurposed stat registry & verified D2R C++ limits) before making skill, stat, or plugin changes.
 
 ---
 
@@ -10,65 +10,70 @@ This document provides a technical orientation for developers working on **Casta
 
 ```text
 /home/grant/games/d2r/
-├── README.md                           # High-level overview, 7 Horadric Cube recipes & build command
+├── README.md                           # Player-facing overview, 7 Horadric Cube recipes & install links
+├── AGENTS.md                           # Agent fast-path CLI rules, playerbase niche & hard design boundaries
 ├── bin/                                # Executable CLI entrypoints
-│   ├── d2r-build-mod.py                # Master pure-function build & verification pipeline
-│   ├── d2r-char                        # Multi-class character generator, respec/waypoint/gold & starter-kit CLI
-│   ├── d2r-class                       # Unified declarative per-skill JSON CLI for all classes (d2r-sorc is a thin alias)
-│   ├── d2r-mod                         # Offline mod launcher (D2RLoader default, --direct for direct D2R.exe)
-│   ├── d2r-qa-harness.py               # Automated X11 smoke-test harness
+│   ├── d2r-build-mod.py                # Master pure-function build, invariant verification & site generator
+│   ├── d2r-balance                     # Skill DPS/mana benchmarking across Normal/NM/Hell
+│   ├── d2r-campaign                    # Campaign Hub CLI (create/list/join/launch)
+│   ├── d2r-char                        # Multi-class .d2s character generator, respec/waypoint/gold CLI
+│   ├── d2r-class                       # Unified declarative per-skill JSON CLI for all classes
+│   ├── d2r-launcher                    # Castalia Desktop Launcher & Campaign Hub UI entrypoint
+│   ├── d2r-mod                         # Offline mod launcher (D2RLoader default, --direct for D2R.exe)
+│   ├── d2r-release                     # Save-aware SemVer release packager, Draft Release & PR workflow
+│   ├── d2r-tcp-guard                   # TCP/IP port-scanner filter proxy for Campaign Hosts
+│   ├── d2r-vanilla-sync                # Controlled post-patch vanilla-reference stage/audit/apply CLI
 │   └── setup/                          # One-time CASC extraction & Battle.net prefix setup scripts
-├── assets/                             # Custom source artwork (white-on-black silhouettes & item icons)
-│   ├── skill_icons/                    # Custom skill icon silhouettes stamped onto class icon sprites
-│   └── items/                          # Custom Lockbox, Key, and Preparation Elixir artwork
+├── castalia_hub/                       # Python 3.12 Desktop Launcher & Campaign Hub engine
+│   ├── core.py                         # Save profile swapper, schema migration, plugin toggles, D2RLoader launch
+│   ├── ui_server.py                    # Local HTTP bridge (/local/* JSON API) serving static/index.html
+│   ├── local_server.py                 # Local SQLite mirror of Campaign Hub API for offline testing
+│   ├── d2s_telemetry.py                # .d2s parser (level, Act/WP, top castable skills, SHA-256 continuity)
+│   ├── tcp_guard.py                    # D2RTcpGuard TLS/HTTP/burst scanner filter
+│   └── static/index.html               # Single-file Launcher UI (Campaigns, Solo Play, Hall of Heroes, Settings)
+├── worker/                             # Cloudflare Worker + D1 Campaign Hub API & Discord webhook bot
+│   ├── schema.sql                      # D1 schema (campaigns, rsvps, chronicles; expedition_mode, atmosphere_addon)
+│   ├── wrangler.toml                   # Cloudflare deployment config (castalia-campaign-hub)
+│   └── src/index.js                    # REST API + Discord #lfg-sessions live embed updates
+├── plugins/                            # D2RLoader PluginSDK ABI 4 C++ plugins (built via GitHub Actions MSVC)
+│   ├── castalia-autohost/              # In-game Host/Join Guide overlay inside D2RLoader Multiplayer UI
+│   ├── castalia-expedition/            # Server hook: field WP erasure + 15s one-way Summoning Stone portals
+│   ├── castalia-atmosphere/            # Pinned MIT adapter for latedozer/Horror-mod (Heart of Darkness)
+│   └── castalia-vendor-refresh/        # Pinned MIT adapter for RuffDood/RuffnecKk-D2RLoader-Suite (instant refresh)
+├── assets/                             # Custom source artwork (skill icons, Lockboxes, Keys, Elixirs)
 ├── tools/
-│   ├── build_site.py                   # Data-driven Arreat Summit website & JS skill calculator generator
+│   ├── build_site.py                   # Data-driven Arreat Summit Compendium & JS skill calculator generator
+│   ├── char_templates/                 # Starter .d2s templates + engine-verified 40-byte summoning_stone.item
 │   └── mod_builder/                    # Pure-function data transformation modules
-│       ├── common.py                   # TSV/JSON readers/writers, config loader, HD missile JSON helper
-│       ├── mod_config.json             # Tunable global parameters
-│       ├── verify.py                   # 8-suite invariant verification harness
-│       ├── skills.py                   # Thin orchestrator delegating to classes/*
-│       ├── classes/                    # Unified per-class declarative JSON-spec packages
-│       │   ├── common.py               # Shared formulas, states.txt, animdata.d2, pettype.txt
-│       │   ├── spec_engine.py          # Shared declarative JSON spec & macro engine for all 7 classes
-│       │   ├── paladin/                # Paladin 30-skill overhaul (registry.py, engine.py, state.json, specs/, sprites.py)
-│       │   ├── barbarian/              # Barbarian 30-skill overhaul (registry.py, engine.py, state.json, specs/, sprites.py)
-│       │   ├── assassin/               # Assassin 30-skill overhaul (registry.py, engine.py, state.json, specs/, sprites.py)
-│       │   └── sorceress/              # Sorceress 30-skill overhaul (registry.py, engine.py, state.json, specs/, icons/tree/sm)
-│       ├── affixes.py                  # Magic/Rare/Crafted affix pruning, levelreq calibration, itemstatcost.txt
+│       ├── common.py                   # TSV/JSON readers/writers, config loader, HD asset/string helpers
+│       ├── mod_config.json             # Tunable global parameters (version, save_schema, field_affix_boost_pct)
+│       ├── verify.py                   # Automated invariant verification harness (66+ unit tests)
+│       ├── skills.py & classes/        # Unified per-class declarative JSON-spec packages (pal, bar, ass, sor)
+│       ├── affixes.py                  # Field-drop 200% quadratic boost, High Light Radius, itemstatcost.txt
+│       ├── atmosphere.py               # 0–100% per-zone Heart of Darkness lighting & storm levels.tsv builder
+│       ├── balance.py                  # Multi-difficulty DPS/mana evaluator backing bin/d2r-balance
+│       ├── books_shrines.py            # Scroll/Tome removal & Shrine/Well tuning
+│       ├── char_manager.py             # .d2s generator, Summoning Stone injector, completed-Act WP granter
 │       ├── cubemain.py                 # 7 Horadric Cube recipe families (~394,000 rows)
+│       ├── expedition.py               # Runtime Expedition Mode toggle (levels/objects/automap/misc/uniqueitems)
 │       ├── gamble_npc.py               # Act-partitioned vendor inventory & gamble tables
-│       ├── gems_runes.py               # 7 Gem/Skull families & 33 Semantic Runes (gems.txt, item-runes.json)
+│       ├── gems_runes.py               # 7 Gem/Skull families & 33 Semantic Runes
 │       ├── itemratio.py                # Drop quality ratios (100% Magic+ equipment floor)
-│       ├── itemtypes_automagic.py      # Automagic pools (incl. Stun Fatigue/Reset 324/325), 10-slot merc equ=1, quivers
+│       ├── itemtypes_automagic.py      # Automagic pools (304–325), 10-slot merc, vshp vendor split, quivers
 │       ├── lockboxes.py                # 536 Unique/Set Lockbox item codes & key sprite generators
-│       ├── misc_items.py               # Potions, Preparation Elixirs, Keys, Maluses, Gem levelreqs (misc.txt)
-│       ├── monsters.py                 # 4 Monster Archetypes, resistance cap (99%), 10-slot merc AI & kits
+│       ├── misc_items.py               # Potions, Preparation Elixirs, Keys, Maluses, Gem levelreqs
+│       ├── monsters.py                 # 4 Archetypes, 2-step ±35%/±70% resists (99% cap), 10-slot mercs
 │       ├── treasureclass.py            # Treasure class hierarchy, Gem tier progression, Skeleton skull bias
-│       ├── unique_sets.py              # Locked Unique/Set/Boss Charm tables (tools/mod_builder/locked_tables/)
-│       └── weapons_armor.py            # Weapon/Armor base balance, 5-Archetype shields, Circlet reqs, missiles.txt
+│       ├── unique_sets.py              # Locked Unique/Set/Boss Charm tables (locked_tables/) & Runeword ban
+│       ├── vanilla_sync.py             # Controlled post-patch vanilla-reference diff & selective sync
+│       └── weapons_armor.py            # Base balance, 5-Archetype shields, hidden v?? vendor clones, missiles.txt
 ├── docs/
 │   ├── ROADMAP.md                      # Single-page status dashboard (Shipped & Next-Phase Queue)
-│   ├── DIAGNOSTIC_PROTOCOL.md          # Mandatory 1-variable debugging & debug-overlay protocol
 │   ├── ARCHITECTURE.md                 # This developer handbook
-│   ├── classes/                        # One canonical technical reference per class
-│   │   ├── paladin.md                  # Paladin Aura Mana Devotion, Frontal Cleave Vengeance, Chain Hammer, Smite
-│   │   ├── barbarian.md                # Barbarian Stamina Pendulum & Ancients escalation hooks
-│   │   ├── assassin.md                 # Assassin 15m Combo Orbs & srvstfunc=39 selective trap release
-│   │   ├── sorceress.md                # Sorceress group=13 Stances, Cross-Tree Passives, Conduction & 7 Archetypes
-│   │   └── amazon.md                   # Amazon overhaul design plan
-│   ├── engine/                         # Cross-class D2R engine knowledge
-│   │   ├── FUNCTIONS.md                # Master lookup tables for skills.txt & missiles.txt functions
-│   │   └── STATS_AND_PITFALLS.md       # Stat ID / state group / automagic registry & verified C++ traps
-│   ├── systems/                        # Cross-class mod systems & plans
-│   │   ├── CAMPAIGN_PLAY.md            # Host-driven co-op campaigns & drop-in starter-kit design
-│   │   ├── COOP_ENCOUNTERS.md          # Dynamic Co-op Encounters & CSvBits save isolation plan
-│   │   ├── EXPEDITION_MODE.md          # Optional Expedition Mode plan
-│   │   ├── HOST_TOOLKIT.md             # Practical guide & templates for self-organizing Campaign Hosts
-│   │   ├── LAUNCHER_SPEC.md            # Technical spec for Castalia Desktop Launcher & Campaign Hub API
-│   │   ├── MOD_LANDSCAPE.md            # D2R Nexus Mods landscape, positioning & playtester strategy
-│   │   └── RELEASE_MANAGEMENT.md       # Versioning, packaging & multi-channel release pipeline plan
-│   └── site/                           # Auto-generated strategy guide & interactive skill calculator (index.html)
+│   ├── classes/                        # One canonical technical reference per class (pal/bar/ass/sor/ama)
+│   ├── engine/                         # Cross-class D2R engine references (FUNCTIONS.md, STATS_AND_PITFALLS.md)
+│   ├── plans/                          # Temporary pre-build design specs (folded & deleted once shipped)
+│   └── site/                           # Auto-generated Compendium & interactive skill calculator (index.html)
 ├── vanilla-reference/                  # Read-only pristine D2R extracted tables and sprites
 └── castalia/                           # Compiled mod output symlinked into D2R's mods/castalia/castalia.mpq
 ```
@@ -170,4 +175,41 @@ Instead of tautological config assertions, the test suite under [`tests/`](file:
 
 # Ingest an in-game prepared character (holding a Horadric Cube & runes) as a reusable template:
 ./bin/d2r-char save-template TESTER --as default
+```
+
+---
+
+## 6. Castalia Launcher, Campaign Hub & 4 D2RLoader Plugins
+
+### Desktop Launcher (`castalia_hub/`) & Cloudflare Worker (`worker/`)
+- **Distribution:** Windows ships via Inno Setup **`CastaliaLauncher-Setup.exe`** (and portable `castalia-launcher-win64.zip`, built by `.github/workflows/build-launcher.yml` using PSF-signed embeddable Python 3.12 + `CloseApplications=force`); Linux runs `./bin/d2r-launcher` directly.
+- **Profile Isolation & Split Stash:** Saves live under `~/.local/share/castalia-hub/profiles/` (`solo/`, `_global_stash/`, `campaign-<id>/`) and are swapped cleanly into the live D2R save dir on launch, restoring `solo/` on exit.
+- **Auto-Updates & Save Schema Migration:** `ensure_version_installed()` downloads `castalia-v*.zip` with SHA-256 verification, syncs `plugins/`, `plugins_disabled/`, and `config/`, and runs `check_save_schema_migration()` — automatically archiving pre-upgrade saves into `profiles_archive/schema_v<old>_<ts>/` whenever `save_schema` increments on a breaking release (excluding the active launch target).
+- **Campaign Hub API:** Cloudflare Worker + D1 (`castalia-campaign-hub.d2rcastalia.workers.dev`) powers **🏆 Pilgrimage** (4 brackets: Full / Normal / Nightmare / Hell, SHA-256 continuity, Host `🟢 LIVE` gate, Hall of Heroes) and **⚔️ Open Party**, posting live session embeds to Discord `#lfg-sessions`.
+- **Host Networking:** Hosts expose TCP `4000` via free router port forwarding or a `playit.gg` Custom TCP Tunnel ($3/mo, zero router config), optionally fronted by `bin/d2r-tcp-guard` (`D2RTcpGuard`).
+
+### 4 Bundled D2RLoader Plugins (`mods/castalia/d2rloader/plugins/`)
+1. **`castalia-autohost.dll`** (`plugins/castalia-autohost/`): Displays Host/Join instructions inside D2RLoader's Multiplayer UI from `castalia_launch_intent.json`.
+2. **`castalia-expedition.dll`** (`plugins/castalia-expedition/`, ships in `plugins_disabled/` by default): Toggled ON by the Launcher when Expedition Mode is active (paired with `tools/mod_builder/expedition.py` patching `levels.txt`, `objects.txt`, `automap.txt`, `misc.txt`, `uniqueitems.txt`, `skills.txt`). Hooks Server `Frame` (`0x406550`), erases field Waypoint stones on non-Town levels, holds Field-side Object 59 portals at `dwMode = 1` (non-clickable one-way anchor without touching `destLvl`), and vanishes both portals after **15 seconds (375 frames)**.
+3. **`d2rl-horror-night.dll`** (`plugins/castalia-atmosphere/`, pinned MIT adapter for `latedozer/Horror-mod`): Client-only **Heart of Darkness Ambience** driven by 0–100% per-zone `darkPct`/`stormPct` in `levels.tsv`, toggled via Launcher checkbox & volume slider.
+4. **`d2rl-ruffneckk-vendor-stock-refresh.dll`** (`plugins/castalia-vendor-refresh/`, pinned MIT adapter for `RuffDood/RuffnecKk-D2RLoader-Suite`): Instant Town Vendor Stock Refresh button using layouts/sprites bundled directly inside `castalia.mpq`.
+
+---
+
+## 7. Gated Release & Vanilla-Sync Workflows
+
+### Save-Aware SemVer Releases (`bin/d2r-release`)
+1. **Prepare on `master`:**
+   ```bash
+   ./bin/d2r-release prepare <patch|minor|major|X.Y.Z> [--compat compatible|respec|breaking] [--notes "..."]
+   ```
+   Bumps `tools/mod_builder/mod_config.json` (`save_schema += 1` when `breaking`), updates `CHANGELOG.md`, runs the full `d2r-build-mod.py` build + 66-test verification + Compendium rebuild, packages `dist/castalia-vX.Y.Z.zip` (mod data + all 4 plugins + configs) & `.sha256`, creates a Draft GitHub Release, and opens a Release PR into `release`.
+2. **Publish:** Merging the Release PR into `release` triggers `.github/workflows/release-publish.yml`, which builds & attaches `CastaliaLauncher-Setup.exe`, promotes the Draft Release, deploys GitHub Pages from `release`, and posts the release embed to Discord (with crimson Fresh-Start warning on `breaking` releases).
+
+### Controlled Blizzard Patch Sync (`bin/d2r-vanilla-sync`)
+Never overwrite `vanilla-reference/` blindly after a Blizzard patch. Always run:
+```bash
+./bin/d2r-vanilla-sync stage    # Extract updated Blizzard tables to staging dir
+./bin/d2r-vanilla-sync audit    # Diff staged schema/rows against vanilla-reference/
+./bin/d2r-vanilla-sync apply    # Selectively apply (schema-only / accept / keep)
 ```

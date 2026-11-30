@@ -1,7 +1,21 @@
-# Repurposed Vanilla Stat Registry & Verified D2R Engine Pitfalls
+# 1-Variable Diagnostic Protocol, Stat Registry & Verified D2R Engine Pitfalls
 
-**Read this before adding any custom stat, state, `itemevent`, or complex calc formula.**
-Every entry below is empirically verified in-game in D2R Castalia. Anything not verified is explicitly marked as unverified.
+**Read this before adding any custom stat, state, `itemevent`, itemtype, plugin hook, or complex calc formula.**
+Every entry below is empirically verified in-game in D2R Castalia (`v1.0.2`). Anything not verified is explicitly marked as unverified.
+
+---
+
+## 0. Controlled 1-Variable Diagnostic Protocol & Pre-Commit Checklist
+
+Whenever implementing a new skill, experimenting with an unverified D2R engine function (`srvstfunc`/`srvdofunc`/`pSrvDoFunc`/`itemevent`), or debugging unexpected in-game behavior, **never guess blindly or change 3 variables at once**:
+1. **Inspect compiled TSV output first** (`castalia.mpq/data/global/excel/*.txt`) — verify formula length (`<= 248` chars), column counts, and stat/state/itemtype IDs before assuming a C++ quirk.
+2. **List falsifiable hypotheses (`H1, H2, H3`)** and run a minimal **Baseline Control** first to prove the core hook fires.
+3. **Add a temporary visible debug signal** (e.g., `overlay1 = "shout"` / `"energyshield"`) when testing invisible states/events so in-game testing gives an unambiguous YES/NO.
+4. **Change strictly 1 variable per test iteration**, record the result, lock in a unit test (`tests/`), and remove all temporary debug overlays/QA flags before committing.
+5. **Pre-Commit Checklist:**
+   - All temporary debug overlays & QA cube recipes removed; `mod_config.json` has `qa_* = false`.
+   - `python3 -m unittest -v` passes 100% (`66+` tests).
+   - Any newly verified engine limit or pitfall is recorded in this file (never leave scratch diagnostic logs in the repo).
 
 ---
 
@@ -36,9 +50,11 @@ Every entry below is empirically verified in-game in D2R Castalia. Anything not 
 | — | `item_crush_damage` / `item_absorb_crush` | Assassin **Blades of Ice** held-orb cold damage (`op=2`) | Custom `op=2` in `affixes.py` | **In use.** |
 | — | `item_thrust_damage_percent` / `item_absorb_thrust` | Assassin **Claws of Thunder** held-orb lightning damage (`op=2`) | Custom `op=2` in `affixes.py` | **In use.** |
 
-### Reserved `states.txt` Groups & `automagic.txt` Groups
+### Reserved `states.txt`, `automagic.txt`, `itemtypes.txt` & `misc.txt` Slots
 - **`states.txt` `group` in use:** `1..13` (`10` = Barb Battle Orders vs Bloodlust; `11` = Barb Shout vs Enduring Cry; `13` = Sorc 3 Elemental Stances). **Next free group: `14`.** *(Note: Sorceress tri-elemental monster speed uses a single unified `sorc_tempo` state with `group = ""` and `curse = ""` so Cold/Lightning/Fire overwrite each other via `srvdofunc = 30` without colliding with Necromancer curses.)*
 - **`automagic.txt` custom groups:** `304..323` (shields, helms, staves/orbs, class helms/pelts), `324` (Boots/Gloves: Stamina Fatigue + Stun Fatigue), `325` (Armor/Belts: Stamina Fatigue + Stun Reset). **Total rows must stay `< 2048`** (`.d2s` 11-bit auto-affix ID limit; enforced by `test_automagic_rows_fit_d2s_save_format`).
+- **`itemtypes.txt` custom tags & subtypes:** `vshp` (Vendor Shop tag) + 26 4-char `v*` vendor subtypes (`Equiv1 = orig_type`, `Equiv2 = vshp`, `TreasureClass = 0`, `Rarity = 0`); `esum` (Expedition Summoning Stone, `Equiv1 = mcha`, `Repair = 1`); `ltor`/`mtor`/`htor`/`ctor`, `lshi`/`mshi`/`hshi`, `lash`/`mash`/`hash`, `lglv`/`mglv`/`hglv`, `lbot`/`mbot`/`hbot`, `1hml`/`2hml`, `bcas`/`bhlm`/`bshd`, `hlm1` (row 37 Merc Equip trick), `jwly`, `btbl`, `malu`, `umal`.
+- **`misc.txt` / `uniqueitems.txt` Expedition item:** `est` (`Summoning Stone`, Unique `*ID = 483`, `carry1 = 1099`, 1×2 Large Charm, 7/7 charges of `Townportal O Skill` `*Id = 411` renamed `Summon Ally`, `quest = 10` blocks Shared Stash).
 
 ---
 
@@ -84,3 +100,14 @@ Every entry below is empirically verified in-game in D2R Castalia. Anything not 
     - Every periodic bolt tick on the server re-arms both `localdelay` and `globaldelay` (`T_last_bolt + delay`), while the client UI only counts from `T_cast + delay`.
     - This creates an invisible server-side lockout equal to `auralencalc` after the UI cooldown clears (e.g., `6.0s` duration + `8.0s` `globaldelay` → client clears at `8.0s`, server silently rejects casts until `13.9s`).
     - **Mitigation:** Leave `localdelay` and `globaldelay` empty on `periodic = 1` (`srvdofunc = 29`) skills; gate them instead via stance requirement (`restrict = 2`, `State1 = <stance>`), high upfront mana cost, or duration/DPS tuning. Also keep `aurafilter`/`auratargetstate`/`aurastat*` empty on `srvdofunc = 29` rows (route any `pSrvDoFunc = 14` pulse missiles to a clean non-`aurastate` skill row).
+14. **Hard D2R Table Row & Spawnable Ceilings (Verified `v1.0.x`):**
+    - **`magicprefix.txt` & `magicsuffix.txt` Cap (`< 1,024` rows each / `< 2,048` combined):** Exceeding `1,024` rows per table overflows a fixed 32 KB stack buffer (`D2R.exe + 0x9110C6`). Enforced by `test_vendor_field_split_and_high_light_radius` (dead charm-only & Classic `version = 0` rows are pruned in `affixes.py` to keep both tables well under 1,024).
+    - **Combined `weapons.txt` + `armor.txt` `spawnable = 1` Cap (`<= 915` items, ~`1,583` total with `misc.txt`):** Exceeding ~`915` `spawnable = 1` weapon+armor rows triggers `Items.cpp:4651` / `0x9110C6` crashes. Enforced at `<= 912` by `test_vendor_field_split_and_high_light_radius` (8 pure caster/offhand/class-helm types stay unsplit).
+    - **Town Vendors Require `spawnable = 1`:** Setting `spawnable = 0` hides items from town vendors unless `PermStoreItem = 1`. To keep vendor clones out of monster auto-TCs (`weap3..87` / `armo3..87`) while still stocking them at vendors, set `spawnable = 1`, `rarity = 0` on the item row AND `TreasureClass = 0`, `Rarity = 0` on its `v*` `itemtypes.txt` row.
+    - **FourCC `itemtypes.txt` `Code` Limit (`<= 4` chars):** Every `itemtypes.txt` `Code` is packed into a 4-byte FourCC — never exceed 4 characters.
+15. **D2R `.d2s` Character Names Cannot Contain Digits (`0–9`):**
+    - **Fact:** D2R silently hides any `.d2s` character whose name contains digits or spaces (only `[A-Za-z]` plus at most one `-` or `_`, length 2–15). Enforced in both `castalia_hub/core.py` and `castalia_hub/static/index.html`.
+16. **D2RLoader ABI 4 Plugins & One-Way Portal Safety (Verified `v1.0.x`):**
+    - **ABI 4 Manifest Required:** Every D2RLoader plugin must embed `D2RL_PLUGIN_MANIFEST_RESOURCE_ID RCDATA { D2RL_PLUGIN_RESOURCE_DWORD(D2RL_PLUGIN_ABI_VERSION) }` in a `.rc` file and export `D2RLoaderGetPluginInfo`, `D2RLoaderLoadPlugin`, `D2RLoaderUnloadPlugin`.
+    - **One-Way Field Portal (`Object 59`):** Never zero or cross-Act modify `ObjectData->destLvl` (`+0x08`) — clicking crashes across Acts. Instead hold Field-side Object 59 at `dwMode = 1` (`Selectable1 = 0` in `objects.txt`) without touching `destLvl` and vanish both portals after 15s (375 frames).
+    - **Never Rewrite `cubemain.txt` at Runtime:** `cubemain.txt` is 112 MB (~395k rows); runtime toggles (`expedition.py`) must never touch it unless `seed_recipe=True`, and all runtime TSV edits must use atomic `.tmp` + `os.replace()`.

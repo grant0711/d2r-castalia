@@ -145,7 +145,7 @@
         <select id="c-style" style="width:100%" onchange="onCreateModeChange()">
           <option value="pilgrimage:full">&#127942; Full Pilgrimage (Lvl 1 &rarr; Hell Baal &middot; Hall of Heroes)</option>
           <option value="pilgrimage:normal">&#129353; Normal Pilgrimage (Lvl 1 &rarr; Norm Baal)</option>
-          <option value="pilgrimage:nightmare">&#129352; Nightmare Pilgrimage (Lvl 38 &rarr; NM Baal)</option>
+          <option value="pilgrimage:nightmare">&#129352; Nightmare Pilgrimage (Lvl 44 &rarr; NM Baal)</option>
           <option value="pilgrimage:hell">&#129351; Hell Pilgrimage (Lvl 65 &rarr; Hell Baal)</option>
           <option value="open:full">&#9876; Open Party (Casual &middot; Imports &amp; Custom Start)</option>
         </select>
@@ -841,7 +841,7 @@ function onCreateModeChange() {
   const wpEl = document.getElementById("c-wp");
   if (openRow) openRow.style.display = isPilg ? "none" : "flex";
   if (isPilg) {
-    const starts = { full: ["1", "a1n"], normal: ["1", "a1n"], nightmare: ["38", "a1nm"], hell: ["65", "a1h"] };
+    const starts = { full: ["1", "a1n"], normal: ["1", "a1n"], nightmare: ["44", "a1nm"], hell: ["65", "a1h"] };
     const [lvl, wp] = starts[scope] || ["1", "a1n"];
     lvEl.value = lvl;
     wpEl.value = wp;

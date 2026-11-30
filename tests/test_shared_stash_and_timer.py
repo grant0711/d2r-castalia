@@ -406,7 +406,7 @@ class TestSharedStashAndTimer(unittest.TestCase):
         expected_starts = {
             "full": (1, "a1n"),
             "normal": (1, "a1n"),
-            "nightmare": (38, "a1nm"),
+            "nightmare": (44, "a1nm"),
             "hell": (65, "a1h"),
         }
         cids = {}
@@ -430,7 +430,7 @@ class TestSharedStashAndTimer(unittest.TestCase):
         self.assertEqual(patched["pilgrimage_scope"], "normal")
 
         # Verify per-difficulty Baal quest detection in parse_d2s_telemetry & pilgrimage_victory_met
-        t_nm_start = parse_d2s_telemetry(self.hub.create_dropin_char(cids["nightmare"], "NmHero", "pal", 38, "a1nm")["path"])
+        t_nm_start = parse_d2s_telemetry(self.hub.create_dropin_char(cids["nightmare"], "NmHero", "pal", 44, "a1nm")["path"])
         self.assertTrue(t_nm_start["normal_baal_cleared"])
         self.assertFalse(t_nm_start["nm_baal_cleared"])
         self.assertFalse(t_nm_start["hell_baal_cleared"])

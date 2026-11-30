@@ -244,7 +244,7 @@ class CampaignDB:
             mode = "open" if (req_lvl > 1 or req_wp.lower() != "a1n") else "pilgrimage"
         raw_scope = str(body.get("pilgrimage_scope") or "full").strip().lower()
         scope = raw_scope if raw_scope in ("full", "normal", "nightmare", "hell") else "full"
-        scope_starts = {"full": (1, "a1n"), "normal": (1, "a1n"), "nightmare": (38, "a1nm"), "hell": (65, "a1h")}
+        scope_starts = {"full": (1, "a1n"), "normal": (1, "a1n"), "nightmare": (44, "a1nm"), "hell": (65, "a1h")}
         if mode == "pilgrimage":
             start_lvl, start_wp = scope_starts[scope]
         else:

@@ -204,7 +204,7 @@ export default {
           : ((reqLvl > 1 || reqWp.toLowerCase() !== "a1n") ? "open" : "pilgrimage");
         const rawScope = String(body.pilgrimage_scope || "full").trim().toLowerCase();
         const scope = ["full", "normal", "nightmare", "hell"].includes(rawScope) ? rawScope : "full";
-        const scopeStarts = { full: [1, "a1n"], normal: [1, "a1n"], nightmare: [38, "a1nm"], hell: [65, "a1h"] };
+        const scopeStarts = { full: [1, "a1n"], normal: [1, "a1n"], nightmare: [44, "a1nm"], hell: [65, "a1h"] };
         const [startLvl, startWp] = mode === "pilgrimage" ? scopeStarts[scope] : [reqLvl, reqWp];
         await env.DB.prepare(
           `INSERT INTO campaigns (

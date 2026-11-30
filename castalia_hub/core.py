@@ -128,8 +128,16 @@ class CastaliaHub:
         self.config.setdefault("d2r_game_dir", self._auto_detect_d2r_game_dir())
         self.config.setdefault("d2r_save_dir", self._auto_detect_d2r_save_dir())
         self._save_json(self.config_path, self.config)
+        self._sync_mod_excel_env()
         self._active_sessions = 0
         self._active_sessions_lock = threading.Lock()
+
+    def _sync_mod_excel_env(self) -> None:
+        gdir = (self.config.get("d2r_game_dir") or "").strip()
+        if gdir:
+            cand = os.path.join(gdir, "mods", "castalia", "castalia.mpq", "data", "global", "excel")
+            if os.path.isdir(cand):
+                os.environ["CASTALIA_MOD_EXCEL"] = cand
 
     def has_active_session(self) -> bool:
         with self._active_sessions_lock:
@@ -166,6 +174,7 @@ class CastaliaHub:
             if k in updates and updates[k] is not None:
                 self.config[k] = str(updates[k]).strip()
         self._save_json(self.config_path, self.config)
+        self._sync_mod_excel_env()
         return self.get_config()
 
     def load_tokens(self) -> Dict[str, Dict[str, str]]:
@@ -1257,6 +1266,7 @@ class CastaliaHub:
                 shutil.rmtree(dst_atmo)
             shutil.copytree(cache_atmo, dst_atmo)
         self.check_save_schema_migration(exclude_profile_id=active_target)
+        self._sync_mod_excel_env()
         # Re-apply user's Solo Expedition & Atmosphere preferences onto the freshly swapped mod & plugins
         try:
             self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())

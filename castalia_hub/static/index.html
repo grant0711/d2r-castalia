@@ -910,7 +910,23 @@ async function submitCreateCampaign() {
 
 let DROPIN_CTX = { solo: false };
 
-function openDropInModal(autoPrompt = false, soloMode = false) {
+async function openDropInModal(autoPrompt = false, soloMode = false) {
+  if (!STATE.env || !STATE.env.installed_mod_version) {
+    const latestRel = (STATE.versions || []).find(v => v && v.zip_url);
+    if (!STATE.env || !STATE.env.d2r_game_dir) {
+      toast("Set your Diablo II: Resurrected folder in Settings before creating a character.");
+      showTab("settings");
+      return;
+    }
+    if (latestRel && latestRel.version) {
+      toast(`Installing Castalia v${latestRel.version} before creating your character...`);
+      await installModVersion(latestRel.version);
+      if (!STATE.env || !STATE.env.installed_mod_version) return;
+    } else {
+      toast("Install Castalia before creating a character.");
+      return;
+    }
+  }
   DROPIN_CTX = { solo: soloMode };
   const soloOpts = document.getElementById("di-solo-opts");
   if (soloOpts) soloOpts.style.display = soloMode ? "flex" : "none";

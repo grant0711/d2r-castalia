@@ -240,6 +240,14 @@ def package_release_zip(version: str):
                 if os.path.isfile(src):
                     zf.write(src, f"mods/castalia/d2rloader/config/{fn}")
 
+        # Bundle optional Atmosphere HD lighting vis pack so players can toggle it cleanly on/off
+        atmo_vis = os.path.join(os.path.dirname(real_castalia), "atmosphere_addon", "data", "hd", "env", "vis")
+        if os.path.isdir(atmo_vis):
+            for fn in sorted(os.listdir(atmo_vis)):
+                src = os.path.join(atmo_vis, fn)
+                if os.path.isfile(src):
+                    zf.write(src, f"mods/castalia/atmosphere_addon/data/hd/env/vis/{fn}")
+
         zf.writestr("README-INSTALL.txt", INSTALL_README.format(tag=tag))
         if os.path.isfile(CHANGELOG_PATH):
             zf.write(CHANGELOG_PATH, "CHANGELOG.md")

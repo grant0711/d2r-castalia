@@ -1250,6 +1250,12 @@ class CastaliaHub:
                 dst_p = os.path.join(dst_cfg, fn)
                 if os.path.isfile(src_p) and not os.path.isfile(dst_p):
                     shutil.copy2(src_p, dst_p)
+        cache_atmo = os.path.join(cache_dir, "mods", "castalia", "atmosphere_addon")
+        if os.path.isdir(cache_atmo):
+            dst_atmo = os.path.join(game_dir, "mods", "castalia", "atmosphere_addon")
+            if os.path.isdir(dst_atmo):
+                shutil.rmtree(dst_atmo)
+            shutil.copytree(cache_atmo, dst_atmo)
         self.check_save_schema_migration(exclude_profile_id=active_target)
         # Re-apply user's Solo Expedition & Atmosphere preferences onto the freshly swapped mod & plugins
         try:

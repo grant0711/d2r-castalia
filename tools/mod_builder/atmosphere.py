@@ -80,7 +80,7 @@ SNOW_FAMILIES: Set[str] = {
     "expansion_siege", "expansion_siege_town", "expansion_town", "expansion_mountaintop",
     "expansion_ruins", "expansion_ruins_snow", "expansion_wildtemple_tempenter", "uberarreatsummit",
 }
-SAND_FAMILIES: Set[str] = {"act2_town", "act2_ruin"}
+SAND_FAMILIES: Set[str] = {"act2_town", "act2_outdoors", "act2_ruin", "act2_bigcliff"}
 ASH_FAMILIES: Set[str] = {"act4_mesa", "act4_lava", "act4_diab"}
 MONSOON_FAMILIES: Set[str] = {
     "act3_jungle", "act3_kurast", "act3_kurast_stone_tile", "act3_docktown", "act3_travincal",
@@ -118,7 +118,7 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     43:  (0,   0),   # Far Oasis
     44:  (0,   60),  # Lost City (vanilla Tainted Sun darkness + moderate sandstorm)
     45:  (0,   60),  # Valley of Snakes
-    46:  (0,   0),   # Canyon of the Magi (bright sun, matching vanilla)
+    46:  (100, 100), # Canyon of the Magi (Saharan deep-red sandstorm climax)
 
     # ── Act 3: Humid Jungle -> Deepening Monsoon into Travincal ──
     75:  (0,   0),   # Kurast Docks
@@ -454,13 +454,28 @@ def build_atmosphere_addon(
                             thick=0.55,
                         )
                     elif stage == "day" and family in SAND_FAMILIES:
+                        # Saharan deep-red sandstorm: terracotta/crimson-rust fog & filtered amber-red sun,
+                        # lifted to readable dusk-daylight brightness (not pitch dark).
                         _make_storm_vis(
                             out,
-                            far_color={"x": 0.30, "y": 0.22, "z": 0.12},
-                            low_color={"x": 0.36, "y": 0.27, "z": 0.15},
-                            key_color={"x": 0.85, "y": 0.62, "z": 0.36},
-                            thick=0.55,
+                            far_color={"x": 0.44, "y": 0.14, "z": 0.07},
+                            low_color={"x": 0.52, "y": 0.19, "z": 0.09},
+                            key_color={"x": 0.98, "y": 0.46, "z": 0.22},
+                            thick=0.65,
                         )
+                        sdata = _vis_data(out)
+                        if sdata:
+                            if isinstance(sdata.get("iblIntensity"), (int, float)):
+                                sdata["iblIntensity"] = 0.38
+                            if isinstance(sdata.get("playerUnitLightDistanceScaler"), (int, float)):
+                                sdata["playerUnitLightDistanceScaler"] = 1.05
+                        skey = _light(out, "global_key_light")
+                        if skey and isinstance(skey.get("power"), (int, float)):
+                            skey["power"] = 28.0
+                        sfill = _light(out, "global_fill_light")
+                        if sfill and isinstance(sfill.get("power"), (int, float)):
+                            sfill["power"] = 5.0
+                            sfill["color"] = {"x": 0.88, "y": 0.34, "z": 0.18}
                     elif stage == "day" and family in ASH_FAMILIES:
                         _make_storm_vis(
                             out,

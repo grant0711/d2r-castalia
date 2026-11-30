@@ -27,9 +27,10 @@ class TestAtmosphereAddon(unittest.TestCase):
         for lid in (5, 6, 7, 8, 17, 26, 27, 28, 32, 33, 34, 37, 38):
             self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be dark (>=50%)")
 
-        # Act 2: Bright outdoor desert (Lost City uses vanilla Tainted Sun) & dark indoor dungeons
-        for lid in (40, 41, 42, 43, 44, 45, 46):
+        # Act 2: Bright outdoor desert (40..45; Lost City uses vanilla Tainted Sun), Saharan red sandstorm in Canyon (46), & dark indoor dungeons
+        for lid in (40, 41, 42, 43, 44, 45):
             self.assertFalse(is_heart_of_darkness_dark(lid), f"Act 2 outdoor level {lid} should be bright")
+        self.assertEqual(get_heart_of_darkness_profile(46)[1], 100, "Canyon of the Magi (46) should have 100% Saharan sandstorm")
         for lid in (47, 55, 62, 66, 73, 74):
             self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 2 dungeon level {lid} should be dark")
 

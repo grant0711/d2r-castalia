@@ -281,13 +281,14 @@ index c035296..7757ebb 100644
  		g_eventYield.store(0.0f, std::memory_order_relaxed);
  		return;
  	}
-@@ -4466,37 +4562,81 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
+@@ -4466,37 +4562,88 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  		SkyWrite(g_skyTestStage.load(std::memory_order_relaxed), g_skyTestBlend.load(std::memory_order_relaxed), 1);
  		return;
  	}
 +	// Castalia Heart of Darkness: smooth 2.5s crossfade on dusk1/dusk2 -> night and storm-sky blends.
-+	// Dark storm zones (darkPct >= 75) smoothly enter the native storm-sky path (Monsoon/Ash/Blizzard/Sand/Rain)
-+	// so adjacent late-Act zones (e.g. Kurast Causeway -> Travincal) never snap across a 96% -> 100% cliff.
++	// Storm-sky zones with their own look (Monsoon/Ash/Blizzard/Sand) enter the native storm-sky path at
++	// darkPct >= 75 so late-Act zones never snap across a 96% -> 100% cliff. Act 1 rain (noLook) keeps its
++	// true per-zone darkPct progression all the way to 100% while still flashing brightly on lightning strikes.
 +	// Note: in D2R 3.4.0, stage 5 (and stage 4 blend 1.0) renders bright dusk2 in Act 1, while stage 1 (dawn2)
 +	// and stage 3 (dusk1) render pitch dark. Resting on stage 1 (dawn2) also matches SkyWrite(1, intensity, 1)
 +	// so Act 1 lightning smoothly flashes from pitch-dark dawn2 (1) -> bright day (2) with no stage jump.
@@ -300,7 +301,7 @@ index c035296..7757ebb 100644
 +		const int  darkPct     = LevelDarkPct(curLevel);
 +		const int  fall        = LevelFall(curLevel);
 +		const bool useStormSky = darkPct >= 75
-+			&& (MonsoonSky(curLevel) || fall == kFallAsh || fall == kFallBlizzard || fall == kFallSand || fall == kFallRain);
++			&& (MonsoonSky(curLevel) || fall == kFallAsh || fall == kFallBlizzard || fall == kFallSand);
 +		const float targetDark = useStormSky ? 1.0f : static_cast<float>(darkPct) / 100.0f;
 +
 +		if (g_hodDarkBlend < 0.0f) {
@@ -319,10 +320,16 @@ index c035296..7757ebb 100644
 +			}
 +		}
 +		if (g_hodDarkBlend < 0.999f) {
-+			g_eventYield.store(0.0f, std::memory_order_relaxed);
 +			if (MonsoonSky(curLevel)) {
++				g_eventYield.store(0.0f, std::memory_order_relaxed);
 +				SkyWrite(4, g_hodDarkBlend, 1);
++			} else if (intensity > 0.001f && g_hodDarkBlend >= 0.45f) {
++				const float clInt  = intensity > 1.0f ? 1.0f : intensity;
++				const float fBlend = (1.0f - g_hodDarkBlend) + g_hodDarkBlend * clInt;
++				g_eventYield.store(clInt, std::memory_order_relaxed);
++				SkyWrite(1, fBlend > 1.0f ? 1.0f : fBlend, 1);
 +			} else {
++				g_eventYield.store(0.0f, std::memory_order_relaxed);
 +				SkyWrite(3, 1.0f - g_hodDarkBlend, 1);
 +			}
 +			return;

@@ -101,12 +101,12 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     2:   (0,   0),   # Blood Moor (bright open meadow)
     3:   (15,  0),   # Cold Plains (subtle overcast chill)
     17:  (65,  25),  # Burial Grounds (eerie twilight + light mist/drizzle)
-    4:   (25,  15),  # Stony Field (gathering clouds, light drizzle)
-    5:   (75,  50),  # Dark Wood (deep shadow + steady rain & mist)
-    6:   (82,  65),  # Black Marsh (deepening night + heavy rain/fog)
-    7:   (88,  75),  # Tamoe Highland (dark highland + building storm)
-    26:  (92,  85),  # Monastery Gate
-    27:  (96,  92),  # Outer Cloister (near-pitch dark + howling rain)
+    4:   (30,  15),  # Stony Field (gathering clouds, light drizzle)
+    5:   (55,  50),  # Dark Wood (deep twilight + steady rain & mist)
+    6:   (70,  65),  # Black Marsh (heavy dusk + heavy rain/fog)
+    7:   (82,  75),  # Tamoe Highland (near-night highland + building storm)
+    26:  (88,  85),  # Monastery Gate (dark storm approach)
+    27:  (94,  92),  # Outer Cloister (oppressive near-pitch dark + howling rain)
     32:  (100, 100), # Inner Cloister (Travincal-grade pitch dark + torrential storm)
     38:  (100, 100), # Tristram
     39:  (0,   0),   # Moo Moo Farm

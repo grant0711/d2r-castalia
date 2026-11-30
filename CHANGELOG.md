@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.4] - 2026-11-30
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Fix drop-in character creation & Launcher respec reading vanilla 1 skill/level instead of Castalia's 2 skills/level (now reads live castalia.mpq charstats.txt with Castalia fallback), auto-install castalia.mpq before opening character creation, and fix Windows CRLF path bug in vendor-refresh CI workflow.
+
 ## [v1.0.3] - 2026-11-30
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

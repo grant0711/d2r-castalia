@@ -1894,7 +1894,9 @@ class CastaliaHub:
             cfg["lighting_mode"] = "heart_of_darkness"
         if cfg["density"] not in ("light", "balanced", "heavy"):
             cfg["density"] = "balanced"
-        cfg["volume"] = max(0, min(150, int(cfg.get("volume", 75))))
+        # Always use Castalia's calibrated audio baseline (scaled live by D2R's in-game Sound slider)
+        cfg["sounds_enabled"] = True
+        cfg["volume"] = DEFAULT_ATMOSPHERE_CONFIG["volume"]
         return cfg
 
     def set_atmosphere_config(self, updates: Dict[str, Any]) -> Dict[str, Any]:

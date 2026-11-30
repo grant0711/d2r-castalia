@@ -672,16 +672,12 @@ async function renderSettings() {
     <div class="card">
       <h3>&#127785; Heart of Darkness Ambience</h3>
       <div style="font-size:12px;color:var(--muted);margin:4px 0 10px 0;">
-        Adapted from <b>latedozer/Horror-mod</b> (MIT). Applies Castalia's <b>Heart of Darkness</b> lighting progression and Act-specific storms. Enabled by default — uncheck anytime if you prefer vanilla lighting or higher FPS.
+        Adapted from <b>latedozer/Horror-mod</b> (MIT). Applies Castalia's <b>Heart of Darkness</b> lighting progression and Act-specific storms. Weather and ambient audio automatically scale with Diablo II's in-game <b>Options &rarr; Audio &rarr; Sound</b> slider.
       </div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
         <input type="checkbox" id="a-enabled" style="width:auto;" ${(STATE.atmosphere && STATE.atmosphere.enabled !== false) ? "checked" : ""}>
         <span><b>Enable Castalia Atmosphere Addon</b></span>
       </label>
-      <div style="margin-top:10px;max-width:420px;">
-        <label>Atmosphere Audio Volume (<span id="a-vol-lbl">${Number(STATE.atmosphere?.volume ?? 75) === 0 ? 'Muted' : Number(STATE.atmosphere?.volume ?? 75) + '%'}</span>)</label>
-        <input type="range" id="a-vol" min="0" max="150" value="${Number(STATE.atmosphere?.volume ?? 75)}" style="width:100%" oninput="document.getElementById('a-vol-lbl').textContent=(Number(this.value)===0?'Muted':this.value+'%')">
-      </div>
       <div style="margin-top:10px;"><button class="btn primary" onclick="saveAtmosphereSettings()">Save Atmosphere Settings</button></div>
     </div>
     <div class="card">
@@ -1147,11 +1143,8 @@ async function deleteSoloChar(idx) {
   renderSolo();
 }
 async function saveAtmosphereSettings() {
-  const vol = Number(document.getElementById("a-vol").value);
   const payload = {
     enabled: document.getElementById("a-enabled").checked,
-    sounds_enabled: vol > 0,
-    volume: Number.isFinite(vol) ? vol : 75,
   };
   const res = await api("/local/atmosphere", { method: "POST", body: payload });
   STATE.atmosphere = res;

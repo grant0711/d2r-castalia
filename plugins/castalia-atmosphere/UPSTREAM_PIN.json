@@ -12,9 +12,9 @@
   "patches": [
     "heart_of_darkness.patch"
   ],
-  "patch_sha256": "edb39eedbaa28d212cd1bae25e0834b69c34744a0debd06d85c77a28f0081138",
+  "patch_sha256": "e2efdafbfdba6bd9b1f00e05948c6764b826cf71ef62bb913a2cc58bc3cd4401",
   "output_dll": "d2rl-horror-night.dll",
-  "dll_sha256": "fffd182eb55c3a18313adf1ebbe548891bf15361dcce576dbdab1125c51cc9db",
+  "dll_sha256": "f0e5c5643a6e2577827b27d66f9108e20ed52f936edc661d49c961ae91a76957",
   "companion_assets_subdir": null,
   "notes": "Castalia Heart of Darkness per-zone lighting & storm scaling adapter."
 }

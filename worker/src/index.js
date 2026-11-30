@@ -424,6 +424,9 @@ export default {
         }
 
         if (parts.length === 3 && req.method === "DELETE") {
+          if (env.DISCORD_CAMPAIGN_WEBHOOK_URL && row.discord_msg_id) {
+            await fetch(`${env.DISCORD_CAMPAIGN_WEBHOOK_URL}/messages/${row.discord_msg_id}`, { method: "DELETE" }).catch(() => {});
+          }
           await env.DB.prepare("DELETE FROM chronicles WHERE campaign_id = ?").bind(cid).run();
           await env.DB.prepare("DELETE FROM campaigns WHERE id = ?").bind(cid).run();
           return jsonResp({ deleted: cid });

@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from typing import Optional
 import webbrowser
 
@@ -91,6 +92,30 @@ def _port_open(host: str, port: int) -> bool:
         return s.connect_ex((host, port)) == 0
 
 
+def _open_launcher_browser(url: str) -> None:
+    browser = (
+        shutil.which("google-chrome")
+        or shutil.which("chromium")
+        or shutil.which("chromium-browser")
+        or shutil.which("msedge")
+        or shutil.which("chrome")
+    )
+    if not browser and sys.platform == "win32":
+        for cand in (
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ):
+            if os.path.isfile(cand):
+                browser = cand
+                break
+    if browser:
+        subprocess.Popen([browser, f"--app={url}", "--window-size=1180,800"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        webbrowser.open(url)
+
+
 def main():
     p = argparse.ArgumentParser(description="Castalia Campaign Launcher GUI")
     p.add_argument("--port", type=int, default=8788, help="Local UI bridge port")
@@ -99,8 +124,23 @@ def main():
     p.add_argument("--prefix", help="Override Wine/Proton prefix name (e.g. mod, acct2)")
     p.add_argument("--name", help="Set initial display name for this launcher instance")
     p.add_argument("--no-browser", action="store_true", help="Do not auto-open browser window")
+    p.add_argument("--no-auto-exit", action="store_true", help="Keep launcher process alive even after browser window closes")
+    p.add_argument("--wait-port-free", action="store_true", help="Wait up to 6s for existing launcher instance to exit (used by self-update)")
     p.add_argument("--dev", action="store_true", help="Run directly from local checkout instead of origin/release worktree")
     args = p.parse_args()
+
+    url = f"http://127.0.0.1:{args.port}/"
+
+    if args.wait_port_free:
+        deadline = time.monotonic() + 6.0
+        while time.monotonic() < deadline and _port_open("127.0.0.1", args.port):
+            time.sleep(0.15)
+    elif _port_open("127.0.0.1", args.port):
+        # Single-instance handoff: another Castalia Launcher is already serving this port.
+        print(f"[d2r-launcher] Castalia Launcher already running at {url}; re-opening window.")
+        if not args.no_browser:
+            _open_launcher_browser(url)
+        return
 
     if args.prefix:
         os.environ["D2R_PREFIX"] = args.prefix
@@ -116,36 +156,52 @@ def main():
         print(f"[d2r-launcher] Started local Campaign API on http://127.0.0.1:8787 ({db_path})")
 
     ui_srv = start_ui_server(hub, host="127.0.0.1", port=args.port)
-    url = f"http://127.0.0.1:{args.port}/"
+
+    def _restart_self() -> None:
+        cmd = [sys.executable, os.path.abspath(__file__), "--no-browser", "--port", str(args.port), "--wait-port-free"]
+        if args.api:
+            cmd.extend(["--api", args.api])
+        if args.data_dir:
+            cmd.extend(["--data-dir", args.data_dir])
+        if args.prefix:
+            cmd.extend(["--prefix", args.prefix])
+        if args.dev:
+            cmd.append("--dev")
+        if args.no_auto_exit:
+            cmd.append("--no-auto-exit")
+        kw = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        if sys.platform == "win32":
+            kw["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        subprocess.Popen(cmd, **kw)
+        ui_srv.shutdown()
+
+    ui_srv.on_restart = _restart_self
     print(f"[d2r-launcher] Castalia Launcher UI running at {url}")
 
     if not args.no_browser:
-        browser = (
-            shutil.which("google-chrome")
-            or shutil.which("chromium")
-            or shutil.which("chromium-browser")
-            or shutil.which("msedge")
-            or shutil.which("chrome")
-        )
-        if not browser and sys.platform == "win32":
-            for cand in (
-                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-            ):
-                if os.path.isfile(cand):
-                    browser = cand
-                    break
-        if browser:
-            subprocess.Popen([browser, f"--app={url}", "--window-size=1180,800"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            webbrowser.open(url)
+        _open_launcher_browser(url)
+
+    # Auto-shutdown watchdog: once the UI has connected, if the browser window is closed for >15s
+    # and no D2R game session is actively running, shut down cleanly so pythonw.exe never lingers.
+    if not args.no_auto_exit and (not args.no_browser or args.wait_port_free):
+        def _idle_watchdog() -> None:
+            while True:
+                time.sleep(2.0)
+                if not ui_srv.client_connected:
+                    continue
+                idle_sec = time.monotonic() - ui_srv.last_heartbeat
+                if idle_sec > 15.0 and not hub.has_active_session():
+                    print("[d2r-launcher] UI window closed and no active D2R session; shutting down cleanly.")
+                    ui_srv.shutdown()
+                    return
+        threading.Thread(target=_idle_watchdog, daemon=True).start()
 
     try:
         ui_srv.serve_forever()
     except KeyboardInterrupt:
         print("\n[d2r-launcher] Shutting down.")
+    finally:
+        ui_srv.server_close()
 
 
 def _setup_windows_gui_logging() -> Optional[str]:

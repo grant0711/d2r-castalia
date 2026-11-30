@@ -267,4 +267,36 @@ def update_mod_hd_missiles_json(additions: List[Tuple[str, str]]) -> str:
     return mod_path
 
 
+def is_asset_fresh(outputs, inputs) -> bool:
+    """
+    Return True if every output file exists and its mtime is >= the max mtime of all
+    input files (and files inside any input directories), unless CASTALIA_FORCE_ASSETS=1.
+    """
+    if os.environ.get("CASTALIA_FORCE_ASSETS") == "1":
+        return False
+    outs = [outputs] if isinstance(outputs, str) else list(outputs)
+    ins = [inputs] if isinstance(inputs, str) else list(inputs)
+    if not outs:
+        return False
+    try:
+        min_out_mtime = min(os.path.getmtime(p) for p in outs)
+    except OSError:
+        return False
+    max_in_mtime = 0.0
+    for p in ins:
+        if not p or not os.path.exists(p):
+            continue
+        if os.path.isdir(p):
+            for entry in os.scandir(p):
+                if entry.is_file():
+                    mt = entry.stat().st_mtime
+                    if mt > max_in_mtime:
+                        max_in_mtime = mt
+        else:
+            mt = os.path.getmtime(p)
+            if mt > max_in_mtime:
+                max_in_mtime = mt
+    return min_out_mtime >= max_in_mtime
+
+
 

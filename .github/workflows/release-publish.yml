@@ -85,7 +85,11 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           if [ -f launcher-dist/CastaliaLauncher-Setup.exe ] && [ -f launcher-dist/castalia-launcher-win64.zip ]; then
-            gh release upload "$TAG" launcher-dist/CastaliaLauncher-Setup.exe launcher-dist/castalia-launcher-win64.zip --clobber
+            FILES="launcher-dist/CastaliaLauncher-Setup.exe launcher-dist/castalia-launcher-win64.zip"
+            if [ -f launcher-dist/castalia-launcher-win64.zip.sha256 ]; then
+              FILES="$FILES launcher-dist/castalia-launcher-win64.zip.sha256"
+            fi
+            gh release upload "$TAG" $FILES --clobber
           fi
           gh release edit "$TAG" --draft=false --latest --target release
           URL=$(gh release view "$TAG" --json url -q .url)

@@ -18,6 +18,7 @@ from castalia_hub.local_server import start_local_api_server
 
 class TestCampaignHub(unittest.TestCase):
     def setUp(self):
+        self._prev_api_quiet = os.environ.get("CASTALIA_API_QUIET")
         os.environ["CASTALIA_API_QUIET"] = "1"
         self.tmp = tempfile.mkdtemp(prefix="castalia_hub_test_")
         self.db_path = os.path.join(self.tmp, "campaigns.db")
@@ -34,7 +35,7 @@ class TestCampaignHub(unittest.TestCase):
         self.srv, self.db = start_local_api_server(self.db_path, host="127.0.0.1", port=0)
         self.port = self.srv.server_address[1]
         self.api_url = f"http://127.0.0.1:{self.port}"
-        self.srv_thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
+        self.srv_thread = threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         self.srv_thread.start()
 
         self.hub = CastaliaHub(
@@ -48,6 +49,10 @@ class TestCampaignHub(unittest.TestCase):
         self.srv.shutdown()
         self.srv.server_close()
         shutil.rmtree(self.tmp, ignore_errors=True)
+        if self._prev_api_quiet is None:
+            os.environ.pop("CASTALIA_API_QUIET", None)
+        else:
+            os.environ["CASTALIA_API_QUIET"] = self._prev_api_quiet
 
     def test_dropin_generation_and_d2s_telemetry_parsing(self):
         pdir = self.hub.profile_dir_for("test-camp")
@@ -294,7 +299,7 @@ class TestCampaignHub(unittest.TestCase):
         # UI server requires per-session X-Castalia-Token & blocks bad Origin
         ui_srv = start_ui_server(self.hub, host="127.0.0.1", port=0)
         port = ui_srv.server_address[1]
-        t = threading.Thread(target=ui_srv.serve_forever, daemon=True)
+        t = threading.Thread(target=ui_srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         t.start()
         try:
             base = f"http://127.0.0.1:{port}"
@@ -324,6 +329,7 @@ class TestCampaignHub(unittest.TestCase):
             self.assertEqual(ctx2.exception.code, 403)
         finally:
             ui_srv.shutdown()
+            ui_srv.server_close()
 
     def test_live_state_lobby_and_in_game_transitions(self):
         import time
@@ -344,12 +350,15 @@ class TestCampaignHub(unittest.TestCase):
             f.write("[INFO] D2RLoader started\n")
 
         stop_evt = threading.Event()
+        ready_evt = threading.Event()
         tail_t = threading.Thread(
             target=self.hub._tail_d2rloader_log_for_game_id,
             args=(cid, stop_evt, [], "lobby", "playit.example:12345"),
+            kwargs={"ready_event": ready_evt, "poll_interval": 0.05},
             daemon=True,
         )
         tail_t.start()
+        self.assertTrue(ready_evt.wait(timeout=3.0), "Log tailer did not initialize offset in time")
         try:
             def _wait_state(expected: str, timeout: float = 5.0):
                 deadline = time.monotonic() + timeout
@@ -357,7 +366,7 @@ class TestCampaignHub(unittest.TestCase):
                     cur = self.hub.get_campaign(cid)
                     if cur.get("live_state") == expected:
                         return cur
-                    time.sleep(0.2)
+                    time.sleep(0.02)
                 return self.hub.get_campaign(cid)
 
             with open(log_path, "a", encoding="utf-8") as f:
@@ -410,7 +419,7 @@ class TestCampaignHub(unittest.TestCase):
                 cur = self.hub.get_campaign(cid)
                 if cur.get("current_level") == 62 and cur.get("current_wp") == "a3nm":
                     break
-                time.sleep(0.2)
+                time.sleep(0.02)
             self.assertEqual(cur["current_level"], 62)
             self.assertEqual(cur["current_wp"], "a3nm")
         finally:
@@ -421,6 +430,16 @@ class TestCampaignHub(unittest.TestCase):
         ended = self.hub.end_session(cid)
         self.assertEqual(ended["status"], "active")
         self.assertIsNone(ended.get("live_state"))
+
+    def test_create_dropin_char_enforces_d2r_no_digits_name_rules(self):
+        """D2R refuses to load .d2s files whose character names contain digits, spaces, or >1 separator."""
+        for bad_name in ("TESTEXP2", "Hero 1", "A", "TooLongCharacterName", "A-B_C", "1234", "-BadStart", "BadEnd_"):
+            with self.assertRaises(ValueError, msg=f"Expected ValueError for invalid D2R name {bad_name!r}"):
+                self.hub.create_dropin_char("solo", bad_name, "pal", 1, "a1n")
+
+        ok = self.hub.create_dropin_char("solo", "Valen_K", "pal", 1, "a1n")
+        self.assertEqual(ok["char_name"], "Valen_K")
+        self.assertTrue(os.path.isfile(os.path.join(self.hub.profile_dir_for("solo"), "Valen_K.d2s")))
 
 
 if __name__ == "__main__":

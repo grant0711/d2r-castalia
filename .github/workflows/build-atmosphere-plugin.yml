@@ -25,5 +25,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: castalia-atmosphere-win64
-          path: plugins/castalia-atmosphere/build/d2rl-horror-night.dll
+          path: |
+            plugins/castalia-atmosphere/build/d2rl-horror-night.dll
+            plugins/castalia-atmosphere/build/BUILD_MANIFEST.json
           if-no-files-found: error

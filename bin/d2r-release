@@ -2,7 +2,7 @@
 """
 bin/d2r-release — Castalia Gated Release Staging & PR Tool
 
-Workflow (see docs/systems/RELEASE_MANAGEMENT.md):
+Workflow (see docs/ARCHITECTURE.md):
   1. ./bin/d2r-release prepare <patch|minor|major|X.Y.Z> [--compat compatible|respec|breaking] [--notes "..."]
      - Verifies clean master branch & all qa_* flags false
      - Bumps version in tools/mod_builder/mod_config.json and prepends CHANGELOG.md entry
@@ -193,6 +193,12 @@ def package_release_zip(version: str):
         print(f"[d2r-release] ERROR: Built mod directory missing at {real_castalia}/data", file=sys.stderr)
         sys.exit(1)
 
+    # Verify upstream plugin pin provenance (patch + shipped DLL SHA-256) before packaging
+    upstream_cli = os.path.join(REPO_ROOT, "bin", "d2r-upstream")
+    if os.path.isfile(upstream_cli):
+        print("[d2r-release] Verifying upstream plugin pins & DLL SHA-256 provenance ...")
+        subprocess.check_call([sys.executable, upstream_cli, "verify", "--require-dll"])
+
     prefix = "mods/castalia/castalia.mpq"
     print(f"[d2r-release] Packaging {zip_path} ...")
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
@@ -233,6 +239,14 @@ def package_release_zip(version: str):
                 src = os.path.join(cfg_dir, fn)
                 if os.path.isfile(src):
                     zf.write(src, f"mods/castalia/d2rloader/config/{fn}")
+
+        # Bundle optional Atmosphere HD lighting vis pack so players can toggle it cleanly on/off
+        atmo_vis = os.path.join(os.path.dirname(real_castalia), "atmosphere_addon", "data", "hd", "env", "vis")
+        if os.path.isdir(atmo_vis):
+            for fn in sorted(os.listdir(atmo_vis)):
+                src = os.path.join(atmo_vis, fn)
+                if os.path.isfile(src):
+                    zf.write(src, f"mods/castalia/atmosphere_addon/data/hd/env/vis/{fn}")
 
         zf.writestr("README-INSTALL.txt", INSTALL_README.format(tag=tag))
         if os.path.isfile(CHANGELOG_PATH):

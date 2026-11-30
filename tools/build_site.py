@@ -19,7 +19,7 @@ import zlib
 from typing import Dict, List, Tuple
 
 from mod_builder.char_manager import TEMPLATE_DIR, TIER_TEMPLATE_SLOTS
-from mod_builder.common import MOD_ROOT, MOD_STRINGS, VANILLA_ROOT, load_config
+from mod_builder.common import MOD_ROOT, MOD_STRINGS, REPO_ROOT, VANILLA_ROOT, is_asset_fresh, load_config
 from mod_builder.verify import _read_mod_tsv
 
 SITE_DIR = "/home/grant/games/d2r/docs/site"
@@ -81,37 +81,41 @@ def _extract_skill_icons_and_trees() -> Dict[Tuple[str, int], str]:
         "pal": (
             os.path.join(VANILLA_ROOT, "data/hd/global/ui/spells/paladin/paskillicon.sprite"),
             os.path.join(VANILLA_ROOT, "data/hd/global/ui/spells/skill_trees/paskilltree.sprite"),
+            os.path.join(REPO_ROOT, "tools/mod_builder/classes/paladin/specs"),
         ),
         "bar": (
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/barbarian/baskillicon.sprite"),
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/skill_trees/baskilltree.sprite"),
+            os.path.join(REPO_ROOT, "tools/mod_builder/classes/barbarian/specs"),
         ),
         "ass": (
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/assassin/asskillicon.sprite"),
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/skill_trees/asskilltree.sprite"),
+            os.path.join(REPO_ROOT, "tools/mod_builder/classes/assassin/specs"),
         ),
         "sor": (
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/sorceress/soskillicon.sprite"),
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/skill_trees/soskilltree.sprite"),
+            os.path.join(REPO_ROOT, "tools/mod_builder/classes/sorceress/specs"),
         ),
     }
 
-    # Load panel_skilltreebg.sprite (1023x1298) so we can composite the authentic carved stone background
-    # underneath each 897x1169 frame of *skilltree.sprite (at offset bg_x0=63, bg_y0=15), and then
-    # alpha-blend each skill's 132x130 icon directly into its stone socket!
     bg_path = os.path.join(VANILLA_ROOT, "data/hd/global/ui/spells/skill_trees/panel_skilltreebg.sprite")
-    with open(bg_path, "rb") as f:
-        raw_bg = f.read()[40:]
+    raw_bg = None
     W_BG, H_BG = 1023, 1298
     BG_X0, BG_Y0 = 63, 15
 
-    # Extract individual skill icons (cropped to the 94x92 stone icon plate interior: x=19..113, y=19..111)
-    icon_Buffers = {}
-    for cls, (icon_path, _) in class_sprite_paths.items():
-        with open(icon_path, "rb") as f:
-            raw_ic = f.read()
-        w_ic, h_ic = struct.unpack("<II", raw_ic[8:16])
-        icon_Buffers[cls] = (w_ic, h_ic, raw_ic[40:])
+    # Lazy-load sprite buffers only when an output PNG is missing or stale
+    icon_Buffers: Dict[str, Tuple[int, int, bytes]] = {}
+
+    def _get_icon_buf(cls: str) -> Tuple[int, int, bytes]:
+        if cls not in icon_Buffers:
+            icon_path = class_sprite_paths[cls][0]
+            with open(icon_path, "rb") as f:
+                raw_ic = f.read()
+            w_ic, h_ic = struct.unpack("<II", raw_ic[8:16])
+            icon_Buffers[cls] = (w_ic, h_ic, raw_ic[40:])
+        return icon_Buffers[cls]
 
     _, sk_rows = _read_mod_tsv("skills.txt")
     _, sd_rows = _read_mod_tsv("skilldesc.txt")
@@ -141,15 +145,18 @@ def _extract_skill_icons_and_trees() -> Dict[Tuple[str, int], str]:
 
         if (cls, cel) in icon_rel_by_cls_cel:
             continue
-        w_sheet, _, buf = icon_Buffers[cls]
-        cropped = bytearray(CW * CH * 4)
-        for dy in range(CH):
-            sy = PY0 + dy
-            s_off = (sy * w_sheet + cel * FW_IC + PX0) * 4
-            d_off = dy * CW * 4
-            cropped[d_off : d_off + CW * 4] = buf[s_off : s_off + CW * 4]
         rel_p = f"img/skills/{cls}_{cel}.png"
-        _write_png_rgba(os.path.join(SITE_DIR, rel_p), CW, CH, bytes(cropped))
+        out_png = os.path.join(SITE_DIR, rel_p)
+        icon_path = class_sprite_paths[cls][0]
+        if not is_asset_fresh(out_png, [icon_path, __file__]):
+            w_sheet, _, buf = _get_icon_buf(cls)
+            cropped = bytearray(CW * CH * 4)
+            for dy in range(CH):
+                sy = PY0 + dy
+                s_off = (sy * w_sheet + cel * FW_IC + PX0) * 4
+                d_off = dy * CW * 4
+                cropped[d_off : d_off + CW * 4] = buf[s_off : s_off + CW * 4]
+            _write_png_rgba(out_png, CW, CH, bytes(cropped))
         icon_rel_by_cls_cel[(cls, cel)] = rel_p
 
     # Extract 3 stone tree frames per class, compositing:
@@ -160,10 +167,16 @@ def _extract_skill_icons_and_trees() -> Dict[Tuple[str, int], str]:
     ROW_Y_HD = {1: 125, 2: 305, 3: 481, 4: 662, 5: 841, 6: 1017}
     COL_X_HD = {1: 109, 2: 371, 3: 631}
 
-    for cls, (_, tree_path) in class_sprite_paths.items():
+    for cls, (icon_path, tree_path, specs_dir) in class_sprite_paths.items():
+        tree_outs = [os.path.join(IMG_TREES_DIR, f"{cls}_frame_{f_idx}.png") for f_idx in range(3)]
+        if is_asset_fresh(tree_outs, [tree_path, icon_path, bg_path, specs_dir, __file__]):
+            continue
+        if raw_bg is None:
+            with open(bg_path, "rb") as f:
+                raw_bg = f.read()[40:]
         with open(tree_path, "rb") as f:
             raw_t = f.read()[40:]
-        w_sheet, _, ic_buf = icon_Buffers[cls]
+        w_sheet, _, ic_buf = _get_icon_buf(cls)
         for f_idx in range(3):
             frame_rgba = bytearray(FW_T * H_T * 4)
             # Layer 1: Stone background from panel_skilltreebg.sprite
@@ -228,11 +241,12 @@ def _extract_skill_icons_and_trees() -> Dict[Tuple[str, int], str]:
     ]
     for out_name, sp_rel in misc_sprites:
         sp_path = os.path.join(MOD_ROOT, "data/hd/global/ui/items/misc", sp_rel)
-        if os.path.exists(sp_path):
+        out_png = os.path.join(IMG_ITEMS_DIR, out_name)
+        if os.path.exists(sp_path) and not is_asset_fresh(out_png, [sp_path, __file__]):
             with open(sp_path, "rb") as f:
                 raw_sp = f.read()
             sw, sh = struct.unpack("<II", raw_sp[8:16])
-            _write_png_rgba(os.path.join(IMG_ITEMS_DIR, out_name), sw, sh, raw_sp[40 : 40 + sw * sh * 4])
+            _write_png_rgba(out_png, sw, sh, raw_sp[40 : 40 + sw * sh * 4])
 
     return icon_rel_by_cls_cel
 
@@ -620,6 +634,10 @@ def _format_gem_or_rune_mod(code: str, param: str, mn_s: str, mx_s: str, prop_ma
         return f"+{mn} to Minimum Damage"
     if code == "dmg-max":
         return f"+{mn} to Maximum Damage"
+    if code == "sight-att%":
+        return f"+{mn} to Light Radius, +{mx}% Bonus to Attack Rating"
+    if code == "sight-att":
+        return f"+{mn} to Light Radius, +{mx} to Attack Rating"
     if code == "indestruct":
         return s_map.get("ModStre9s", "Indestructible")
     if code == "res-all":
@@ -1034,7 +1052,7 @@ def build_site() -> str:
             f'<tr>{"".join(trees_row_html)}</tr>'
             f'</table>'
             f'<details class="compendium-drawer">'
-            f'<summary>&#128214; Show Detailed 30-Skill Reference Compendium for {html.escape(cls_title)} (Level 1 / 8 / 16 / 20 Progression Tables)</summary>'
+            f'<summary>&#128214; Show Detailed 30-Skill Reference Compendium for {html.escape(cls_title)} (Level 1&ndash;20 Progression Tables)</summary>'
             f'{"".join(tables_html)}'
             f'</details>'
             f'</div>'
@@ -1864,11 +1882,11 @@ def build_site() -> str:
             <h3 class="d2-bright-gold" style="margin-top:0;">1. First Principles &amp; Diegetic Gear <sup>(1)</sup></h3>
             <p>Runewords are gone. Instead of memorizing wiki flashcards, every Gem, Skull, and Rune follows one consistent, slot-bound rule &mdash; letting you engineer over <b>390,000 crafting combinations</b> from first principles. Every item behaves like what it looks like: light armor favors agility, heavy plate favors protection, blunt weapons deliver raw force, and caster gear channels magic.</p>
 
-            <h3 class="d2-bright-gold">2. High Signal-to-Noise &amp; Readable Combat <sup>(4)</sup></h3>
-            <p>White junk items are eliminated and overall drop volume is sharply curtailed so that nearly every item hitting the ground is worth inspecting, equipping, or crafting. Every monster displays its <span class="d2-gold">elemental vulnerability, resistance, and combat trait</span> directly beneath its health bar, and silhouettes tell the truth &mdash; stripping away screen clutter and bloat to leave a tighter, simpler, more cohesive world.</p>
+            <h3 class="d2-bright-gold">2. High Signal-to-Noise &amp; Field-First Loot <sup>(4)</sup></h3>
+            <p>White junk items are eliminated and overall drop volume is sharply curtailed so that nearly every item hitting the ground is worth inspecting, equipping, or crafting. A hidden <b>Vendor-vs-Field item split</b> keeps town vendor odds balanced while monster field drops receive a <b>200% quadratic boost</b> toward useful and top-tier affixes (including Light Radius, Stamina, and Half Freeze). Every monster displays its <span class="d2-gold">elemental vulnerability, resistance, and combat trait</span> directly beneath its health bar.</p>
 
-            <h3 class="d2-bright-gold">3. An Unbroken Dungeon &amp; Living Resources <sup>(2)(6)</sup></h3>
-            <p>Town Portals, Rejuvenation Potions, and universal <i>Teleport</i> do not exist. Potions heal steadily over time on a short cooldown, <img src="img/items/elixir.png" width="18" height="18" align="absmiddle"> <b>Preparation Elixirs</b> sustain long expeditions, and dungeon <b>Wells</b> and <b>Shrines</b> become vital footholds. Physical martial combat runs on <b>Stamina</b> &mdash; fighting while exhausted dulls your strikes and slows your tempo &mdash; while spells and sustained prayers demand active <b>Mana</b> discipline.</p>
+            <h3 class="d2-bright-gold">3. An Unbroken Dungeon, Darkness &amp; Living Resources <sup>(2)(6)</sup></h3>
+            <p>Town Portals, Rejuvenation Potions, and universal <i>Teleport</i> do not exist. Potions heal steadily over time on a short cooldown, <img src="img/items/elixir.png" width="18" height="18" align="absmiddle"> <b>Preparation Elixirs</b> sustain long expeditions, and dungeon <b>Wells</b> and <b>Shrines</b> become vital footholds. Physical martial combat runs on <b>Stamina</b> while spells and sustained prayers demand active <b>Mana</b> discipline. Optional <b>Heart of Darkness Ambience</b> (adapted from <a href="https://github.com/latedozer/Horror-mod" target="_blank" rel="noopener" style="color:#8cd0ff;">latedozer/Horror-mod</a>, MIT) deepens lighting and Act-specific storms as you push into each Act's climax &mdash; making <b>Light Radius</b> (including new <i>Luminous</i>/<i>Solar</i> and <i>of Radiance</i>/<i>of the Sun</i> rolls on Shields &amp; Body Armor) a genuine tactical stat.</p>
           </td>
           <td width="50%" valign="top" bgcolor="#0e0b08">
             <h3 class="d2-bright-gold" style="margin-top:0;">4. No Dominant Meta &mdash; Real Tradeoffs Everywhere <sup>(3)(5)</sup></h3>
@@ -1881,7 +1899,7 @@ def build_site() -> str:
             </ul>
 
             <h3 class="d2-bright-gold" id="gold-economy">5. The Combat Gold Standard <sup>(7)</sup></h3>
-            <p style="margin-bottom:0;">Low vendor sell caps eliminate hauling scrap back to town. Gold is earned directly from combat, Super Chests, and <b>Gold Find</b> &mdash; and spent on equipment repairs, socketing materials, Lockbox Keys, and Act-partitioned Magic vendors.</p>
+            <p style="margin-bottom:0;">Low vendor sell caps eliminate hauling scrap back to town. Gold is earned directly from combat, Super Chests, and <b>Gold Find</b> &mdash; and spent on equipment repairs, socketing materials, Lockbox Keys, and Act-partitioned Magic vendors (with an instant in-town <b>Vendor Stock Refresh</b> button adapted from <a href="https://github.com/RuffDood/RuffnecKk-D2RLoader-Suite" target="_blank" rel="noopener" style="color:#8cd0ff;">RuffnecKk-D2RLoader-Suite</a>, MIT).</p>
           </td>
         </tr>
       </table>
@@ -1992,7 +2010,7 @@ def build_site() -> str:
           <td align="center"><b>Full Packs</b></td>
           <td align="center"><code>1.30x &rarr; 1.56x</code></td>
           <td align="center"><code>1.20x &rarr; 1.42x</code></td>
-          <td>Fast (`+2` Walk/Run), low-HP packs that overwhelm positioning; countered by AoE control and Flat Physical Damage Reduced.</td>
+          <td>Fast (<code>+2</code> Walk/Run), low-HP packs that overwhelm positioning; countered by AoE control and Flat Physical Damage Reduced.</td>
         </tr>
         <tr>
           <td><b class="d2-gold">3. Arcane Casters</b><br><span class="d2-dim">Shamans, Wraiths, Unravelers, Gloams, Vampires, Succubi, Oblivion Knights</span></td>
@@ -2014,7 +2032,7 @@ def build_site() -> str:
         <div style="color:#d4af37;font-weight:bold;letter-spacing:0.5px;margin-bottom:6px;">REWORKED MONSTER RESISTANCES &amp; VULNERABILITIES (99% CAP &mdash; NO HARD IMMUNITIES)</div>
         <ul style="margin:0;padding-left:18px;">
           <li style="margin-bottom:5px;"><b class="d2-gold">Clean Baseline Curve:</b> Every monster starts at <b>10% Normal / 20% Nightmare / 30% Hell</b> across all 6 damage types (Physical, Magic, Fire, Lightning, Cold, Poison) instead of vanilla's arbitrary Hell immunity walls.</li>
-          <li style="margin-bottom:5px;"><b class="d2-gold">Readable Affinities Under Every Health Bar:</b> Monsters shift by <b>&minus;35%</b> (Vulnerable) or <b>+35%</b> (Resists, capped at <b>99%</b>) &mdash; roughly half carry both a weakness and a strength (e.g. <i>Vulnerable: Fire | Resists: Cold</i>), printed directly beneath their nameplate so you can read fights on sight.</li>
+          <li style="margin-bottom:5px;"><b class="d2-gold">Readable 2-Step Affinities Under Every Health Bar:</b> Monsters shift by <b>&minus;70%</b> / <b>&minus;35%</b> (Vulnerable) or <b>+35%</b> / <b>+70%</b> (Resists, capped at <b>99%</b>; Cold-Resistant monsters are also unchillable/unfreezable). Strong <b>&plusmn;70%</b> affinities display with a <code>++</code> marker (e.g. <i>Vulnerable: Fire++ | Resists: Cold</i>) printed directly beneath their nameplate so you can read fights on sight.</li>
           <li style="margin-bottom:0;"><b class="d2-gold">Why No Sunder / Free Pierce:</b> Because monsters cap at <b>99%</b> rather than 100%+, you never hit a binary brick wall &mdash; but hitting a monster's vulnerability deals huge bonus damage, rewarding hybrid builds, 10-slot mercenaries, and mixed-element co-op parties. All 5 Act Bosses also carry distinct elemental weaknesses (e.g., Andariel weak to Fire; Duriel weak to Fire &amp; Lightning).</li>
         </ul>
       </div>
@@ -2037,7 +2055,7 @@ def build_site() -> str:
         </tr>
         <tr bgcolor="#120e0a">
           <td><b class="d2-gold">Act 5 Barbarians</b><br><span class="d2-dim">(2H Vanguard or 1H Dual-Wield)</span></td>
-          <td><b>2H Vanguard:</b> <i>Stun + Battle Orders + Might / Concentration</i> &nbsp;|&nbsp; <b>1H Dual-Wield:</b> <i>Frenzy + Double Swing + Might / Fanaticism + Iron Skin</i>.</td>
+          <td><b>2H Vanguard:</b> <i>Strike + Battle Orders + Might / Concentration</i> &nbsp;|&nbsp; <b>1H Dual-Wield:</b> <i>Frenzy + Double Swing + Might / Fanaticism + Iron Skin</i>.</td>
         </tr>
       </table>
 
@@ -2088,9 +2106,9 @@ def build_site() -> str:
           </a>
         </div>
         <ul style="margin:0;padding-left:18px;">
-          <li style="margin-bottom:6px;"><b class="d2-gold">Windows Installer (<code>CastaliaLauncher-Setup.exe</code>) &amp; Portable Zip:</b> Per-user install with Desktop/Start Menu shortcut (or zero-install portable zip) &mdash; bundles the official Python Software Foundation signed embeddable runtime, auto-installs the pinned Castalia release with SHA-256 verification, and upgrades in place without touching your saves.</li>
-          <li style="margin-bottom:6px;"><b class="d2-gold">Crash-Safe Isolated Saves &amp; Split Shared Stash:</b> Each campaign gets its own isolated save profile (and optional isolated vs. global shared stash) &mdash; your solo characters and <code>Settings.json</code> stay completely untouched.</li>
-          <li style="margin-bottom:0;"><b class="d2-gold">In-Game Guide:</b> The bundled <code>castalia-autohost.dll</code> plugin displays your host/join steps right inside D2RLoader's Multiplayer screen, and completed sessions automatically sync your character level, Act/WP, and top 3 castable skills.</li>
+          <li style="margin-bottom:6px;"><b class="d2-gold">Windows Installer (<code>CastaliaLauncher-Setup.exe</code>) &amp; Portable Zip:</b> Per-user install with Desktop/Start Menu shortcut (or zero-install portable zip) &mdash; bundles the official Python Software Foundation signed embeddable runtime, 1-click sidebar Mod Updates + Solo auto-update with SHA-256 verification, and automatic save-schema archiving on major breaking releases.</li>
+          <li style="margin-bottom:6px;"><b class="d2-gold">Solo Play &amp; Crash-Safe Isolated Profiles:</b> Create Solo characters at any Level (1&ndash;99) and Act/WP with 1-click Respec and an optional <b>Solo Expedition Mode</b> toggle, while each multiplayer campaign gets its own isolated save profile (and optional isolated vs. global shared stash) without ever touching your Solo saves or <code>Settings.json</code>.</li>
+          <li style="margin-bottom:0;"><b class="d2-gold">4 Bundled D2RLoader Plugins:</b> <code>castalia-autohost.dll</code> (in-game host/join guide &amp; live session sync), <code>castalia-expedition.dll</code> (Expedition Mode field WP removal &amp; 15s one-way Summoning Stone portals), <code>d2rl-horror-night.dll</code> (<b>Heart of Darkness Ambience</b>, adapted from <a href="https://github.com/latedozer/Horror-mod" target="_blank" rel="noopener" style="color:#8cd0ff;">latedozer/Horror-mod</a>, MIT &mdash; client toggle + volume slider), and <code>d2rl-ruffneckk-vendor-stock-refresh.dll</code> (instant <b>Town Vendor Stock Refresh</b>, adapted from <a href="https://github.com/RuffDood/RuffnecKk-D2RLoader-Suite" target="_blank" rel="noopener" style="color:#8cd0ff;">RuffnecKk-D2RLoader-Suite</a>, MIT).</li>
         </ul>
       </div>
     </div>
@@ -2121,6 +2139,17 @@ def build_site() -> str:
               <li style="margin-bottom:0;"><b>Untimed &amp; Relaxed:</b> No timer pressure and not eligible for the Hall of Heroes leaderboard.</li>
             </ul>
           </div>
+        </div>
+
+        <a name="coop-expedition"></a>
+        <div style="border:1px solid #d9534f;background:#231310;padding:12px 14px;border-radius:3px;margin-bottom:14px;">
+          <div style="font-weight:bold;color:#f7c66a;font-size:14px;margin-bottom:6px;">&#129517; Expedition Mode &amp; The Summoning Stone (Optional Hardcore Exploration Ruleset)</div>
+          <p style="margin:0 0 6px 0;font-size:12.5px;">Available as a <b>Solo Play</b> toggle or locked at <b>Campaign Creation</b> (for both Pilgrimage and Open Party):</p>
+          <ul style="margin:0;padding-left:18px;font-size:12.5px;">
+            <li style="margin-bottom:4px;"><b>Zero Field Waypoints:</b> All 34 field Waypoints (and their world stones &amp; minimap icons) are removed, leaving only the <b>5 Town Waypoints</b> for Act-to-Act travel. Every push into the wilderness is a true expedition.</li>
+            <li style="margin-bottom:4px;"><b>The Summoning Stone (7 Charges):</b> Every fresh Expedition character spawns with a unique, non-droppable 1&times;2 <b>Summoning Stone</b> (~3,500g/charge repair). Casting <i>Summon Ally</i> in the field opens a <b>15-second one-way Town &rarr; Field portal</b> (non-clickable from the field) to bring fallen teammates back to the front line.</li>
+            <li style="margin-bottom:0;"><b>&#128081; Ascendant Expedition Tier:</b> Combining <b>Full Pilgrimage (Lvl 1 &rarr; Hell Baal) + Expedition Mode + Isolated Stash</b> unlocks Castalia's highest Hall of Heroes tier. Cloning an Expedition character to Solo automatically grants all Waypoints for Acts you have already completed.</li>
+          </ul>
         </div>
 
         <h3 style="color:#f0d890;margin:0 0 6px 0;font-size:14px;">Four Pilgrimage Brackets &amp; Hall of Heroes</h3>
@@ -2168,18 +2197,18 @@ def build_site() -> str:
     <div class="section-block">
       <div class="section-title-bar">
         <h2>HOW TO HOST A CAMPAIGN (5-MINUTE SETUP)</h2>
-        <div class="section-sub">Host directly over TCP/IP with zero router headaches using a free playit.gg tunnel or port 4000</div>
+        <div class="section-sub">Host directly over TCP/IP via free router port forwarding (port 4000) or a playit.gg TCP tunnel ($3/mo)</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:12px 16px;margin:10px 0 12px 0;line-height:1.65;font-size:13px;color:#d8cbb8;">
         <ol style="margin:0 0 10px 18px;padding:0;">
           <li style="margin-bottom:6px;"><b class="d2-gold">Install Launcher &amp; D2RLoader:</b> Run <code>CastaliaLauncher-Setup.exe</code> and make sure <b>Settings</b> shows <code>D2RLoader: Ready &#10003;</code>.</li>
           <li style="margin-bottom:6px;"><b class="d2-gold">Set Up Your Public Address (One-Time):</b>
             <ul style="margin:4px 0 0 16px;padding:0;">
-              <li><b>Option A &mdash; Free <code>playit.gg</code> Tunnel <i>(recommended &mdash; no router config, works behind CGNAT)</i>:</b> Install the <a href="https://playit.gg/download" target="_blank" rel="noopener" style="color:#8cd0ff;">playit.gg agent</a>, create a <b>Custom TCP Tunnel</b> pointing to local <code>127.0.0.1:4000</code>, and paste your assigned <code>&lt;ip&gt;:&lt;port&gt;</code> into Launcher <b>Settings &rarr; Host Tunnel / Public Address</b>.</li>
-              <li><b>Option B &mdash; Router Port Forward:</b> Forward <b>TCP port <code>4000</code></b> on your router to your PC's LAN IP and enter <code>&lt;your_public_ip&gt;:4000</code> in <b>Settings &rarr; Host Tunnel / Public Address</b>.</li>
+              <li><b>Option A &mdash; Router Port Forward <i>(Free)</i>:</b> Forward <b>TCP port <code>4000</code></b> on your router to your PC's LAN IP and enter <code>&lt;your_public_ip&gt;:4000</code> in <b>Settings &rarr; Host Tunnel / Public Address</b>.</li>
+              <li><b>Option B &mdash; <code>playit.gg</code> Custom TCP Tunnel <i>($3/month &mdash; zero router config, works behind CGNAT)</i>:</b> Install the <a href="https://playit.gg/download" target="_blank" rel="noopener" style="color:#8cd0ff;">playit.gg agent</a>, create a <b>Custom TCP Tunnel</b> pointing to local <code>127.0.0.1:4000</code>, and paste your assigned <code>&lt;ip&gt;:&lt;port&gt;</code> into Launcher <b>Settings &rarr; Host Tunnel / Public Address</b>.</li>
             </ul>
           </li>
-          <li style="margin-bottom:6px;"><b class="d2-gold">Create &amp; Publish Your Campaign:</b> Click <b>+ Create Campaign</b>, pick <b>&#127942; Pilgrimage</b> (plus bracket) or <b>&#9876; Open Party</b>, select <code>v0.4.x</code>, and set your session time. Your campaign automatically posts to <a href="https://discord.gg/3mMNCnaze4" target="_blank" rel="noopener" style="color:#a8b4ff;">#lfg-sessions on Discord</a>.</li>
+          <li style="margin-bottom:6px;"><b class="d2-gold">Create &amp; Publish Your Campaign:</b> Click <b>+ Create Campaign</b>, pick <b>&#127942; Pilgrimage</b> (plus bracket) or <b>&#9876; Open Party</b>, optionally toggle <b>&#129517; Expedition Mode</b>, select <code>v1.0.x</code>, and set your session time. Your campaign automatically posts to <a href="https://discord.gg/3mMNCnaze4" target="_blank" rel="noopener" style="color:#a8b4ff;">#lfg-sessions on Discord</a>.</li>
           <li style="margin-bottom:6px;"><b class="d2-gold">Launch &amp; Go LIVE Automatically:</b> Create your character, click <b>RSVP with Char</b>, and hit <b>&#9654; Play Campaign</b>. Inside D2R, click <b>Multiplayer &rarr; Create Game</b> &mdash; the launcher automatically configures <code>game_port = 4000</code>, detects when your listener is ready, flips your campaign to <b>&#128994; LIVE</b>, bumps your Discord card, and unlocks <b>Play Campaign</b> for your Joiners!</li>
           <li style="margin-bottom:0;"><b class="d2-gold">Verify Anytime:</b> Click <b>Test Connection</b> in Settings while hosting to confirm external TCP reachability and D2R handshake. When you exit D2R, your level, Act/WP, elapsed time, and save checksum sync automatically.</li>
         </ol>
@@ -2197,7 +2226,7 @@ def build_site() -> str:
       <div class="section-block">
         <div class="section-title-bar">
           <h2>AMAZON &mdash; WORK IN PROGRESS (NEXT UP)</h2>
-          <div class="section-sub">Not yet enabled in the Alpha launcher &mdash; core design locked and next in the rework queue</div>
+          <div class="section-sub">Not yet enabled in v1.0 &mdash; core design locked and next in the rework queue</div>
         </div>
         <div style="border:1px solid #4a3c28;background:#14100b;padding:14px 18px;margin:10px 0;line-height:1.65;font-size:13px;color:#d8cbb8;">
           <p style="margin:0 0 10px 0;">The Amazon is being rebuilt from the ground up as Castalia's <b>rhythmic duelist, skirmisher, and siege marksman</b>:</p>
@@ -2216,7 +2245,7 @@ def build_site() -> str:
       <div class="section-block">
         <div class="section-title-bar">
           <h2>DRUID &mdash; WORK IN PROGRESS</h2>
-          <div class="section-sub">Not yet enabled in the Alpha launcher &mdash; planned after the Amazon overhaul</div>
+          <div class="section-sub">Not yet enabled in v1.0 &mdash; planned after the Amazon overhaul</div>
         </div>
         <div style="border:1px solid #4a3c28;background:#14100b;padding:14px 18px;margin:10px 0;line-height:1.65;font-size:13px;color:#d8cbb8;">
           <p style="margin:0 0 10px 0;">The Druid overhaul focuses on <b>tactical field totems, high-impact companions, and grounded shapeshifting</b>:</p>
@@ -2234,7 +2263,7 @@ def build_site() -> str:
       <div class="section-block">
         <div class="section-title-bar">
           <h2>NECROMANCER &mdash; WORK IN PROGRESS</h2>
-          <div class="section-sub">Not yet enabled in the Alpha launcher &mdash; planned alongside the Druid overhaul</div>
+          <div class="section-sub">Not yet enabled in v1.0 &mdash; planned alongside the Druid overhaul</div>
         </div>
         <div style="border:1px solid #4a3c28;background:#14100b;padding:14px 18px;margin:10px 0;line-height:1.65;font-size:13px;color:#d8cbb8;">
           <p style="margin:0 0 10px 0;">The Necromancer is being reimagined around <b>deliberate dark tactics and clean co-op armies</b>:</p>

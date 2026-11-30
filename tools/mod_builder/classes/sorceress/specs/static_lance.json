@@ -151,7 +151,7 @@
             "EMaxLev3": "34",
             "EMaxLev4": "96",
             "EMaxLev5": "155",
-            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? -100 : ((skill('Chain Lightning'.blvl) + skill('Charged Bolt'.blvl)) * par8)"
+            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? (0 - 100) : ((skill('Chain Lightning'.blvl) + skill('Charged Bolt'.blvl)) * par8)"
           }
         },
         "skilldesc.txt": {

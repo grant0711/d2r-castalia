@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.3] - 2026-11-30
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Heart of Darkness Ambience 1.6.1 overhaul (Act 1 true zone-by-zone darkness progression & bright lightning flashes, Canyon of the Magi Saharan red sandstorm, smooth 2.5s crossfades, subterranean low-pass muffled thunder & depth ambience), Light Radius base 8 (+10 gear stacking up to 18), Truesight Rune (r01: +Light Radius & AR) with Flawless/Perfect Gem amplification for Tier 1 r01/r03-r08 crafts, Sorceress BBE.cpp:834 ternary fix, and Castalia Launcher in-app verified self-update + clean pythonw.exe auto-exit & single-instance handoff.
+
 ## [v1.0.2] - 2026-11-29
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

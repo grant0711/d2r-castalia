@@ -183,7 +183,7 @@ class TestSkillSimulation(unittest.TestCase):
                 mname = srow.get(mcol, "").strip()
                 if mname and mname in missiles_by_name:
                     mrow = missiles_by_name[mname]
-                    for mf_col in ("Range", "Radius", "EDmgSymPerCalc", "ELenSymPerCalc", "DmgSymPerCalc", " cAlc1", "calc1"):
+                    for mf_col in ("Range", "Radius", "EDmgSymPerCalc", "ELenSymPerCalc", "DmgSymPerCalc", "calc1"):
                         mval = mrow.get(mf_col, "").strip()
                         if opp_markers[0] in mval and opp_markers[1] in mval:
                             candidate_exprs.append((f"missiles.txt({mname}):{mf_col}", mrow, mval))

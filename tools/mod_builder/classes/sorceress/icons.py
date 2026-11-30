@@ -237,10 +237,19 @@ def equilibrium_mask(src_cels: dict, pressed: int) -> list:
 
 
 def build_soskillicon_pair() -> str:
+    from mod_builder.common import REPO_ROOT, is_asset_fresh
+
     rel = "data/hd/global/ui/spells/sorceress/"
     src_hd = os.path.join(VANILLA_ROOT, rel, "soskillicon.sprite")
     src_low = os.path.join(VANILLA_ROOT, rel, "soskillicon.lowend.sprite")
     bar_src = os.path.join(VANILLA_ROOT, "data/hd/global/ui/spells/barbarian/baskillicon.sprite")
+    dst_hd = os.path.join(MOD_ROOT, rel, "soskillicon.sprite")
+    dst_low = os.path.join(MOD_ROOT, rel, "soskillicon.lowend.sprite")
+    if is_asset_fresh(
+        [dst_hd, dst_low],
+        [src_hd, src_low, bar_src, os.path.join(REPO_ROOT, "assets", "skill_icons"), __file__],
+    ):
+        return f"{dst_hd}, {dst_low}"
     with open(src_hd, "rb") as f:
         raw_hd = f.read()
     with open(src_low, "rb") as f:

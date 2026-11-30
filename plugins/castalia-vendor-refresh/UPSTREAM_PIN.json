@@ -1,9 +1,21 @@
 {
-  "upstream_repo": "https://github.com/RuffDood/RuffnecKk-D2RLoader-Suite.git",
+  "schema_version": 2,
+  "name": "castalia-vendor-refresh",
+  "upstream_name": "RuffnecKk Vendor Stock Refresh",
+  "upstream_repo": "RuffDood/RuffnecKk-D2RLoader-Suite",
+  "upstream_branch": "main",
+  "upstream_version": "0.1.0",
   "upstream_commit": "aa31b9a5fd4101fba85ffb99617d88b2b93fc83c",
   "upstream_license": "MIT",
-  "target": "ruffneckk_vendor_stock_refresh",
+  "sdk_repo": null,
+  "sdk_commit": null,
+  "cmake_target": "ruffneckk_vendor_stock_refresh",
+  "patches": [
+    "castalia_compat.patch"
+  ],
+  "patch_sha256": "b52c368743d382121ca674972c6ae52d5d35c5ed6368df8afa250181f8b6f259",
   "output_dll": "d2rl-ruffneckk-vendor-stock-refresh.dll",
-  "patch": "cooldown_5s.patch",
-  "notes": "Castalia pinned interface to RuffnecKk's MIT-licensed Vendor Stock Refresh plugin with a 5-second normal vendor refresh cooldown."
+  "dll_sha256": "2b94ecc54d696a0bba59152385a1c94d631e6af8853b9a17184e4a262d2397f6",
+  "companion_assets_subdir": "plugins/vendor-stock-refresh/assets/mod-data",
+  "notes": "Castalia pinned interface to RuffnecKk's MIT-licensed Vendor Stock Refresh plugin (instant refresh, bundled inside castalia.mpq)."
 }

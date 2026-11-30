@@ -20,6 +20,22 @@ from castalia_hub.local_server import start_local_api_server
 
 
 class TestSharedStashAndTimer(unittest.TestCase):
+    @staticmethod
+    def _read_bytes(path: str) -> bytes:
+        with open(path, "rb") as f:
+            return f.read()
+
+    @staticmethod
+    def _read_text(path: str) -> str:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read()
+
+    @staticmethod
+    def _read_json(path: str):
+        import json as _json
+        with open(path, "r", encoding="utf-8") as f:
+            return _json.load(f)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.data_dir = os.path.join(self.tmp.name, "hub")
@@ -28,7 +44,7 @@ class TestSharedStashAndTimer(unittest.TestCase):
         self.db_path = os.path.join(self.tmp.name, "campaigns.db")
         self.api_srv, _ = start_local_api_server(self.db_path, host="127.0.0.1", port=0)
         self.api_port = self.api_srv.server_address[1]
-        self.api_thread = threading.Thread(target=self.api_srv.serve_forever, daemon=True)
+        self.api_thread = threading.Thread(target=self.api_srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         self.api_thread.start()
         self.hub = CastaliaHub(
             data_dir=self.data_dir,
@@ -59,33 +75,33 @@ class TestSharedStashAndTimer(unittest.TestCase):
         # Verify campaign-local stash was saved to campaign folder & global stash is untouched in live
         iso_stash = os.path.join(self.hub.profile_dir_for("camp-iso"), "SharedStashSoftCoreV2.d2i")
         self.assertTrue(os.path.isfile(iso_stash))
-        self.assertEqual(open(iso_stash, "rb").read(), b"ISO_STASH_DATA")
-        self.assertEqual(open(global_stash_live, "rb").read(), b"GLOBAL_V1")
+        self.assertEqual(self._read_bytes(iso_stash), b"ISO_STASH_DATA")
+        self.assertEqual(self._read_bytes(global_stash_live), b"GLOBAL_V1")
 
         # 2. Global shared-stash campaign (shared_stash=True): loads & updates _global_stash
         self.hub.swap_to_profile("camp-shared", shared_stash=True)
-        self.assertEqual(open(global_stash_live, "rb").read(), b"GLOBAL_V1")
+        self.assertEqual(self._read_bytes(global_stash_live), b"GLOBAL_V1")
         with open(global_stash_live, "wb") as f:
             f.write(b"GLOBAL_V2_UPDATED")
         self.hub.sync_back_active_profile()
         self.hub._restore_solo_to_live()
 
         # Global stash updated; isolated campaign stash still intact!
-        self.assertEqual(open(global_stash_live, "rb").read(), b"GLOBAL_V2_UPDATED")
-        self.assertEqual(open(iso_stash, "rb").read(), b"ISO_STASH_DATA")
+        self.assertEqual(self._read_bytes(global_stash_live), b"GLOBAL_V2_UPDATED")
+        self.assertEqual(self._read_bytes(iso_stash), b"ISO_STASH_DATA")
         shared_camp_d2i = os.path.join(self.hub.profile_dir_for("camp-shared"), "SharedStashSoftCoreV2.d2i")
         self.assertFalse(os.path.exists(shared_camp_d2i), "shared_stash=True campaign must NOT store duplicate .d2i")
 
         # 3. Crash recovery during isolated campaign: must restore dirty .d2i to camp-iso, NOT _global_stash!
         self.hub.swap_to_profile("camp-iso", shared_stash=False)
-        self.assertEqual(open(global_stash_live, "rb").read(), b"ISO_STASH_DATA")
+        self.assertEqual(self._read_bytes(global_stash_live), b"ISO_STASH_DATA")
         with open(global_stash_live, "wb") as f:
             f.write(b"ISO_AFTER_CRASH")
         # Simulate sudden crash (no sync_back_active_profile called) -> next launch recovers dirty profile
         self.hub.recover_dirty_profile()
-        self.assertEqual(open(iso_stash, "rb").read(), b"ISO_AFTER_CRASH")
+        self.assertEqual(self._read_bytes(iso_stash), b"ISO_AFTER_CRASH")
         global_store = os.path.join(self.hub.global_stash_dir, "SharedStashSoftCoreV2.d2i")
-        self.assertEqual(open(global_store, "rb").read(), b"GLOBAL_V2_UPDATED")
+        self.assertEqual(self._read_bytes(global_store), b"GLOBAL_V2_UPDATED")
 
     def test_shared_stash_locked_at_creation_and_host_elapsed_timer(self):
         # Create isolated campaign (default shared_stash=False)
@@ -216,7 +232,7 @@ class TestSharedStashAndTimer(unittest.TestCase):
         # 1. Pilgrimage Host launch: enforces all 5 Pilgrimage rules + 3 reliability guards
         pilgrimage_camp = {"id": "pilg-1", "campaign_mode": "pilgrimage"}
         snap = self.hub.apply_launch_rules(pilgrimage_camp, is_host=True)
-        toml_after = open(toml_path, "r", encoding="utf-8").read()
+        toml_after = self._read_text(toml_path)
         self.assertIn("# Header comment", toml_after)
         self.assertIn("enable_respec = false", toml_after)
         self.assertIn("default_mod = \"castalia\"", toml_after)
@@ -229,18 +245,18 @@ class TestSharedStashAndTimer(unittest.TestCase):
         self.assertIn("enabled = true", toml_after)
         self.assertIn("hosting = true", toml_after)
         self.assertIn("chat_messages = true", toml_after)
-        settings_after = json.load(open(settings_path, "r", encoding="utf-8"))
+        settings_after = self._read_json(settings_path)
         self.assertEqual(settings_after["Offline Difficulty Scaling"], 1)
         self.assertEqual(settings_after["Auto Gold Pickup"], 1)
 
         # Clean restore brings back exact player settings
         self.hub.restore_launch_rules(snap)
-        self.assertEqual(open(toml_path, "r", encoding="utf-8").read(), original_toml)
-        self.assertEqual(json.load(open(settings_path, "r", encoding="utf-8"))["Offline Difficulty Scaling"], 8)
+        self.assertEqual(self._read_text(toml_path), original_toml)
+        self.assertEqual(self._read_json(settings_path)["Offline Difficulty Scaling"], 8)
 
         # 1b. Pilgrimage Joiner launch: enforces client rules + join port, does NOT touch Host-only settings!
         snap_pjoin = self.hub.apply_launch_rules(pilgrimage_camp, is_host=False, join_port=11887)
-        toml_pjoin = open(toml_path, "r", encoding="utf-8").read()
+        toml_pjoin = self._read_text(toml_path)
         self.assertIn("enable_respec = false", toml_pjoin)
         self.assertIn("enable_console = false", toml_pjoin)
         self.assertIn("allow_global_extensions = false", toml_pjoin)
@@ -249,9 +265,9 @@ class TestSharedStashAndTimer(unittest.TestCase):
         # Host-only settings must stay untouched on Joiner:
         self.assertIn("always_generate_new_maps = false", toml_pjoin)
         self.assertIn("chat_messages = false", toml_pjoin)
-        self.assertEqual(json.load(open(settings_path, "r", encoding="utf-8"))["Offline Difficulty Scaling"], 8)
+        self.assertEqual(self._read_json(settings_path)["Offline Difficulty Scaling"], 8)
         self.hub.restore_launch_rules(snap_pjoin)
-        self.assertEqual(open(toml_path, "r", encoding="utf-8").read(), original_toml)
+        self.assertEqual(self._read_text(toml_path), original_toml)
 
         # 2. Open Party Joiner launch: enables respec + reliability guards, leaves other prefs untouched
         toml_open_base = original_toml.replace("enable_respec = true", "enable_respec = false").replace("game_port = 11887", "game_port = 4000")
@@ -259,7 +275,7 @@ class TestSharedStashAndTimer(unittest.TestCase):
             f.write(toml_open_base)
         open_camp = {"id": "open-1", "campaign_mode": "open"}
         snap_open = self.hub.apply_launch_rules(open_camp, is_host=False, join_port=11887)
-        toml_open_after = open(toml_path, "r", encoding="utf-8").read()
+        toml_open_after = self._read_text(toml_path)
         self.assertIn("enable_respec = true", toml_open_after)
         self.assertIn("default_mod = \"castalia\"", toml_open_after)
         self.assertIn("show_tcpip_button = true", toml_open_after)
@@ -268,21 +284,21 @@ class TestSharedStashAndTimer(unittest.TestCase):
         self.assertIn("always_generate_new_maps = false", toml_open_after)
         self.assertIn("allow_global_extensions = true", toml_open_after)
         self.assertIn("enable_console = true", toml_open_after)
-        self.assertEqual(json.load(open(settings_path, "r", encoding="utf-8"))["Offline Difficulty Scaling"], 8)
+        self.assertEqual(self._read_json(settings_path)["Offline Difficulty Scaling"], 8)
         self.hub.restore_launch_rules(snap_open)
-        self.assertEqual(open(toml_path, "r", encoding="utf-8").read(), toml_open_base)
+        self.assertEqual(self._read_text(toml_path), toml_open_base)
 
         # 3. Crash recovery: swap_to_profile + persisted launch rules -> recover_dirty_profile restores both files
         with open(toml_path, "w", encoding="utf-8") as f:
             f.write(original_toml)
         self.hub.swap_to_profile("pilg-1", shared_stash=False)
         self.hub.apply_launch_rules(pilgrimage_camp, is_host=True, persist_to_active_profile=True)
-        self.assertIn("enable_respec = false", open(toml_path, "r", encoding="utf-8").read())
-        self.assertEqual(json.load(open(settings_path, "r", encoding="utf-8"))["Offline Difficulty Scaling"], 1)
+        self.assertIn("enable_respec = false", self._read_text(toml_path))
+        self.assertEqual(self._read_json(settings_path)["Offline Difficulty Scaling"], 1)
         # Simulate crash -> next startup runs recover_dirty_profile()
         self.hub.recover_dirty_profile()
-        self.assertEqual(open(toml_path, "r", encoding="utf-8").read(), original_toml)
-        self.assertEqual(json.load(open(settings_path, "r", encoding="utf-8"))["Offline Difficulty Scaling"], 8)
+        self.assertEqual(self._read_text(toml_path), original_toml)
+        self.assertEqual(self._read_json(settings_path)["Offline Difficulty Scaling"], 8)
 
     def test_pilgrimage_integrity_hash_and_live_gate(self):
         import hashlib

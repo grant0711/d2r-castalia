@@ -111,7 +111,7 @@
             "EMaxLev3": "55",
             "EMaxLev4": "151",
             "EMaxLev5": "244",
-            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? -100 : (skill('Thunder Storm'.blvl) * par8 + skill('Static Field'.blvl) * 6)"
+            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? (0 - 100) : (skill('Thunder Storm'.blvl) * par8 + skill('Static Field'.blvl) * 6)"
           }
         },
         "skilldesc.txt": {

@@ -118,7 +118,7 @@
             "ELevLen2": "8",
             "ELevLen3": "6",
             "ELenSymPerCalc": "stat('conversion_maxhp'.accr) / 2",
-            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_decrepify'.accr)) > 0) ? -100 : ((skill('Ice Bolt'.blvl) + skill('Glacial Spike'.blvl) + skill('Frozen Orb'.blvl)) * par8)"
+            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_decrepify'.accr)) > 0) ? (0 - 100) : ((skill('Ice Bolt'.blvl) + skill('Glacial Spike'.blvl) + skill('Frozen Orb'.blvl)) * par8)"
           }
         },
         "skilldesc.txt": {

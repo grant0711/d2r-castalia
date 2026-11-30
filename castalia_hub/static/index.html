@@ -326,17 +326,64 @@ async function refreshState() {
   STATE.atmosphere = s.atmosphere || {};
   STATE.soloExpedition = Boolean(s.solo_expedition);
   STATE.env = s.env;
+  STATE.launcherUpdate = s.launcher_update || {};
   STATE.versions = await api("/local/versions");
   const e = STATE.env;
+  const lu = STATE.launcherUpdate;
   const latestRel = (STATE.versions || []).find(v => v && v.zip_url);
   const needsUpdate = latestRel && latestRel.version && latestRel.version !== e.installed_mod_version;
   document.getElementById("status-box").innerHTML =
     `<div>D2RLoader: ${e.d2rloader_found ? '<span class="ok">Ready &#10003;</span>' : '<a href="#" onclick="showTab(\'settings\');return false;" class="warn" style="text-decoration:underline;" title="Click to set your D2R folder in Settings">Missing (Set Folder)</a>'}</div>` +
     `<div>Installed: <b>v${esc(e.installed_mod_version || "none")}</b></div>` +
     `<div>Name: <b>${esc(STATE.config.display_name || "Wanderer")}</b></div>` +
-    (needsUpdate ? `<button class="btn primary" style="width:100%;margin-top:8px;font-size:11px;" onclick="installModVersion('${esc(latestRel.version)}')">&#11015; Update Mod to v${esc(latestRel.version)}</button>` : "");
+    (lu && lu.available ? `<button class="btn primary" style="width:100%;margin-top:8px;font-size:11px;background:#7a4e12;border-color:#d49a3a;" onclick="updateLauncherApp('${esc(lu.latest_version)}')">&#11015; Update Launcher to v${esc(lu.latest_version)}</button>` : "") +
+    (needsUpdate ? `<button class="btn primary" style="width:100%;margin-top:8px;font-size:11px;" onclick="installModVersion('${esc(latestRel.version)}')">&#11015; Update Mod to v${esc(latestRel.version)}</button>` : "") +
+    `<button class="btn" style="width:100%;margin-top:8px;font-size:11px;opacity:0.8;" onclick="quitLauncher()">Quit Launcher</button>`;
   renderSchemaNotice();
 }
+
+async function updateLauncherApp(ver) {
+  toast(`Downloading Castalia Launcher v${ver}...`);
+  try {
+    const res = await api("/local/update-launcher", { method: "POST", body: {} });
+    if (!res || !res.updated) {
+      toast("Launcher is already up to date.");
+      return;
+    }
+    toast(`Updated to v${ver} — restarting launcher...`);
+    const deadline = Date.now() + 15000;
+    const poll = async () => {
+      if (Date.now() > deadline) {
+        toast("Restart timed out — please reopen Castalia Launcher.");
+        return;
+      }
+      try {
+        const r = await fetch("/", { cache: "no-store" });
+        if (r.ok) {
+          window.location.reload();
+          return;
+        }
+      } catch (_) {}
+      setTimeout(poll, 500);
+    };
+    setTimeout(poll, 1000);
+  } catch (e) {
+    toast("Launcher update failed: " + e.message);
+  }
+}
+
+async function quitLauncher() {
+  try {
+    await api("/local/shutdown", { method: "POST", body: {} });
+  } catch (_) {}
+  window.close();
+  document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100vh;color:#d6c7b2;font-family:sans-serif;">Castalia Launcher has shut down cleanly. You may close this window.</div>';
+}
+
+// Keepalive heartbeat so background pythonw.exe exits cleanly ~15s after the window closes (once any D2R session finishes)
+setInterval(() => {
+  api("/local/heartbeat", { method: "POST", body: {} }).catch(() => {});
+}, 5000);
 
 async function installModVersion(ver) {
   toast(`Downloading Castalia v${ver}...`);
@@ -672,17 +719,12 @@ async function renderSettings() {
     <div class="card">
       <h3>&#127785; Heart of Darkness Ambience</h3>
       <div style="font-size:12px;color:var(--muted);margin:4px 0 10px 0;">
-        Adapted from <b>latedozer/Horror-mod</b> (MIT). Applies Castalia's <b>Heart of Darkness</b> lighting progression and Act-specific storms. Enabled by default — uncheck anytime if you prefer vanilla lighting or higher FPS.
+        Adapted from <b>latedozer/Horror-mod</b> (MIT). Applies Castalia's <b>Heart of Darkness</b> lighting progression and Act-specific storms. Weather and ambient audio automatically scale with Diablo II's in-game <b>Options &rarr; Audio &rarr; Sound</b> slider.
       </div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-        <input type="checkbox" id="a-enabled" style="width:auto;" ${(STATE.atmosphere && STATE.atmosphere.enabled !== false) ? "checked" : ""}>
+        <input type="checkbox" id="a-enabled" style="width:auto;" onchange="saveAtmosphereSettings()" ${(STATE.atmosphere && STATE.atmosphere.enabled !== false) ? "checked" : ""}>
         <span><b>Enable Castalia Atmosphere Addon</b></span>
       </label>
-      <div style="margin-top:10px;max-width:420px;">
-        <label>Atmosphere Audio Volume (<span id="a-vol-lbl">${Number(STATE.atmosphere?.volume ?? 75) === 0 ? 'Muted' : Number(STATE.atmosphere?.volume ?? 75) + '%'}</span>)</label>
-        <input type="range" id="a-vol" min="0" max="150" value="${Number(STATE.atmosphere?.volume ?? 75)}" style="width:100%" oninput="document.getElementById('a-vol-lbl').textContent=(Number(this.value)===0?'Muted':this.value+'%')">
-      </div>
-      <div style="margin-top:10px;"><button class="btn primary" onclick="saveAtmosphereSettings()">Save Atmosphere Settings</button></div>
     </div>
     <div class="card">
       <h3>D2RLoader Detection</h3>
@@ -1147,11 +1189,8 @@ async function deleteSoloChar(idx) {
   renderSolo();
 }
 async function saveAtmosphereSettings() {
-  const vol = Number(document.getElementById("a-vol").value);
   const payload = {
     enabled: document.getElementById("a-enabled").checked,
-    sounds_enabled: vol > 0,
-    volume: Number.isFinite(vol) ? vol : 75,
   };
   const res = await api("/local/atmosphere", { method: "POST", body: payload });
   STATE.atmosphere = res;

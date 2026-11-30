@@ -349,6 +349,10 @@ def _decode_and_remove_black_bg(src_path: str, width: int, height: int, solid_in
 
 
 def _write_d2r_sprite(src_path: str, out_path: str, width: int, height: int, solid_interior: bool = True) -> None:
+    from mod_builder.common import is_asset_fresh
+
+    if is_asset_fresh(out_path, [src_path, __file__]):
+        return
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     raw_bytes = _decode_and_remove_black_bg(src_path, width, height, solid_interior=solid_interior)
     stream_size = width * height * 4

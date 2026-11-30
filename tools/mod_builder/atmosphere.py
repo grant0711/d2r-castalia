@@ -80,7 +80,7 @@ SNOW_FAMILIES: Set[str] = {
     "expansion_siege", "expansion_siege_town", "expansion_town", "expansion_mountaintop",
     "expansion_ruins", "expansion_ruins_snow", "expansion_wildtemple_tempenter", "uberarreatsummit",
 }
-SAND_FAMILIES: Set[str] = {"act2_town", "act2_ruin"}
+SAND_FAMILIES: Set[str] = {"act2_town", "act2_outdoors", "act2_ruin", "act2_bigcliff"}
 ASH_FAMILIES: Set[str] = {"act4_mesa", "act4_lava", "act4_diab"}
 MONSOON_FAMILIES: Set[str] = {
     "act3_jungle", "act3_kurast", "act3_kurast_stone_tile", "act3_docktown", "act3_travincal",
@@ -100,13 +100,13 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     1:   (0,   0),   # Rogue Encampment (bright, safe camp)
     2:   (0,   0),   # Blood Moor (bright open meadow)
     3:   (15,  0),   # Cold Plains (subtle overcast chill)
-    17:  (65,  25),  # Burial Grounds (eerie twilight + light mist/drizzle)
-    4:   (25,  15),  # Stony Field (gathering clouds, light drizzle)
-    5:   (75,  50),  # Dark Wood (deep shadow + steady rain & mist)
-    6:   (82,  65),  # Black Marsh (deepening night + heavy rain/fog)
-    7:   (88,  75),  # Tamoe Highland (dark highland + building storm)
-    26:  (92,  85),  # Monastery Gate
-    27:  (96,  92),  # Outer Cloister (near-pitch dark + howling rain)
+    17:  (50,  25),  # Burial Grounds (eerie twilight + light mist/drizzle)
+    4:   (30,  15),  # Stony Field (gathering clouds, light drizzle)
+    5:   (58,  50),  # Dark Wood (deep twilight + steady rain & mist)
+    6:   (70,  65),  # Black Marsh (heavy dusk + heavy rain/fog)
+    7:   (82,  75),  # Tamoe Highland (near-night highland + building storm)
+    26:  (88,  85),  # Monastery Gate (dark storm approach)
+    27:  (94,  92),  # Outer Cloister (oppressive near-pitch dark + howling rain)
     32:  (100, 100), # Inner Cloister (Travincal-grade pitch dark + torrential storm)
     38:  (100, 100), # Tristram
     39:  (0,   0),   # Moo Moo Farm
@@ -118,7 +118,7 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     43:  (0,   0),   # Far Oasis
     44:  (0,   60),  # Lost City (vanilla Tainted Sun darkness + moderate sandstorm)
     45:  (0,   60),  # Valley of Snakes
-    46:  (0,   0),   # Canyon of the Magi (bright sun, matching vanilla)
+    46:  (100, 100), # Canyon of the Magi (Saharan deep-red sandstorm climax)
 
     # ── Act 3: Humid Jungle -> Deepening Monsoon into Travincal ──
     75:  (0,   0),   # Kurast Docks
@@ -150,6 +150,48 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     136: (100, 100), # Uber Tristram
     137: (100, 100), # Colossal Summit
 }
+
+
+# Depth-based relative background storm/wind/thunder audio scaling (0..100%) for indoor zones:
+#   - Outdoor zones & towns default to 100% (baseline)
+#   - Depth 0 (surface/ground-floor interiors: Barracks, Cathedral, Harem L1, Tower entry): 85%
+#   - Depth 1 (1 level underground: Den of Evil, Cave L1, Pit L1, Catacombs L1, Durance L1, WSK L1...): 65%
+#   - Depth 2 (2 levels underground: Cave L2, Pit L2, Catacombs L2, Durance L2, WSK L2...): 25%
+#   - Depth 3+ (3+ levels deep / Abyssal / Otherworldly: Catacombs L3-4, Durance L3, WSK L3/Throne...): 0% (silence)
+INDOOR_DEPTH_0_IDS: Set[int] = {20, 28, 33, 50}
+INDOOR_DEPTH_1_IDS: Set[int] = {
+    8, 9, 10, 11, 12, 18, 19, 21, 29, 34,
+    47, 51, 55, 56, 58, 62, 65, 66, 67, 68, 69, 70, 71, 72,
+    84, 85, 86, 88, 92, 94, 95, 96, 97, 98, 99, 100,
+    113, 115, 118, 122, 128,
+}
+INDOOR_DEPTH_2_IDS: Set[int] = {
+    13, 14, 15, 16, 22, 30, 35,
+    48, 52, 57, 59, 61, 63,
+    87, 89, 93, 101,
+    114, 116, 119, 123, 129,
+}
+INDOOR_DEPTH_3_PLUS_IDS: Set[int] = {
+    23, 24, 25, 31, 36, 37,
+    49, 53, 54, 60, 64, 73, 74,
+    90, 91, 102,
+    124, 125, 126, 127, 130, 131, 132, 133, 134, 135,
+}
+
+
+def get_level_audio_pct(level_id: int) -> int:
+    """Return relative atmospheric audio volume (0..100%) for a level based on subterranean depth."""
+    if level_id in HEART_OF_DARKNESS_PROFILES:
+        return 100
+    if level_id in INDOOR_DEPTH_0_IDS:
+        return 85
+    if level_id in INDOOR_DEPTH_1_IDS:
+        return 65
+    if level_id in INDOOR_DEPTH_2_IDS:
+        return 25
+    if level_id in INDOOR_DEPTH_3_PLUS_IDS:
+        return 0
+    return 65
 
 
 def get_heart_of_darkness_profile(level_id: int) -> tuple:
@@ -243,7 +285,7 @@ def _add_weather_vfx(defn: dict, family: str) -> None:
             deps["particles"].append({"path": vfx})
 
 
-def _make_flash(defn: dict, night: dict, flash_ambient: float = 0.65, flash_brightness: float = 8.0) -> None:
+def _make_flash(defn: dict, night: dict, flash_ambient: float = 0.95, flash_brightness: float = 14.0) -> None:
     data = _vis_data(defn)
     if data:
         data["iblIntensity"] = flash_ambient
@@ -339,11 +381,14 @@ def build_atmosphere_addon(
             is_indoor = family in INDOOR_FAMILIES
 
             if is_indoor:
-                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.35, 1.0, 0.25, 0.68, 0.35, None
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.35, 1.0, 0.25, 1.10, 0.35, None
             elif is_town:
-                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.65, 1.8, 0.45, 0.85, 0.20, None
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.65, 1.8, 0.45, 1.38, 0.20, None
+            elif family == "act1_court":
+                # Outer/Inner Cloister: extra-dark oppressive storm courtyard so rain & lightning flashes pop
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.08, 0.04, 0.14, 0.85, 0.65, 0.035
             else:
-                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.15, 0.08, 0.18, 0.58, 0.48, 0.07
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.15, 0.08, 0.18, 0.94, 0.48, 0.07
 
             for stage in STAGES:
                 original = _load_vis(f"{family}_{stage}") or night
@@ -412,13 +457,28 @@ def build_atmosphere_addon(
                             thick=0.55,
                         )
                     elif stage == "day" and family in SAND_FAMILIES:
+                        # Saharan deep-red sandstorm: rich terracotta/crimson-rust volumetric fog & filtered
+                        # amber-red sun, slightly darkened for moody storm readability without going pitch black.
                         _make_storm_vis(
                             out,
-                            far_color={"x": 0.30, "y": 0.22, "z": 0.12},
-                            low_color={"x": 0.36, "y": 0.27, "z": 0.15},
-                            key_color={"x": 0.85, "y": 0.62, "z": 0.36},
-                            thick=0.55,
+                            far_color={"x": 0.34, "y": 0.10, "z": 0.05},
+                            low_color={"x": 0.42, "y": 0.14, "z": 0.07},
+                            key_color={"x": 0.95, "y": 0.42, "z": 0.19},
+                            thick=0.72,
                         )
+                        sdata = _vis_data(out)
+                        if sdata:
+                            if isinstance(sdata.get("iblIntensity"), (int, float)):
+                                sdata["iblIntensity"] = 0.24
+                            if isinstance(sdata.get("playerUnitLightDistanceScaler"), (int, float)):
+                                sdata["playerUnitLightDistanceScaler"] = 0.90
+                        skey = _light(out, "global_key_light")
+                        if skey and isinstance(skey.get("power"), (int, float)):
+                            skey["power"] = 14.0
+                        sfill = _light(out, "global_fill_light")
+                        if sfill and isinstance(sfill.get("power"), (int, float)):
+                            sfill["power"] = 3.0
+                            sfill["color"] = {"x": 0.82, "y": 0.28, "z": 0.14}
                     elif stage == "day" and family in ASH_FAMILIES:
                         _make_storm_vis(
                             out,
@@ -439,9 +499,13 @@ def build_atmosphere_addon(
             out = copy.deepcopy(defn)
             # Keep vanilla Tainted Sun dramatic without over-crushing it
             if name == "act2_tainted_sun":
-                _darken(out, keep=0.72, key_cap=1.6, monster_keep=0.45, radius_scale=0.82)
+                _darken(out, keep=0.72, key_cap=1.6, monster_keep=0.45, radius_scale=1.33)
+            elif name == "visbox_monastry_vis":
+                # Match act1_court_night so Inner Cloister stays dark & lightning yields flash bright (never dark!)
+                _darken(out, keep=0.08, key_cap=0.04, monster_keep=0.14, radius_scale=0.85, ibl_cap=0.035)
+                _add_fog(out, 0.65)
             else:
-                _darken(out, keep=0.52, key_cap=1.6, monster_keep=0.35, radius_scale=0.82)
+                _darken(out, keep=0.52, key_cap=1.6, monster_keep=0.35, radius_scale=1.33)
                 _add_fog(out, 0.25)
             with open(os.path.join(addon_vis, f"{name}.json"), "w", encoding="utf-8") as f:
                 json.dump(out, f, separators=(",", ":"))
@@ -526,10 +590,12 @@ def build_atmosphere_addon(
             # Monastery Gate (26), Outer Cloister (27), Inner Cloister (32) have Rain=0 in vanilla levels.txt
             # but are open outdoor storm zones in Heart of Darkness.
             weather = 1
+            under = 0
+        audio_pct = get_level_audio_pct(lid)
         tsv_lines.append(
             "\t".join([
                 str(lid), "", "", str(weather), "1" if is_town else "0", str(under),
-                str(ash), str(blizzard), str(monsoon), str(dark_pct), str(storm_pct),
+                str(ash), str(blizzard), str(monsoon), str(dark_pct), str(storm_pct), str(audio_pct),
             ])
         )
 
@@ -543,7 +609,7 @@ def build_atmosphere_addon(
         "monsoon=1",
         "heartOfDarkness=1",
     ])
-    col_header = "level\tnormal\tnightmare_hell\tweather\ttown\tunder\tash\tblizzard\tmonsoon\tdark\tstorm"
+    col_header = "level\tnormal\tnightmare_hell\tweather\ttown\tunder\tash\tblizzard\tmonsoon\tdark\tstorm\taudio"
     with open(tsv_path, "w", encoding="utf-8", newline="") as f:
         f.write(mod_header + "\r\n" + col_header + "\r\n" + "\r\n".join(tsv_lines) + "\r\n")
 

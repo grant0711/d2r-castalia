@@ -1,11 +1,12 @@
 name: Build Castalia Vendor Refresh D2RLoader Plugin
 
 on:
+  workflow_call:
+  workflow_dispatch:
   push:
     paths:
       - "plugins/castalia-vendor-refresh/**"
       - ".github/workflows/build-vendor-refresh-plugin.yml"
-  workflow_dispatch:
 
 jobs:
   build-windows-x64:
@@ -14,15 +15,21 @@ jobs:
       - name: Checkout Castalia
         uses: actions/checkout@v4
 
-      - name: Clone pinned upstream RuffnecKk-D2RLoader-Suite and apply 5s cooldown patch
+      - name: Clone pinned upstream RuffnecKk-D2RLoader-Suite and apply Castalia compatibility patch
         shell: bash
         run: |
-          REPO=$(python3 -c 'import json; print(json.load(open("plugins/castalia-vendor-refresh/UPSTREAM_PIN.json"))["upstream_repo"])')
-          SHA=$(python3 -c 'import json; print(json.load(open("plugins/castalia-vendor-refresh/UPSTREAM_PIN.json"))["upstream_commit"])')
+          PIN="plugins/castalia-vendor-refresh/UPSTREAM_PIN.json"
+          REPO=$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["upstream_repo"]; print(r if r.startswith("http") else f"https://github.com/{r}.git")' "$PIN")
+          SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["upstream_commit"])' "$PIN")
+          mapfile -t PATCHES < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(d.get("patches") or [d["patch"]]))' "$PIN")
           git clone --no-checkout "$REPO" upstream
           git -C upstream fetch --depth 1 origin "$SHA"
-          git -C upstream checkout "$SHA"
-          git -C upstream apply --ignore-whitespace "$(pwd)/plugins/castalia-vendor-refresh/cooldown_5s.patch"
+          git -C upstream checkout --detach "$SHA"
+          for PF in "${PATCHES[@]}"; do
+            echo "[castalia-vendor-refresh] Applying $PF ..."
+            git -C upstream apply --check --ignore-whitespace "$(pwd)/plugins/castalia-vendor-refresh/$PF"
+            git -C upstream apply --ignore-whitespace "$(pwd)/plugins/castalia-vendor-refresh/$PF"
+          done
 
       - name: Configure CMake (MSVC x64)
         run: cmake -S upstream -B build -A x64 -DBUILD_TESTING=OFF
@@ -30,7 +37,7 @@ jobs:
       - name: Build d2rl-ruffneckk-vendor-stock-refresh.dll (Release)
         run: cmake --build build --config Release --target ruffneckk_vendor_stock_refresh
 
-      - name: Stage DLL and companion UI layout assets
+      - name: Stage DLL, companion UI layout assets, and BUILD_MANIFEST.json
         shell: bash
         run: |
           mkdir -p out/mod-data
@@ -39,9 +46,35 @@ jobs:
           cp "$DLL" out/d2rl-ruffneckk-vendor-stock-refresh.dll
           cp -r upstream/plugins/vendor-stock-refresh/assets/mod-data/* out/mod-data/
           cp plugins/castalia-vendor-refresh/LICENSE_UPSTREAM_MIT out/
+          python3 - plugins/castalia-vendor-refresh/UPSTREAM_PIN.json plugins/castalia-vendor-refresh out/d2rl-ruffneckk-vendor-stock-refresh.dll out/BUILD_MANIFEST.json <<'PY'
+          import hashlib, json, os, sys
+          pin_path, plugin_dir, dll_path, out_path = sys.argv[1:5]
+          pin = json.load(open(pin_path, encoding="utf-8"))
+          h_patch = hashlib.sha256()
+          for pf in pin.get("patches", []):
+              with open(os.path.join(plugin_dir, pf), "rb") as f:
+                  h_patch.update(f.read())
+          with open(dll_path, "rb") as f:
+              dll_sha = hashlib.sha256(f.read()).hexdigest()
+          manifest = {
+              "name": pin.get("name"),
+              "upstream_repo": pin.get("upstream_repo"),
+              "upstream_commit": pin.get("upstream_commit"),
+              "sdk_commit": pin.get("sdk_commit"),
+              "patches": pin.get("patches", []),
+              "patch_sha256": h_patch.hexdigest(),
+              "output_dll": pin.get("output_dll"),
+              "dll_sha256": dll_sha,
+          }
+          with open(out_path, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          print(f"[castalia-vendor-refresh] Manifest written -> {out_path} (dll_sha256={dll_sha})")
+          PY
 
       - name: Upload castalia-vendor-refresh-win64 artifact
         uses: actions/upload-artifact@v4
         with:
           name: castalia-vendor-refresh-win64
           path: out/
+          if-no-files-found: error

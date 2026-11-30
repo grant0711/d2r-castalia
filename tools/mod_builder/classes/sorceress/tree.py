@@ -19,9 +19,15 @@ TILE_SRC = (2, 371, 1016)
 
 
 def build_soskilltree_pair() -> str:
+    from mod_builder.common import is_asset_fresh
+
     rel = "data/hd/global/ui/spells/skill_trees/"
     src_hd = os.path.join(VANILLA_ROOT, rel, "soskilltree.sprite")
     src_low = os.path.join(VANILLA_ROOT, rel, "soskilltree.lowend.sprite")
+    dst_hd = os.path.join(MOD_ROOT, rel, "soskilltree.sprite")
+    dst_low = os.path.join(MOD_ROOT, rel, "soskilltree.lowend.sprite")
+    if is_asset_fresh([dst_hd, dst_low], [src_hd, src_low, __file__]):
+        return f"{dst_hd}, {dst_low}"
     with open(src_hd, "rb") as f:
         raw_hd = bytearray(f.read())
     with open(src_low, "rb") as f:

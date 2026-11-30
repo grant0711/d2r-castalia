@@ -8,6 +8,7 @@ and writes transformed files to /home/grant/games/d2r/my-mod/ parameterized by m
 import argparse
 import os
 import sys
+import time
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
@@ -50,6 +51,11 @@ STEPS = {
 }
 
 
+# Composite aliases (`gamble_npc`, `books_shrines`) remain valid CLI targets in STEPS,
+# while `all` runs each distinct builder exactly once.
+DEFAULT_ALL_STEPS = [k for k in STEPS if k not in ("gamble_npc", "books_shrines")]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build D2R Custom Solo Overhaul Mod Tables")
     parser.add_argument(
@@ -58,11 +64,20 @@ def main():
         default=["all"],
         help="Target module(s) to build (e.g. itemratio) or 'all'",
     )
+    parser.add_argument(
+        "--force-assets",
+        action="store_true",
+        help="Force regeneration of all binary .sprite and site .png assets (bypass mtime cache)",
+    )
     args = parser.parse_args()
+    if args.force_assets:
+        os.environ["CASTALIA_FORCE_ASSETS"] = "1"
+
+    t_total = time.perf_counter()
     cfg = load_config()
     ensure_modinfo_json()
 
-    targets = list(STEPS.keys()) if "all" in args.targets else args.targets
+    targets = DEFAULT_ALL_STEPS if "all" in args.targets else args.targets
     extra_steps = {
         "unique_summary": print_anonymized_summary,
         "affix_summary": print_affix_summary,
@@ -77,13 +92,17 @@ def main():
         if t not in STEPS:
             print(f"ERROR: Unknown target '{t}'. Available: {', '.join(STEPS.keys())}", file=sys.stderr)
             sys.exit(1)
+        t0 = time.perf_counter()
         out = STEPS[t](cfg)
-        print(f"[d2r-build-mod] Built {t} -> {out}")
+        print(f"[d2r-build-mod] Built {t} ({time.perf_counter() - t0:.2f}s) -> {out}")
 
+    t0 = time.perf_counter()
     checks = verify_all(cfg)
-    print(f"[d2r-build-mod] Verified {len(checks)} invariant suites: {', '.join(checks)}")
+    print(f"[d2r-build-mod] Verified {len(checks)} invariant suites ({time.perf_counter() - t0:.2f}s): {', '.join(checks)}")
+    t0 = time.perf_counter()
     site_out = build_site()
-    print(f"[d2r-build-mod] Rebuilt strategy guide site -> {site_out}")
+    print(f"[d2r-build-mod] Rebuilt strategy guide site ({time.perf_counter() - t0:.2f}s) -> {site_out}")
+    print(f"[d2r-build-mod] Total build time: {time.perf_counter() - t_total:.2f}s")
 
 
 if __name__ == "__main__":

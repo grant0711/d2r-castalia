@@ -8,8 +8,14 @@ import os
 import unittest
 from typing import Dict
 
-from tests.fixture import get_indexed_tables, load_all_string_keys, read_mod_tsv, read_vanilla_tsv
-from mod_builder.common import MOD_ROOT, MOD_STRINGS, read_strings_json
+from tests.fixture import (
+    get_indexed_tables,
+    load_all_string_keys,
+    read_mod_hd_items_json,
+    read_mod_tsv,
+    read_vanilla_tsv,
+)
+from mod_builder.common import MOD_ROOT, MOD_STRINGS, load_config, read_strings_json
 
 
 class TestEngineContracts(unittest.TestCase):
@@ -324,14 +330,7 @@ class TestEngineContracts(unittest.TestCase):
 
     def test_custom_string_ids_and_shared_json_completeness(self):
         # 1. Shared items.json and item-names.json cross-module keys
-        hd_items_path = os.path.join(MOD_ROOT, "data/hd/items/items.json")
-        with open(hd_items_path, "r", encoding="utf-8") as f:
-            hd_list = json.load(f)
-        hd_map = {}
-        for entry in hd_list:
-            if isinstance(entry, dict):
-                for k, v in entry.items():
-                    hd_map[k] = v.get("asset") if isinstance(v, dict) else None
+        hd_map = read_mod_hd_items_json()
         for req_code in ("wm2", "yp2", "vp2", "bml", "um1", "vk1", "sw1", "va1", "ky2", "ky3", "z00"):
             self.assertIn(req_code, hd_map, f"data/hd/items/items.json: missing {req_code!r}")
         self.assertEqual(hd_map.get("um1"), "hammer/horadric_malus")
@@ -448,6 +447,124 @@ class TestEngineContracts(unittest.TestCase):
                                 f"{fn} ({name}) {col}: unspaced '?-' unary minus hazard ({val})"
                             )
         self.assertEqual(violations, [], "D2R calc formula limits violated:\n" + "\n".join(violations))
+
+    def test_itemstatcost_and_engine_pitfall_contracts(self):
+        """Enforce verified D2R C++ engine pitfalls documented in docs/engine/STATS_AND_PITFALLS.md."""
+        # 1. itemstatcost.txt: never append rows past vanilla ID 367 (heraldtier),
+        #    never corrupt lastexp (29) or armor_override_percent (182), and never mix op + Encode=2 itemevents.
+        _, isc_rows = read_mod_tsv("itemstatcost.txt")
+        _, van_isc_rows = read_vanilla_tsv("itemstatcost.txt")
+        van_isc_by_stat = {r["Stat"]: r for r in van_isc_rows if r.get("Stat")}
+
+        max_id = max(int(r["*ID"]) for r in isc_rows if (r.get("*ID") or "").isdigit())
+        self.assertLessEqual(max_id, 367, f"itemstatcost.txt max *ID={max_id} exceeds vanilla 367 ceiling")
+
+        for protected_stat in ("lastexp", "armor_override_percent"):
+            mod_r = next((r for r in isc_rows if r.get("Stat") == protected_stat), None)
+            van_r = van_isc_by_stat.get(protected_stat)
+            self.assertIsNotNone(mod_r, f"itemstatcost.txt missing protected stat {protected_stat!r}")
+            for col in ("Encode", "itemevent1", "itemeventfunc1", "itemevent2", "itemeventfunc2"):
+                self.assertEqual(
+                    mod_r.get(col, ""),
+                    van_r.get(col, ""),
+                    f"itemstatcost.txt ({protected_stat}.{col}) mutated from vanilla {van_r.get(col, '')!r}",
+                )
+
+        for r in isc_rows:
+            if r.get("Encode", "").strip() == "2" and r.get("itemevent1", "").strip():
+                self.assertEqual(
+                    r.get("op", "").strip(),
+                    "",
+                    f"itemstatcost.txt ({r.get('Stat')}): Encode=2 itemevent row must have empty op",
+                )
+
+        # 2. skills.txt: srvdofunc=23 (Blaze) and srvdofunc=29 / periodic=1 aura/delay hazards
+        #    (scoped to the 7 Castalia playable classes; untouched vanilla Warlock skills have their own C++ paths)
+        _, skill_rows = read_mod_tsv("skills.txt")
+        castalia_classes = {"ama", "sor", "nec", "pal", "bar", "dru", "ass"}
+        for r in skill_rows:
+            sname = r.get("skill", "")
+            if not sname or r.get("charclass") not in castalia_classes:
+                continue
+            if r.get("srvdofunc") == "23":
+                for col in ("aurafilter", "auratargetstate") + tuple(f"aurastat{i}" for i in range(1, 7)):
+                    self.assertEqual(
+                        r.get(col, "").strip(),
+                        "",
+                        f"skills.txt ({sname}): srvdofunc=23 (Blaze) must leave {col} empty",
+                    )
+            if r.get("periodic") == "1":
+                for col in ("localdelay", "globaldelay"):
+                    self.assertEqual(
+                        r.get(col, "").strip(),
+                        "",
+                        f"skills.txt ({sname}): periodic=1 re-arms {col} on every tick; leave empty",
+                    )
+            if r.get("srvdofunc") == "29":
+                for col in ("localdelay", "globaldelay", "aurafilter", "auratargetstate") + tuple(
+                    f"aurastat{i}" for i in range(1, 7)
+                ):
+                    self.assertEqual(
+                        r.get(col, "").strip(),
+                        "",
+                        f"skills.txt ({sname}): srvdofunc=29 must leave {col} empty",
+                    )
+
+        # 3. itemtypes.txt: EVERY Code must fit D2R's 4-byte FourCC limit
+        _, it_rows = read_mod_tsv("itemtypes.txt")
+        for r in it_rows:
+            code = r.get("Code", "").strip()
+            if code:
+                self.assertLessEqual(
+                    len(code),
+                    4,
+                    f"itemtypes.txt: Code {code!r} exceeds D2R's 4-char FourCC limit",
+                )
+
+        # 4. properties.txt: never use func2=11 (causes C++ crash / silent drop on dual-proc properties)
+        _, prop_rows = read_mod_tsv("properties.txt")
+        for r in prop_rows:
+            self.assertNotEqual(
+                r.get("func2", "").strip(),
+                "11",
+                f"properties.txt ({r.get('code')}): func2=11 is forbidden",
+            )
+
+        # 5. states.txt: self-incrementing stun_fatigue state must have empty group
+        _, state_rows = read_mod_tsv("states.txt")
+        states_by_name = {r["state"]: r for r in state_rows if r.get("state")}
+        if "stun_fatigue" in states_by_name:
+            self.assertEqual(
+                states_by_name["stun_fatigue"].get("group", "").strip(),
+                "",
+                "states.txt: stun_fatigue must have empty group",
+            )
+
+        # 6. mod_config.json: production builds must never ship with economy.qa_* enabled
+        cfg = load_config()
+        econ = cfg.get("economy", {})
+        for k, v in econ.items():
+            if k.startswith("qa_"):
+                self.assertFalse(v, f"mod_config.json: economy.{k} must be False in production config")
+
+    def test_upstream_plugin_pins_and_provenance(self):
+        """Every plugins/*/UPSTREAM_PIN.json must match schema v2, patch SHA-256, LICENSE, and local DLL SHA-256."""
+        import importlib.machinery
+        import importlib.util
+        from mod_builder.common import REPO_ROOT
+
+        cli_path = os.path.join(REPO_ROOT, "bin", "d2r-upstream")
+        loader = importlib.machinery.SourceFileLoader("d2r_upstream_cli", cli_path)
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        up_mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(up_mod)
+
+        pins = up_mod.discover_pins()
+        self.assertGreaterEqual(len(pins), 2, "Expected at least 2 pinned upstream plugins")
+        all_errors = []
+        for name, pin_path, pin in pins:
+            all_errors.extend(up_mod.verify_pin(name, pin_path, pin, require_dll=False))
+        self.assertEqual(all_errors, [], "Upstream plugin pin provenance errors:\n" + "\n".join(all_errors))
 
 
 if __name__ == "__main__":

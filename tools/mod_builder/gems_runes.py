@@ -66,7 +66,7 @@ GEM_SPECS: List[Tuple[str, Tuple[str, str, str, str], Tuple[str, str, str, str],
 # (code, semantic_name, weapon_mod, helm_mod, shield_mod)
 RUNE_SPECS: List[Tuple[str, str, Tuple[str, str, str, str], Tuple[str, str, str, str], Tuple[str, str, str, str]]] = [
     # Tier 1 (r01-r11, lvl 4-24 Normal)
-    ("r01", "Accuracy", ("att%", "", "20", "20"), ("att", "", "50", "50"), ("att", "", "50", "50")),
+    ("r01", "Truesight", ("sight-att%", "", "1", "20"), ("sight-att", "", "1", "50"), ("sight-att", "", "1", "50")),
     ("r02", "Featherweight", ("ease", "", "-20", "-20"), ("ease", "", "-15", "-15"), ("ease", "", "-15", "-15")),
     ("r03", "Siphoning", ("mana-kill", "", "2", "2"), ("mana-kill", "", "1", "1"), ("mana-kill", "", "1", "1")),
     ("r04", "Reaping", ("heal-kill", "", "3", "3"), ("heal-kill", "", "2", "2"), ("heal-kill", "", "2", "2")),

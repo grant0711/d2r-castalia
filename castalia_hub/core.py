@@ -48,7 +48,7 @@ DEFAULT_ATMOSPHERE_CONFIG: Dict[str, Any] = {
     "storms_always": True,                 # True = consistent per-zone storms (HoD), False = dynamic squalls
     "density": "balanced",                 # light (2) | balanced (3) | heavy (5)
     "sounds_enabled": True,
-    "volume": 75,                          # 0..150
+    "volume": 22,                          # Calibrated baseline (~20% sweet spot) scaled live by D2R's in-game Sound slider
     "hazards_enabled": False,              # dust devils & lightning/meteor/ice direct hits
 }
 GAME_ID_LOG_RE = re.compile(r"(?:Game\s*ID|game_id|advertised_id)\s*[:=]\s*([A-Za-z0-9_-]{4,24})", re.I)
@@ -128,6 +128,12 @@ class CastaliaHub:
         self.config.setdefault("d2r_game_dir", self._auto_detect_d2r_game_dir())
         self.config.setdefault("d2r_save_dir", self._auto_detect_d2r_save_dir())
         self._save_json(self.config_path, self.config)
+        self._active_sessions = 0
+        self._active_sessions_lock = threading.Lock()
+
+    def has_active_session(self) -> bool:
+        with self._active_sessions_lock:
+            return self._active_sessions > 0
 
     # ── JSON & Token Helpers ──────────────────────────────────────────────────
 
@@ -997,18 +1003,26 @@ class CastaliaHub:
                     ver = tag.lstrip("v")
                     zip_url = None
                     sha_url = None
+                    launcher_zip_url = None
+                    launcher_sha_url = None
                     for a in rel.get("assets", []):
                         aname = a.get("name", "")
                         if aname.startswith("castalia-v") and aname.endswith(".zip"):
                             zip_url = a["browser_download_url"]
                         elif aname.startswith("castalia-v") and aname.endswith(".sha256"):
                             sha_url = a["browser_download_url"]
+                        elif aname == "castalia-launcher-win64.zip":
+                            launcher_zip_url = a["browser_download_url"]
+                        elif aname == "castalia-launcher-win64.zip.sha256":
+                            launcher_sha_url = a["browser_download_url"]
                     releases.append({
                         "version": ver,
                         "tag": tag,
                         "published_at": rel.get("published_at", ""),
                         "zip_url": zip_url,
                         "sha_url": sha_url,
+                        "launcher_zip_url": launcher_zip_url,
+                        "launcher_sha_url": launcher_sha_url,
                         "cached": os.path.isdir(os.path.join(self.versions_dir, tag)),
                     })
         except Exception:
@@ -1037,6 +1051,132 @@ class CastaliaHub:
             shutil.rmtree(vdir)
             return True
         return False
+
+    @staticmethod
+    def _parse_semver(ver: Optional[str]) -> Tuple[int, ...]:
+        if not ver:
+            return (0, 0, 0)
+        parts = []
+        for token in str(ver).strip().lstrip("v").split("."):
+            digits = ""
+            for ch in token:
+                if ch.isdigit():
+                    digits += ch
+                else:
+                    break
+            parts.append(int(digits) if digits else 0)
+        while len(parts) < 3:
+            parts.append(0)
+        return tuple(parts)
+
+    def get_launcher_update_info(self, app_root: Optional[str] = None, force_refresh: bool = False) -> Dict[str, Any]:
+        """Check whether a newer castalia-launcher-win64.zip is published on GitHub Releases."""
+        root = os.path.abspath(app_root or REPO_ROOT)
+        is_git_checkout = os.path.isdir(os.path.join(root, ".git"))
+        ver_meta = self._load_json(os.path.join(root, "launcher_version.json"), {})
+        current_ver = str(ver_meta.get("version") or "").strip().lstrip("v")
+        if not current_ver:
+            mod_cfg = self._load_json(os.path.join(root, "tools", "mod_builder", "mod_config.json"), {})
+            current_ver = str(mod_cfg.get("version") or "0.0.0").strip().lstrip("v")
+
+        latest_rel = None
+        for rel in self.list_github_releases(force_refresh=force_refresh):
+            if rel.get("launcher_zip_url"):
+                if latest_rel is None or self._parse_semver(rel.get("version")) > self._parse_semver(latest_rel.get("version")):
+                    latest_rel = rel
+
+        latest_ver = str(latest_rel.get("version") or "").lstrip("v") if latest_rel else current_ver
+        available = (
+            (not is_git_checkout)
+            and bool(latest_rel)
+            and self._parse_semver(latest_ver) > self._parse_semver(current_ver)
+        )
+        return {
+            "supported": not is_git_checkout,
+            "current_version": current_ver,
+            "latest_version": latest_ver,
+            "available": available,
+            "tag": latest_rel.get("tag") if latest_rel else None,
+            "zip_url": latest_rel.get("launcher_zip_url") if latest_rel else None,
+            "sha_url": latest_rel.get("launcher_sha_url") if latest_rel else None,
+        }
+
+    def apply_launcher_update(
+        self,
+        app_root: Optional[str] = None,
+        zip_url: Optional[str] = None,
+        sha_url: Optional[str] = None,
+        target_version: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Download and verify castalia-launcher-win64.zip from GitHub Releases and update the
+        installed plain-text launcher `app/` tree in place. Refuses to overwrite a git checkout.
+        """
+        root = os.path.abspath(app_root or REPO_ROOT)
+        if os.path.isdir(os.path.join(root, ".git")):
+            raise RuntimeError("Self-update is disabled in git development checkouts.")
+
+        if not zip_url:
+            info = self.get_launcher_update_info(app_root=root, force_refresh=True)
+            if not info.get("available") or not info.get("zip_url"):
+                return {"updated": False, "reason": "already_up_to_date", "version": info.get("current_version")}
+            zip_url = info["zip_url"]
+            sha_url = info.get("sha_url")
+            target_version = info.get("latest_version")
+
+        tmp_zip = os.path.join(self.versions_dir, "castalia-launcher-update.zip.tmp")
+        stage_dir = os.path.join(self.versions_dir, "_launcher_update_stage")
+        if os.path.isdir(stage_dir):
+            shutil.rmtree(stage_dir, ignore_errors=True)
+        try:
+            urllib.request.urlretrieve(zip_url, tmp_zip)
+            if sha_url:
+                with urllib.request.urlopen(sha_url, timeout=10) as sr:
+                    expected_sha = sr.read().decode("utf-8").strip().split()[0].lower()
+                actual_sha = _sha256_file(tmp_zip).lower()
+                if actual_sha != expected_sha:
+                    raise RuntimeError("SHA-256 mismatch for castalia-launcher-win64.zip!")
+
+            os.makedirs(stage_dir, exist_ok=True)
+            real_stage = os.path.realpath(stage_dir)
+            with zipfile.ZipFile(tmp_zip, "r") as zf:
+                for member in zf.infolist():
+                    dest = os.path.realpath(os.path.join(real_stage, member.filename))
+                    if not (dest == real_stage or dest.startswith(real_stage + os.sep)):
+                        raise RuntimeError(f"Unsafe zip entry in launcher archive: {member.filename}")
+                zf.extractall(real_stage)
+
+            staged_app = os.path.join(real_stage, "app")
+            if not os.path.isfile(os.path.join(staged_app, "bin", "d2r-launcher")):
+                raise RuntimeError("Downloaded launcher archive is missing app/bin/d2r-launcher.")
+
+            # Copy updated plain-text launcher scripts & static UI assets into installed app_root
+            for dirpath, dirnames, filenames in os.walk(staged_app):
+                rel_dir = os.path.relpath(dirpath, staged_app)
+                dst_dir = root if rel_dir == "." else os.path.join(root, rel_dir)
+                os.makedirs(dst_dir, exist_ok=True)
+                for fn in filenames:
+                    shutil.copy2(os.path.join(dirpath, fn), os.path.join(dst_dir, fn))
+
+            # Clear stale __pycache__ so the restarted process compiles fresh bytecode
+            for dirpath, dirnames, _ in os.walk(root):
+                if "__pycache__" in dirnames:
+                    shutil.rmtree(os.path.join(dirpath, "__pycache__"), ignore_errors=True)
+
+            if target_version:
+                ver_file = os.path.join(root, "launcher_version.json")
+                if not os.path.isfile(ver_file):
+                    self._save_json(ver_file, {"version": str(target_version).lstrip("v")})
+
+            return {"updated": True, "version": str(target_version or "").lstrip("v"), "app_root": root}
+        finally:
+            if os.path.isfile(tmp_zip):
+                try:
+                    os.remove(tmp_zip)
+                except OSError:
+                    pass
+            if os.path.isdir(stage_dir):
+                shutil.rmtree(stage_dir, ignore_errors=True)
 
     def ensure_version_installed(self, version: str, active_target: Optional[str] = None) -> str:
         """
@@ -1110,7 +1250,19 @@ class CastaliaHub:
                 dst_p = os.path.join(dst_cfg, fn)
                 if os.path.isfile(src_p) and not os.path.isfile(dst_p):
                     shutil.copy2(src_p, dst_p)
+        cache_atmo = os.path.join(cache_dir, "mods", "castalia", "atmosphere_addon")
+        if os.path.isdir(cache_atmo):
+            dst_atmo = os.path.join(game_dir, "mods", "castalia", "atmosphere_addon")
+            if os.path.isdir(dst_atmo):
+                shutil.rmtree(dst_atmo)
+            shutil.copytree(cache_atmo, dst_atmo)
         self.check_save_schema_migration(exclude_profile_id=active_target)
+        # Re-apply user's Solo Expedition & Atmosphere preferences onto the freshly swapped mod & plugins
+        try:
+            self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
+            self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
+        except Exception:
+            pass
         return f"swapped:{ver}"
 
     # ── Campaign Hub REST API Client ─────────────────────────────────────────
@@ -1450,9 +1602,13 @@ class CastaliaHub:
         initial_join_info: str = "",
         initial_level: Optional[int] = None,
         initial_wp: Optional[str] = None,
+        ready_event: Optional[threading.Event] = None,
+        poll_interval: float = 1.5,
     ) -> None:
         log_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "logs", "d2rloader.log")
         offset = os.path.getsize(log_path) if os.path.isfile(log_path) else 0
+        if ready_event is not None:
+            ready_event.set()
         current_state = initial_state
         current_join_info = initial_join_info
         is_tcpip_hosting = initial_state == "in_game"
@@ -1528,7 +1684,7 @@ class CastaliaHub:
                                     pass
                 except Exception:
                     pass
-            stop_event.wait(1.5)
+            stop_event.wait(poll_interval)
 
     @staticmethod
     def parse_host_port(addr: str) -> Tuple[str, int]:
@@ -1884,7 +2040,9 @@ class CastaliaHub:
             cfg["lighting_mode"] = "heart_of_darkness"
         if cfg["density"] not in ("light", "balanced", "heavy"):
             cfg["density"] = "balanced"
-        cfg["volume"] = max(0, min(150, int(cfg.get("volume", 75))))
+        # Always use Castalia's calibrated audio baseline (scaled live by D2R's in-game Sound slider)
+        cfg["sounds_enabled"] = True
+        cfg["volume"] = DEFAULT_ATMOSPHERE_CONFIG["volume"]
         return cfg
 
     def set_atmosphere_config(self, updates: Dict[str, Any]) -> Dict[str, Any]:
@@ -1941,9 +2099,9 @@ class CastaliaHub:
             "intensity = 100\n\n"
             "[storm]\n"
             f"enabled = {storms_on}\n"
-            "min_interval = 20\n"
-            "max_interval = 75\n"
-            f"volume = {vol}\n"
+            "min_interval = 12\n"
+            "max_interval = 35\n"
+            f"volume = {max(0, min(150, int(round(vol * 4.3))))}\n"
             "sky_flash = true\n"
             "lightning_bolts = true\n"
             f"direct_hits = {hazards_on}\n"
@@ -1951,14 +2109,25 @@ class CastaliaHub:
             "[rainstorm]\n"
             f"enabled = {storms_on}\n"
             f"always = {storms_always}\n"
+            "layer1 = 1\n"
+            "layer2 = 14\n"
+            "layer3 = 3\n"
+            "layer4 = 10\n"
             f"field_radius = {radius}\n"
-            f"wind_volume = {max(0, int(round(vol * 0.55)))}\n\n"
+            "field_move = false\n"
+            f"wind_volume = {max(0, int(round(vol * 0.65)))}\n\n"
             "[sandstorm]\n"
             f"enabled = {storms_on}\n"
             f"always = {storms_always}\n"
-            "strength = 85\n"
+            "strength = 95\n"
+            "layer1 = 6\n"
+            "layer2 = 5\n"
+            "layer3 = 3\n"
+            "layer4 = 0\n"
             f"field_radius = {radius}\n"
-            f"wind_volume = {wind_vol}\n"
+            "field_spacing = 22\n"
+            "field_move = false\n"
+            f"wind_volume = {max(0, min(200, int(round(vol * 1.15))))}\n"
             f"devils = {hazards_on}\n\n"
             "[monsoon]\n"
             f"enabled = {storms_on}\n"
@@ -2215,6 +2384,17 @@ class CastaliaHub:
         return {"ok": True, "role": "joiner"}
 
     def launch_session(self, target: str, dry_run: bool = False, allow_invalidate: bool = False) -> Dict[str, Any]:
+        if dry_run:
+            return self._launch_session_inner(target, dry_run=True, allow_invalidate=allow_invalidate)
+        with self._active_sessions_lock:
+            self._active_sessions += 1
+        try:
+            return self._launch_session_inner(target, dry_run=False, allow_invalidate=allow_invalidate)
+        finally:
+            with self._active_sessions_lock:
+                self._active_sessions = max(0, self._active_sessions - 1)
+
+    def _launch_session_inner(self, target: str, dry_run: bool = False, allow_invalidate: bool = False) -> Dict[str, Any]:
         """
         Full launch lifecycle:
           1. If campaign: fetch snapshot, auto-bump patch version (same MAJOR.MINOR) for Host,
@@ -2277,6 +2457,12 @@ class CastaliaHub:
                 join_port=join_port,
                 persist_to_active_profile=True,
             )
+        elif not campaign and not dry_run:
+            try:
+                self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
+                self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
+            except Exception:
+                pass
         result: Dict[str, Any] = {
             "profile_id": pid,
             "version_status": ver_status,

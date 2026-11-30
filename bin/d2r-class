@@ -437,7 +437,16 @@ def cmd_compact(ctx, args):
 
 def cmd_test(_ctx, _args):
     r = subprocess.run(
-        [sys.executable, "-m", "unittest", "-v", "tests.test_engine_contracts", "tests.test_skill_trees", "tests.test_skill_simulation"],
+        [
+            sys.executable,
+            "-m",
+            "unittest",
+            "-v",
+            "tests.test_engine_contracts",
+            "tests.test_skill_trees",
+            "tests.test_skill_simulation",
+            "tests.test_skill_ids",
+        ],
         cwd=ROOT,
     )
     sys.exit(r.returncode)

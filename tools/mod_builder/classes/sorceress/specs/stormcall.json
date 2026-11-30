@@ -193,7 +193,7 @@
             "EMaxLev3": "156",
             "EMaxLev4": "429",
             "EMaxLev5": "681",
-            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? -100 : (skill('Nova'.blvl) * par8 + skill('Static Field'.blvl) * 6)"
+            "EDmgSymPerCalc": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? (0 - 100) : (skill('Nova'.blvl) * par8 + skill('Static Field'.blvl) * 6)"
           }
         },
         "skilldesc.txt": {

@@ -16,19 +16,21 @@ from mod_builder.atmosphere import build_atmosphere_addon, is_heart_of_darkness_
 class TestAtmosphereAddon(unittest.TestCase):
     def test_heart_of_darkness_zone_progression_across_all_5_acts(self):
         from mod_builder.atmosphere import get_heart_of_darkness_profile
-        # Act 1: Bright Rogue Encampment/Blood Moor -> eerie Burial Grounds (65%) -> Dark Wood (75%) -> Outer (96%) -> Inner Cloister (100%)
+        # Act 1: Bright Rogue Encampment/Blood Moor -> eerie Burial Grounds -> Dark Wood -> Outer -> Inner Cloister
         for lid in (1, 2, 3, 4, 39):
             self.assertFalse(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be bright (<50%)")
-        self.assertEqual(get_heart_of_darkness_profile(17), (65, 25))  # Burial Grounds eerie twilight
-        self.assertTrue(get_heart_of_darkness_profile(5)[0] > get_heart_of_darkness_profile(4)[0])
-        self.assertTrue(get_heart_of_darkness_profile(27)[1] > get_heart_of_darkness_profile(5)[1])
-        self.assertTrue(get_heart_of_darkness_profile(32)[0] > get_heart_of_darkness_profile(27)[0])  # Inner > Outer Cloister
+        bg_dark, bg_storm = get_heart_of_darkness_profile(17)
+        self.assertTrue(50 <= bg_dark <= 100 and bg_storm > 0, "Burial Grounds should be eerie dark with light storm")
+        self.assertGreater(get_heart_of_darkness_profile(5)[0], get_heart_of_darkness_profile(4)[0])
+        self.assertGreater(get_heart_of_darkness_profile(27)[1], get_heart_of_darkness_profile(5)[1])
+        self.assertGreater(get_heart_of_darkness_profile(32)[0], get_heart_of_darkness_profile(27)[0])  # Inner > Outer Cloister
         for lid in (5, 6, 7, 8, 17, 26, 27, 28, 32, 33, 34, 37, 38):
             self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be dark (>=50%)")
 
-        # Act 2: Bright outdoor desert (Lost City uses vanilla Tainted Sun) & dark indoor dungeons
-        for lid in (40, 41, 42, 43, 44, 45, 46):
+        # Act 2: Bright outdoor desert (40..45; Lost City uses vanilla Tainted Sun), Saharan red sandstorm in Canyon (46), & dark indoor dungeons
+        for lid in (40, 41, 42, 43, 44, 45):
             self.assertFalse(is_heart_of_darkness_dark(lid), f"Act 2 outdoor level {lid} should be bright")
+        self.assertEqual(get_heart_of_darkness_profile(46)[1], 100, "Canyon of the Magi (46) should have 100% Saharan sandstorm")
         for lid in (47, 55, 62, 66, 73, 74):
             self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 2 dungeon level {lid} should be dark")
 
@@ -60,21 +62,41 @@ class TestAtmosphereAddon(unittest.TestCase):
             with open(tsv_out, "r", encoding="utf-8") as f:
                 lines = f.read().splitlines()
             self.assertIn("heartOfDarkness=1", lines[0])
-            self.assertTrue(lines[1].endswith("\tdark\tstorm"))
+            self.assertTrue(lines[1].endswith("\tdark\tstorm\taudio"))
             by_id = {}
             for line in lines[2:]:
                 cols = line.split("\t")
                 by_id[int(cols[0])] = cols
-            # Verify 0-100% darkness & storm density columns
-            self.assertEqual((by_id[2][9], by_id[2][10]), ("0", "0"))      # Blood Moor
-            self.assertEqual((by_id[17][9], by_id[17][10]), ("65", "25"))  # Burial Grounds
-            self.assertEqual((by_id[5][9], by_id[5][10]), ("75", "50"))    # Dark Wood
-            self.assertEqual((by_id[27][9], by_id[27][10]), ("96", "92"))  # Outer Cloister
-            self.assertEqual((by_id[32][9], by_id[32][10]), ("100", "100"))  # Inner Cloister
-            self.assertEqual((by_id[43][9], by_id[43][10]), ("0", "0"))    # Far Oasis
-            self.assertEqual((by_id[44][9], by_id[44][10]), ("0", "60"))   # Lost City
-            self.assertEqual((by_id[78][9], by_id[78][10]), ("75", "55"))  # Flayer Jungle
-            self.assertEqual((by_id[117][9], by_id[117][10]), ("100", "90"))  # Frozen Tundra
+            # Verify all rows have valid 0..100 integer darkness, storm & audio columns and obey Act progression
+            for lid, cols in by_id.items():
+                d_val, s_val, a_val = int(cols[9]), int(cols[10]), int(cols[11])
+                self.assertTrue(0 <= d_val <= 100, f"level {lid} dark={d_val} out of 0..100")
+                self.assertTrue(0 <= s_val <= 100, f"level {lid} storm={s_val} out of 0..100")
+                self.assertTrue(0 <= a_val <= 100, f"level {lid} audio={a_val} out of 0..100")
+            # Depth-based underground audio attenuation: outdoor (100) > ground-floor > Depth 1 > Depth 2 > Depth 3+ (0)
+            for chain in (
+                (2, 33, 34, 35, 36),   # Blood Moor -> Cathedral -> Catacombs L1 -> L2 -> L3
+                (7, 28, 12, 16, 37),   # Tamoe -> Barracks -> Pit L1 -> Pit L2 -> Catacombs L4
+                (83, 100, 101, 102),   # Travincal -> Durance L1 -> L2 -> L3
+                (120, 128, 129, 130),  # Arreat Summit -> Worldstone Keep L1 -> L2 -> L3
+            ):
+                vols = [int(by_id[lid][11]) for lid in chain]
+                self.assertEqual(vols[0], 100)
+                self.assertEqual(vols[-1], 0)
+                self.assertTrue(all(a > b for a, b in zip(vols, vols[1:])), f"Depth audio not strictly decreasing for {chain}: {vols}")
+            # Act 1 monotonic darkening: Blood Moor < Burial Grounds < Dark Wood < Outer Cloister < Inner Cloister
+            a1_dark = [int(by_id[lid][9]) for lid in (2, 17, 5, 27, 32)]
+            self.assertEqual(a1_dark[0], 0)
+            self.assertTrue(all(a < b for a, b in zip(a1_dark, a1_dark[1:])), f"Act 1 darkness not strictly increasing: {a1_dark}")
+            # Act 2 outdoor bright (Far Oasis, Lost City), Lost City retains storm > 0
+            self.assertEqual(int(by_id[43][9]), 0)
+            self.assertEqual(int(by_id[44][9]), 0)
+            self.assertGreater(int(by_id[44][10]), 0)
+            # Act 3 Flayer Jungle & Act 5 Frozen Tundra are dark with storm
+            self.assertGreaterEqual(int(by_id[78][9]), 50)
+            self.assertGreater(int(by_id[78][10]), 0)
+            self.assertGreaterEqual(int(by_id[117][9]), 50)
+            self.assertGreater(int(by_id[117][10]), 0)
 
             # If vanilla vis profiles are extracted locally, verify dusk2 (bright) > night (dark)
             if res["vis_written"] > 0:
@@ -162,6 +184,50 @@ class TestAtmosphereAddon(unittest.TestCase):
             hub.restore_launch_rules(snap)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_vanilla_dungeon_depth_soundenviron_attenuation(self):
+        """Depth 2 dungeons get 65% ambient volume & 1.5x sparser events; Depth 3+ get 35% room tone & 2.0x sparser events."""
+        from tests.fixture import read_mod_tsv
+
+        _, lvl_rows = read_mod_tsv("levels.txt")
+        _, env_rows = read_mod_tsv("soundenviron.txt")
+        _, snd_rows = read_mod_tsv("sounds.txt")
+        lvl_by_id = {int(r["Id"]): r for r in lvl_rows if (r.get("Id") or "").isdigit()}
+        env_by_idx = {r["Index"].strip(): r for r in env_rows if r.get("Index", "").strip()}
+        snd_by_name = {r["Sound"]: r for r in snd_rows if r.get("Sound")}
+
+        # Catacombs L1 (34, Depth 1) -> L2 (35, Depth 2) -> L3 (36, Depth 3+)
+        e1 = env_by_idx[lvl_by_id[34]["SoundEnv"].strip()]
+        e2 = env_by_idx[lvl_by_id[35]["SoundEnv"].strip()]
+        e3 = env_by_idx[lvl_by_id[36]["SoundEnv"].strip()]
+        self.assertTrue(e2["Handle"].endswith("_CASTALIA_D2"))
+        self.assertTrue(e3["Handle"].endswith("_CASTALIA_D3"))
+        self.assertEqual(e1["Song"], e2["Song"])
+        self.assertEqual(e1["Song"], e3["Song"])
+        # Monotonic attenuation: Depth 1 (100%) > Depth 2 (65%) > Depth 3+ (35% quiet room tone > 0)
+        v1 = int(snd_by_name[e1["HD Day Ambience"]]["Volume Max"])
+        v2 = int(snd_by_name[e2["HD Day Ambience"]]["Volume Max"])
+        v3 = int(snd_by_name[e3["HD Day Ambience"]]["Volume Max"])
+        self.assertTrue(v1 > v2 > v3 > 0, f"Expected v1 > v2 > v3 > 0, got {(v1, v2, v3)}")
+        self.assertGreater(int(e2["HD Event Delay"]), int(e1["HD Event Delay"]))
+        self.assertGreater(int(e3["HD Event Delay"]), int(e2["HD Event Delay"]))
+
+        # Every outdoor Act 1/3/5 storm zone with weather in (1, 2) in levels.tsv must have Rain=1 in levels.txt & under=0
+        from mod_builder.common import MOD_EXCEL
+        tsv_path = os.path.join(MOD_EXCEL, "d2rloader", "horror-night", "levels.tsv")
+        if os.path.isfile(tsv_path):
+            with open(tsv_path, "r", encoding="utf-8") as f:
+                for line in f.read().splitlines()[2:]:
+                    cols = line.split("\t")
+                    lid = int(cols[0])
+                    w_val, u_val = int(cols[3]), int(cols[5])
+                    if w_val in (1, 2):
+                        self.assertEqual(u_val, 0, f"levels.tsv level {lid}: outdoor weather={w_val} must have under=0")
+                        self.assertEqual(
+                            lvl_by_id[lid].get("Rain", "").strip(),
+                            "1",
+                            f"levels.txt level {lid}: Rain must be 1 to match levels.tsv weather={w_val}",
+                        )
 
 
 if __name__ == "__main__":

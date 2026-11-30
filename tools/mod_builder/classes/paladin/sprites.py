@@ -11,10 +11,13 @@ def _build_submenu_skillicon_pair(suffix: str, frame_w: int, frame_h: int) -> st
     import math
     import os
     import struct
-    from mod_builder.common import MOD_ROOT, VANILLA_ROOT
+    from mod_builder.common import MOD_ROOT, VANILLA_ROOT, is_asset_fresh
 
     sub_src = os.path.join(VANILLA_ROOT, f"data/hd/global/ui/spells/submenu/skillicon{suffix}")
     pal_src = os.path.join(VANILLA_ROOT, f"data/hd/global/ui/spells/paladin/paskillicon{suffix}")
+    dst_path = os.path.join(MOD_ROOT, f"data/hd/global/ui/spells/submenu/skillicon{suffix}")
+    if is_asset_fresh(dst_path, [sub_src, pal_src, __file__]):
+        return dst_path
     with open(sub_src, "rb") as f:
         sub_data = f.read()
     with open(pal_src, "rb") as f:

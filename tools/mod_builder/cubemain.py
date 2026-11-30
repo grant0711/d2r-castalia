@@ -118,6 +118,18 @@ GEM_TIER_MULTS: List[Tuple[float, float]] = [
     (0.90, 1.00),
 ]
 
+# Tier 1 Gem-Amplified Rune Scaling (r01, r03..r08 — excludes r02 Featherweight):
+# Low-level Normal runes scale up to 1.70x-2.00x with Flawless/Perfect Gems so they remain
+# competitive late-game crafts in Nightmare & Hell without inflating early Normal crafts.
+TIER1_AMPLIFIED_RUNES = {"r01", "r03", "r04", "r05", "r06", "r07", "r08"}
+TIER1_GEM_TIER_MULTS: List[Tuple[float, float]] = [
+    (0.25, 0.35),
+    (0.50, 0.65),
+    (0.85, 1.00),
+    (1.25, 1.45),
+    (1.70, 2.00),
+]
+
 GEM_TIER_INDEX: Dict[str, int] = {
     "gcr": 0, "gfr": 1, "gsr": 2, "glr": 3, "gpr": 4,
     "gcb": 0, "gfb": 1, "gsb": 2, "glb": 3, "gpb": 4,
@@ -408,6 +420,13 @@ def _scale_craft_mod(
     if code == "allskills":
         val_s = str(max(1, int(rune_count)))
         return (code, param, val_s, val_s)
+
+    if code in ("sight-att%", "sight-att"):
+        # Compound Truesight Rune property: func1=15 uses min (+Light Radius), func2=16 uses max (AR / AR%).
+        g_mid = (gem_tier_mult[0] + gem_tier_mult[1]) / 2.0
+        light_v = max(1, int(round(abs(mn_v) * rune_count * slot_scale * g_mid)))
+        ar_v = max(light_v, int(round(abs(mx_v) * rune_count * slot_scale * g_mid)))
+        return (code, param, str(light_v), str(ar_v))
 
     sign = -1 if mn_v < 0 or mx_v < 0 else 1
     abs_mn = abs(mn_v)
@@ -1002,8 +1021,9 @@ def build_cubemain(cfg: dict) -> str:
             rmods_2: List[Tuple[str, str, str, str]] = []
             for r_spec in RUNE_SPECS:
                 raw_mod = r_spec[2 + rune_col_idx]
-                rmods_1.append(_scale_craft_mod(raw_mod, r_scale, g_mult, rune_count=1))
-                rmods_2.append(_scale_craft_mod(raw_mod, r_scale, g_mult, rune_count=2))
+                r_mult = TIER1_GEM_TIER_MULTS[t_idx] if r_spec[0] in TIER1_AMPLIFIED_RUNES else g_mult
+                rmods_1.append(_scale_craft_mod(raw_mod, r_scale, r_mult, rune_count=1))
+                rmods_2.append(_scale_craft_mod(raw_mod, r_scale, r_mult, rune_count=2))
 
             combos: List[Tuple[str, str]] = []
             # A) 2 identical runes: "rXX,qty=2" -> mod 2 (cols 27..31), mod 3 empty (32..36), mod 4 = levelreq (37..41) + tab into mod 5

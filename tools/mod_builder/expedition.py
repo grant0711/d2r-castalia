@@ -341,7 +341,7 @@ def apply_expedition_mode(
                 (
                     5007,
                     "skillld219",
-                    "Opens a 25-second one-way portal from Town for fallen allies"
+                    "Opens a 15-second one-way portal from Town for fallen allies"
                     if enabled
                     else "create a magic portal to the nearest town",
                 ),

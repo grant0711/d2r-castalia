@@ -8,6 +8,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict
@@ -86,6 +87,8 @@ def make_ui_handler(hub: CastaliaHub):
                     host = (self.headers.get("Host") or "").split(":")[0].lower()
                     if host not in ("127.0.0.1", "localhost"):
                         return self._send_json(403, {"error": "forbidden_host"})
+                    self.server.client_connected = True
+                    self.server.last_heartbeat = time.monotonic()
                     return self._send_html(os.path.join(STATIC_DIR, "index.html"))
                 if not self._check_local_auth():
                     return
@@ -96,6 +99,7 @@ def make_ui_handler(hub: CastaliaHub):
                         "solo_expedition": hub.get_solo_expedition_enabled(),
                         "env": hub.detect_d2r_env(),
                         "tokens": list(hub.load_tokens().keys()),
+                        "launcher_update": hub.get_launcher_update_info(),
                     })
                 if p == "/local/versions":
                     return self._send_json(200, hub.list_github_releases())
@@ -225,6 +229,25 @@ def make_ui_handler(hub: CastaliaHub):
                 if p == "/local/dismiss-schema-notice":
                     res = hub.dismiss_schema_notice()
                     return self._send_json(200, res)
+                if p == "/local/heartbeat":
+                    self.server.client_connected = True
+                    self.server.last_heartbeat = time.monotonic()
+                    return self._send_json(200, {"ok": True, "active_session": hub.has_active_session()})
+                if p == "/local/shutdown":
+                    def _do_shutdown():
+                        time.sleep(0.15)
+                        self.server.shutdown()
+                    threading.Thread(target=_do_shutdown, daemon=True).start()
+                    return self._send_json(200, {"shutting_down": True})
+                if p == "/local/update-launcher":
+                    res = hub.apply_launcher_update()
+                    if res.get("updated") and callable(getattr(self.server, "on_restart", None)):
+                        def _do_restart():
+                            time.sleep(0.3)
+                            self.server.on_restart()
+                        threading.Thread(target=_do_restart, daemon=True).start()
+                        res["restarting"] = True
+                    return self._send_json(200, res)
                 if p == "/local/install-version":
                     ver = str(body.get("version") or "").strip()
                     if not ver:
@@ -272,4 +295,7 @@ def start_ui_server(hub: CastaliaHub, host: str = "127.0.0.1", port: int = 8788)
     handler_cls = make_ui_handler(hub)
     srv = ThreadingHTTPServer((host, port), handler_cls)
     srv.auth_token = handler_cls.auth_token
+    srv.client_connected = False
+    srv.last_heartbeat = 0.0
+    srv.on_restart = None
     return srv

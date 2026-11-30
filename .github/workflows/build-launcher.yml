@@ -61,6 +61,8 @@ jobs:
           Copy-Item "tools\mod_builder\common.py" "$appDir\tools\mod_builder\"
           Copy-Item "tools\mod_builder\expedition.py" "$appDir\tools\mod_builder\"
           Copy-Item "tools\mod_builder\mod_config.json" "$appDir\tools\mod_builder\"
+          $modCfg = Get-Content "tools\mod_builder\mod_config.json" | ConvertFrom-Json
+          @{ version = $modCfg.version; commit = $env:GITHUB_SHA } | ConvertTo-Json -Compress | Set-Content -Path "$appDir\launcher_version.json" -Encoding UTF8
           if (Test-Path "tools\mod_builder\__init__.py") {
             Copy-Item "tools\mod_builder\__init__.py" "$appDir\tools\mod_builder\"
           }
@@ -100,9 +102,11 @@ jobs:
             python\python.exe app\bin\d2r-launcher
           "@ | Set-Content -Path "$stage\README.txt" -Encoding ASCII
 
-          # 4. Pack portable distributable zip
+          # 4. Pack portable distributable zip + SHA-256 checksum for verified in-app self-update
           Compress-Archive -Path "$stage\*" -DestinationPath "dist\castalia-launcher-win64.zip" -Force
-          Get-Item "dist\castalia-launcher-win64.zip" | Format-List Name, Length
+          $zipHash = (Get-FileHash -Path "dist\castalia-launcher-win64.zip" -Algorithm SHA256).Hash.ToLower()
+          "$zipHash  castalia-launcher-win64.zip" | Set-Content -Path "dist\castalia-launcher-win64.zip.sha256" -Encoding ASCII
+          Get-Item "dist\castalia-launcher-win64.zip", "dist\castalia-launcher-win64.zip.sha256" | Format-List Name, Length
 
       - name: Build CastaliaLauncher-Setup.exe (Inno Setup)
         shell: pwsh
@@ -185,5 +189,6 @@ jobs:
           name: castalia-launcher-win64
           path: |
             dist/castalia-launcher-win64.zip
+            dist/castalia-launcher-win64.zip.sha256
             dist/CastaliaLauncher-Setup.exe
           if-no-files-found: error

@@ -231,14 +231,107 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertEqual(lres["profile_id"], "solo")
 
+            # Heartbeat updates server timestamp and reports active_session=False
+            st, hb = _req("POST", "/local/heartbeat", {})
+            self.assertEqual(st, 200)
+            self.assertTrue(hb["ok"])
+            self.assertFalse(hb["active_session"])
+            self.assertTrue(srv.client_connected)
+            self.assertGreater(srv.last_heartbeat, 0.0)
+
             # Static guard: index.html must use SESSION_TOKEN, never undefined TOKEN
             with open(os.path.join(REPO_ROOT, "castalia_hub", "static", "index.html"), "r", encoding="utf-8") as f:
                 idx_html = f.read()
             import re
             self.assertNotRegex(idx_html, r"\bTOKEN\b", "index.html must reference SESSION_TOKEN, not undefined TOKEN")
+            self.assertIn("/local/heartbeat", idx_html)
+            self.assertIn("/local/shutdown", idx_html)
+            self.assertIn("/local/update-launcher", idx_html)
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def test_launcher_self_update_detects_verifies_and_applies(self):
+        import hashlib
+        import zipfile
+
+        # Build a fake installed app_root (no .git directory)
+        fake_app = os.path.join(self.tmp.name, "installed_app")
+        os.makedirs(os.path.join(fake_app, "bin"), exist_ok=True)
+        os.makedirs(os.path.join(fake_app, "castalia_hub", "__pycache__"), exist_ok=True)
+        with open(os.path.join(fake_app, "bin", "d2r-launcher"), "w") as f:
+            f.write("# old launcher\n")
+        with open(os.path.join(fake_app, "castalia_hub", "__pycache__", "stale.pyc"), "wb") as f:
+            f.write(b"stale")
+        with open(os.path.join(fake_app, "launcher_version.json"), "w") as f:
+            json.dump({"version": "0.9.9"}, f)
+
+        # Build a fake castalia-launcher-win64.zip + .sha256
+        zip_path = os.path.join(self.tmp.name, "castalia-launcher-win64.zip")
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.writestr("app/bin/d2r-launcher", "# new launcher v0.10.0\n")
+            zf.writestr("app/launcher_version.json", json.dumps({"version": "0.10.0"}))
+        with open(zip_path, "rb") as f:
+            good_sha = hashlib.sha256(f.read()).hexdigest()
+        sha_path = os.path.join(self.tmp.name, "castalia-launcher-win64.zip.sha256")
+        with open(sha_path, "w") as f:
+            f.write(f"{good_sha}  castalia-launcher-win64.zip\n")
+
+        # Mock releases cache to return v0.10.0 pointing at our local file:// zip
+        self.hub._releases_cache = (
+            1e18,
+            [{
+                "version": "0.10.0",
+                "tag": "v0.10.0",
+                "published_at": "2026-11-30T00:00:00Z",
+                "zip_url": None,
+                "sha_url": None,
+                "launcher_zip_url": f"file://{zip_path}",
+                "launcher_sha_url": f"file://{sha_path}",
+                "cached": False,
+            }],
+        )
+
+        # 1. Semver check: 0.10.0 > 0.9.9
+        info = self.hub.get_launcher_update_info(app_root=fake_app)
+        self.assertTrue(info["supported"])
+        self.assertTrue(info["available"])
+        self.assertEqual(info["current_version"], "0.9.9")
+        self.assertEqual(info["latest_version"], "0.10.0")
+
+        # 2. Git checkout guard: refuses self-update when .git exists
+        git_info = self.hub.get_launcher_update_info(app_root=REPO_ROOT)
+        self.assertFalse(git_info["supported"])
+        self.assertFalse(git_info["available"])
+        with self.assertRaises(RuntimeError):
+            self.hub.apply_launcher_update(app_root=REPO_ROOT, zip_url=f"file://{zip_path}")
+
+        # 3. Bad SHA-256 must reject the archive
+        bad_sha_path = os.path.join(self.tmp.name, "bad.sha256")
+        with open(bad_sha_path, "w") as f:
+            f.write("0" * 64 + "  castalia-launcher-win64.zip\n")
+        with self.assertRaises(RuntimeError):
+            self.hub.apply_launcher_update(
+                app_root=fake_app,
+                zip_url=f"file://{zip_path}",
+                sha_url=f"file://{bad_sha_path}",
+                target_version="0.10.0",
+            )
+
+        # 4. Valid SHA-256 applies update in place and clears stale __pycache__
+        res = self.hub.apply_launcher_update(
+            app_root=fake_app,
+            zip_url=f"file://{zip_path}",
+            sha_url=f"file://{sha_path}",
+            target_version="0.10.0",
+        )
+        self.assertTrue(res["updated"])
+        self.assertEqual(res["version"], "0.10.0")
+        with open(os.path.join(fake_app, "bin", "d2r-launcher")) as f:
+            self.assertIn("new launcher v0.10.0", f.read())
+        self.assertFalse(os.path.exists(os.path.join(fake_app, "castalia_hub", "__pycache__")))
+        after_info = self.hub.get_launcher_update_info(app_root=fake_app)
+        self.assertFalse(after_info["available"])
 
 
 if __name__ == "__main__":

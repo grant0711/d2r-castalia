@@ -470,6 +470,9 @@ def build_levels(cfg: dict) -> str:
 
     for row in rows:
         lid = parse_int(row.get("Id", ""))
+        # Ensure outdoor Act 1/3/5 storm zones configured in Heart of Darkness have Rain=1 in levels.txt
+        if lid in (26, 27, 32):
+            row["Rain"] = "1"
         cur_env = (row.get("SoundEnv") or "").strip()
         if lid in INDOOR_DEPTH_2_IDS:
             row["SoundEnv"] = _get_or_clone_env(cur_env, 2)

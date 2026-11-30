@@ -212,6 +212,23 @@ class TestAtmosphereAddon(unittest.TestCase):
         self.assertGreater(int(e2["HD Event Delay"]), int(e1["HD Event Delay"]))
         self.assertGreater(int(e3["HD Event Delay"]), int(e2["HD Event Delay"]))
 
+        # Every outdoor Act 1/3/5 storm zone with weather in (1, 2) in levels.tsv must have Rain=1 in levels.txt & under=0
+        from mod_builder.common import MOD_EXCEL
+        tsv_path = os.path.join(MOD_EXCEL, "d2rloader", "horror-night", "levels.tsv")
+        if os.path.isfile(tsv_path):
+            with open(tsv_path, "r", encoding="utf-8") as f:
+                for line in f.read().splitlines()[2:]:
+                    cols = line.split("\t")
+                    lid = int(cols[0])
+                    w_val, u_val = int(cols[3]), int(cols[5])
+                    if w_val in (1, 2):
+                        self.assertEqual(u_val, 0, f"levels.tsv level {lid}: outdoor weather={w_val} must have under=0")
+                        self.assertEqual(
+                            lvl_by_id[lid].get("Rain", "").strip(),
+                            "1",
+                            f"levels.txt level {lid}: Rain must be 1 to match levels.tsv weather={w_val}",
+                        )
+
 
 if __name__ == "__main__":
     unittest.main()

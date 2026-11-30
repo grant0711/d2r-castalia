@@ -583,6 +583,7 @@ def build_atmosphere_addon(
             # Monastery Gate (26), Outer Cloister (27), Inner Cloister (32) have Rain=0 in vanilla levels.txt
             # but are open outdoor storm zones in Heart of Darkness.
             weather = 1
+            under = 0
         audio_pct = get_level_audio_pct(lid)
         tsv_lines.append(
             "\t".join([

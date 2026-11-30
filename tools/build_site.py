@@ -634,6 +634,10 @@ def _format_gem_or_rune_mod(code: str, param: str, mn_s: str, mx_s: str, prop_ma
         return f"+{mn} to Minimum Damage"
     if code == "dmg-max":
         return f"+{mn} to Maximum Damage"
+    if code == "sight-att%":
+        return f"+{mn} to Light Radius, +{mx}% Bonus to Attack Rating"
+    if code == "sight-att":
+        return f"+{mn} to Light Radius, +{mx} to Attack Rating"
     if code == "indestruct":
         return s_map.get("ModStre9s", "Indestructible")
     if code == "res-all":

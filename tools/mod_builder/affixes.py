@@ -1891,6 +1891,28 @@ def build_properties_txt(cfg: dict) -> str:
         nr["*Notes"] = "Castalia Skull crafting bust compound property"
         nr["*eol"] = "0"
         rows.append(nr)
+    for code, stat2, tooltip, max_lbl in [
+        ("sight-att%", "item_tohit_percent", "+Light Radius & % Attack Rating", "% Attack Rating"),
+        ("sight-att", "tohit", "+Light Radius & Attack Rating", "Attack Rating"),
+    ]:
+        if not any(r.get("code") == code for r in rows):
+            max_id = max((int(r["*Id"]) for r in rows if (r.get("*Id") or "").isdigit()), default=283)
+            nr = {h: "" for h in headers}
+            nr["code"] = code
+            nr["*Id"] = str(max_id + 1)
+            nr["*Enabled"] = "1"
+            # func 15 applies mod min (+Light Radius, e.g. 1..4);
+            # func 16 applies mod max (Attack Rating or % AR, always >= light radius).
+            nr["func1"] = "15"
+            nr["stat1"] = "item_lightradius"
+            nr["func2"] = "16"
+            nr["stat2"] = stat2
+            nr["*Tooltip"] = tooltip
+            nr["*Min"] = "Light Radius"
+            nr["*Max"] = max_lbl
+            nr["*Notes"] = "Castalia Truesight Rune (r01) compound property"
+            nr["*eol"] = "0"
+            rows.append(nr)
     if not any(r.get("code") == "total-ac%" for r in rows):
         max_id = max((int(r["*Id"]) for r in rows if (r.get("*Id") or "").isdigit()), default=283)
         nr = {h: "" for h in headers}

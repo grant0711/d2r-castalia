@@ -454,28 +454,28 @@ def build_atmosphere_addon(
                             thick=0.55,
                         )
                     elif stage == "day" and family in SAND_FAMILIES:
-                        # Saharan deep-red sandstorm: terracotta/crimson-rust fog & filtered amber-red sun,
-                        # lifted to readable dusk-daylight brightness (not pitch dark).
+                        # Saharan deep-red sandstorm: rich terracotta/crimson-rust volumetric fog & filtered
+                        # amber-red sun, slightly darkened for moody storm readability without going pitch black.
                         _make_storm_vis(
                             out,
-                            far_color={"x": 0.44, "y": 0.14, "z": 0.07},
-                            low_color={"x": 0.52, "y": 0.19, "z": 0.09},
-                            key_color={"x": 0.98, "y": 0.46, "z": 0.22},
-                            thick=0.65,
+                            far_color={"x": 0.34, "y": 0.10, "z": 0.05},
+                            low_color={"x": 0.42, "y": 0.14, "z": 0.07},
+                            key_color={"x": 0.95, "y": 0.42, "z": 0.19},
+                            thick=0.72,
                         )
                         sdata = _vis_data(out)
                         if sdata:
                             if isinstance(sdata.get("iblIntensity"), (int, float)):
-                                sdata["iblIntensity"] = 0.38
+                                sdata["iblIntensity"] = 0.24
                             if isinstance(sdata.get("playerUnitLightDistanceScaler"), (int, float)):
-                                sdata["playerUnitLightDistanceScaler"] = 1.05
+                                sdata["playerUnitLightDistanceScaler"] = 0.90
                         skey = _light(out, "global_key_light")
                         if skey and isinstance(skey.get("power"), (int, float)):
-                            skey["power"] = 28.0
+                            skey["power"] = 14.0
                         sfill = _light(out, "global_fill_light")
                         if sfill and isinstance(sfill.get("power"), (int, float)):
-                            sfill["power"] = 5.0
-                            sfill["color"] = {"x": 0.88, "y": 0.34, "z": 0.18}
+                            sfill["power"] = 3.0
+                            sfill["color"] = {"x": 0.82, "y": 0.28, "z": 0.14}
                     elif stage == "day" and family in ASH_FAMILIES:
                         _make_storm_vis(
                             out,

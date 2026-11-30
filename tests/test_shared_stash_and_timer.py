@@ -44,7 +44,7 @@ class TestSharedStashAndTimer(unittest.TestCase):
         self.db_path = os.path.join(self.tmp.name, "campaigns.db")
         self.api_srv, _ = start_local_api_server(self.db_path, host="127.0.0.1", port=0)
         self.api_port = self.api_srv.server_address[1]
-        self.api_thread = threading.Thread(target=self.api_srv.serve_forever, daemon=True)
+        self.api_thread = threading.Thread(target=self.api_srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         self.api_thread.start()
         self.hub = CastaliaHub(
             data_dir=self.data_dir,

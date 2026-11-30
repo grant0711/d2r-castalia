@@ -22,10 +22,13 @@ def _build_baskillicon_pair(suffix: str, frame_w: int, frame_h: int) -> str:
     """
     import os
     import subprocess
-    from mod_builder.common import MOD_ROOT, REPO_ROOT, VANILLA_ROOT
+    from mod_builder.common import MOD_ROOT, REPO_ROOT, VANILLA_ROOT, is_asset_fresh
 
     d2r_root = REPO_ROOT
     src_path = os.path.join(VANILLA_ROOT, f"data/hd/global/ui/spells/barbarian/baskillicon{suffix}")
+    dst_path = os.path.join(MOD_ROOT, f"data/hd/global/ui/spells/barbarian/baskillicon{suffix}")
+    if is_asset_fresh(dst_path, [src_path, os.path.join(REPO_ROOT, "assets", "skill_icons"), __file__]):
+        return dst_path
     with open(src_path, "rb") as f:
         raw = f.read()
 
@@ -460,10 +463,14 @@ def _build_baskilltree_pair() -> str:
     """
     import os
     import subprocess
-    from mod_builder.common import MOD_ROOT, VANILLA_ROOT
+    from mod_builder.common import MOD_ROOT, VANILLA_ROOT, is_asset_fresh
 
     src_hd = os.path.join(VANILLA_ROOT, "data/hd/global/ui/spells/skill_trees/baskilltree.sprite")
     src_low = os.path.join(VANILLA_ROOT, "data/hd/global/ui/spells/skill_trees/baskilltree.lowend.sprite")
+    dst_hd = os.path.join(MOD_ROOT, "data/hd/global/ui/spells/skill_trees/baskilltree.sprite")
+    dst_low = os.path.join(MOD_ROOT, "data/hd/global/ui/spells/skill_trees/baskilltree.lowend.sprite")
+    if is_asset_fresh([dst_hd, dst_low], [src_hd, src_low, __file__]):
+        return f"{dst_hd}, {dst_low}"
     with open(src_hd, "rb") as f:
         raw_hd = bytearray(f.read())
     with open(src_low, "rb") as f:

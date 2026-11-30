@@ -1457,6 +1457,7 @@ class CastaliaHub:
         initial_level: Optional[int] = None,
         initial_wp: Optional[str] = None,
         ready_event: Optional[threading.Event] = None,
+        poll_interval: float = 1.5,
     ) -> None:
         log_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "logs", "d2rloader.log")
         offset = os.path.getsize(log_path) if os.path.isfile(log_path) else 0
@@ -1537,7 +1538,7 @@ class CastaliaHub:
                                     pass
                 except Exception:
                     pass
-            stop_event.wait(1.5)
+            stop_event.wait(poll_interval)
 
     @staticmethod
     def parse_host_port(addr: str) -> Tuple[str, int]:

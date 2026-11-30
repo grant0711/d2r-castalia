@@ -35,7 +35,7 @@ class TestCampaignHub(unittest.TestCase):
         self.srv, self.db = start_local_api_server(self.db_path, host="127.0.0.1", port=0)
         self.port = self.srv.server_address[1]
         self.api_url = f"http://127.0.0.1:{self.port}"
-        self.srv_thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
+        self.srv_thread = threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         self.srv_thread.start()
 
         self.hub = CastaliaHub(
@@ -299,7 +299,7 @@ class TestCampaignHub(unittest.TestCase):
         # UI server requires per-session X-Castalia-Token & blocks bad Origin
         ui_srv = start_ui_server(self.hub, host="127.0.0.1", port=0)
         port = ui_srv.server_address[1]
-        t = threading.Thread(target=ui_srv.serve_forever, daemon=True)
+        t = threading.Thread(target=ui_srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         t.start()
         try:
             base = f"http://127.0.0.1:{port}"
@@ -354,7 +354,7 @@ class TestCampaignHub(unittest.TestCase):
         tail_t = threading.Thread(
             target=self.hub._tail_d2rloader_log_for_game_id,
             args=(cid, stop_evt, [], "lobby", "playit.example:12345"),
-            kwargs={"ready_event": ready_evt},
+            kwargs={"ready_event": ready_evt, "poll_interval": 0.05},
             daemon=True,
         )
         tail_t.start()
@@ -366,7 +366,7 @@ class TestCampaignHub(unittest.TestCase):
                     cur = self.hub.get_campaign(cid)
                     if cur.get("live_state") == expected:
                         return cur
-                    time.sleep(0.2)
+                    time.sleep(0.02)
                 return self.hub.get_campaign(cid)
 
             with open(log_path, "a", encoding="utf-8") as f:
@@ -419,7 +419,7 @@ class TestCampaignHub(unittest.TestCase):
                 cur = self.hub.get_campaign(cid)
                 if cur.get("current_level") == 62 and cur.get("current_wp") == "a3nm":
                     break
-                time.sleep(0.2)
+                time.sleep(0.02)
             self.assertEqual(cur["current_level"], 62)
             self.assertEqual(cur["current_wp"], "a3nm")
         finally:

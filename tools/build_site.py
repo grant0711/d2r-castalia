@@ -19,7 +19,7 @@ import zlib
 from typing import Dict, List, Tuple
 
 from mod_builder.char_manager import TEMPLATE_DIR, TIER_TEMPLATE_SLOTS
-from mod_builder.common import MOD_ROOT, MOD_STRINGS, VANILLA_ROOT, load_config
+from mod_builder.common import MOD_ROOT, MOD_STRINGS, REPO_ROOT, VANILLA_ROOT, is_asset_fresh, load_config
 from mod_builder.verify import _read_mod_tsv
 
 SITE_DIR = "/home/grant/games/d2r/docs/site"
@@ -81,37 +81,41 @@ def _extract_skill_icons_and_trees() -> Dict[Tuple[str, int], str]:
         "pal": (
             os.path.join(VANILLA_ROOT, "data/hd/global/ui/spells/paladin/paskillicon.sprite"),
             os.path.join(VANILLA_ROOT, "data/hd/global/ui/spells/skill_trees/paskilltree.sprite"),
+            os.path.join(REPO_ROOT, "tools/mod_builder/classes/paladin/specs"),
         ),
         "bar": (
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/barbarian/baskillicon.sprite"),
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/skill_trees/baskilltree.sprite"),
+            os.path.join(REPO_ROOT, "tools/mod_builder/classes/barbarian/specs"),
         ),
         "ass": (
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/assassin/asskillicon.sprite"),
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/skill_trees/asskilltree.sprite"),
+            os.path.join(REPO_ROOT, "tools/mod_builder/classes/assassin/specs"),
         ),
         "sor": (
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/sorceress/soskillicon.sprite"),
             os.path.join(MOD_ROOT, "data/hd/global/ui/spells/skill_trees/soskilltree.sprite"),
+            os.path.join(REPO_ROOT, "tools/mod_builder/classes/sorceress/specs"),
         ),
     }
 
-    # Load panel_skilltreebg.sprite (1023x1298) so we can composite the authentic carved stone background
-    # underneath each 897x1169 frame of *skilltree.sprite (at offset bg_x0=63, bg_y0=15), and then
-    # alpha-blend each skill's 132x130 icon directly into its stone socket!
     bg_path = os.path.join(VANILLA_ROOT, "data/hd/global/ui/spells/skill_trees/panel_skilltreebg.sprite")
-    with open(bg_path, "rb") as f:
-        raw_bg = f.read()[40:]
+    raw_bg = None
     W_BG, H_BG = 1023, 1298
     BG_X0, BG_Y0 = 63, 15
 
-    # Extract individual skill icons (cropped to the 94x92 stone icon plate interior: x=19..113, y=19..111)
-    icon_Buffers = {}
-    for cls, (icon_path, _) in class_sprite_paths.items():
-        with open(icon_path, "rb") as f:
-            raw_ic = f.read()
-        w_ic, h_ic = struct.unpack("<II", raw_ic[8:16])
-        icon_Buffers[cls] = (w_ic, h_ic, raw_ic[40:])
+    # Lazy-load sprite buffers only when an output PNG is missing or stale
+    icon_Buffers: Dict[str, Tuple[int, int, bytes]] = {}
+
+    def _get_icon_buf(cls: str) -> Tuple[int, int, bytes]:
+        if cls not in icon_Buffers:
+            icon_path = class_sprite_paths[cls][0]
+            with open(icon_path, "rb") as f:
+                raw_ic = f.read()
+            w_ic, h_ic = struct.unpack("<II", raw_ic[8:16])
+            icon_Buffers[cls] = (w_ic, h_ic, raw_ic[40:])
+        return icon_Buffers[cls]
 
     _, sk_rows = _read_mod_tsv("skills.txt")
     _, sd_rows = _read_mod_tsv("skilldesc.txt")
@@ -141,15 +145,18 @@ def _extract_skill_icons_and_trees() -> Dict[Tuple[str, int], str]:
 
         if (cls, cel) in icon_rel_by_cls_cel:
             continue
-        w_sheet, _, buf = icon_Buffers[cls]
-        cropped = bytearray(CW * CH * 4)
-        for dy in range(CH):
-            sy = PY0 + dy
-            s_off = (sy * w_sheet + cel * FW_IC + PX0) * 4
-            d_off = dy * CW * 4
-            cropped[d_off : d_off + CW * 4] = buf[s_off : s_off + CW * 4]
         rel_p = f"img/skills/{cls}_{cel}.png"
-        _write_png_rgba(os.path.join(SITE_DIR, rel_p), CW, CH, bytes(cropped))
+        out_png = os.path.join(SITE_DIR, rel_p)
+        icon_path = class_sprite_paths[cls][0]
+        if not is_asset_fresh(out_png, [icon_path, __file__]):
+            w_sheet, _, buf = _get_icon_buf(cls)
+            cropped = bytearray(CW * CH * 4)
+            for dy in range(CH):
+                sy = PY0 + dy
+                s_off = (sy * w_sheet + cel * FW_IC + PX0) * 4
+                d_off = dy * CW * 4
+                cropped[d_off : d_off + CW * 4] = buf[s_off : s_off + CW * 4]
+            _write_png_rgba(out_png, CW, CH, bytes(cropped))
         icon_rel_by_cls_cel[(cls, cel)] = rel_p
 
     # Extract 3 stone tree frames per class, compositing:
@@ -160,10 +167,16 @@ def _extract_skill_icons_and_trees() -> Dict[Tuple[str, int], str]:
     ROW_Y_HD = {1: 125, 2: 305, 3: 481, 4: 662, 5: 841, 6: 1017}
     COL_X_HD = {1: 109, 2: 371, 3: 631}
 
-    for cls, (_, tree_path) in class_sprite_paths.items():
+    for cls, (icon_path, tree_path, specs_dir) in class_sprite_paths.items():
+        tree_outs = [os.path.join(IMG_TREES_DIR, f"{cls}_frame_{f_idx}.png") for f_idx in range(3)]
+        if is_asset_fresh(tree_outs, [tree_path, icon_path, bg_path, specs_dir, __file__]):
+            continue
+        if raw_bg is None:
+            with open(bg_path, "rb") as f:
+                raw_bg = f.read()[40:]
         with open(tree_path, "rb") as f:
             raw_t = f.read()[40:]
-        w_sheet, _, ic_buf = icon_Buffers[cls]
+        w_sheet, _, ic_buf = _get_icon_buf(cls)
         for f_idx in range(3):
             frame_rgba = bytearray(FW_T * H_T * 4)
             # Layer 1: Stone background from panel_skilltreebg.sprite
@@ -228,11 +241,12 @@ def _extract_skill_icons_and_trees() -> Dict[Tuple[str, int], str]:
     ]
     for out_name, sp_rel in misc_sprites:
         sp_path = os.path.join(MOD_ROOT, "data/hd/global/ui/items/misc", sp_rel)
-        if os.path.exists(sp_path):
+        out_png = os.path.join(IMG_ITEMS_DIR, out_name)
+        if os.path.exists(sp_path) and not is_asset_fresh(out_png, [sp_path, __file__]):
             with open(sp_path, "rb") as f:
                 raw_sp = f.read()
             sw, sh = struct.unpack("<II", raw_sp[8:16])
-            _write_png_rgba(os.path.join(IMG_ITEMS_DIR, out_name), sw, sh, raw_sp[40 : 40 + sw * sh * 4])
+            _write_png_rgba(out_png, sw, sh, raw_sp[40 : 40 + sw * sh * 4])
 
     return icon_rel_by_cls_cel
 

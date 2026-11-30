@@ -28,7 +28,7 @@ TESTS_DIR = os.path.join(REPO_ROOT, "tests")
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from tests.fixture import clear_fixture_caches
+from tests.fixture import clear_fixture_caches, read_mod_tsv as _read_mod_tsv  # re-exported for build_site.py
 
 
 SUITE_DESCRIPTIONS = [

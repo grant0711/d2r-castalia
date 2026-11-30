@@ -169,7 +169,7 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
         srv = start_ui_server(self.hub, host="127.0.0.1", port=0)
         port = srv.server_address[1]
         token = srv.auth_token
-        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         t.start()
         try:
             def _req(method, path, body=None):

@@ -21,7 +21,7 @@ jobs:
           PIN="plugins/castalia-vendor-refresh/UPSTREAM_PIN.json"
           REPO=$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["upstream_repo"]; print(r if r.startswith("http") else f"https://github.com/{r}.git")' "$PIN")
           SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["upstream_commit"])' "$PIN")
-          mapfile -t PATCHES < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(d.get("patches") or [d["patch"]]))' "$PIN")
+          mapfile -t PATCHES < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(d.get("patches") or [d["patch"]]))' "$PIN" | tr -d '\r')
           git clone --no-checkout "$REPO" upstream
           git -C upstream fetch --depth 1 origin "$SHA"
           git -C upstream checkout --detach "$SHA"

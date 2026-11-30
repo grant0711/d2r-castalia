@@ -722,10 +722,9 @@ async function renderSettings() {
         Adapted from <b>latedozer/Horror-mod</b> (MIT). Applies Castalia's <b>Heart of Darkness</b> lighting progression and Act-specific storms. Weather and ambient audio automatically scale with Diablo II's in-game <b>Options &rarr; Audio &rarr; Sound</b> slider.
       </div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-        <input type="checkbox" id="a-enabled" style="width:auto;" ${(STATE.atmosphere && STATE.atmosphere.enabled !== false) ? "checked" : ""}>
+        <input type="checkbox" id="a-enabled" style="width:auto;" onchange="saveAtmosphereSettings()" ${(STATE.atmosphere && STATE.atmosphere.enabled !== false) ? "checked" : ""}>
         <span><b>Enable Castalia Atmosphere Addon</b></span>
       </label>
-      <div style="margin-top:10px;"><button class="btn primary" onclick="saveAtmosphereSettings()">Save Atmosphere Settings</button></div>
     </div>
     <div class="card">
       <h3>D2RLoader Detection</h3>

@@ -341,24 +341,48 @@ def locate_sections(raw: bytearray) -> Tuple[int, int, int]:
     return gf, if_, jm
 
 
+def _excel_search_roots() -> List[str]:
+    roots: List[str] = []
+    env_excel = os.environ.get("CASTALIA_MOD_EXCEL")
+    if env_excel:
+        roots.append(env_excel)
+    roots.extend([MOD_EXCEL, VANILLA_EXCEL])
+    return roots
+
+
 def load_charstats_row(class_row_name: str) -> Dict[str, str]:
-    for root in (MOD_EXCEL, VANILLA_EXCEL):
-        path = os.path.join(root, "charstats.txt")
-        if os.path.exists(path):
+    path = ""
+    used_vanilla = False
+    for root in _excel_search_roots():
+        cand = os.path.join(root, "charstats.txt")
+        if os.path.exists(cand):
+            path = cand
+            used_vanilla = os.path.abspath(root) == os.path.abspath(VANILLA_EXCEL)
             break
     with open(path, encoding="latin-1") as f:
         rows = list(csv.reader(f, delimiter="\t"))
     head = rows[0]
     for r in rows[1:]:
         if r and r[0] == class_row_name:
-            return {k: r[head.index(k)] for k in head if k and head.index(k) < len(r)}
+            row = {k: r[head.index(k)] for k in head if k and head.index(k) < len(r)}
+            # Defensive fallback: if running inside the Windows Launcher before castalia.mpq is
+            # installed (falling back to bundled vanilla-reference/charstats.txt), still apply
+            # Castalia's exact SkillsPerLevel / LifePerLevel / ManaPerLevel / StaminaPerLevel rules.
+            if used_vanilla:
+                row["SkillsPerLevel"] = "2"
+                if row.get("LifePerLevel", "").isdigit():
+                    row["LifePerLevel"] = str(int(round(int(row["LifePerLevel"]) * 1.75)) * 2)
+                if row.get("ManaPerLevel", "").isdigit():
+                    row["ManaPerLevel"] = str(int(round(int(row["ManaPerLevel"]) * 0.75)) * 2)
+                row["StaminaPerLevel"] = "2"
+            return row
     raise RuntimeError(f"{class_row_name!r} not found in {path}")
 
 
 def exp_for_level(class_row_name: str, level: int) -> int:
     if level <= 1:
         return 0
-    for root in (MOD_EXCEL, VANILLA_EXCEL):
+    for root in _excel_search_roots():
         path = os.path.join(root, "experience.txt")
         if os.path.exists(path):
             break

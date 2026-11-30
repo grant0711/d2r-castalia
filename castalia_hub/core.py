@@ -1456,9 +1456,12 @@ class CastaliaHub:
         initial_join_info: str = "",
         initial_level: Optional[int] = None,
         initial_wp: Optional[str] = None,
+        ready_event: Optional[threading.Event] = None,
     ) -> None:
         log_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "logs", "d2rloader.log")
         offset = os.path.getsize(log_path) if os.path.isfile(log_path) else 0
+        if ready_event is not None:
+            ready_event.set()
         current_state = initial_state
         current_join_info = initial_join_info
         is_tcpip_hosting = initial_state == "in_game"

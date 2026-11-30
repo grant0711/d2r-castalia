@@ -6,7 +6,7 @@ import json
 import os
 import unittest
 
-from tests.fixture import read_mod_tsv, read_vanilla_tsv
+from tests.fixture import read_mod_hd_items_json, read_mod_tsv, read_vanilla_tsv
 from mod_builder.common import MOD_ROOT
 
 
@@ -109,10 +109,7 @@ class TestWorldInvariants(unittest.TestCase):
         _, misc_rows = read_mod_tsv("misc.txt")
         misc_by_code = {r.get("code", ""): r for r in misc_rows}
 
-        hd_items_path = os.path.join(MOD_ROOT, "data/hd/items/items.json")
-        with open(hd_items_path, "r", encoding="utf-8") as f:
-            hd_list = json.load(f)
-        hd_map = {k: v for entry in hd_list if isinstance(entry, dict) for k, v in entry.items()}
+        hd_map = read_mod_hd_items_json()
 
         for kcode in ("key", "ky0", "ky1", "ky2", "ky3"):
             self.assertIn(kcode, misc_by_code)
@@ -134,10 +131,13 @@ class TestWorldInvariants(unittest.TestCase):
             "Hratli", "Alkor", "Ormus", "Elzix", "Asheara", "Cain",
             "Halbu", "Malah", "Larzuk", "Anya", "Jamella",
         )
-        for tp_code in ("tsc", "tbk"):
+        for tp_code in ("tsc", "tbk", "rvs", "rvl"):
             tp_row = misc_by_code.get(tp_code, {})
             for vn in vendor_names:
-                self.assertFalse(tp_row.get(f"{vn}Min") or tp_row.get(f"{vn}Max"))
+                self.assertFalse(
+                    tp_row.get(f"{vn}Min") or tp_row.get(f"{vn}Max"),
+                    f"misc.txt ({tp_code}): must have zero vendor stock at {vn}",
+                )
 
         gem_families = (
             ("gcv", "gfv", "gsv", "gzv", "gpv"),

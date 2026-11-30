@@ -150,6 +150,7 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
             self.assertIsInstance(res["latency_ms"], int)
         finally:
             srv_sock.close()
+            t.join(timeout=2.0)
 
         # Closed port should report reachable=False cleanly
         res_bad = self.hub.test_host_reachability("127.0.0.1:1")
@@ -231,7 +232,8 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
             self.assertEqual(lres["profile_id"], "solo")
 
             # Static guard: index.html must use SESSION_TOKEN, never undefined TOKEN
-            idx_html = open(os.path.join(REPO_ROOT, "castalia_hub", "static", "index.html"), "r", encoding="utf-8").read()
+            with open(os.path.join(REPO_ROOT, "castalia_hub", "static", "index.html"), "r", encoding="utf-8") as f:
+                idx_html = f.read()
             import re
             self.assertNotRegex(idx_html, r"\bTOKEN\b", "index.html must reference SESSION_TOKEN, not undefined TOKEN")
         finally:

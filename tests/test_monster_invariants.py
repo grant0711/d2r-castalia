@@ -56,7 +56,7 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                 ev = (r.get(exp_col) or "").strip()
                 if ev.lstrip("-").isdigit():
                     self.assertTrue(0 <= int(ev) <= 32767, f"monstats.txt ({mid}): {exp_col}={ev} overflows int16_t")
-            if mid == "zombie1" and not cfg.get("qa_blood_moor_boost", False):
+            if mid == "zombie1" and not cfg.get("economy", {}).get("qa_blood_moor_boost", False):
                 self.assertLess(int(r.get("Level", "1")), 50)
             mp_ref = r.get("MonProp", "").strip()
             if mp_ref:
@@ -155,7 +155,7 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
 
     def test_cubemain_distillation_and_hireling_9_aura_matrix(self):
         cfg = load_config()
-        if not cfg.get("qa_cube_starter_kit", False):
+        if not cfg.get("economy", {}).get("qa_cube_starter_kit", False):
             from mod_builder.cubemain import BINARY_OR_SKILL_PROPS, DISTILL_AFFIX_CAPS, PER_LEVEL_PROPS
             _, cube_rows = read_mod_tsv("cubemain.txt", max_rows=3000)
             expected_socket_punches = {
@@ -188,12 +188,15 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                 chdr = cf.readline().rstrip("\r\n").split("\t")
                 ci = {h: i for i, h in enumerate(chdr)}
                 ncols = len(chdr)
+                want_tags = ("Craft staf ", "Craft orb ", "Craft wand ", "Craft weap ", "Craft boot ", "Craft belt ", "Craft btbl ")
                 for lnum, line in enumerate(cf, start=1):
+                    if not line.startswith("Craft "):
+                        continue
                     parts = line.rstrip("\r\n").split("\t")
                     if len(parts) <= ci["mod 5 max"]:
                         continue
                     d = parts[ci["description"]]
-                    for tag in ("Craft staf ", "Craft orb ", "Craft wand ", "Craft weap ", "Craft boot ", "Craft belt ", "Craft btbl "):
+                    for tag in want_tags:
                         if d.startswith(tag) and tag not in first_idx:
                             first_idx[tag] = lnum
                     if d in wanted_samples and parts[ci["input 3"]] == '"r26,qty=2"':
@@ -203,6 +206,8 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                             parts[ci["mod 2"]],
                             parts[ci["mod 5"]], parts[ci["mod 5 min"]], parts[ci["mod 5 max"]],
                         )
+                    if len(first_idx) == len(want_tags) and len(samples) == len(wanted_samples):
+                        break
             self.assertTrue(
                 first_idx["Craft staf "] < first_idx["Craft orb "] < first_idx["Craft wand "] < first_idx["Craft weap "],
                 f"Caster weapon crafts must precede generic weap: {first_idx}",

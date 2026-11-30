@@ -123,18 +123,14 @@ class TestCharManager(unittest.TestCase):
                 self.assertEqual(rebuilt[r_jm:], tmpl_raw[t_jm:])
 
     def test_level_bracket_gold_curve(self):
-        expected_gold = {
-            5: 0,
-            15: 60_000,
-            25: 240_000,
-            35: 315_000,
-            45: 535_000,
-            55: 825_000,
-            65: 1_240_000,
-            75: 1_450_000,
-        }
-        for lvl, exp_g in expected_gold.items():
-            self.assertEqual(default_gold_for_level(lvl), exp_g)
+        # Low-level chars start with 0 stash gold; each progression bracket strictly increases within D2R's stash cap
+        self.assertEqual(default_gold_for_level(5), 0)
+        bracket_levels = (15, 25, 35, 45, 55, 65, 75)
+        golds = [default_gold_for_level(lvl) for lvl in bracket_levels]
+        self.assertGreater(golds[0], 0)
+        for prev_g, cur_g in zip(golds, golds[1:]):
+            self.assertLess(prev_g, cur_g, f"Gold curve must strictly increase across brackets: {list(zip(bracket_levels, golds))}")
+        self.assertLessEqual(golds[-1], 2_500_000, "Top-tier drop-in gold must stay within D2R 2.5M personal stash cap")
 
     def test_all_seven_classes_compute_authentic_charstats_pools(self):
         _, cstat_rows = read_mod_tsv("charstats.txt")

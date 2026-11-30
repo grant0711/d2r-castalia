@@ -28,9 +28,18 @@ class TestExpeditionMode(unittest.TestCase):
             src_excel = os.path.join(VANILLA_ROOT, "data", "global", "excel")
             for fname in ("levels.txt", "misc.txt", "itemtypes.txt", "uniqueitems.txt", "skills.txt"):
                 shutil.copy2(os.path.join(src_excel, fname), os.path.join(tmp, fname))
+            # Seed a sentinel cubemain.txt to prove seed_recipe=False never touches/rewrites the ~112 MB file
+            sentinel_cube = os.path.join(tmp, "cubemain.txt")
+            sentinel_content = "description\tenabled\r\nSENTINEL_UNTOUCHED\t1\r\n"
+            with open(sentinel_cube, "w", encoding="utf-8", newline="") as f:
+                f.write(sentinel_content)
+            sentinel_mtime_ns = os.stat(sentinel_cube).st_mtime_ns
 
             # Enable Expedition Mode
             res_on = apply_expedition_mode(enabled=True, excel_dir=tmp, vanilla_excel_dir=src_excel, update_strings=False)
+            self.assertEqual(os.stat(sentinel_cube).st_mtime_ns, sentinel_mtime_ns, "cubemain.txt mtime changed when seed_recipe=False")
+            with open(sentinel_cube, "r", encoding="utf-8", newline="") as f:
+                self.assertEqual(f.read(), sentinel_content)
             self.assertEqual(res_on["field_wps_disabled"], 34)
             self.assertEqual(res_on["town_wps_kept"], 5)
             self.assertEqual(res_on["stone_added"], 1)

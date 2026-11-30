@@ -7,7 +7,13 @@ import os
 import unittest
 from typing import Dict, Tuple
 
-from tests.fixture import get_indexed_tables, read_mod_tsv, read_vanilla_tsv
+from tests.fixture import (
+    get_indexed_tables,
+    get_type_ancestors,
+    read_mod_hd_items_json,
+    read_mod_tsv,
+    read_vanilla_tsv,
+)
 from mod_builder.common import MOD_EXCEL
 
 
@@ -244,23 +250,6 @@ class TestItemInvariants(unittest.TestCase):
         _, it_rows = read_mod_tsv("itemtypes.txt")
         weap_type_by_code = {r["code"]: r.get("type", "") for r in weap_rows if r.get("code")}
         arm_type_by_code = {r["code"]: r.get("type", "") for r in arm_rows if r.get("code")}
-        it_by_code = {r["Code"]: r for r in it_rows if r.get("Code")}
-
-        def _type_ancestors(tcode: str) -> set:
-            visited = set()
-            stack = [tcode]
-            while stack:
-                cur = stack.pop()
-                if not cur or cur in visited:
-                    continue
-                visited.add(cur)
-                row = it_by_code.get(cur)
-                if row:
-                    for col in ("Equiv1", "Equiv2"):
-                        eq = row.get(col, "").strip()
-                        if eq:
-                            stack.append(eq)
-            return visited
 
         def _validate_oskill(table_label: str, item_code: str, sk_ref: str, item_oskills: set):
             srow = skill_by_name.get(sk_ref.lower()) or skill_by_id.get(sk_ref)
@@ -274,7 +263,7 @@ class TestItemInvariants(unittest.TestCase):
             self.assertNotIn(sk_ref, teleport_refs | {"380", "Blood Boil"})
             if item_code in weap_type_by_code:
                 wtype = weap_type_by_code[item_code]
-                anc = _type_ancestors(wtype)
+                anc = get_type_ancestors(wtype)
                 req_itypes = [srow.get(f"itypea{k}", "").strip() for k in (1, 2, 3) if srow.get(f"itypea{k}", "").strip()]
                 if req_itypes:
                     self.assertTrue(any(rt in anc for rt in req_itypes), f"{table_label}: weapon {item_code} incompatible with {sk_ref}")
@@ -355,8 +344,7 @@ class TestItemInvariants(unittest.TestCase):
         _, weap_rows = read_mod_tsv("weapons.txt")
         _, arm_rows = read_mod_tsv("armor.txt")
 
-        with open(os.path.join(MOD_ROOT, "data/hd/items/items.json"), "r", encoding="utf-8-sig") as f:
-            hd_codes = {k for entry in json.load(f) if isinstance(entry, dict) for k in entry}
+        hd_codes = set(read_mod_hd_items_json().keys())
 
         v_weap_clones = [r for r in weap_rows if r.get("type") in vtype_set]
         v_arm_clones = [r for r in arm_rows if r.get("type") in vtype_set]
@@ -381,21 +369,6 @@ class TestItemInvariants(unittest.TestCase):
             self.assertEqual(r.get(f"{stocked[0]}MagicLvl"), "1")
 
         # Verify High Light Radius options on shields & body armor + Field boost > Vendor
-        parents = {
-            r["Code"]: [p for p in (r.get("Equiv1", ""), r.get("Equiv2", "")) if p]
-            for r in it_rows
-            if r.get("Code")
-        }
-
-        def anc(code: str):
-            vis, st = set(), [code]
-            while st:
-                c = st.pop()
-                if c and c not in vis:
-                    vis.add(c)
-                    st.extend(parents.get(c, []))
-            return vis
-
         _, mp_rows = read_mod_tsv("magicprefix.txt")
         _, ms_rows = read_mod_tsv("magicsuffix.txt")
         # Guard D2R's hardcoded magicprefix/magicsuffix table row limits (<1024 each, <2048 combined)
@@ -404,7 +377,7 @@ class TestItemInvariants(unittest.TestCase):
         self.assertLess(len(mp_rows) + len(ms_rows), 2048, "Combined magicprefix+magicsuffix exceeds 2048")
 
         def pool_prob(rows, itype: str, alvl: int, pred):
-            a = anc(itype)
+            a = get_type_ancestors(itype)
             tot, hit = 0, 0
             for r in rows:
                 if r.get("spawnable") != "1" or r.get("version") == "0" or r.get("classspecific"):
@@ -453,6 +426,68 @@ class TestItemInvariants(unittest.TestCase):
             pool_prob(ms_rows, "boot", 75, lambda r: r["mod1code"] == "half-freeze"),
             pool_prob(ms_rows, "vbot", 75, lambda r: r["mod1code"] == "half-freeze"),
         )
+
+    def test_runewords_disabled_and_sets_gems_no_pierce_or_teleport(self):
+        """Hard Castalia boundaries: Runewords permanently disabled; no elemental pierce or Teleport on sets/gems."""
+        # 1. All Runewords in runes.txt must have complete == ""
+        _, rune_rows = read_mod_tsv("runes.txt")
+        enabled_rws = [r.get("Name", r.get("*Rune Name", "?")) for r in rune_rows if r.get("complete", "").strip()]
+        self.assertEqual(enabled_rws, [], f"runes.txt: Runewords are banned in Castalia, found enabled: {enabled_rws[:10]}")
+
+        forbidden_pierce_props = {
+            "pierce-fire", "pierce-ltng", "pierce-cold", "pierce-pois",
+            "pierce-fire-immunity", "pierce-ltng-immunity", "pierce-cold-immunity",
+            "pierce-pois-immunity", "pierce-dmg-immunity", "pierce-mag-immunity",
+        }
+        teleport_refs = {"54", "Teleport", "teleport"}
+        skill_props = ("charged", "oskill", "skill", "gethit-skill", "hit-skill", "att-skill", "levelup-skill", "kill-skill", "death-skill")
+
+        # 2. setitems.txt
+        _, setitem_rows = read_mod_tsv("setitems.txt")
+        for r in setitem_rows:
+            idx_name = r.get("index", "")
+            for i in range(1, 10):
+                p = r.get(f"prop{i}", "").strip()
+                par = r.get(f"par{i}", "").strip()
+                self.assertNotIn(p, forbidden_pierce_props, f"setitems.txt ({idx_name}): forbidden pierce prop {p!r}")
+                if p in skill_props:
+                    self.assertNotIn(par, teleport_refs, f"setitems.txt ({idx_name}): Teleport forbidden")
+            for i in range(1, 6):
+                for suf in ("a", "b"):
+                    p = r.get(f"aprop{i}{suf}", "").strip()
+                    par = r.get(f"apar{i}{suf}", "").strip()
+                    self.assertNotIn(p, forbidden_pierce_props, f"setitems.txt ({idx_name}): forbidden pierce aprop {p!r}")
+                    if p in skill_props:
+                        self.assertNotIn(par, teleport_refs, f"setitems.txt ({idx_name}): Teleport forbidden")
+
+        # 3. sets.txt
+        _, set_rows = read_mod_tsv("sets.txt")
+        for r in set_rows:
+            sname = r.get("index", "")
+            for pfx in ("PCode", "FCode"):
+                for i in range(1, 9):
+                    for suf in ("", "a", "b"):
+                        col = f"{pfx}{i}{suf}"
+                        if col not in r:
+                            continue
+                        p = r.get(col, "").strip()
+                        par_col = col.replace("Code", "Param")
+                        par = r.get(par_col, "").strip()
+                        self.assertNotIn(p, forbidden_pierce_props, f"sets.txt ({sname}): forbidden pierce {p!r}")
+                        if p in skill_props:
+                            self.assertNotIn(par, teleport_refs, f"sets.txt ({sname}): Teleport forbidden")
+
+        # 4. gems.txt
+        _, gem_rows = read_mod_tsv("gems.txt")
+        for r in gem_rows:
+            gname = r.get("name", r.get("code", ""))
+            for slot in ("weapon", "helm", "shield"):
+                for i in range(1, 4):
+                    p = r.get(f"{slot}Mod{i}Code", "").strip()
+                    par = r.get(f"{slot}Mod{i}Param", "").strip()
+                    self.assertNotIn(p, forbidden_pierce_props, f"gems.txt ({gname}): forbidden pierce {p!r}")
+                    if p in skill_props:
+                        self.assertNotIn(par, teleport_refs, f"gems.txt ({gname}): Teleport forbidden")
 
 
 if __name__ == "__main__":

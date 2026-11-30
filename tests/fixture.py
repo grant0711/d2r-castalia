@@ -8,7 +8,7 @@ import functools
 import json
 import os
 import sys
-from typing import Dict, List, Set, Tuple
+from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
 TOOLS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "tools"))
 if TOOLS_DIR not in sys.path:
@@ -117,9 +117,52 @@ def get_indexed_tables() -> Dict[str, dict]:
     }
 
 
+@functools.lru_cache(maxsize=1)
+def _itemtypes_by_code() -> Dict[str, Dict[str, str]]:
+    _, it_rows = read_mod_tsv("itemtypes.txt")
+    return {r.get("Code", ""): r for r in it_rows if r.get("Code")}
+
+
+@functools.lru_cache(maxsize=None)
+def get_type_ancestors(code: str) -> FrozenSet[str]:
+    """Return the reflexive, transitive Equiv1/Equiv2 ancestor set for an itemtypes.txt Code."""
+    it_by_code = _itemtypes_by_code()
+    out: Set[str] = set()
+    stack = [code] if code else []
+    while stack:
+        cur = stack.pop()
+        if not cur or cur in out:
+            continue
+        out.add(cur)
+        row = it_by_code.get(cur)
+        if row:
+            for col in ("Equiv1", "Equiv2"):
+                eq = row.get(col, "").strip()
+                if eq and eq not in out:
+                    stack.append(eq)
+    return frozenset(out)
+
+
+@functools.lru_cache(maxsize=1)
+def read_mod_hd_items_json() -> Dict[str, Optional[str]]:
+    """Return {item_code: asset_path_or_None} from my-mod/data/hd/items/items.json."""
+    hd_items_path = os.path.join(MOD_ROOT, "data/hd/items/items.json")
+    with open(hd_items_path, "r", encoding="utf-8-sig") as f:
+        hd_list = json.load(f)
+    hd_map: Dict[str, Optional[str]] = {}
+    for entry in hd_list:
+        if isinstance(entry, dict):
+            for k, v in entry.items():
+                hd_map[k] = v.get("asset") if isinstance(v, dict) else None
+    return hd_map
+
+
 def clear_fixture_caches() -> None:
     """Clear all cached tables so post-build verification always reads fresh disk state."""
     read_mod_tsv.cache_clear()
     read_vanilla_tsv.cache_clear()
     load_all_string_keys.cache_clear()
     get_indexed_tables.cache_clear()
+    _itemtypes_by_code.cache_clear()
+    get_type_ancestors.cache_clear()
+    read_mod_hd_items_json.cache_clear()

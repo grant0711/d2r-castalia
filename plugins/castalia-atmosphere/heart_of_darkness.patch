@@ -1,6 +1,8 @@
+diff --git a/plugin/horror_night.cpp b/plugin/horror_night.cpp
+index c035296..0a841bc 100644
 --- a/plugin/horror_night.cpp
 +++ b/plugin/horror_night.cpp
-@@ -268,6 +268,7 @@
+@@ -330,6 +330,7 @@ struct DevilConfig {
  struct Config {
  	int pluginEnabled   = 1; // everything the plugin does, at once (also on a key: see RegisterToggleKey)
  	int advancedMenu    = 0; // the in-game settings menu lists the fine-tuning settings too
@@ -8,7 +10,7 @@
  
  	int phantomsEnabled = 0;
  	int minInterval     = 40;
-@@ -631,6 +632,7 @@
+@@ -694,6 +695,7 @@ const Setting kSettings[] = {
  	{ nullptr, nullptr, nullptr, false, 0, 0, 0, "Plugin", nullptr },
  	{ "plugin", "enabled", &g_config.pluginEnabled, true, 0, 1, 0, "A Darker Atmosphere is on", "Everything the plugin does, at once: storms, lightning, phantoms, whispers. It is on a key too: the game's Options, Controls, under Extensions. The mod's darkness and fog are game data and stay." },
  	{ "plugin", "advanced_menu", &g_config.advancedMenu, true, 0, 1, 0, "List the fine-tuning settings here too", "Every setting of horror-night-advanced.toml in this menu. Takes effect the next time the game starts." },
@@ -16,7 +18,7 @@
  
  	{ nullptr, nullptr, nullptr, false, 0, 0, 0, "Phantoms", nullptr },
  	{ "phantoms", "enabled", &g_config.phantomsEnabled, true, 0, 1, 0, "Phantoms appear", "False monsters: they cannot be killed, their hits drain life but never kill, and they vanish." },
-@@ -1354,9 +1356,11 @@
+@@ -1529,9 +1531,12 @@ int               g_levelsLoaded = 0;
  enum : uint8_t { kFallNone = 0, kFallRain = 1, kFallSnow = 2, kFallSand = 3, kFallAsh = 4, kFallBlizzard = 5, kFallMonsoon = 6 };
  constexpr bool IsRain(int fall) { return fall == kFallRain || fall == kFallMonsoon; }
  struct LevelInfo {
@@ -27,10 +29,11 @@
  	uint8_t town;
 +	uint8_t darkPct;  // Castalia Heart of Darkness: 0 = bright daylight .. 100 = full dark night
 +	uint8_t stormPct; // Castalia Heart of Darkness: 0 = calm .. 100 = full storm density
++	uint8_t audioPct; // Castalia Heart of Darkness: 0 = silence .. 100 = baseline atmospheric audio
  };
  LevelInfo        g_levelInfo[kMaxLevels];
  bool             g_levelTableFromMod = false;
-@@ -1366,6 +1370,7 @@
+@@ -1541,6 +1546,7 @@ std::atomic<int> g_modSandstorm { 0 }; // the "day" lighting of the Act 2 desert
  std::atomic<int> g_modAshstorm { 0 };  // the "day" lighting of Act 4 is the ash storm look
  std::atomic<int> g_modMonsoon { 0 };   // Act 3's outdoor lighting carries the monsoon looks (and the flash in another place)
  std::atomic<int> g_modBlizzard { 0 };  // the "day" lighting of Act 5's snow is the blizzard look
@@ -38,7 +41,15 @@
  
  void DefaultLevelInfo() {
  	memset(g_levelInfo, 0, sizeof(g_levelInfo));
-@@ -1408,6 +1413,30 @@
+@@ -1572,6 +1578,7 @@ void DefaultLevelInfo() {
+ 		if (info.weather != kFallNone) {
+ 			info.under = kFallNone;
+ 		}
++		info.audioPct = 100;
+ 	}
+ 	g_levelTableFromMod = false;
+ }
+@@ -1583,6 +1590,37 @@ int LevelFall(int level) {
  int LevelUnder(int level) {
  	return level > 0 && level < kMaxLevels ? g_levelInfo[level].under : 0;
  }
@@ -66,10 +77,17 @@
 +	}
 +	return g_levelInfo[level].stormPct;
 +}
++
++int LevelAudioPct(int level) {
++	if (level <= 0 || level >= kMaxLevels) {
++		return 100;
++	}
++	return g_levelInfo[level].audioPct;
++}
  std::atomic<bool> g_diabloDead { false }; // Diablo died in this game: no more phantoms
  
  ClassList         g_classes[4]; // by data bank 1..3
-@@ -2490,16 +2519,17 @@
+@@ -3034,16 +3072,17 @@ int ParseLevels(char* text) {
  			end[-1] = '\0';
  		}
  		if (line[0] == '#' && line[1] == 'm' && line[2] == 'o' && line[3] == 'd') {
@@ -90,13 +108,13 @@
 -			char* fields[9] = { line };
 -			int   count     = 1;
 -			for (char* c = line; *c != '\0' && count < 9; ++c) {
-+			char* fields[11] = { line };
++			char* fields[12] = { line };
 +			int   count      = 1;
-+			for (char* c = line; *c != '\0' && count < 11; ++c) {
++			for (char* c = line; *c != '\0' && count < 12; ++c) {
  				if (*c == '\t') {
  					*c              = '\0';
  					fields[count++] = c + 1;
-@@ -2565,6 +2595,17 @@
+@@ -3115,6 +3154,22 @@ int ParseLevels(char* text) {
  						g_levelInfo[level].under = kFallMonsoon;
  					}
  				}
@@ -111,10 +129,15 @@
 +				} else {
 +					g_levelInfo[level].stormPct = 100;
 +				}
++				if (count >= 12) {
++					g_levelInfo[level].audioPct = static_cast<uint8_t>(Clamp(atoi(fields[11]), 0, 100));
++				} else {
++					g_levelInfo[level].audioPct = 100;
++				}
  			}
  			++loaded;
  		}
-@@ -3600,6 +3641,17 @@
+@@ -4466,6 +4521,17 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  		SkyWrite(g_skyTestStage.load(std::memory_order_relaxed), g_skyTestBlend.load(std::memory_order_relaxed), 1);
  		return;
  	}
@@ -132,7 +155,17 @@
  	// Act 3 with the mod's monsoons: there the lightning stays, so the mod gives those areas four
  	// looks in a row - the flash, the night, the monsoon, the monsoon lit by lightning - and the
  	// blend is between the two that are wanted: night and monsoon as a storm comes and goes, the
-@@ -3826,7 +3878,8 @@
+@@ -4652,7 +4718,8 @@ void UpdateStorms(uint64_t now, int level) {
+ 		} else {
+ 			state.level = 0.0f; // any other area's "day" lighting is not this storm
+ 		}
+-		const float wind = !state.active ? 0.0f : inStorm ? 1.0f : sheltered && config.indoorWind != 0 ? 0.3f : 0.0f;
++		const float audioScale = g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0 ? static_cast<float>(LevelAudioPct(level)) / 100.0f : 1.0f;
++		const float wind       = !state.active ? 0.0f : inStorm ? audioScale : sheltered && config.indoorWind != 0 ? (0.3f * audioScale) : 0.0f;
+ 		Approach(state.wind, wind, step);
+ 		// what is heard of it: the wind, and under it the storm's own bed (the ash storm's fire,
+ 		// the blizzard's mountain wind), muffled together
+@@ -4705,7 +4772,8 @@ float StormBlend() {
  		if (kind.noLook) {
  			continue; // nothing of the lighting is its to change
  		}
@@ -142,7 +175,7 @@
  		blend           = own > blend ? own : blend;
  	}
  	return blend;
-@@ -3854,10 +3907,12 @@
+@@ -4733,10 +4801,12 @@ int StormLayers(int level, StormKind** which) {
  		if (configured == 0) {
  			return -1;
  		}
@@ -157,7 +190,7 @@
  		}
  		*which = &kind;
  		return up;
-@@ -4932,8 +4987,11 @@
+@@ -6011,8 +6081,11 @@ void UpdateWeather(uint64_t now, int level, const StormKind* storm, int layers)
  	// rain and snow: also where a storm could blow but its marker is not up (the blizzard's snow
  	// falls between blizzards, and while one is only beginning)
  	if (!probe && marker == 0 && g_config.weatherEnabled != 0 && (IsRain(fall) || fall == kFallSnow || fall == kFallBlizzard)) {
@@ -171,3 +204,26 @@
  	}
  	const StormEffect* const markerEffect = marker == 0 ? nullptr : probe ? &kProbeEffects[marker] : &storm->effects[marker];
  	const int kind = marker == 0 ? type : probe ? kProbeKind + marker : kMarkerKind + kMarkerKind * static_cast<int>(storm - g_storms) + marker;
+@@ -6293,7 +6366,10 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+ 			const int delay = ClientRange(150, 2600);
+ 			const float closeness = 1.0f - static_cast<float>(delay - 150) / 2450.0f;
+ 			g_thunderAt   = now + static_cast<uint64_t>(delay);
+-			g_thunderGain = (0.7f + 0.3f * closeness) * (area == Area::Indoor ? 0.45f : 1.0f);
++			const float thunderScale = (area == Area::Indoor && g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0)
++				? (0.45f * static_cast<float>(LevelAudioPct(g_level.load(std::memory_order_relaxed))) / 100.0f)
++				: (area == Area::Indoor ? 0.45f : 1.0f);
++			g_thunderGain = (0.7f + 0.3f * closeness) * thunderScale;
+ 			if (++g_strikeCount <= 5) {
+ 				Log("storm: strike %d (%s), level %d, screen %.0fx%.0f, thunder in %d ms", g_strikeCount, forced ? "forced" : area == Area::Indoor ? "indoor" : "outdoor",
+ 					g_level.load(), frame->screenWidth, frame->screenHeight, delay);
+@@ -6331,7 +6407,9 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+ 
+ 	if (g_thunderAt != 0 && now >= g_thunderAt) {
+ 		g_thunderAt = 0;
+-		PlayThunder(g_thunderGain);
++		if (g_thunderGain > 0.001f) {
++			PlayThunder(g_thunderGain);
++		}
+ 	}
+ 
+ 	if (g_flashNow) {

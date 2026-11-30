@@ -61,16 +61,28 @@ class TestAtmosphereAddon(unittest.TestCase):
             with open(tsv_out, "r", encoding="utf-8") as f:
                 lines = f.read().splitlines()
             self.assertIn("heartOfDarkness=1", lines[0])
-            self.assertTrue(lines[1].endswith("\tdark\tstorm"))
+            self.assertTrue(lines[1].endswith("\tdark\tstorm\taudio"))
             by_id = {}
             for line in lines[2:]:
                 cols = line.split("\t")
                 by_id[int(cols[0])] = cols
-            # Verify all rows have valid 0..100 integer darkness & storm columns and obey Act progression
+            # Verify all rows have valid 0..100 integer darkness, storm & audio columns and obey Act progression
             for lid, cols in by_id.items():
-                d_val, s_val = int(cols[9]), int(cols[10])
+                d_val, s_val, a_val = int(cols[9]), int(cols[10]), int(cols[11])
                 self.assertTrue(0 <= d_val <= 100, f"level {lid} dark={d_val} out of 0..100")
                 self.assertTrue(0 <= s_val <= 100, f"level {lid} storm={s_val} out of 0..100")
+                self.assertTrue(0 <= a_val <= 100, f"level {lid} audio={a_val} out of 0..100")
+            # Depth-based underground audio attenuation: outdoor (100) > ground-floor > Depth 1 > Depth 2 > Depth 3+ (0)
+            for chain in (
+                (2, 33, 34, 35, 36),   # Blood Moor -> Cathedral -> Catacombs L1 -> L2 -> L3
+                (7, 28, 12, 16, 37),   # Tamoe -> Barracks -> Pit L1 -> Pit L2 -> Catacombs L4
+                (83, 100, 101, 102),   # Travincal -> Durance L1 -> L2 -> L3
+                (120, 128, 129, 130),  # Arreat Summit -> Worldstone Keep L1 -> L2 -> L3
+            ):
+                vols = [int(by_id[lid][11]) for lid in chain]
+                self.assertEqual(vols[0], 100)
+                self.assertEqual(vols[-1], 0)
+                self.assertTrue(all(a > b for a, b in zip(vols, vols[1:])), f"Depth audio not strictly decreasing for {chain}: {vols}")
             # Act 1 monotonic darkening: Blood Moor < Burial Grounds < Dark Wood < Outer Cloister < Inner Cloister
             a1_dark = [int(by_id[lid][9]) for lid in (2, 17, 5, 27, 32)]
             self.assertEqual(a1_dark[0], 0)

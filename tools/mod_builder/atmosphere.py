@@ -152,6 +152,48 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
 }
 
 
+# Depth-based relative background storm/wind/thunder audio scaling (0..100%) for indoor zones:
+#   - Outdoor zones & towns default to 100% (baseline)
+#   - Depth 0 (surface/ground-floor interiors: Barracks, Cathedral, Harem L1, Tower entry): 85%
+#   - Depth 1 (1 level underground: Den of Evil, Cave L1, Pit L1, Catacombs L1, Durance L1, WSK L1...): 65%
+#   - Depth 2 (2 levels underground: Cave L2, Pit L2, Catacombs L2, Durance L2, WSK L2...): 25%
+#   - Depth 3+ (3+ levels deep / Abyssal / Otherworldly: Catacombs L3-4, Durance L3, WSK L3/Throne...): 0% (silence)
+INDOOR_DEPTH_0_IDS: Set[int] = {20, 28, 33, 50}
+INDOOR_DEPTH_1_IDS: Set[int] = {
+    8, 9, 10, 11, 12, 18, 19, 21, 29, 34,
+    47, 51, 55, 56, 58, 62, 65, 66, 67, 68, 69, 70, 71, 72,
+    84, 85, 86, 88, 92, 94, 95, 96, 97, 98, 99, 100,
+    113, 115, 118, 122, 128,
+}
+INDOOR_DEPTH_2_IDS: Set[int] = {
+    13, 14, 15, 16, 22, 30, 35,
+    48, 52, 57, 59, 61, 63,
+    87, 89, 93, 101,
+    114, 116, 119, 123, 129,
+}
+INDOOR_DEPTH_3_PLUS_IDS: Set[int] = {
+    23, 24, 25, 31, 36, 37,
+    49, 53, 54, 60, 64, 73, 74,
+    90, 91, 102,
+    124, 125, 126, 127, 130, 131, 132, 133, 134, 135,
+}
+
+
+def get_level_audio_pct(level_id: int) -> int:
+    """Return relative atmospheric audio volume (0..100%) for a level based on subterranean depth."""
+    if level_id in HEART_OF_DARKNESS_PROFILES:
+        return 100
+    if level_id in INDOOR_DEPTH_0_IDS:
+        return 85
+    if level_id in INDOOR_DEPTH_1_IDS:
+        return 65
+    if level_id in INDOOR_DEPTH_2_IDS:
+        return 25
+    if level_id in INDOOR_DEPTH_3_PLUS_IDS:
+        return 0
+    return 65
+
+
 def get_heart_of_darkness_profile(level_id: int) -> tuple:
     """Return (dark_pct, storm_pct) in 0..100 for `level_id` under Heart of Darkness."""
     return HEART_OF_DARKNESS_PROFILES.get(int(level_id), (100, 0))
@@ -526,10 +568,11 @@ def build_atmosphere_addon(
             # Monastery Gate (26), Outer Cloister (27), Inner Cloister (32) have Rain=0 in vanilla levels.txt
             # but are open outdoor storm zones in Heart of Darkness.
             weather = 1
+        audio_pct = get_level_audio_pct(lid)
         tsv_lines.append(
             "\t".join([
                 str(lid), "", "", str(weather), "1" if is_town else "0", str(under),
-                str(ash), str(blizzard), str(monsoon), str(dark_pct), str(storm_pct),
+                str(ash), str(blizzard), str(monsoon), str(dark_pct), str(storm_pct), str(audio_pct),
             ])
         )
 
@@ -543,7 +586,7 @@ def build_atmosphere_addon(
         "monsoon=1",
         "heartOfDarkness=1",
     ])
-    col_header = "level\tnormal\tnightmare_hell\tweather\ttown\tunder\tash\tblizzard\tmonsoon\tdark\tstorm"
+    col_header = "level\tnormal\tnightmare_hell\tweather\ttown\tunder\tash\tblizzard\tmonsoon\tdark\tstorm\taudio"
     with open(tsv_path, "w", encoding="utf-8", newline="") as f:
         f.write(mod_header + "\r\n" + col_header + "\r\n" + "\r\n".join(tsv_lines) + "\r\n")
 

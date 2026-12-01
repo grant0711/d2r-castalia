@@ -638,18 +638,16 @@ async function renderSolo() {
     </td>
   </tr>`).join("")
     || `<tr><td colspan="5" style="color:var(--muted);">No ${STATE.soloExpedition ? "Expedition " : ""}solo characters yet.</td></tr>`;
-  const soloProfilePath = STATE.soloExpedition ? "profiles/solo_expedition/" : "profiles/solo/";
   main.innerHTML = `
     <div class="space-between" style="margin-bottom:12px;">
-      <h2>Solo Play (Isolated Profile)</h2>
+      <h2>Solo Play</h2>
       <div class="row">
         <button class="btn primary" onclick="openDropInModal(false, true)">+ New Character</button>
         <button class="btn launch" onclick="launchTarget('solo')">&#9654; Play</button>
       </div>
     </div>
     <div class="card">
-      <div class="space-between" style="margin-bottom:8px;">
-        <div style="font-size:12px;color:var(--muted);">Characters in <code>${soloProfilePath}</code> are completely isolated from your co-op campaigns${STATE.soloExpedition ? " and standard solo saves" : ""}.</div>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
           <input type="checkbox" style="width:auto;" ${STATE.soloExpedition ? "checked" : ""} onchange="toggleSoloExpedition(this.checked)">
           <span><b>EXPEDITION MODE</b></span>

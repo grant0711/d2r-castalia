@@ -118,11 +118,16 @@ To give co-op parties genuine role diversity (avoiding a single mandatory suppor
 
 Making co-op harder without making it *more rewarding* discourages group play. Since D2R's `/players N` only lowers trash `NoDrop` (and gives **zero** drop bonus on Act Bosses / Super Uniques, which already have `NoDrop = 0`), we can use the exact same `stat('maxhp'.accr)` detection to reward parties directly:
 
-### Mechanism: `maxhp`-Gated Co-Op Bounty State (`coop_bounty`)
-- Broadly applied by **Act Bosses, Super Uniques, AND normal monsters** (via monster skills, auras, or event hooks wherever a monster cleanly supports it): applies a short-duration (5–10s) state **`coop_bounty`** (`aurastat1 = item_magicbonus`, `aurastat2 = item_goldbonus`) to nearby fighting players **only when `stat('maxhp'.accr)` crosses a co-op (`P2+` / `P4+`) threshold**.
-- **Solo (`P1`):** `aurastatcalc1 = 0` → **`+0%` MF / GF** (zero solo inflation).
-- **Duo (`P2–P3`):** e.g. **`+50%` MF / `+50%` GF** while actively engaged near the boss.
-- **Full Party (`P4+`):** e.g. **`+100%` to `+150%` MF / `+100%` GF** (and optionally an extra bump during `<50%` HP boss enrage phases).
+### Mechanism: Linear `clc6`-Scaled Co-Op Bounty State (`coop_bounty`, `45–60s` Duration)
+- Delivered by **Act Bosses & Super Uniques** via a 1-frame `SubMissile1` (`pSrvDoFunc = 2` → `pSrvDoFunc = 14`, `Param1 = 1`, `Param2 = 30`, `Range = 2`) firing a wide `30`-subtile **`coop_bounty`** pulse (`auratargetstate = coop_bounty`, `curse = ""` — never overwrites curses, and applies to all fighting players in the room even if they dodge the attack!). **Duriel** delivers it directly via his native `MonHolyFreeze` (`Id 365`) aura.
+- **Smooth Linear Per-Player `calc` Scaling (No Tiered `if/then`):**
+  - `aurastat1 = item_magicbonus`: **`(clc6 - 1) * 25`** → `0%` (P1), `+25%` (P2), `+50%` (P3), `+75%` (P4), ..., **`+175%` (P8)**
+  - `aurastat2 = item_goldbonus`: **`(clc6 - 1) * 25`** → `0%` (P1) → **`+175%` (P8)**
+  - `auralencalc = 1500` (**`60` seconds** — guarantees every party member still has the boon active on the killing blow even if the boss dies well after its last cast).
+- **Suitability Inventory:**
+  - **Highest (Native Aura):** **Duriel** (`MonHolyFreeze` `365`).
+  - **High (`pSrvDoFunc = 2` → `14` on frequent casts):** **Andariel** (`AndrialSpray`/`AndyPoisonBolt`), **Mephisto** (`PrimeBolt`/`MephistoMissile`/`MephFrostNova`/`PrimeLightning`), **Diablo** (`DiabFire`/`DiabWall`/`DiabLight`), **Baal** (`Baal Nova`/`Baal Cold Missiles`/`Baal Inferno`), **Blood Raven** (`Quick Strike`), **Radament & Wave 2** (`UnHolyBolt`), **Summoner** (cloned spells), **Council & Wave 3** (`CouncilHydra`), **Izual** (`IzualFrostNova`), **Nihlathak** (`Horror Arctic Blast`), **Baal Waves 1 & 4** (`ShamanFire`/`MegademonInferno`).
+  - **Skip / Low:** **The Ancients** (drop no loot), **Baal Wave 5 (`Lister`)** (`Smite` `do=150` has no missile/state; Baal immediately follows).
 
 ### Why This Works So Well in D2R
 - **Directly rewards fighting together:** Whoever lands the killing blow has `coop_bounty` active when D2R rolls the drop table — and because it is proximity/combat-applied with a short duration, AFK town leechers don't receive it.

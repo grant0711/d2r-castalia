@@ -239,7 +239,7 @@
     <div class="row" style="justify-content:flex-end; margin-top:14px;">
       <button class="btn ghost" onclick="closeModal('modal-dropin')">Cancel</button>
       <button class="btn" id="di-save-btn" onclick="submitDropIn(false)">Create Character</button>
-      <button class="btn launch" id="di-launch-btn" onclick="submitDropIn(true)">Create &amp; Launch D2RLoader</button>
+      <button class="btn launch" id="di-launch-btn" onclick="submitDropIn(true)">&#9654; Play</button>
     </div>
   </div>
 </div>
@@ -643,7 +643,7 @@ async function renderSolo() {
       <h2>Solo Play (Isolated Profile)</h2>
       <div class="row">
         <button class="btn primary" onclick="openDropInModal(false, true)">+ New Character</button>
-        <button class="btn launch" onclick="launchTarget('solo')">&#9654; LAUNCH SOLO (D2RLOADER)</button>
+        <button class="btn launch" onclick="launchTarget('solo')">&#9654; Play</button>
       </div>
     </div>
     <div class="card">
@@ -1043,7 +1043,7 @@ async function openDropInModal(autoPrompt = false, soloMode = false) {
     document.getElementById("di-level").value = "1";
     document.getElementById("di-wp").value = "a1n";
     document.getElementById("di-save-btn").textContent = "Create Character";
-    document.getElementById("di-launch-btn").textContent = "Play Solo";
+    document.getElementById("di-launch-btn").textContent = "\u25B6 Play";
   } else {
     const c = STATE.activeCampaign;
     const isFresh = Number(c.current_level) <= 1;

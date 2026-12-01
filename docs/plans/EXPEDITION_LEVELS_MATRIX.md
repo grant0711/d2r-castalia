@@ -1,6 +1,6 @@
 # Castalia — Curated Expedition Levels & Monster Matrix
 
-> **Purpose:** Blueprint for replacing vanilla's random `4–7`-of-`3` monster rolls in `levels.txt` with **deterministic, biome-aligned Expedition Legs** where **Encounter Complexity (`Archetype Diversity × Resistance Diversity`)**, **Density (`MonDen`)**, and **Pack Size (`MinGrp`/`MaxGrp`)** ramp smoothly from **Act 1 Normal → Act 5 Hell**.  
+> **Purpose:** Blueprint for replacing vanilla's random `4–7`-of-`3` monster rolls in `levels.txt` with **deterministic, biome-aligned Expedition Legs** using a **Sawtooth / Stepped Act Progression Curve**: every Act opens with a **breather zone** (`NumMon = 2`, lower density, 2 archetypes — `Blood Moor`, `Rocky Waste`, `Spider Forest`, `Outer Steppes`, `Bloody Foothills`) so players decompress after an Act Boss, then ramps up in archetype diversity, resistance pressure, and density toward that Act's climax dungeon.  
 > **Companion Plan:** [`docs/plans/COOP_ENCOUNTERS.md`](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md)  
 > **Optional Stage 2:** Each zone's `Archetype` slots can later back a Campaign-Seeded swapper (deterministic within a campaign, varied across campaigns) without breaking zone balance.
 
@@ -27,7 +27,7 @@
 
 | Expedition Leg / Zone (`Id`) | Density Role (`N / NM / H`) | Curated Monsters (`monstats.txt` Id) | Archetype | Damage EType | Resists | Vulnerability |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
-| **Leg 1: Blood Moor (`2`)** | Overland (`0.40 / 0.50 / 0.60`) | `zombie1`<br>`fallen1`<br>`quillrat1` *(NM/H)* | Swarmer<br>Swarmer<br>Ranged | Phys<br>Phys<br>Phys | Poison<br>— *(no Fire res!)*<br>Cold | Fire<br>Lightning<br>Fire |
+| **Leg 1: Blood Moor (`2`) *(Act 1 Breather — `NumMon = 2`)* ** | Breather (`0.40 / 0.45 / 0.50`) | `zombie1`<br>`fallen1` | Swarmer<br>Swarmer | Phys<br>Phys | Poison<br>— *(no Fire res!)* | Fire<br>Lightning |
 | **Den of Evil (`8`)** | Starter Cave (`0.45 / 0.55 / 0.65`) | `zombie1`<br>`brute1`<br>`fallenshaman1` | Swarmer<br>Brute<br>Caster | Phys<br>Phys<br>Fire | Poison<br>Cold<br>Fire | Fire<br>Lightning<br>Cold |
 | **Leg 2: Cold Plains (`3`) & Burial Grounds (`17`)** | Overland (`0.40 / 0.50 / 0.60`) | `corruptrogue1`<br>`cr_lancer1`<br>`fallenshaman1` | Swarmer<br>Ranged<br>Caster | Phys<br>Phys<br>Fire | Cold<br>Cold<br>Fire | Lightning<br>Lightning<br>Cold |
 | **Crypt (`18`) & Mausoleum (`19`)** | Undead Vault (`0.50 / 0.60 / 0.70`) | `skeleton6`<br>`zombie2`<br>`wraith1` *(NM/H)* | Swarmer<br>Swarmer<br>Caster | Phys<br>Phys<br>Phys+Mag | —<br>Poison<br>Physical | Fire<br>Fire<br>Magic |
@@ -45,7 +45,8 @@
 | Expedition Leg / Zone (`Id`) | Density Role (`N / NM / H`) | Curated Monsters (`monstats.txt` Id) | Archetype | Damage EType | Resists | Vulnerability |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
 | **Leg 1: Sewers (`47–49`)** | Undead Sewer (`0.50 / 0.60 / 0.70`) | `skeleton4`<br>`mummy1`<br>`sk_archer4` *(or `skmage_fire3` L3)* | Swarmer<br>Brute<br>Ranged | Phys<br>Phys+Pois<br>Phys+Fire | —<br>Poison<br>Fire | Fire<br>Fire<br>Cold |
-| **Leg 2: Rocky Waste (`41`) & Dry Hills (`42`)** | Open Desert (`0.40 / 0.50 / 0.60`) | `sandleaper1`<br>`pantherwoman1`<br>`slinger1` | Swarmer<br>Brute<br>Ranged | Phys<br>Phys<br>Phys | Fire<br>Fire<br>Fire | Cold<br>Poison<br>Poison |
+| **Leg 2: Rocky Waste (`41`) *(Act 2 Breather — `NumMon = 2`)* ** | Breather (`0.40 / 0.45 / 0.50`) | `sandleaper1`<br>`pantherwoman1` | Swarmer<br>Brute | Phys<br>Phys | Fire<br>Fire | Cold<br>Poison |
+| **Dry Hills (`42`)** | Open Desert (`0.45 / 0.55 / 0.60`) | `sandleaper2`<br>`pantherwoman2`<br>`slinger5` | Swarmer<br>Brute<br>Ranged | Phys<br>Phys<br>Phys | Fire<br>Fire<br>Fire | Cold<br>Poison<br>Poison |
 | **Halls of the Dead (`56, 57, 60`)** | Desert Tomb (`0.55 / 0.65 / 0.70`) | `skeleton5`<br>`mummy2`<br>`unraveler1` | Swarmer<br>Brute<br>Caster | Phys<br>Phys+Pois<br>Mag+Pois | —<br>Poison<br>Magic | Fire<br>Fire<br>Physical |
 | **Leg 3: Far Oasis (`43`) & Maggot Lair (`62–64`)** | Oasis → Lair (`0.45 / 0.55 / 0.65`) | `scarab2`<br>`swarm1`<br>`sandmaggot1` *(Lair)* / `vulture2` *(Oasis)* | Swarmer<br>Swarmer<br>Brute | Light<br>Phys+Stam<br>Pois / Phys | Lightning<br>Physical<br>Poison / Fire | Cold<br>Fire<br>Fire / Cold |
 | **Leg 4: Lost City (`44`) & Valley of Snakes (`45`)** | Sun-Baked Ruins (`0.45 / 0.55 / 0.65`) | `sandraider2`<br>`clawviper2`<br>`slinger6` | Swarmer<br>Brute/Charger<br>Ranged | Phys+Fire<br>Phys+Cold<br>Phys | Fire<br>Fire *(desert)*<br>Fire | Cold<br>Cold<br>Poison |
@@ -60,7 +61,8 @@
 
 | Expedition Leg / Zone (`Id`) | Density Role (`N / NM / H`) | Curated Monsters (`monstats.txt` Id) | Archetype | Damage EType | Resists | Vulnerability |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
-| **Leg 1: Spider Forest (`76`) & Spider Cavern (`84–85`)** | Damp Jungle (`0.45 / 0.55 / 0.65`) | `arach3`<br>`thornhulk1`<br>`batdemon2` | Swarmer<br>Brute<br>Ranged | Pois<br>Phys<br>Fire | Poison<br>Poison<br>— | Fire<br>Lightning<br>Cold |
+| **Leg 1: Spider Forest (`76`) *(Act 3 Breather — `NumMon = 2`)* ** | Breather (`0.40 / 0.45 / 0.50`) | `arach3`<br>`thornhulk1` | Swarmer<br>Brute | Pois<br>Phys | Poison<br>Poison | Fire<br>Lightning |
+| **Spider Cavern (`84–85`)** | Damp Cave (`0.50 / 0.60 / 0.65`) | `arach3`<br>`thornhulk1`<br>`batdemon2` | Swarmer<br>Brute<br>Ranged | Pois<br>Phys<br>Fire | Poison<br>Poison<br>— | Fire<br>Lightning<br>Cold |
 | **Leg 2: Great Marsh (`77`) & Swampy Pit (`86, 87, 90`)** | Wet Swamp (`0.45 / 0.55 / 0.65`) | `frogdemon1`<br>`thornhulk2`<br>`willowisp1` | Swarmer<br>Brute<br>Caster | Pois<br>Phys<br>Light | Poison<br>Poison<br>Lightning | Lightning<br>Fire<br>Physical |
 | **Leg 3: Flayer Jungle (`78`) & Flayer Dungeon (`88, 89, 91`)** | Jungle → Dungeon (`0.50 / 0.60 / 0.70`) | `fetish3`<br>`fetishblow3`<br>`fetishshaman3`<br>`wraith5` *(Dungeon NM/H)* | Swarmer<br>Ranged<br>Caster<br>Caster | Phys<br>Pois<br>Fire<br>Phys+Mag | Poison<br>Poison<br>Fire *(telegraphed)*<br>Physical | Fire<br>Lightning<br>Cold<br>Magic |
 | **Leg 4: Lower Kurast (`79`), Bazaar (`80`), Upper (`81`)** | Kurast City (`0.45 / 0.55 / 0.65`) | `zealot1`–`3`<br>`thornhulk3`<br>`cantor1`–`2` | Swarmer<br>Brute<br>Caster | Phys<br>Phys<br>Light+Cold | Magic *(Kurast)*<br>Poison<br>Magic *(Kurast)* | Lightning<br>Fire<br>Physical |
@@ -73,7 +75,7 @@
 
 | Expedition Leg / Zone (`Id`) | Density Role (`N / NM / H`) | Curated Monsters (`monstats.txt` Id) | Archetype | Damage EType | Resists | Vulnerability |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
-| **Leg 1: Outer Steppes (`104`)** | Hell Overland (`0.45 / 0.55 / 0.65`) | `vilemother1`<br>`doomknight1`<br>`megademon3` | Swarmer<br>Brute<br>Brute/Caster | Pois<br>Phys+Elem<br>Fire | Poison<br>Physical<br>Fire | Fire<br>Magic<br>Cold |
+| **Leg 1: Outer Steppes (`104`) *(Act 4 Breather — `NumMon = 2`)* ** | Breather (`0.40 / 0.45 / 0.55`) | `vilemother1`<br>`doomknight1` | Swarmer<br>Brute | Pois<br>Phys+Elem | Poison<br>Physical | Fire<br>Magic |
 | **Plains of Despair (`105`)** | Hell Overland (`0.45 / 0.55 / 0.65`) | `regurgitator1`<br>`doomknight1`<br>`willowisp3` | Swarmer<br>Brute<br>Caster | Phys<br>Phys+Elem<br>Light | Fire<br>Physical<br>Lightning | Cold<br>Magic<br>Physical |
 | **Leg 2: City of the Damned (`106`)** | Hell Ruins (`0.50 / 0.60 / 0.70`) | `bighead5`<br>`doomknight2`<br>`fingermage2` | Brute<br>Brute/Caster<br>Caster | Light<br>Phys+Elem<br>Light+Mana | Lightning<br>Physical<br>Lightning | Cold<br>Magic<br>Physical |
 | **River of Flame (`107`)** | Hell Forge (`0.55 / 0.65 / 0.70`) | `vilemother3`<br>`blunderbore4`<br>`doomknight2`<br>`megademon3` *(NM/H)* | Swarmer<br>Brute<br>Caster<br>Brute | Pois<br>Phys+Stun<br>Elem<br>Fire | Poison<br>Physical<br>Cold<br>Fire | Fire<br>Magic<br>Magic<br>Cold |
@@ -85,7 +87,8 @@
 
 | Expedition Leg / Zone (`Id`) | Density Role (`N / NM / H`) | Curated Monsters (`monstats.txt` Id) | Archetype | Damage EType | Resists | Vulnerability |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
-| **Leg 1: Bloody Foothills (`110`) & Frigid Highlands (`111`)** | Siege Front (`0.50 / 0.60 / 0.65`) | `minion1`<br>`deathmauler1`<br>`imp1` *(or `siegebeast2`)* | Swarmer<br>Ranged<br>Caster / Brute | Phys<br>Phys<br>Fire / Phys | Cold<br>Physical<br>Fire / Phys | Poison<br>Poison<br>Cold / Poison |
+| **Leg 1: Bloody Foothills (`110`) *(Act 5 Breather — `NumMon = 2`)* ** | Breather (`0.40 / 0.45 / 0.55`) | `minion1`<br>`deathmauler1` | Swarmer<br>Ranged | Phys<br>Phys | Cold<br>Physical | Poison<br>Poison |
+| **Frigid Highlands (`111`)** | Siege Front (`0.50 / 0.60 / 0.65`) | `minion1`<br>`imp1`<br>`siegebeast2` | Swarmer<br>Caster<br>Brute | Phys<br>Fire<br>Phys+Stun | Cold<br>Fire<br>Physical | Poison<br>Cold<br>Magic |
 | **Arreat Plateau (`112`)** | Highland Siege (`0.50 / 0.60 / 0.65`) | `minion2`<br>`siegebeast2`<br>`overseer2` | Swarmer<br>Brute<br>Caster | Phys<br>Phys+Stun<br>Phys+Whip | Cold<br>Physical<br>Fire | Poison<br>Magic<br>Cold |
 | **Leg 2: Crystalline Passage (`113`) & Frozen River (`114`)** | Ice Cave (`0.55 / 0.65 / 0.70`) | `reanimatedhorde1`<br>`frozenhorror1`<br>`succubus3`<br>`bloodlord1` *(NM/H)* | Swarmer<br>Brute/Caster<br>Ranged<br>Brute | Phys+Charge<br>Cold<br>Phys+Curse<br>Phys+Frenzy | Cold<br>Cold<br>—<br>Physical | Fire<br>Fire<br>Physical<br>Poison |
 | **Glacial Trail (`115`), Tundra (`117`), & Ancients' Way (`118`)** | Ice Caves (`0.55 / 0.65 / 0.70`) | `snowyeti3`<br>`frozenhorror3`<br>`deathmauler3`<br>`succubus6` *(NM/H)* | Brute<br>Brute/Caster<br>Ranged<br>Ranged | Phys<br>Cold<br>Phys<br>Phys+Curse | Cold<br>Cold<br>Physical<br>— | Poison<br>Fire<br>Poison<br>Physical |

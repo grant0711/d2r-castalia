@@ -719,7 +719,10 @@ async function renderSettings() {
     <div class="card">
       <label>Display Name</label><input id="s-name" style="width:100%" value="${esc(c.display_name || '')}">
       <label>Campaign Hub API URL</label><input id="s-api" style="width:100%" value="${esc(c.api_url || '')}">
-      <label>Host Tunnel / Public Address (e.g. playit.gg host:port)</label>
+      <label style="display:flex;align-items:center;gap:6px;">
+        <span>Host Tunnel / Public Address (<a href="https://playit.gg" target="_blank" rel="noopener">playit.gg &#8599;</a>)</span>
+        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box" style="width:320px;"><b>Hosting without port-forwarding:</b><br>1. Create a free account at <b>playit.gg</b> and install the playit agent.<br>2. Add a <b>Custom TCP</b> tunnel pointing to local port <b>4000</b> (<code>127.0.0.1:4000</code>).<br>3. Paste the assigned <code>host:port</code> address below.<br>Castalia automatically runs its built-in TCP Guard on port <b>4000 &rarr; 4001</b> whenever you host.</span></span>
+      </label>
       <div class="row" style="gap:6px;">
         <input id="s-hostaddr" style="flex:1" placeholder="209.25.140.16:11887 (optional)" value="${esc(c.host_connect_address || '')}">
         <button class="btn" onclick="testHostAddr()">Test Connection</button>

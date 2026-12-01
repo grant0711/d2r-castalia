@@ -1,10 +1,10 @@
 # Castalia — Project Status & Next-Phase Roadmap
 
-Single source of truth for what is shipped in **`v1.0.2`** and what is queued next on `master`.
+Single source of truth for what is shipped in **`v1.0.6`** and the staged release roadmap (`v1.1` → `v1.5`) on `master`.
 
 ---
 
-## 1. Shipped & Live (`v1.0.2`)
+## 1. Shipped & Live (`v1.0.6`)
 
 ### Core Systems, Economy & Itemization
 - **Zero-White / Field-First Loot & Crafting:** 7 Gem/Skull families + 33 Semantic Runes + **7 Horadric Cube Recipes** (~394k rows; Runewords permanently disabled; zero player elemental/sunder pierce).
@@ -14,7 +14,7 @@ Single source of truth for what is shipped in **`v1.0.2`** and what is queued ne
 - **Expedition Mode & Summoning Stone (`castalia-expedition.dll` v0.5.1):** Optional Solo toggle or locked Campaign ruleset disabling all 34 field Waypoints (keeping 5 Town WPs) and granting every fresh character a 7-charge **Summoning Stone** (`est`, 15-second one-way Town → Field ally summon portal). Unlocks **Ascendant Expedition** (Full Pilgrimage + Expedition + Isolated Stash) as the top Hall of Heroes tier and grants completed-Act Waypoints when cloning to Solo.
 - **Heart of Darkness Ambience (`d2rl-horror-night.dll`):** Client-only optional 0–100% per-zone lighting & Act-specific storm progression adapted from [`latedozer/Horror-mod`](https://github.com/latedozer/Horror-mod) (MIT), with Launcher toggle and volume slider.
 - **Instant Town Vendor Stock Refresh (`d2rl-ruffneckk-vendor-stock-refresh.dll`):** Instant in-town vendor refresh button adapted from [`RuffDood/RuffnecKk-D2RLoader-Suite`](https://github.com/RuffDood/RuffnecKk-D2RLoader-Suite) (MIT).
-- **Castalia Launcher, Campaign Hub & Gated Release Pipeline:** Python 3.12 `castalia_hub` + Windows `CastaliaLauncher-Setup.exe` + Cloudflare Worker/D1 (`castalia-campaign-hub.d2rcastalia.workers.dev`) + Discord `#lfg-sessions`/`#announcements`, featuring **🏆 Pilgrimage** (4 brackets + Hall of Heroes), **⚔️ Open Party**, **Solo Play** (custom Level 1–99 & Act/WP creator, 1-click Respec), **1-click Mod Updates + Solo auto-update**, **Save Schema v2 auto-archiving**, and **66+ automated invariant tests**.
+- **Castalia Launcher, Campaign Hub & Gated Release Pipeline:** Python 3.12 `castalia_hub` + Windows `CastaliaLauncher-Setup.exe` + Cloudflare Worker/D1 (`castalia-campaign-hub.d2rcastalia.workers.dev`) + Discord `#lfg-sessions`/`#announcements`, featuring **🏆 Pilgrimage** (4 brackets + isolated saves/stash + Hall of Heroes), **⚔️ Open Party** (unified with Solo/Solo-Expedition profiles), **Solo Play** (custom Level 1–99 & Act/WP creator, 1-click Respec), **built-in automatic Host TCP Guard (`4000 → 4001`)**, **rolling `.d2s` backups & 1-click recovery**, **global keybinding inheritance**, **1-click Mod Updates + Solo auto-update**, **Save Schema v2 auto-archiving**, and **66+ automated invariant tests**.
 
 ### Class Overhauls
 | Class | Status | Reference | Notes |
@@ -29,22 +29,31 @@ Single source of truth for what is shipped in **`v1.0.2`** and what is queued ne
 
 ---
 
-## 2. Next-Phase Queue
+## 2. Staged Release Roadmap (`v1.1` → `v1.5`)
 
-### A. Quick Fixes & Playtest Polish
+### Quick Fixes (Fold into `v1.0.7` / `v1.1.0`)
 1. **Expedition Plugin Room-Seam Fix (`castalia_expedition.cpp`):** Scan adjacent rooms (`pRoomsNear`) alongside the player's current room so Summoning Stone portals cast near room boundaries are always caught on frame 1.
-2. **Expedition-Path Resistance Cohesion & Trade-Window Stability:** Audit multi-zone monster resistance spreads along continuous expedition legs (e.g., Act 2 Rocky Waste → Claw Viper Temple) and run a 1-variable Host↔Joiner trade-window stability check.
+2. **Host↔Joiner Trade-Window Stability Check:** Run a 1-variable Host↔Joiner trade-window stability verification.
 
-### B. Remaining Class Overhauls
-1. **Amazon Overhaul (`30` skills):** Implement [`docs/classes/amazon.md`](file:///home/grant/games/d2r/docs/classes/amazon.md) using the unified `bin/d2r-class` JSON spec engine.
-2. **Druid & Necromancer Overhauls (`30` skills each):** Stationary Life/Mana Totems, lean co-op summon armies (investigating non-colliding summons), and full 6-tier Castalia skill grids.
+### `v1.1.0` — Biomes & Expedition Pacing *(Top Priority — Next Up)*
+- **Balanced 6-Element 5-Act Diegetic Biome Matrix** + **Curated Deterministic Sawtooth `levels.txt`** (`NumMon = 2` Act breather openers ramping to `NumMon = 3–4` climax dungeons) + **Progressive Difficulty Density & Archetype Pack Sizes** ([`docs/plans/EXPEDITION_LEVELS_MATRIX.md`](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md)).
+- Locks in Sanctuary's world foundation (100% save-compatible) before shipping the remaining class overhauls.
 
-### C. Dynamic Co-Op Encounters, Bounty & Anti-Cheat ([`docs/plans/COOP_ENCOUNTERS.md`](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md))
-- Deterministic Act Boss/Super Unique HP (`minHP = maxHP`) → `maxhp`-gated P2+/P4+ & `<50% HP` boss enrage phases → iconic monster family co-op escalation & combo packs.
-- Proximity `coop_bounty` (`+MF`/`+GF` for active co-op combat), calibrated Gem/Rune `Picks + NoDrop` co-op scaling, tempered Paladin `Vigor` Stamina Recovery (`aurastat3`), and `CSvBits` Save Isolation (`strength` bits `10 → 11`).
+### `v1.2.0` — The Co-Op Crucible ([`docs/plans/COOP_ENCOUNTERS.md`](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md))
+- Exact `ulvl` + `maxhp` player-count detection (`clc6 = 1..8`) on all 5 Act Bosses (with **P2+ `<40%` HP bespoke enrage phases**) and cloned Super Uniques (linear `P2 → P8` scaling, no enrage), plus Random Unique `2.6×`/`4.5×` Hell co-op escalation.
+- Linear `calc`-scaled **`coop_bounty`** (`+15%` MF / `+20%` GF per extra player, `60s` duration), calibrated Gem/Rune `Picks + NoDrop` co-op scaling, tempered Paladin `Vigor` Stamina Recovery (`aurastat3`), and `CSvBits` Save Isolation (`strength` bits `10 → 11`, if slated for a Major schema bump).
 
-### D. Launcher, Hub & Release Infra (Backburner / Nice-to-Have)
-- **Built-in Host Scanner Shield:** Embed `castalia_hub.tcp_guard.D2RTcpGuard` directly inside the Launcher for zero-setup Windows/Linux scanner protection.
+### `v1.3.0` — The Amazon (`30` Skills)
+- Implement [`docs/classes/amazon.md`](file:///home/grant/games/d2r/docs/classes/amazon.md): Pure-DPS Amazon (`Sighted`, `Riposte`, `Countershot`, Bow vs. Crossbow Siege, `Javelin Barrage`) via `bin/d2r-class`.
+
+### `v1.4.0` — The Druid (`30` Skills)
+- Implement [`docs/classes/druid.md`](file:///home/grant/games/d2r/docs/classes/druid.md): Co-op Flex Specialist (`deer_shrine` Lvl 24 Portable Well, `horn_shrine` Lvl 32 War Totem with Stamina Exemption, lean Beasts, `Regrowth` HoT, `Heartwood Strike`, short-duration *Rabid Death* Werewolf vs. Iron Bear + corpse-extended forms).
+
+### `v1.5.0` — The Necromancer (`30` Skills — Completes 7 / 7 Classes!)
+- Implement [`docs/classes/necromancer.md`](file:///home/grant/games/d2r/docs/classes/necromancer.md): Battlefield Puppeteer & Architect (AI-manipulation Curses, `Death's Command`, deterministic `Conduction` trio `Frost Mage` / `Storm Mage` / `Fire Golem`, `Dark Pact`, tuned `Corpse Explosion`, and heft-scaled diegetic `Iron Golem` forging).
+
+### Backburner / Nice-to-Have (Launcher, Hub & Release Infra)
+- **Campaign-Seeded `levels.txt` Swapper (Stage 2):** Deterministic per-campaign archetype-pool variety via `castalia_hub` `world_seed`.
 - **Hall of Heroes Per-Player Playtime:** Track `rsvps.play_seconds` & `sessions_joined` on exit and snapshot contributors into Hall of Heroes.
-- **Custom NM/Hell Pilgrimage Starter Kits** (`tools/char_templates/`), **Staging Cloudflare Worker (`[env.staging]`)** for pre-prod UAT, and **Automated Nexus Mods API Upload** in `release-publish.yml`.
+- **Custom Hell Pilgrimage Starter Kits** (`tools/char_templates/`), **Staging Cloudflare Worker (`[env.staging]`)** for pre-prod UAT, and **Automated Nexus Mods API Upload** in `release-publish.yml`.
 - **Phase 2 Backburner:** Discord OAuth2 (`identify` scope, `@mention` pings), unlisted invite-code campaigns, D2RLoader auto-updater, Cloud `.d2s` Save Vault, and 0-click auto-join once D2RLoader ships `WidgetService`.

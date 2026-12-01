@@ -162,15 +162,21 @@
         </select>
       </div>
     </div>
-    <div class="row" style="margin-top:6px;">
-      <div style="flex:2"><label>Next Session Date &amp; Time</label><input id="c-next" type="datetime-local" style="width:100%"></div>
-      <div style="flex:1"><label>Timezone (GMT)</label><select id="c-tz" style="width:100%"></select></div>
-    </div>
-    <div class="row" style="gap:6px;margin-top:4px;">
-      <button type="button" class="btn" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz',0)">&#9889; Right Now</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz',15)">+15 min</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz',30)">+30 min</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz',60)">+1 hr</button>
+    <div style="margin-top:8px;">
+      <label style="display:block;margin-bottom:4px;">Next Session</label>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <button type="button" class="btn" style="font-size:11px;padding:4px 9px;" onclick="setQuickSessionTime('c',0)">&#9889; Right Now</button>
+        <button type="button" class="btn ghost" style="font-size:11px;padding:4px 8px;" onclick="setQuickSessionTime('c',15)">+15 min</button>
+        <button type="button" class="btn ghost" style="font-size:11px;padding:4px 8px;" onclick="setQuickSessionTime('c',30)">+30 min</button>
+        <button type="button" class="btn ghost" style="font-size:11px;padding:4px 8px;" onclick="setQuickSessionTime('c','tonight20')">Tonight 8 PM</button>
+        <button type="button" class="btn ghost" style="font-size:11px;padding:4px 8px;" onclick="setQuickSessionTime('c','tomorrow20')">Tomorrow 8 PM</button>
+      </div>
+      <div class="row" style="gap:6px;">
+        <div style="flex:1.4"><select id="c-day" style="width:100%" onchange="updateSessionPreview('c')"></select></div>
+        <div style="flex:1"><select id="c-time" style="width:100%" onchange="updateSessionPreview('c')"></select></div>
+        <div style="flex:1.2"><select id="c-tz" style="width:100%" onchange="updateSessionPreview('c')"></select></div>
+      </div>
+      <div id="c-preview" style="font-size:11.5px;color:var(--gold);margin-top:5px;"></div>
     </div>
     <div id="c-oath-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--gold-dim);border-radius:6px;background:#17130d;">
       <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">&#128220; Campaign Oath &amp; Rules</div>
@@ -251,15 +257,20 @@
 <div class="modal-backdrop" id="modal-schedule">
   <div class="modal">
     <div class="space-between"><h3>Update Next Session</h3><button class="btn ghost" onclick="closeModal('modal-schedule')">X</button></div>
-    <div class="row" style="margin-top:8px;">
-      <div style="flex:2"><label>Next Session Date &amp; Time</label><input id="es-next" type="datetime-local" style="width:100%"></div>
-      <div style="flex:1"><label>Timezone (GMT)</label><select id="es-tz" style="width:100%"></select></div>
-    </div>
-    <div class="row" style="gap:6px;margin-top:4px;">
-      <button type="button" class="btn" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz',0)">&#9889; Right Now</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz',15)">+15 min</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz',30)">+30 min</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz',60)">+1 hr</button>
+    <div style="margin-top:10px;">
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <button type="button" class="btn" style="font-size:11px;padding:4px 9px;" onclick="setQuickSessionTime('es',0)">&#9889; Right Now</button>
+        <button type="button" class="btn ghost" style="font-size:11px;padding:4px 8px;" onclick="setQuickSessionTime('es',15)">+15 min</button>
+        <button type="button" class="btn ghost" style="font-size:11px;padding:4px 8px;" onclick="setQuickSessionTime('es',30)">+30 min</button>
+        <button type="button" class="btn ghost" style="font-size:11px;padding:4px 8px;" onclick="setQuickSessionTime('es','tonight20')">Tonight 8 PM</button>
+        <button type="button" class="btn ghost" style="font-size:11px;padding:4px 8px;" onclick="setQuickSessionTime('es','tomorrow20')">Tomorrow 8 PM</button>
+      </div>
+      <div class="row" style="gap:6px;">
+        <div style="flex:1.4"><select id="es-day" style="width:100%" onchange="updateSessionPreview('es')"></select></div>
+        <div style="flex:1"><select id="es-time" style="width:100%" onchange="updateSessionPreview('es')"></select></div>
+        <div style="flex:1.2"><select id="es-tz" style="width:100%" onchange="updateSessionPreview('es')"></select></div>
+      </div>
+      <div id="es-preview" style="font-size:11.5px;color:var(--gold);margin-top:5px;"></div>
     </div>
     <div class="row" style="margin-top:14px;justify-content:flex-end;">
       <button class="btn ghost" onclick="closeModal('modal-schedule')">Cancel</button>
@@ -792,18 +803,119 @@ function _utcIsoToTzInput(utcIso, tzOffsetHours) {
   return shifted.toISOString().slice(0, 16);
 }
 
-function _defaultNextSessionLocal() {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(20, 0, 0, 0);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+function _fmt12h(hhmm) {
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr);
+  const ampm = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${mStr} ${ampm}`;
 }
 
-function setQuickSessionTime(inputId, tzId, offsetMins) {
-  const tz = Number(document.getElementById(tzId)?.value || 0);
-  const dt = new Date(Date.now() + offsetMins * 60000);
-  const el = document.getElementById(inputId);
-  if (el) el.value = _utcIsoToTzInput(dt.toISOString(), tz);
+function _initSessionPicker(prefix, initialUtcIso) {
+  _populateTzSelect(`${prefix}-tz`);
+  const tz = Number(document.getElementById(`${prefix}-tz`)?.value || 0);
+  const daySel = document.getElementById(`${prefix}-day`);
+  const timeSel = document.getElementById(`${prefix}-time`);
+  if (!daySel || !timeSel) return;
+
+  const nowShifted = new Date(Date.now() + tz * 3600000);
+  const dNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const mNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  let dayOpts = "";
+  for (let i = 0; i < 21; i++) {
+    const d = new Date(Date.UTC(nowShifted.getUTCFullYear(), nowShifted.getUTCMonth(), nowShifted.getUTCDate() + i));
+    const val = d.toISOString().slice(0, 10);
+    const short = `${dNames[d.getUTCDay()]}, ${mNames[d.getUTCMonth()]} ${d.getUTCDate()}`;
+    const label = i === 0 ? `Today (${short})` : i === 1 ? `Tomorrow (${short})` : short;
+    dayOpts += `<option value="${val}">${label}</option>`;
+  }
+  daySel.innerHTML = dayOpts;
+
+  let timeOpts = "";
+  for (let h = 0; h < 24; h++) {
+    for (let m = 0; m < 60; m += 15) {
+      const hhmm = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+      timeOpts += `<option value="${hhmm}">${_fmt12h(hhmm)}</option>`;
+    }
+  }
+  timeSel.innerHTML = timeOpts;
+
+  if (initialUtcIso) {
+    _setPickerFromUtc(prefix, initialUtcIso);
+  } else {
+    setQuickSessionTime(prefix, "tomorrow20");
+  }
+}
+
+function _setPickerFromUtc(prefix, utcIso) {
+  const tz = Number(document.getElementById(`${prefix}-tz`)?.value || 0);
+  const dtStr = _utcIsoToTzInput(utcIso, tz);
+  const [datePart, timePart] = dtStr.split("T");
+  const daySel = document.getElementById(`${prefix}-day`);
+  const timeSel = document.getElementById(`${prefix}-time`);
+  if (daySel && datePart) {
+    if (!Array.from(daySel.options).some(o => o.value === datePart)) {
+      const opt = document.createElement("option");
+      opt.value = datePart;
+      opt.textContent = datePart;
+      daySel.insertBefore(opt, daySel.firstChild);
+    }
+    daySel.value = datePart;
+  }
+  if (timeSel && timePart) {
+    if (!Array.from(timeSel.options).some(o => o.value === timePart)) {
+      const opt = document.createElement("option");
+      opt.value = timePart;
+      opt.textContent = _fmt12h(timePart);
+      timeSel.insertBefore(opt, timeSel.firstChild);
+    }
+    timeSel.value = timePart;
+  }
+  updateSessionPreview(prefix);
+}
+
+function _readPickerUtcIso(prefix) {
+  const dayVal = document.getElementById(`${prefix}-day`)?.value;
+  const timeVal = document.getElementById(`${prefix}-time`)?.value;
+  const tzVal = document.getElementById(`${prefix}-tz`)?.value;
+  if (!dayVal || !timeVal) return null;
+  return _localInputToUtcIso(`${dayVal}T${timeVal}`, tzVal);
+}
+
+function setQuickSessionTime(prefix, preset) {
+  const tz = Number(document.getElementById(`${prefix}-tz`)?.value || 0);
+  let targetUtcIso;
+  if (typeof preset === "number") {
+    targetUtcIso = new Date(Date.now() + preset * 60000).toISOString();
+  } else {
+    const nowShifted = new Date(Date.now() + tz * 3600000);
+    const addDays = preset === "tomorrow20" ? 1 : 0;
+    const d = new Date(Date.UTC(nowShifted.getUTCFullYear(), nowShifted.getUTCMonth(), nowShifted.getUTCDate() + addDays));
+    targetUtcIso = _localInputToUtcIso(`${d.toISOString().slice(0, 10)}T20:00`, tz);
+  }
+  if (targetUtcIso) _setPickerFromUtc(prefix, targetUtcIso);
+}
+
+function updateSessionPreview(prefix) {
+  const prev = document.getElementById(`${prefix}-preview`);
+  if (!prev) return;
+  const utcIso = _readPickerUtcIso(prefix);
+  if (!utcIso) { prev.textContent = ""; return; }
+  const diffMin = Math.round((new Date(utcIso).getTime() - Date.now()) / 60000);
+  let rel;
+  if (diffMin <= 1) rel = "Starting right now";
+  else if (diffMin < 60) rel = `Starts in ${diffMin} min`;
+  else if (diffMin < 1440) {
+    const hrs = Math.floor(diffMin / 60), mins = diffMin % 60;
+    rel = mins ? `Starts in ${hrs}h ${mins}m` : `Starts in ${hrs}h`;
+  } else {
+    const days = Math.floor(diffMin / 1440), hrs = Math.floor((diffMin % 1440) / 60);
+    rel = hrs ? `Starts in ${days}d ${hrs}h` : `Starts in ${days}d`;
+  }
+  const dayTxt = document.getElementById(`${prefix}-day`)?.selectedOptions?.[0]?.textContent || "";
+  const timeTxt = document.getElementById(`${prefix}-time`)?.selectedOptions?.[0]?.textContent || "";
+  const tz = Number(document.getElementById(`${prefix}-tz`)?.value || 0);
+  prev.textContent = `${rel} · ${dayTxt} at ${timeTxt} (GMT${tz >= 0 ? "+" : ""}${tz})`;
 }
 
 function openCreateModal() {
@@ -825,9 +937,7 @@ function openCreateModal() {
     .map(g => `<option value="${esc(g.version)}">v${esc(g.minorKey)}.x (latest: v${esc(g.version)})</option>`)
     .join("");
   sel.innerHTML = minorOpts || `<option value="0.4.3">v0.4.x (latest: v0.4.3)</option>`;
-  _populateTzSelect("c-tz");
-  const nextEl = document.getElementById("c-next");
-  if (nextEl && !nextEl.value) nextEl.value = _defaultNextSessionLocal();
+  _initSessionPicker("c", null);
   const atmoEl = document.getElementById("c-atmosphere");
   if (atmoEl) atmoEl.checked = true;
   const expEl = document.getElementById("c-expedition");
@@ -896,7 +1006,6 @@ function onCreateModeChange() {
 
 async function submitCreateCampaign() {
   const { mode, scope } = _parseCreateStyle();
-  const nextVal = document.getElementById("c-next").value;
   const tzVal = document.getElementById("c-tz").value;
   localStorage.setItem("castalia_tz_offset", tzVal);
   const res = await api("/local/campaigns", {
@@ -914,7 +1023,7 @@ async function submitCreateCampaign() {
       shared_stash: Boolean(document.getElementById("c-shared-stash").checked),
       expedition_mode: Boolean(document.getElementById("c-expedition") && document.getElementById("c-expedition").checked),
       schedule_text: "",
-      next_session_utc: _localInputToUtcIso(nextVal, tzVal),
+      next_session_utc: _readPickerUtcIso("c"),
     },
   });
   closeModal("modal-create");
@@ -1093,30 +1202,17 @@ async function promptComplete(cid) { const s = prompt("Hall of Heroes summary:")
 function openScheduleModal() {
   const c = STATE.activeCampaign;
   if (!c) return;
-  _populateTzSelect("es-tz");
-  const tzVal = document.getElementById("es-tz").value;
-  if (c.next_session_utc) {
-    document.getElementById("es-next").value = _utcIsoToTzInput(c.next_session_utc, tzVal);
-  } else {
-    document.getElementById("es-next").value = _defaultNextSessionLocal();
-  }
+  _initSessionPicker("es", c.next_session_utc || null);
   openModal("modal-schedule");
 }
 
 async function submitScheduleUpdate() {
   const c = STATE.activeCampaign;
   if (!c) return;
-  const sched = "";
-  const nextEl = document.getElementById("es-next");
-  if (nextEl.validity && nextEl.validity.badInput) {
-    return toast("Please complete both date and time (including AM/PM).");
-  }
-  const nextVal = nextEl.value;
   const tzVal = document.getElementById("es-tz").value;
   localStorage.setItem("castalia_tz_offset", tzVal);
   const body = { campaign_id: c.id };
-  if (sched) body.schedule_text = sched;
-  const utcIso = _localInputToUtcIso(nextVal, tzVal);
+  const utcIso = _readPickerUtcIso("es");
   if (utcIso) body.next_session_utc = utcIso;
   await api("/local/schedule", { method: "POST", body });
   closeModal("modal-schedule");

@@ -26,9 +26,9 @@ static constexpr D2RL::PluginInfo PluginMetadata {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "castalia-expedition",
 	.name        = "Castalia Expedition Mode",
-	.version     = "0.5.0",
+	.version     = "0.5.2",
 	.author      = "Castalia",
-	.description = "Expedition Mode server rules: one-way timed Totem of Resurrection portals & field WP removal.",
+	.description = "Expedition Mode server rules: one-way timed Summoning Stone portals & field WP removal.",
 	.flags       = D2RL::PluginFlags::Server | D2RL::PluginFlags::NativeHooks,
 };
 
@@ -78,6 +78,7 @@ static FrameFn                    gOrigFrame  = nullptr;
 static Game*                      gLastGame   = nullptr;
 static uint32_t                   gTickCount  = 0;
 static std::vector<TimedPortal>   gTimedPortals;
+static std::vector<uint32_t>      gIgnoredQuestPortals;
 
 static void LogLine(const char* fmt, ...) {
 	char buf[512];
@@ -163,6 +164,9 @@ static bool IsPortalTracked(uint32_t guid) {
 	for (const auto& tp : gTimedPortals) {
 		if (tp.fieldGuid == guid || tp.townGuid == guid) return true;
 	}
+	for (uint32_t ig : gIgnoredQuestPortals) {
+		if (ig == guid) return true;
+	}
 	return false;
 }
 
@@ -228,11 +232,19 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 					wpTargets[wpCount++] = { reinterpret_cast<Unit*>(cur), uClass, uGuid };
 				}
 			} else if (!inTown && uClass == 59 && !IsPortalTracked(uGuid)) {
-				MakeFieldPortalOneWay(reinterpret_cast<Unit*>(cur), uGuid, lvl);
 				const uint32_t townGuid = FindTwinTownPortal(game, uGuid);
-				gTimedPortals.push_back({ uGuid, townGuid, gTickCount + kPortalDurationFrames });
-				LogLine("[Expedition] Tracked Totem portal pair field=%u town=%u (expires in 15s at tick %u)",
-					uGuid, townGuid, gTickCount + kPortalDurationFrames);
+				if (townGuid == 0) {
+					// One-sided quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
+					// has no Town twin -> leave clickable and never vanish!
+					gIgnoredQuestPortals.push_back(uGuid);
+					LogLine("[Expedition] Ignoring one-sided quest portal guid=%u (lvl=%d, town=0)",
+						uGuid, lvl);
+				} else {
+					MakeFieldPortalOneWay(reinterpret_cast<Unit*>(cur), uGuid, lvl);
+					gTimedPortals.push_back({ uGuid, townGuid, gTickCount + kPortalDurationFrames });
+					LogLine("[Expedition] Tracked Summoning Stone portal pair field=%u town=%u (expires in 15s at tick %u)",
+						uGuid, townGuid, gTickCount + kPortalDurationFrames);
+				}
 			}
 		}
 		uintptr_t nxt = 0;
@@ -289,6 +301,7 @@ static void FrameHook(Game* game) {
 		gLastGame = game;
 		gTickCount = 0;
 		gTimedPortals.clear();
+		gIgnoredQuestPortals.clear();
 		LogLine("[Expedition] New server game=%p", game);
 	}
 	++gTickCount;
@@ -307,7 +320,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 	if (!gLogFile) {
 		gLogFile = std::fopen("castalia-expedition.log", "w");
 	}
-	LogLine("castalia-expedition v0.5.0 init: D2R base=0x%llx", (unsigned long long)gBase);
+	LogLine("castalia-expedition v0.5.2 init: D2R base=0x%llx", (unsigned long long)gBase);
 
 	const D2RL::PluginApi* api = gCtx->GetApi();
 	D2RL::InlineHookRegistration hook = D2RL::MakeInlineHook(
@@ -321,12 +334,13 @@ static bool InitPlugin(const D2RL::PluginContext* ctx) {
 		LogLine("ERROR: ApiInstallInlineHook(Frame 0x406550) failed!");
 		return true;
 	}
-	LogLine("Expedition Mode v0.5.1 active (one-way 15s Totem portals + field WP stone removal)!");
+	LogLine("Expedition Mode v0.5.2 active (one-way 15s Summoning Stone portals, quest portals preserved, field WP removal)!");
 	return true;
 }
 
 static void ShutdownPlugin() {
 	gTimedPortals.clear();
+	gIgnoredQuestPortals.clear();
 	if (gLogFile) {
 		LogLine("castalia-expedition shutdown.");
 		std::fclose(gLogFile);

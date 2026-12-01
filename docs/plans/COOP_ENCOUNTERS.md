@@ -92,6 +92,7 @@ Clone any shared player skill rows into dedicated monster-only rows first, then 
 ### Phase 3 — Expedition Progression Curve: Deterministic Zone Curation, Density & Monster Families
 Align encounter complexity (**Resistance Diversity × Behavioral Archetype Diversity**) with the player's growing active toolkit across Normal → Nightmare → Hell:
 - **Curated Deterministic `levels.txt` (`mon1..10` Normal vs. `nmon1..10` NM/Hell):**
+  - Full zone-by-zone roster, archetype, damage EType, resist, and vulnerability specification: [`docs/plans/EXPEDITION_LEVELS_MATRIX.md`](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md).
   - Replace high-variance `6/3` and `7/3` random pools (`Black Marsh`, `Claw Viper Temple`, `Flayer Jungle`, `Outer Steppes`, `River of Flame`) with curated archetype-slot recipes (`NumMon` matched to pool size) so every zone reliably spawns its intended tactical puzzle (`Swarmer + Brute + Ranged/Caster`).
   - Leverage `mon1..10` (Normal) vs. `nmon1..10` (NM/Hell) so archetype diversity ramps progressively across difficulties, and fill Hell flat spots (`Dry Hills`, `Lower Kurast`, `Bloody Foothills`).
   - *(Optional Stage 2: Campaign-Seeded roster swapper in `castalia_hub` picking 1 monster per archetype pool from a campaign `world_seed` — deterministic within a campaign, varied across campaigns.)*

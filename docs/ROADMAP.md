@@ -24,8 +24,8 @@ Single source of truth for what is shipped in **`v1.0.2`** and what is queued ne
 | **Assassin** | **30 / 30 Done & Playtested** | [`assassin.md`](file:///home/grant/games/d2r/docs/classes/assassin.md) | All-weapon Martial Arts, 15m Combo Orbs (hold to imbue / release AoE / spend into empowered Sentries), `Omnislash`. |
 | **Sorceress** | **30 / 30 Done** | [`sorceress.md`](file:///home/grant/games/d2r/docs/classes/sorceress.md) | Fire (`10/10`), Lightning (`10/10`), Cold (`10/10`), 3 Elemental Stances, 3 Cross-Tree Passives (`Expansion`/`Stasis`/`Arc`), and 3-Passive `Conduction`. |
 | **Amazon** | **Next Up (Design Locked)** | [`amazon.md`](file:///home/grant/games/d2r/docs/classes/amazon.md) | Cadence (`Sighted`), Reactive Counters (`Riposte`/`Countershot`), Bow vs. Crossbow split, Martial Stamina integration. |
-| **Druid** | **Upcoming** | [`docs/plans/COOP_ENCOUNTERS.md`](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md) | Stationary targetable Life/Mana Totems (`item_healafterkill`/`item_manaafterkill`), lean co-op companions, Stamina shapeshifting. |
-| **Necromancer** | **Upcoming** | [`docs/plans/COOP_ENCOUNTERS.md`](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md) | Quality-over-quantity co-op summon roster, tactical Curses (respecting zero-pierce boundary), Bone/Poison/Corpse loops. |
+| **Druid** | **Design Drafted** | [`druid.md`](file:///home/grant/games/d2r/docs/classes/druid.md) | Twin stationary Totem Shrines (`deer_shrine` Lvl 24 Portable Well, `horn_shrine` Lvl 32 War Totem with Stamina-Exemption), lean co-op beasts, `Regrowth` HoT, and *Rabid Death* Werewolf vs. Tank Werebear. |
+| **Necromancer** | **Design Drafted** | [`necromancer.md`](file:///home/grant/games/d2r/docs/classes/necromancer.md) | Battlefield Puppeteer & Architect: AI-manipulation Curses (no `Lower Resist`, reigned-in `Amp`/`Decrepify`), `Death's Command` swarm mark, deterministic `Conduction` trio (`Frost Mage` / `Storm Mage` / `Fire Golem`), and Bone/Poison/Corpse loops. |
 
 ---
 
@@ -33,9 +33,7 @@ Single source of truth for what is shipped in **`v1.0.2`** and what is queued ne
 
 ### A. Quick Fixes & Playtest Polish
 1. **Expedition Plugin Room-Seam Fix (`castalia_expedition.cpp`):** Scan adjacent rooms (`pRoomsNear`) alongside the player's current room so Summoning Stone portals cast near room boundaries are always caught on frame 1.
-2. **Sorceress Cold Playtest & Balance Pass:** Playtest Cold (`10/10`) in-game and benchmark against Fire/Lightning via `bin/d2r-balance`.
-3. **Assassin Finisher Audit:** Audit Charges 1/2/3 release radii, projectile counts, and travel ranges across all 5 Charge-Up skills ([`assassin.md`](file:///home/grant/games/d2r/docs/classes/assassin.md#L107-L108)).
-4. **Expedition-Path Resistance Cohesion & Trade-Window Stability:** Audit multi-zone monster resistance spreads along continuous expedition legs (e.g., Act 2 Rocky Waste → Claw Viper Temple) and run a 1-variable Host↔Joiner trade-window stability check.
+2. **Expedition-Path Resistance Cohesion & Trade-Window Stability:** Audit multi-zone monster resistance spreads along continuous expedition legs (e.g., Act 2 Rocky Waste → Claw Viper Temple) and run a 1-variable Host↔Joiner trade-window stability check.
 
 ### B. Remaining Class Overhauls
 1. **Amazon Overhaul (`30` skills):** Implement [`docs/classes/amazon.md`](file:///home/grant/games/d2r/docs/classes/amazon.md) using the unified `bin/d2r-class` JSON spec engine.

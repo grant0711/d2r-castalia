@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.5] - 2026-12-01
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Nightmare Pilgrimage drop-in rebalance (Lvl 44 start unlocking Merciless +81-100% ED on Charsi Exceptional bases, enriched 44-item tier3_normal.d2s starter kit with 535k gold & Expedition Summoning Stone), automatic global D2R keybinding capture & inheritance (.key/.keyo/.ctl/.ctlo) across new campaigns, and auto-deleting Discord campaign embeds when campaigns are deleted.
+
 ## [v1.0.4] - 2026-11-30
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

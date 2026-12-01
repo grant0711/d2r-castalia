@@ -285,6 +285,10 @@ def make_ui_handler(hub: CastaliaHub):
                                 return self._send_json(400, {"error": chk.get("reason") or "Pilgrimage launch blocked.", "blocked": True})
                             if not allow_inval:
                                 return self._send_json(409, {"error": chk.get("reason") or "Pilgrimage integrity warning.", "can_invalidate": True})
+                        try:
+                            hub.preflight_host_ports(target)
+                        except RuntimeError as exc:
+                            return self._send_json(400, {"error": str(exc)})
                     # Run D2RLoader in background thread so UI stays responsive
                     t = threading.Thread(
                         target=hub.launch_session,

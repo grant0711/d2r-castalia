@@ -25,6 +25,12 @@ import zipfile
 from typing import Any, Dict, List, Optional, Tuple
 
 from castalia_hub.d2s_telemetry import generate_dropin_character, parse_d2s_telemetry
+from castalia_hub.tcp_guard import (
+    RESERVED_HOST_PORT,
+    RESERVED_PUBLIC_PORT,
+    TcpGuardThread,
+    check_port_available,
+)
 
 REPO_ROOT = getattr(sys, "_MEIPASS", os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 GITHUB_REPO = "grant0711/d2r-castalia"
@@ -2002,7 +2008,7 @@ class CastaliaHub:
             return {"prev_toml_overrides": {}, "prev_settings_overrides": {}}
 
         mode = str(campaign.get("campaign_mode") or "open").strip().lower()
-        target_port = 4000 if is_host else (int(join_port) if join_port else 4000)
+        target_port = RESERVED_HOST_PORT if is_host else (int(join_port) if join_port else RESERVED_PUBLIC_PORT)
 
         # Reliability guards (both modes, Host & Joiner)
         toml_overrides: Dict[str, Dict[str, Any]] = {
@@ -2493,6 +2499,28 @@ class CastaliaHub:
                     }
         return {"ok": True, "role": "joiner"}
 
+    def preflight_host_ports(self, target: str) -> None:
+        """
+        Verify both reserved hosting ports (4000 for Castalia TCP Guard, 4001 for D2RLoader host)
+        are free before launching a Host session. No-op for Solo or Joiners.
+        """
+        if not target or target == "solo" or not self.get_token(target, "host_token"):
+            return
+        try:
+            check_port_available("0.0.0.0", RESERVED_PUBLIC_PORT)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Port {RESERVED_PUBLIC_PORT} (reserved for Castalia TCP Guard) is already in use ({exc}). "
+                f"Close any standalone d2r-tcp-guard or other process using port {RESERVED_PUBLIC_PORT} and retry."
+            ) from exc
+        try:
+            check_port_available("127.0.0.1", RESERVED_HOST_PORT)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Port {RESERVED_HOST_PORT} (reserved for D2RLoader host) is already in use ({exc}). "
+                f"Close any other D2R or proxy process using port {RESERVED_HOST_PORT} and retry."
+            ) from exc
+
     def launch_session(self, target: str, dry_run: bool = False, allow_invalidate: bool = False) -> Dict[str, Any]:
         if dry_run:
             return self._launch_session_inner(target, dry_run=True, allow_invalidate=allow_invalidate)
@@ -2553,96 +2581,110 @@ class CastaliaHub:
                 except Exception:
                     pass
 
-        intent_path = self.write_launch_intent(campaign, is_host)
-        if campaign and is_host and intent_path:
-            intent_data = self._load_json(intent_path, {})
-            if intent_data.get("game_name"):
-                self.copy_to_clipboard(intent_data["game_name"])
-        if campaign:
-            swap_target = target
-            use_shared_stash = bool(campaign.get("shared_stash"))
-        else:
-            solo_exp = self.get_solo_expedition_enabled()
-            swap_target = "solo_expedition" if solo_exp else "solo"
-            use_shared_stash = not solo_exp
-        pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash)
-        if campaign and not dry_run:
-            launch_rules_snapshot = self.apply_launch_rules(
-                campaign,
-                is_host=is_host,
-                join_port=join_port,
-                persist_to_active_profile=True,
+        tcp_guard: Optional[TcpGuardThread] = None
+        if campaign and is_host and not dry_run:
+            tcp_guard = TcpGuardThread(
+                listen_host="0.0.0.0",
+                listen_port=RESERVED_PUBLIC_PORT,
+                target_host="127.0.0.1",
+                target_port=RESERVED_HOST_PORT,
             )
-        elif not campaign and not dry_run:
-            try:
-                self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
-                self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
-            except Exception:
-                pass
-        result: Dict[str, Any] = {
-            "profile_id": pid,
-            "version_status": ver_status,
-            "copied_game_id": copied_game_id,
-            "launch_intent_path": intent_path,
-            "dry_run": dry_run,
-        }
-        if dry_run:
-            return result
+            tcp_guard.start()
 
-        stop_evt = threading.Event()
-        tail_thread = None
-        hosted_char_names: List[str] = []
-        if campaign and is_host:
-            host_addr = (self.config.get("host_connect_address") or "").strip()
-            try:
-                self._refresh_playit_tunnel_if_stale()
-                self.go_live(target, host_addr, live_state="lobby")
-            except Exception:
-                pass
-            tail_thread = threading.Thread(
-                target=self._tail_d2rloader_log_for_game_id,
-                args=(
-                    target,
-                    stop_evt,
-                    hosted_char_names,
-                    "lobby",
-                    host_addr,
-                    campaign.get("current_level"),
-                    campaign.get("current_wp"),
-                ),
-                daemon=True,
-            )
-            tail_thread.start()
-
-        session_t0 = time.monotonic()
         try:
-            d2r_mod_bin = os.path.join(REPO_ROOT, "bin", "d2r-mod")
-            if sys.platform != "win32" and os.path.isfile(d2r_mod_bin):
-                cmd = ["bash", d2r_mod_bin, "--coop"] if campaign else ["bash", d2r_mod_bin]
-                subprocess.run(cmd, check=False)
+            intent_path = self.write_launch_intent(campaign, is_host)
+            if campaign and is_host and intent_path:
+                intent_data = self._load_json(intent_path, {})
+                if intent_data.get("game_name"):
+                    self.copy_to_clipboard(intent_data["game_name"])
+            if campaign:
+                swap_target = target
+                use_shared_stash = bool(campaign.get("shared_stash"))
             else:
-                loader_exe = os.path.join(self.config["d2r_game_dir"], "D2RLoader.exe")
-                if not os.path.isfile(loader_exe):
-                    raise RuntimeError(
-                        f"D2RLoader.exe not found in '{self.config['d2r_game_dir']}'. "
-                        "Install D2RLoader (https://d2rloader.net/) into your D2R folder "
-                        "or update your D2R Game Directory in Settings."
-                    )
-                subprocess.run(
-                    [loader_exe, "-mod", "castalia", "-txt"],
-                    cwd=self.config["d2r_game_dir"],
-                    check=False,
+                solo_exp = self.get_solo_expedition_enabled()
+                swap_target = "solo_expedition" if solo_exp else "solo"
+                use_shared_stash = not solo_exp
+            pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash)
+            if campaign and not dry_run:
+                launch_rules_snapshot = self.apply_launch_rules(
+                    campaign,
+                    is_host=is_host,
+                    join_port=join_port,
+                    persist_to_active_profile=True,
                 )
+            elif not campaign and not dry_run:
+                try:
+                    self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
+                    self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
+                except Exception:
+                    pass
+            result: Dict[str, Any] = {
+                "profile_id": pid,
+                "version_status": ver_status,
+                "copied_game_id": copied_game_id,
+                "launch_intent_path": intent_path,
+                "dry_run": dry_run,
+            }
+            if dry_run:
+                return result
+
+            stop_evt = threading.Event()
+            tail_thread = None
+            hosted_char_names: List[str] = []
+            if campaign and is_host:
+                host_addr = (self.config.get("host_connect_address") or "").strip()
+                try:
+                    self._refresh_playit_tunnel_if_stale()
+                    self.go_live(target, host_addr, live_state="lobby")
+                except Exception:
+                    pass
+                tail_thread = threading.Thread(
+                    target=self._tail_d2rloader_log_for_game_id,
+                    args=(
+                        target,
+                        stop_evt,
+                        hosted_char_names,
+                        "lobby",
+                        host_addr,
+                        campaign.get("current_level"),
+                        campaign.get("current_wp"),
+                    ),
+                    daemon=True,
+                )
+                tail_thread.start()
+
+            session_t0 = time.monotonic()
+            try:
+                d2r_mod_bin = os.path.join(REPO_ROOT, "bin", "d2r-mod")
+                if sys.platform != "win32" and os.path.isfile(d2r_mod_bin):
+                    cmd = ["bash", d2r_mod_bin, "--coop"] if campaign else ["bash", d2r_mod_bin]
+                    subprocess.run(cmd, check=False)
+                else:
+                    loader_exe = os.path.join(self.config["d2r_game_dir"], "D2RLoader.exe")
+                    if not os.path.isfile(loader_exe):
+                        raise RuntimeError(
+                            f"D2RLoader.exe not found in '{self.config['d2r_game_dir']}'. "
+                            "Install D2RLoader (https://d2rloader.net/) into your D2R folder "
+                            "or update your D2R Game Directory in Settings."
+                        )
+                    subprocess.run(
+                        [loader_exe, "-mod", "castalia", "-txt"],
+                        cwd=self.config["d2r_game_dir"],
+                        check=False,
+                    )
+            finally:
+                session_seconds = max(0, int(round(time.monotonic() - session_t0)))
+                stop_evt.set()
+                if tail_thread:
+                    tail_thread.join(timeout=2)
+                self.restore_launch_rules(launch_rules_snapshot)
+                self.write_launch_intent(None, False)
+                self.sync_back_active_profile()
+                if target != "solo":
+                    self._restore_solo_to_live()
         finally:
-            session_seconds = max(0, int(round(time.monotonic() - session_t0)))
-            stop_evt.set()
-            if tail_thread:
-                tail_thread.join(timeout=2)
-            self.restore_launch_rules(launch_rules_snapshot)
-            self.write_launch_intent(None, False)
-            self.sync_back_active_profile()
-            if target != "solo":
-                self._restore_solo_to_live()
+            if tcp_guard is not None:
+                tcp_guard.stop()
 
         # Post-exit .d2s telemetry, SHA-256 hash update & Host auto-rollover
         chars = self.list_profile_chars(target)

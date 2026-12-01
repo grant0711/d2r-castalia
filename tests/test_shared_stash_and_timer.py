@@ -239,7 +239,7 @@ class TestSharedStashAndTimer(unittest.TestCase):
         self.assertIn("launch_arguments = \"-w -txt\"", toml_after)
         self.assertIn("show_tcpip_button = true", toml_after)
         self.assertIn("always_generate_new_maps = true", toml_after)
-        self.assertIn("game_port = 4000", toml_after)
+        self.assertIn("game_port = 4001", toml_after)
         self.assertIn("allow_global_extensions = false", toml_after)
         self.assertIn("enable_console = false", toml_after)
         self.assertIn("enabled = true", toml_after)

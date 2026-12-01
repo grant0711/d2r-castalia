@@ -9,8 +9,14 @@ reach D2RLoader's TCP/IP packet parser and trigger `BC_ASSERT: size() > 0`.
 import asyncio
 import collections
 import logging
+import socket
+import sys
+import threading
 import time
-from typing import Deque, Tuple
+from typing import Deque, Optional, Tuple
+
+RESERVED_PUBLIC_PORT = 4000   # External TCP/IP ingress (playit.gg / router port-forward)
+RESERVED_HOST_PORT = 4001     # Internal D2RLoader host game_port (localhost only)
 
 SCANNER_PREFIXES = (
     b"\x16\x03",        # TLS ClientHello (SSL 3.0 / TLS 1.0-1.3)
@@ -188,3 +194,125 @@ class D2RTcpGuard:
                 except Exception:
                     pass
             logging.info("CLOSED %s (active=%d)", peer, self.active_conns)
+
+
+def check_port_available(host: str, port: int) -> None:
+    """Verify (host, port) is not actively bound; raise OSError if already in use."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform != "win32":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        elif hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        sock.bind((host, int(port)))
+    finally:
+        sock.close()
+
+
+class TcpGuardThread:
+    """
+    Runs D2RTcpGuard in a background daemon thread with its own asyncio event loop.
+    Explicitly reserves both `listen_port` (public ingress, default 4000) and `target_port`
+    (internal D2RLoader host port, default 4001), failing loudly if either port is unavailable.
+    """
+
+    def __init__(
+        self,
+        listen_host: str = "0.0.0.0",
+        listen_port: int = RESERVED_PUBLIC_PORT,
+        target_host: str = "127.0.0.1",
+        target_port: int = RESERVED_HOST_PORT,
+    ) -> None:
+        self.listen_host = listen_host
+        self.listen_port = int(listen_port)
+        self.target_host = target_host
+        self.target_port = int(target_port)
+        self.guard = D2RTcpGuard(
+            listen_host=self.listen_host,
+            listen_port=self.listen_port,
+            target_host=self.target_host,
+            target_port=self.target_port,
+        )
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._server: Optional[asyncio.AbstractServer] = None
+        self._stop_evt: Optional[asyncio.Event] = None
+        self._thread: Optional[threading.Thread] = None
+        self._ready = threading.Event()
+        self._start_err: Optional[BaseException] = None
+
+    def start(self, timeout: float = 3.0) -> None:
+        # 1. Verify internal D2RLoader host port is free before binding public port
+        try:
+            check_port_available(self.target_host, self.target_port)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Port {self.target_port} (reserved for D2RLoader host) is already in use ({exc}). "
+                f"Close any other D2R or proxy process using port {self.target_port} and retry."
+            ) from exc
+
+        # 2. Bind public TCP Guard listener on dedicated asyncio thread
+        self._ready.clear()
+        self._start_err = None
+
+        def _runner() -> None:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            self._loop = loop
+            try:
+                loop.run_until_complete(self._serve())
+            except BaseException as exc:
+                if not self._ready.is_set():
+                    self._start_err = exc
+                    self._ready.set()
+            finally:
+                try:
+                    loop.close()
+                except Exception:
+                    pass
+
+        self._thread = threading.Thread(target=_runner, name="castalia-tcp-guard", daemon=True)
+        self._thread.start()
+        if not self._ready.wait(timeout=timeout):
+            self.stop()
+            raise RuntimeError(f"Timed out starting Castalia TCP Guard on {self.listen_host}:{self.listen_port}.")
+        if self._start_err is not None:
+            err = self._start_err
+            self.stop()
+            raise RuntimeError(
+                f"Port {self.listen_port} (reserved for Castalia TCP Guard) is already in use ({err}). "
+                f"Close any standalone d2r-tcp-guard or other process using port {self.listen_port} and retry."
+            ) from err
+
+    async def _serve(self) -> None:
+        self._stop_evt = asyncio.Event()
+        server = await asyncio.start_server(
+            self.guard.handle_client,
+            self.listen_host,
+            self.listen_port,
+            reuse_address=(sys.platform != "win32"),
+        )
+        self._server = server
+        self._ready.set()
+        try:
+            await self._stop_evt.wait()
+        finally:
+            server.close()
+            try:
+                await server.wait_closed()
+            except Exception:
+                pass
+
+    def stop(self, timeout: float = 2.0) -> None:
+        loop = self._loop
+        stop_evt = self._stop_evt
+        if loop is not None and stop_evt is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(stop_evt.set)
+            except Exception:
+                pass
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=timeout)
+        self._thread = None
+        self._server = None
+        self._loop = None
+        self._stop_evt = None

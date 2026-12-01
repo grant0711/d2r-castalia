@@ -36,7 +36,7 @@ DEFAULT_DATA_DIR = (
 DEFAULT_API_URL = os.environ.get("CASTALIA_API_URL", "https://castalia-campaign-hub.d2rcastalia.workers.dev")
 
 # Save extensions swapped per campaign profile (Settings.json stays global & untouched!)
-CHAR_EXTS = (".d2s", ".key", ".ctl", ".map", ".ma0", ".ma1", ".ma2", ".ma3", ".ma4")
+CHAR_EXTS = (".d2s", ".key", ".keyo", ".ctl", ".ctlo", ".map", ".ma0", ".ma1", ".ma2", ".ma3", ".ma4")
 STASH_EXTS = (".d2i",)
 SAVE_EXTS = CHAR_EXTS + STASH_EXTS
 ATMOSPHERE_DLL_NAME = "d2rl-horror-night.dll"
@@ -109,6 +109,8 @@ class CastaliaHub:
         self.config_path = os.path.join(self.data_dir, "config.json")
         self.tokens_path = os.path.join(self.data_dir, "tokens.json")
         self.active_profile_path = os.path.join(self.data_dir, "active_profile.json")
+        self.global_keybinds_key = os.path.join(self.data_dir, "global_keybinds.key")
+        self.global_keybinds_ctl = os.path.join(self.data_dir, "global_keybinds.ctl")
 
         os.makedirs(self.versions_dir, exist_ok=True)
         os.makedirs(self.profiles_dir, exist_ok=True)
@@ -506,13 +508,87 @@ class CastaliaHub:
             return self.global_stash_dir
         return self.profile_dir_for(stash_source or profile_id)
 
+    def capture_global_keybinds(self, source_dirs: Optional[List[str]] = None) -> Dict[str, bool]:
+        """
+        Capture the player's most recently modified D2R keyboard (.key/.keyo) and controller (.ctl/.ctlo)
+        binding files into <data_dir>/global_keybinds.{key,ctl} so new campaigns and drop-in characters
+        automatically inherit them.
+        """
+        if source_dirs is None:
+            dirs: List[str] = []
+            live_dir = (self.config.get("d2r_save_dir") or "").strip()
+            if live_dir and os.path.isdir(live_dir):
+                dirs.append(live_dir)
+                # Fall back to vanilla Saved Games/Diablo II Resurrected/ if no global template exists yet
+                if not os.path.isfile(self.global_keybinds_key) or not os.path.isfile(self.global_keybinds_ctl):
+                    parent_mods = os.path.dirname(live_dir)
+                    if os.path.basename(parent_mods).lower() == "mods":
+                        vanilla_dir = os.path.dirname(parent_mods)
+                        if os.path.isdir(vanilla_dir):
+                            dirs.append(vanilla_dir)
+        else:
+            dirs = [d for d in source_dirs if d and os.path.isdir(d)]
+
+        captured = {"key": False, "ctl": False}
+        for kind, exts, dst in (
+            ("key", (".key", ".keyo"), self.global_keybinds_key),
+            ("ctl", (".ctl", ".ctlo"), self.global_keybinds_ctl),
+        ):
+            best_path = None
+            best_mtime = os.path.getmtime(dst) if os.path.isfile(dst) else -1.0
+            for d in dirs:
+                try:
+                    entries = os.listdir(d)
+                except OSError:
+                    continue
+                for fn in entries:
+                    if not fn.lower().endswith(exts):
+                        continue
+                    fp = os.path.join(d, fn)
+                    try:
+                        st = os.stat(fp)
+                    except OSError:
+                        continue
+                    if st.st_size <= 0:
+                        continue
+                    if st.st_mtime > best_mtime:
+                        best_mtime = st.st_mtime
+                        best_path = fp
+            if best_path:
+                shutil.copy2(best_path, dst)
+                captured[kind] = True
+        return captured
+
+    def seed_char_keybinds(self, dest_dir: str, char_name: str, overwrite: bool = False) -> Dict[str, bool]:
+        """Seed <char_name>.key/.keyo and .ctl/.ctlo files from the player's global keybinds."""
+        clean = (char_name or "").strip()[:15]
+        if not clean or not os.path.isdir(dest_dir):
+            return {"key": False, "ctl": False}
+        if not os.path.isfile(self.global_keybinds_key) or not os.path.isfile(self.global_keybinds_ctl):
+            self.capture_global_keybinds()
+
+        seeded = {"key": False, "ctl": False}
+        for kind, src, targets in (
+            ("key", self.global_keybinds_key, (f"{clean}.key", f"{clean}0.keyo")),
+            ("ctl", self.global_keybinds_ctl, (f"{clean}.ctl", f"{clean}0.ctlo")),
+        ):
+            if not os.path.isfile(src):
+                continue
+            for fn in targets:
+                dst = os.path.join(dest_dir, fn)
+                if overwrite or not os.path.isfile(dst):
+                    shutil.copy2(src, dst)
+                    seeded[kind] = True
+        return seeded
+
     def _sync_live_to_profile(self, profile_id: str, stash_source: Optional[str] = None) -> int:
         live_dir = self.config["d2r_save_dir"]
         pdir = self.profile_dir_for(profile_id)
         sdir = self._stash_dir_for(stash_source, profile_id)
         if not os.path.isdir(live_dir):
             return 0
-        # Sync character files (.d2s/.key/.ma*/.ctl) -> profile dir
+        self.capture_global_keybinds([live_dir])
+        # Sync character files (.d2s/.key/.keyo/.ma*/.ctl/.ctlo) -> profile dir
         for fn in os.listdir(pdir):
             if _is_char_file(fn):
                 os.remove(os.path.join(pdir, fn))
@@ -552,6 +628,11 @@ class CastaliaHub:
         for fn in os.listdir(live_dir):
             if _is_save_file(fn):
                 os.remove(os.path.join(live_dir, fn))
+
+        # Ensure every character in the target profile inherits global keybindings if missing its own
+        for fn in os.listdir(pdir):
+            if fn.lower().endswith(".d2s"):
+                self.seed_char_keybinds(pdir, os.path.splitext(fn)[0])
 
         for fn in os.listdir(pdir):
             if _is_char_file(fn):
@@ -978,6 +1059,7 @@ class CastaliaHub:
             has_cube=has_cube,
             host_progress_b64=host_progress_b64,
         )
+        self.seed_char_keybinds(pdir, clean_name, overwrite=True)
         if is_expedition:
             d2s_path = res.get("d2s_path") or os.path.join(pdir, f"{char_name.strip()[:15]}.d2s")
             if os.path.isfile(d2s_path):

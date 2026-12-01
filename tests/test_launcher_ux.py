@@ -333,6 +333,50 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
         after_info = self.hub.get_launcher_update_info(app_root=fake_app)
         self.assertFalse(after_info["available"])
 
+    def test_global_keybinds_captured_and_inherited_by_new_campaigns(self):
+        live_dir = self.hub.config["d2r_save_dir"]
+        os.makedirs(live_dir, exist_ok=True)
+        # Seed live save dir with a real custom .key, a real .ctl, and a 0-byte stub .ctlo
+        key_bytes = b"CASTALIA_CUSTOM_KEYBINDS_1382" + b"\x01" * 100
+        ctl_bytes = b"CASTALIA_CUSTOM_CTL_900" + b"\x02" * 50
+        with open(os.path.join(live_dir, "MainSorc.key"), "wb") as f:
+            f.write(key_bytes)
+        with open(os.path.join(live_dir, "MainSorc0.ctlo"), "wb") as f:
+            f.write(ctl_bytes)
+        with open(os.path.join(live_dir, "EmptyStub0.ctlo"), "wb") as f:
+            f.write(b"")  # 0-byte D2R stub must be ignored
+
+        # End-of-session sync captures global keybinds automatically
+        self.hub._sync_live_to_profile("solo")
+        self.assertTrue(os.path.isfile(self.hub.global_keybinds_key))
+        self.assertTrue(os.path.isfile(self.hub.global_keybinds_ctl))
+        with open(self.hub.global_keybinds_key, "rb") as f:
+            self.assertEqual(f.read(), key_bytes)
+        with open(self.hub.global_keybinds_ctl, "rb") as f:
+            self.assertEqual(f.read(), ctl_bytes)
+
+        # New drop-in character in a new campaign automatically inherits .key/.keyo/.ctl/.ctlo
+        self.hub.create_dropin_char("camp-keybind-test", "NewPaladin", "pal", 25, "a3n")
+        camp_dir = self.hub.profile_dir_for("camp-keybind-test")
+        for fn, expected in [
+            ("NewPaladin.key", key_bytes),
+            ("NewPaladin0.keyo", key_bytes),
+            ("NewPaladin.ctl", ctl_bytes),
+            ("NewPaladin0.ctlo", ctl_bytes),
+        ]:
+            p = os.path.join(camp_dir, fn)
+            self.assertTrue(os.path.isfile(p), f"Missing inherited keybind file: {fn}")
+            with open(p, "rb") as f:
+                self.assertEqual(f.read(), expected)
+
+        # Existing character's own custom .key must NOT be overwritten on swap_to_profile
+        custom_pal_key = b"PALADIN_SPECIFIC_KEYBINDS"
+        with open(os.path.join(camp_dir, "NewPaladin.key"), "wb") as f:
+            f.write(custom_pal_key)
+        self.hub.swap_to_profile("camp-keybind-test")
+        with open(os.path.join(live_dir, "NewPaladin.key"), "rb") as f:
+            self.assertEqual(f.read(), custom_pal_key)
+
 
 if __name__ == "__main__":
     unittest.main()

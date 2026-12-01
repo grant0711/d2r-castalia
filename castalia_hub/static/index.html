@@ -312,6 +312,19 @@ function buildGcalUrl(c) {
 function openModal(id) { document.getElementById(id).classList.add("open"); }
 function closeModal(id) { document.getElementById(id).classList.remove("open"); }
 
+function _isNewerSemver(candidate, current) {
+  if (!candidate) return false;
+  if (!current) return true;
+  const parse = v => String(v).trim().replace(/^v/i, "").split(".").map(x => parseInt(x, 10) || 0);
+  const a = parse(candidate), b = parse(current);
+  const n = Math.max(a.length, b.length, 3);
+  for (let i = 0; i < n; i++) {
+    const ai = a[i] || 0, bi = b[i] || 0;
+    if (ai !== bi) return ai > bi;
+  }
+  return false;
+}
+
 async function refreshState() {
   const s = await api("/local/state");
   STATE.config = s.config;
@@ -323,7 +336,7 @@ async function refreshState() {
   const e = STATE.env;
   const lu = STATE.launcherUpdate;
   const latestRel = (STATE.versions || []).find(v => v && v.zip_url);
-  const needsUpdate = latestRel && latestRel.version && latestRel.version !== e.installed_mod_version;
+  const needsUpdate = Boolean(latestRel && latestRel.version && _isNewerSemver(latestRel.version, e.installed_mod_version));
   document.getElementById("status-box").innerHTML =
     `<div>D2RLoader: ${e.d2rloader_found ? '<span class="ok">Ready &#10003;</span>' : '<a href="#" onclick="showTab(\'settings\');return false;" class="warn" style="text-decoration:underline;" title="Click to set your D2R folder in Settings">Missing (Set Folder)</a>'}</div>` +
     `<div>Installed: <b>v${esc(e.installed_mod_version || "none")}</b></div>` +

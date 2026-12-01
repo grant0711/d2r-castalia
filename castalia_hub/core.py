@@ -1389,7 +1389,7 @@ class CastaliaHub:
         return False
 
     @staticmethod
-    def _parse_semver(ver: Optional[str]) -> Tuple[int, ...]:
+    def _semver_tuple(ver: Optional[str]) -> Tuple[int, ...]:
         if not ver:
             return (0, 0, 0)
         parts = []
@@ -1418,14 +1418,14 @@ class CastaliaHub:
         latest_rel = None
         for rel in self.list_github_releases(force_refresh=force_refresh):
             if rel.get("launcher_zip_url"):
-                if latest_rel is None or self._parse_semver(rel.get("version")) > self._parse_semver(latest_rel.get("version")):
+                if latest_rel is None or self._semver_tuple(rel.get("version")) > self._semver_tuple(latest_rel.get("version")):
                     latest_rel = rel
 
         latest_ver = str(latest_rel.get("version") or "").lstrip("v") if latest_rel else current_ver
         available = (
             (not is_git_checkout)
             and bool(latest_rel)
-            and self._parse_semver(latest_ver) > self._parse_semver(current_ver)
+            and self._semver_tuple(latest_ver) > self._semver_tuple(current_ver)
         )
         return {
             "supported": not is_git_checkout,
@@ -2830,7 +2830,7 @@ class CastaliaHub:
                     inst = str(env.get("installed_mod_version") or "").lstrip("v")
                     rels = self.list_github_releases()
                     latest = next((r["version"] for r in rels if r.get("zip_url")), None)
-                    if latest and inst != latest:
+                    if latest and self._semver_tuple(latest) > self._semver_tuple(inst):
                         ver_status = self.ensure_version_installed(latest)
                 except Exception:
                     pass

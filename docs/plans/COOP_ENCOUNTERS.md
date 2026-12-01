@@ -89,10 +89,19 @@ Clone any shared player skill rows into dedicated monster-only rows first, then 
   - Clone each Super Unique's target skill(s) into dedicated Super Unique rows (leaving player skills and regular monster skills untouched) and scale their extra effects **linearly via `clc6 - 1` (`0` at P1, `1` subtle at P2 → `7` appreciable at P8)** with **no `<40%` HP enrage** (reserving multi-phase enrages for Act Bosses):
   - **Blood Raven** (`Quick Strike` extra arrows + `Nest` tempo), **Radament** (`UnHolyBolt` multi-bolt fan), **The Summoner** (cloned `Glacial`/`Fireball` splits + `VampireFirewall`), **Travincal Council** (cloned `CouncilHydra` tempo + `ZakarumHeal`), **Izual** (cloned `IzualFrostNova` wider chill + radial ice shards), **Nihlathak** (cloned `Horror Arctic Blast` + `MinionSpawner` tempo), **The Ancients** (cloned `MonLeapAttack` landing shockwave + `AncientWhirlwind`/`Shout`), and **Baal Waves 1–5** (cloned `ShamanFire`, `UnHolyBolt`, `Hydra`, `MegademonInferno`, `Smite`).
 
-### Phase 3 — Iconic Monster Family Co-Op Escalation
-Extend `maxhp`-scaled tactical upgrades to key Hell monster skills (so packs feel genuinely more dangerous in co-op *and* Champions/Uniques stand out in solo):
-- **Ranged Casters:** `Gloams` (Lightning), `Oblivion Knights` (Elemental Bolts), `Fallen Shamans` (Fireball), `Succubi` (Blood Star) — wider `Range` / conditional split sub-missiles.
-- **Frontline Bruisers:** `Death Lords` / `Minotaurs` / `Claw Vipers` — faster charge/frenzy tempo or wider cleave/shockwave impact.
+### Phase 3 — Expedition Progression Curve: Deterministic Zone Curation, Density & Monster Families
+Align encounter complexity (**Resistance Diversity × Behavioral Archetype Diversity**) with the player's growing active toolkit across Normal → Nightmare → Hell:
+- **Curated Deterministic `levels.txt` (`mon1..10` Normal vs. `nmon1..10` NM/Hell):**
+  - Replace high-variance `6/3` and `7/3` random pools (`Black Marsh`, `Claw Viper Temple`, `Flayer Jungle`, `Outer Steppes`, `River of Flame`) with curated archetype-slot recipes (`NumMon` matched to pool size) so every zone reliably spawns its intended tactical puzzle (`Swarmer + Brute + Ranged/Caster`).
+  - Leverage `mon1..10` (Normal) vs. `nmon1..10` (NM/Hell) so archetype diversity ramps progressively across difficulties, and fill Hell flat spots (`Dry Hills`, `Lower Kurast`, `Bloody Foothills`).
+  - *(Optional Stage 2: Campaign-Seeded roster swapper in `castalia_hub` picking 1 monster per archetype pool from a campaign `world_seed` — deterministic within a campaign, varied across campaigns.)*
+- **Progressive Density, Pack Size & Zone-Role Pacing (replacing flat `0.45×` / `0.55×` multipliers):**
+  - **Difficulty Ramp (`MonDen` / `MonUMin-Max`):** Normal `0.40–0.45×` (`1` Unique) → Nightmare `0.50–0.55×` (`1–2` Uniques) → Hell `0.60–0.65×` (`2` Uniques).
+  - **Archetype Pack Size (`MinGrp`/`MaxGrp`):** Swarmers `5–8` (demanding AoE), Brutes/Chargers `1–3` (heavy single-target/CC), Casters/Support `1–2` (surgical priority targets).
+  - **Expedition-Leg Rhythm:** Lower density (`0.40–0.45×`) on overland approach zones vs. higher density (`0.60–0.70×`) in climax dungeons (`Claw Viper Temple`, `Durance 2`, `Chaos Sanctuary`, `Worldstone Keep`).
+- **Iconic Monster Family Co-Op Escalation:**
+  - **Ranged Casters:** `Gloams` (Lightning), `Oblivion Knights` (Elemental Bolts), `Fallen Shamans` (Fireball), `Succubi` (Blood Star) — wider `Range` / conditional split sub-missiles.
+  - **Frontline Bruisers:** `Death Lords` / `Minotaurs` / `Claw Vipers` — faster charge/frenzy tempo or wider cleave/shockwave impact.
 
 ### Phase 4 — Simulation & Live Co-Op Verification
 - Extend `tests/test_skill_simulation.py` to evaluate every reworked monster skill across simulated `P1`, `P2`, `P4`, `P8`, and `<50%` HP states.

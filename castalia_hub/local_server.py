@@ -342,9 +342,11 @@ class CampaignDB:
             effective_join = prev["live_join_info"] or "" if join_info is None else str(join_info).strip()
             raw_state = str(live_state or "").strip().lower()
             effective_state = raw_state if raw_state in ("lobby", "in_game", "local_game") else ("in_game" if effective_join else "lobby")
+            now_iso = _now_iso()
+            next_utc = now_iso if prev["status"] != "live" else prev["next_session_utc"]
             conn.execute(
-                "UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, updated_at = ? WHERE id = ?",
-                (effective_join, effective_state, _now_iso(), cid),
+                "UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, next_session_utc = ?, updated_at = ? WHERE id = ?",
+                (effective_join, effective_state, next_utc, now_iso, cid),
             )
             row = conn.execute("SELECT * FROM campaigns WHERE id = ?", (cid,)).fetchone()
             rsvps = [

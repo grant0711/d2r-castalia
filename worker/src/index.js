@@ -360,8 +360,9 @@ export default {
             ? rawState
             : (joinInfo ? "in_game" : "lobby");
           const changed = row.status !== "live" || (row.live_state || null) !== liveState || (row.live_join_info || "") !== joinInfo;
-          await env.DB.prepare("UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, updated_at = ? WHERE id = ?")
-            .bind(joinInfo, liveState, now, cid).run();
+          const nextUtc = row.status !== "live" ? now : row.next_session_utc;
+          await env.DB.prepare("UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, next_session_utc = ?, updated_at = ? WHERE id = ?")
+            .bind(joinInfo, liveState, nextUtc, now, cid).run();
           const updated = await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(cid).first();
           const camp = sanitizeCampaign(updated, true);
           if (changed) {

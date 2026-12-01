@@ -473,6 +473,41 @@ class TestCampaignHub(unittest.TestCase):
         self.hub.set_solo_expedition_enabled(False)
         self.assertIn("StdHero", {c["char_name"] for c in self.hub.list_profile_chars("solo")})
 
+    def test_live_solo_progress_never_wiped_and_backup_recovery_works(self):
+        """
+        Regression test for the Lvl 16 -> Lvl 1 reset bug:
+        1. Playing outside the Launcher (newer .d2s in live_dir) is merged into profiles/solo/ before swap.
+        2. Deleting a character snapshots it into profiles/_backups/ so 1-click restore recovers it.
+        """
+        import time
+        from castalia_hub.d2s_telemetry import generate_dropin_character, parse_d2s_telemetry
+
+        self.hub.set_solo_expedition_enabled(False)
+        self.hub.create_dropin_char("solo", "HammerPal", "pal", 1, "a1n")
+
+        # Simulate playing directly via D2RLoader.exe outside the Launcher -> Level 16 in live_dir
+        generate_dropin_character(self.save_dir, "HammerPal", "pal", 16, "a2n")
+        live_d2s = os.path.join(self.save_dir, "HammerPal.d2s")
+        future_ts = time.time() + 10.0
+        os.utime(live_d2s, (future_ts, future_ts))
+
+        # Launching via Launcher (swap_to_profile) MUST preserve Level 16, never revert to Level 1
+        self.hub.swap_to_profile("solo", shared_stash=True)
+        self.assertEqual(parse_d2s_telemetry(live_d2s)["char_level"], 16)
+        self.hub.sync_back_active_profile()
+
+        # Accidental delete -> automatically backed up and recoverable via restore_save_backup()
+        self.hub.delete_solo_char("HammerPal")
+        self.assertNotIn("HammerPal", {c["char_name"] for c in self.hub.list_profile_chars("solo")})
+
+        baks = [b for b in self.hub.list_save_backups() if b.get("char_name") == "HammerPal" and b.get("char_level") == 16]
+        self.assertTrue(baks, "Expected Level 16 HammerPal backup in profiles/_backups/")
+
+        restored = self.hub.restore_save_backup(baks[0]["filename"], target="solo")
+        self.assertEqual(restored["char_name"], "HammerPal")
+        self.assertEqual(restored["char_level"], 16)
+        self.assertEqual(parse_d2s_telemetry(live_d2s)["char_level"], 16)
+
 
 if __name__ == "__main__":
     unittest.main()

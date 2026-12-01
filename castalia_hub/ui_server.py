@@ -118,6 +118,8 @@ def make_ui_handler(hub: CastaliaHub):
                     return self._send_json(200, hub.list_importable_chars(cid))
                 if p == "/local/chronicles":
                     return self._send_json(200, hub.list_chronicles())
+                if p == "/local/backups":
+                    return self._send_json(200, hub.list_save_backups())
                 if p == "/local/tokens/export":
                     return self._send_json(200, {"tokens_json": hub.export_tokens_json()})
                 self._send_json(404, {"error": "not_found"})
@@ -133,6 +135,12 @@ def make_ui_handler(hub: CastaliaHub):
                 body = self._read_json()
                 if p == "/local/config":
                     return self._send_json(200, hub.update_config(body))
+                if p == "/local/restore-backup":
+                    res = hub.restore_save_backup(
+                        filename=str(body.get("filename") or ""),
+                        target=str(body.get("target") or "solo"),
+                    )
+                    return self._send_json(200, res)
                 if p == "/local/tokens/import":
                     cnt = hub.import_tokens_json(body.get("tokens_json", "{}"))
                     return self._send_json(200, {"imported": cnt})

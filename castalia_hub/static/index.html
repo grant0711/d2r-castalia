@@ -761,7 +761,14 @@ async function renderSettings() {
         <button class="btn" onclick="exportTokens()">Copy tokens.json to Clipboard</button>
         <button class="btn ghost" onclick="importTokens()">Import tokens.json</button>
       </div>
-    </div>`;
+    </div>
+    <details class="card" ontoggle="if(this.open) loadSaveBackups()">
+      <summary style="cursor:pointer;font-weight:700;color:var(--gold);">&#128737; Automatic Save Backups &amp; Recovery</summary>
+      <div style="font-size:12px;color:var(--muted);margin:6px 0 8px 0;">
+        Castalia automatically snapshots changed <code>.d2s</code> saves before profile swaps, respecs, and deletes (up to 50 rolling backups).
+      </div>
+      <div id="s-backups-list" style="font-size:12px;color:var(--muted);">Loading backups...</div>
+    </details>`;
 }
 
 const TZ_LABELS = {
@@ -1318,6 +1325,36 @@ async function toggleSoloExpedition(enabled) {
 }
 async function exportTokens() { const r = await api("/local/tokens/export"); await copyText(r.tokens_json); }
 async function importTokens() { const raw = prompt("Paste exported tokens.json:"); if (raw) { const r = await api("/local/tokens/import", { method: "POST", body: { tokens_json: raw } }); toast(`Imported ${r.imported} campaign tokens!`); } }
+async function loadSaveBackups() {
+  const el = document.getElementById("s-backups-list");
+  if (!el) return;
+  try {
+    const baks = await api("/local/backups");
+    if (!baks || !baks.length) {
+      el.innerHTML = `<div style="color:var(--muted);">No automatic backups recorded yet.</div>`;
+      return;
+    }
+    const rows = baks.slice(0, 25).map(b => `<tr>
+      <td><b>${esc(b.char_name)}</b></td>
+      <td>Lvl ${Number(b.char_level) || 1} ${esc(b.class_name || "")}</td>
+      <td>${esc(b.char_wp || "")}</td>
+      <td style="color:var(--muted);">${esc(b.reason || "auto")}</td>
+      <td style="color:var(--muted);">${b.backup_mtime ? esc(new Date(b.backup_mtime * 1000).toLocaleString()) : ""}</td>
+      <td style="text-align:right;white-space:nowrap;">
+        <button class="btn ghost" style="padding:3px 8px;font-size:11px;" onclick="restoreBackup(${JSON.stringify(b.filename)}, ${JSON.stringify(b.char_name)}, ${Number(b.char_level) || 1})">Restore to Solo</button>
+      </td>
+    </tr>`).join("");
+    el.innerHTML = `<table><thead><tr><th>Character</th><th>Level &amp; Class</th><th>Act / WP</th><th>Trigger</th><th>Saved</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+  } catch (e) {
+    el.innerHTML = `<div class="warn">Failed to load backups: ${esc(e.message)}</div>`;
+  }
+}
+async function restoreBackup(filename, charName, charLevel) {
+  if (!confirm(`Restore "${charName}" (Level ${charLevel}) into your active Solo profile? Any existing save with the same name will be backed up first.`)) return;
+  const r = await api("/local/restore-backup", { method: "POST", body: { filename, target: "solo" } });
+  toast(`Restored ${r.char_name} (Lvl ${r.char_level}) to ${r.restored_to}!`);
+  loadSaveBackups();
+}
 
 (async () => { await refreshState(); showTab("campaigns"); })();
 </script>

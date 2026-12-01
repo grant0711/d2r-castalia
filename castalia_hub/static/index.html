@@ -169,6 +169,12 @@
       <div style="flex:2"><label>Next Session Date &amp; Time</label><input id="c-next" type="datetime-local" style="width:100%"></div>
       <div style="flex:1"><label>Timezone (GMT)</label><select id="c-tz" style="width:100%"></select></div>
     </div>
+    <div class="row" style="gap:6px;margin-top:4px;">
+      <button type="button" class="btn" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz','c-sched',0)">&#9889; Right Now</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz','c-sched',15)">+15 min</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz','c-sched',30)">+30 min</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz','c-sched',60)">+1 hr</button>
+    </div>
     <div id="c-oath-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--gold-dim);border-radius:6px;background:#17130d;">
       <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">&#128220; Campaign Oath &amp; Rules</div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;">
@@ -253,6 +259,12 @@
     <div class="row">
       <div style="flex:2"><label>Next Session Date &amp; Time</label><input id="es-next" type="datetime-local" style="width:100%"></div>
       <div style="flex:1"><label>Timezone (GMT)</label><select id="es-tz" style="width:100%"></select></div>
+    </div>
+    <div class="row" style="gap:6px;margin-top:4px;">
+      <button type="button" class="btn" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz','es-sched',0)">&#9889; Right Now</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz','es-sched',15)">+15 min</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz','es-sched',30)">+30 min</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz','es-sched',60)">+1 hr</button>
     </div>
     <div class="row" style="margin-top:14px;justify-content:flex-end;">
       <button class="btn ghost" onclick="closeModal('modal-schedule')">Cancel</button>
@@ -790,6 +802,15 @@ function _defaultNextSessionLocal() {
   d.setDate(d.getDate() + 1);
   d.setHours(20, 0, 0, 0);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function setQuickSessionTime(inputId, tzId, schedId, offsetMins) {
+  const tz = Number(document.getElementById(tzId)?.value || 0);
+  const dt = new Date(Date.now() + offsetMins * 60000);
+  const el = document.getElementById(inputId);
+  if (el) el.value = _utcIsoToTzInput(dt.toISOString(), tz);
+  const sc = schedId ? document.getElementById(schedId) : null;
+  if (sc && offsetMins === 0) sc.value = "Starting Now";
 }
 
 function openCreateModal() {

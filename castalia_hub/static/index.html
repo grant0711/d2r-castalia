@@ -527,12 +527,12 @@ async function openCampaign(cid) {
           <button class="btn ghost" style="padding:3px 8px;margin-left:6px;" onclick="copyText(STATE.activeCampaign.live_join_info)">Copy</button>
         </div>` : `<div style="font-size:12px;color:var(--muted);">Host is in lobby &mdash; game address will appear once a game is created.</div>`)}
       </div>
-      <button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play Campaign</button>
+      <button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play</button>
     </div>` : `
     <div class="card" style="display:flex;justify-content:flex-end;align-items:center;gap:10px;">
       ${joinerWaitingForLive
         ? `<button class="btn" disabled style="opacity:0.65;cursor:not-allowed;" title="In Pilgrimage mode, Joiners launch once the Host goes LIVE.">&#9203; Waiting for Host to go LIVE</button>`
-        : `<button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play Campaign</button>`}
+        : `<button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play</button>`}
     </div>`;
 
   const integrityBanner = isPilgrimage && c.pilgrimage_invalidated_reason ? `
@@ -1058,7 +1058,7 @@ async function openDropInModal(autoPrompt = false, soloMode = false) {
     banner.innerHTML = bannerHtml;
     banner.style.display = bannerHtml ? "" : "none";
     document.getElementById("di-save-btn").textContent = "Create .d2s & RSVP";
-    document.getElementById("di-launch-btn").textContent = c.is_host ? "Start Campaign" : "Join Campaign";
+    document.getElementById("di-launch-btn").textContent = "\u25B6 Play";
   }
   document.getElementById("di-name").value = "";
   openModal("modal-dropin");

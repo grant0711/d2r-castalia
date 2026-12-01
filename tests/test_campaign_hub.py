@@ -508,6 +508,58 @@ class TestCampaignHub(unittest.TestCase):
         self.assertEqual(restored["char_level"], 16)
         self.assertEqual(parse_d2s_telemetry(live_d2s)["char_level"], 16)
 
+    def test_open_party_uses_solo_profile_by_expedition_and_pilgrimage_is_always_isolated(self):
+        """Open Party uses Solo/Solo-Expedition directly; Pilgrimage is always isolated."""
+        self.hub.set_solo_expedition_enabled(False)
+        self.hub.create_dropin_char("solo", "MySoloPal", "pal", 10, "a1n")
+
+        # 1. Open Party (Standard) -> sees & launches profiles/solo/ + _global_stash
+        open_std = self.hub.create_campaign({
+            "title": "Open Standard Run",
+            "campaign_mode": "open",
+            "shared_stash": True,
+            "expedition_mode": False,
+            "castalia_version": "1.0.5",
+        })
+        cid_std = open_std["campaign"]["id"]
+        self.assertIn("MySoloPal", {c["char_name"] for c in self.hub.list_profile_chars(cid_std)})
+        res_std = self.hub.launch_session(cid_std, dry_run=True)
+        self.assertEqual(res_std["profile_id"], "solo")
+        self.assertEqual(self.hub._load_json(self.hub.active_profile_path, {}).get("stash_source"), "_global_stash")
+        self.hub.sync_back_active_profile()
+
+        # 2. Open Party (Expedition) -> sees & launches profiles/solo_expedition/ + isolated stash
+        open_exp = self.hub.create_campaign({
+            "title": "Open Expedition Run",
+            "campaign_mode": "open",
+            "shared_stash": True,
+            "expedition_mode": True,
+            "castalia_version": "1.0.5",
+        })
+        cid_exp = open_exp["campaign"]["id"]
+        self.assertEqual(self.hub.list_profile_chars(cid_exp), [])
+        self.hub.create_dropin_char(cid_exp, "MyExpSorc", "sor", 1, "a1n")
+        self.assertIn("MyExpSorc", {c["char_name"] for c in self.hub.list_profile_chars(cid_exp)})
+        res_exp = self.hub.launch_session(cid_exp, dry_run=True)
+        self.assertEqual(res_exp["profile_id"], "solo_expedition")
+        self.assertEqual(self.hub._load_json(self.hub.active_profile_path, {}).get("stash_source"), "solo_expedition")
+        self.hub.sync_back_active_profile()
+
+        # 3. Pilgrimage -> always isolated campaign-<id> profile & isolated stash
+        pilg = self.hub.create_campaign({
+            "title": "Pure Pilgrimage Run",
+            "campaign_mode": "pilgrimage",
+            "shared_stash": False,
+            "expedition_mode": False,
+            "castalia_version": "1.0.5",
+        })
+        cid_pilg = pilg["campaign"]["id"]
+        self.assertEqual(self.hub.list_profile_chars(cid_pilg), [])
+        res_pilg = self.hub.launch_session(cid_pilg, dry_run=True)
+        self.assertEqual(res_pilg["profile_id"], f"campaign-{cid_pilg}")
+        self.assertEqual(self.hub._load_json(self.hub.active_profile_path, {}).get("stash_source"), f"campaign-{cid_pilg}")
+        self.hub.sync_back_active_profile()
+
 
 if __name__ == "__main__":
     unittest.main()

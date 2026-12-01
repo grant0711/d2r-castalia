@@ -437,6 +437,35 @@ class CastaliaHub:
     def active_solo_profile_id(self) -> str:
         return "solo_expedition" if self.get_solo_expedition_enabled() else "solo"
 
+    def resolve_profile_for_target(
+        self,
+        target: str,
+        campaign: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[str, bool]:
+        """
+        Return (profile_id, use_global_stash) for any character/launch target:
+          - Solo: ("solo_expedition", False) if solo Expedition ON else ("solo", True)
+          - Open Party campaign: uses Solo profile & Solo stash, segregated only by Expedition Mode
+          - Pilgrimage campaign: always isolated campaign-<id> profile & isolated campaign stash
+        """
+        if not target or target == "solo":
+            if self.get_solo_expedition_enabled():
+                return "solo_expedition", False
+            return "solo", True
+        if target == "solo_expedition":
+            return "solo_expedition", False
+        camp = campaign
+        if camp is None:
+            try:
+                camp = self.get_campaign(target)
+            except Exception:
+                camp = None
+        if camp and str(camp.get("campaign_mode") or "pilgrimage").strip().lower() == "open":
+            if camp.get("expedition_mode"):
+                return "solo_expedition", False
+            return "solo", True
+        return self.profile_id_for(target), False
+
     def profile_dir_for(self, target: str) -> str:
         pid = self.profile_id_for(target)
         pdir = os.path.join(self.profiles_dir, pid)
@@ -883,11 +912,11 @@ class CastaliaHub:
 
     def list_profile_chars(self, target: str) -> List[Dict[str, Any]]:
         """List all .d2s characters (with telemetry & build summary) in a profile."""
-        if target == "solo":
+        pid, _ = self.resolve_profile_for_target(target)
+        if pid == "solo":
             self.migrate_initial_solo_saves()
             self._sync_newer_live_to_solo()
-            target = self.active_solo_profile_id()
-        pdir = self.profile_dir_for(target)
+        pdir = self.profile_dir_for(pid)
         gdir = self.config.get("d2r_game_dir")
         chars = []
         for fn in sorted(os.listdir(pdir)):
@@ -1003,7 +1032,7 @@ class CastaliaHub:
     def respec_profile_char(self, target: str, char_name: str, reset_stats: bool = True) -> Dict[str, Any]:
         """Launcher-level respec: refund all skill points (and optionally stat points) on a profile .d2s."""
         from mod_builder.char_manager import configure_character_d2s
-        effective_target = self.active_solo_profile_id() if target == "solo" else target
+        effective_target, _ = self.resolve_profile_for_target(target)
         pdir = self.profile_dir_for(effective_target)
         low_target = f"{char_name.strip().lower()}.d2s"
         match = next((f for f in os.listdir(pdir) if f.lower() == low_target), None)
@@ -1250,8 +1279,7 @@ class CastaliaHub:
             raise ValueError(
                 "Invalid D2R character name: must be 2–15 letters only (no numbers or spaces, at most one '-' or '_')."
             )
-        effective_target = self.active_solo_profile_id() if target == "solo" else target
-        pdir = self.profile_dir_for(effective_target)
+        camp = None
         is_expedition = False
         if target == "solo":
             is_expedition = self.get_solo_expedition_enabled()
@@ -1259,14 +1287,14 @@ class CastaliaHub:
             try:
                 camp = self.get_campaign(target)
                 is_expedition = bool(camp.get("expedition_mode"))
-                if self.get_token(target, "host_token"):
-                    existing_d2s = [f for f in os.listdir(pdir) if f.lower().endswith(".d2s")]
-                    if existing_d2s and str(camp.get("campaign_mode") or "pilgrimage") == "pilgrimage":
-                        raise ValueError("Pilgrimage Hosts are locked to their original Level 1 character.")
-            except ValueError:
-                raise
             except Exception:
-                pass
+                camp = None
+        effective_target, _ = self.resolve_profile_for_target(target, campaign=camp)
+        pdir = self.profile_dir_for(effective_target)
+        if camp is not None and self.get_token(target, "host_token"):
+            existing_d2s = [f for f in os.listdir(pdir) if f.lower().endswith(".d2s")]
+            if existing_d2s and str(camp.get("campaign_mode") or "pilgrimage") == "pilgrimage":
+                raise ValueError("Pilgrimage Hosts are locked to their original Level 1 character.")
         res = generate_dropin_character(
             pdir,
             char_name,
@@ -2823,13 +2851,7 @@ class CastaliaHub:
                 intent_data = self._load_json(intent_path, {})
                 if intent_data.get("game_name"):
                     self.copy_to_clipboard(intent_data["game_name"])
-            if campaign:
-                swap_target = target
-                use_shared_stash = bool(campaign.get("shared_stash"))
-            else:
-                solo_exp = self.get_solo_expedition_enabled()
-                swap_target = "solo_expedition" if solo_exp else "solo"
-                use_shared_stash = not solo_exp
+            swap_target, use_shared_stash = self.resolve_profile_for_target(target, campaign=campaign)
             pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash)
             if campaign and not dry_run:
                 launch_rules_snapshot = self.apply_launch_rules(

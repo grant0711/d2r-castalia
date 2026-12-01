@@ -189,10 +189,6 @@
     <div id="c-oath-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--gold-dim);border-radius:6px;background:#17130d;">
       <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">Campaign Rules (Locked at Creation)</div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;">
-        <input type="checkbox" id="c-shared-stash" style="width:auto;" onchange="onCreateModeChange()">
-        <span><b>SHARED STASH</b></span>
-      </label>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;cursor:pointer;font-size:12.5px;">
         <input type="checkbox" id="c-expedition" style="width:auto;" onchange="onCreateModeChange()">
         <span><b>EXPEDITION MODE</b></span>
         <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box">Removes all field Waypoints (towns only). Players start with a 7-charge <b>Summoning Stone</b> that opens a one-way 15-second portal to regroup fallen allies.</span></span>
@@ -239,24 +235,6 @@
       <button class="btn ghost" onclick="closeModal('modal-dropin')">Cancel</button>
       <button class="btn" id="di-save-btn" onclick="submitDropIn(false)">Create Character</button>
       <button class="btn launch" id="di-launch-btn" onclick="submitDropIn(true)">&#9654; Play</button>
-    </div>
-  </div>
-</div>
-
-<!-- IMPORT EXISTING CHARACTER MODAL -->
-<div class="modal-backdrop" id="modal-import">
-  <div class="modal">
-    <div class="space-between"><h3>Import Existing Character</h3><button class="btn ghost" onclick="closeModal('modal-import')">X</button></div>
-    <div style="font-size:12px;color:var(--muted);margin:8px 0;">Copy a character from your Solo profile, Live D2R saves, or another campaign into this campaign's isolated profile.</div>
-    <label>Character to Import</label>
-    <select id="imp-select" style="width:100%"></select>
-    <label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer;">
-      <input type="checkbox" id="imp-respec" style="width:auto;">
-      <span>Refund all stats &amp; skills (Respec) on import</span>
-    </label>
-    <div class="row" style="justify-content:flex-end; margin-top:14px;">
-      <button class="btn ghost" onclick="closeModal('modal-import')">Cancel</button>
-      <button class="btn primary" id="imp-btn" onclick="submitImportChar()">Import Character</button>
     </div>
   </div>
 </div>
@@ -554,11 +532,11 @@ async function openCampaign(cid) {
         <div class="space-between" style="padding:5px 0;border-bottom:1px solid #262015;">
           <div><b>${esc(ch.char_name)}</b> &mdash; Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)} (${esc(ch.char_wp)}) <span style="color:var(--gold-dim);">[${esc(ch.build_summary)}]</span></div>
           <div class="row">
-            <button class="btn ghost" onclick="cloneCharToSolo(${idx})" title="Copy this character into Solo Play under a _Solo name without touching the campaign save">Clone to Solo</button>
+            ${isPilgrimage ? `<button class="btn ghost" onclick="cloneCharToSolo(${idx})" title="Copy this Pilgrimage character into Solo Play under a _Solo name without touching the campaign save">Clone to Solo</button>` : ""}
             <button class="btn ghost" onclick="rsvpExistingIdx(${idx})">RSVP with Char</button>
           </div>
         </div>`).join("")
-    : `<div style="color:var(--muted);font-size:12px;">No characters in this campaign's isolated save profile yet.</div>`;
+    : `<div style="color:var(--muted);font-size:12px;">${isPilgrimage ? "No characters in this Pilgrimage's isolated save profile yet." : `No ${c.expedition_mode ? "Expedition " : ""}Solo characters yet.`}</div>`;
 
   const rosterRows = (c.rsvps || []).map((r, i) => `
     <tr>
@@ -606,7 +584,6 @@ async function openCampaign(cid) {
       <div class="space-between" style="margin-bottom:6px;">
         <h3>Your Character</h3>
         <div class="row">
-          ${!isPilgrimage ? `<button class="btn" onclick="openImportModal()">&#128194; Import Existing</button>` : ""}
           ${hostLockedChar
             ? `<span class="pill">&#127942; Pilgrimage Host Character Locked</span>`
             : `<button class="btn primary" onclick="openDropInModal(false, false)">+ ${Number(c.current_level) === 1 ? 'New Level 1 Character' : `Generate Drop-In (Lvl ${Number(c.current_level) || 1}, ${esc(c.current_wp)})`}</button>`}
@@ -944,8 +921,6 @@ function openCreateModal() {
   if (atmoEl) atmoEl.checked = true;
   const expEl = document.getElementById("c-expedition");
   if (expEl) expEl.checked = false;
-  const stashEl = document.getElementById("c-shared-stash");
-  if (stashEl) stashEl.checked = false;
   onCreateModeChange();
   openModal("modal-create");
 }
@@ -960,7 +935,6 @@ function onCreateModeChange() {
   const { mode, scope } = _parseCreateStyle();
   const isPilg = mode === "pilgrimage";
   const isExp = Boolean(document.getElementById("c-expedition") && document.getElementById("c-expedition").checked);
-  const isShared = Boolean(document.getElementById("c-shared-stash") && document.getElementById("c-shared-stash").checked);
 
   const openRow = document.getElementById("c-open-start-row");
   const lvEl = document.getElementById("c-level");
@@ -976,7 +950,7 @@ function onCreateModeChange() {
   const oathBox = document.getElementById("c-oath-box");
   if (!oathBox) return;
 
-  const isAscendant = isPilg && scope === "full" && isExp && !isShared;
+  const isAscendant = isPilg && scope === "full" && isExp;
   if (isAscendant) {
     oathBox.style.borderColor = "#d9534f";
   } else if (isPilg && isExp) {
@@ -1011,7 +985,7 @@ async function submitCreateCampaign() {
       current_level: Number(document.getElementById("c-level").value || 1),
       current_wp: document.getElementById("c-wp").value,
       max_seats: Number(document.getElementById("c-seats").value || 5),
-      shared_stash: Boolean(document.getElementById("c-shared-stash").checked),
+      shared_stash: mode === "open",
       expedition_mode: Boolean(document.getElementById("c-expedition") && document.getElementById("c-expedition").checked),
       schedule_text: "",
       next_session_utc: _readPickerUtcIso("c"),
@@ -1234,32 +1208,6 @@ async function testHostAddr() {
   st.innerHTML = res.reachable
     ? `<span class="ok">&#10003; ${esc(res.message)}</span>`
     : `<span class="warn">&#9888; ${esc(res.message)}</span>`;
-}
-async function openImportModal() {
-  const c = STATE.activeCampaign;
-  const cands = await api(`/local/importable-chars?campaign_id=${encodeURIComponent(c.id)}`);
-  STATE.importableChars = cands;
-  const sel = document.getElementById("imp-select");
-  if (!cands.length) {
-    sel.innerHTML = `<option value="">(No existing characters found in Solo or Live Saves)</option>`;
-    document.getElementById("imp-btn").disabled = true;
-  } else {
-    sel.innerHTML = cands.map((ch, i) => `<option value="${i}">${esc(ch.char_name)} — Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)} (${esc(ch.char_wp)}) [${esc(ch.source_label)}]</option>`).join("");
-    document.getElementById("imp-btn").disabled = false;
-  }
-  document.getElementById("imp-respec").checked = false;
-  openModal("modal-import");
-}
-async function submitImportChar() {
-  const c = STATE.activeCampaign;
-  const idx = Number(document.getElementById("imp-select").value);
-  const chosen = (STATE.importableChars || [])[idx];
-  if (!chosen) return;
-  const respec = document.getElementById("imp-respec").checked;
-  await api("/local/import-char", { method: "POST", body: { campaign_id: c.id, source_path: chosen.source_path, respec } });
-  closeModal("modal-import");
-  toast(`Imported ${chosen.char_name}${respec ? " (respecced)" : ""}!`);
-  openCampaign(c.id);
 }
 async function respecSoloChar(idx) {
   const ch = (STATE.soloChars || [])[idx];

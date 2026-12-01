@@ -12,8 +12,8 @@ set(D2RLPLUGIN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   D2RLPluginSDK
   GIT_REPOSITORY https://github.com/D2RLoader/PluginSDK.git
-  GIT_TAG        master
-  GIT_SHALLOW    TRUE
+  # Pin to final ABI 4 commit (upstream master bumped to ABI 5 in 720d237e1a)
+  GIT_TAG        1f417b4229fbf31448a4dc9cd4bcf028db82c3ce
 )
 FetchContent_MakeAvailable(D2RLPluginSDK)
 

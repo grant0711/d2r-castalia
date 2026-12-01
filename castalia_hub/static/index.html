@@ -134,20 +134,16 @@
   <div class="modal">
     <div class="space-between"><h3>Create New Campaign</h3><button class="btn ghost" onclick="closeModal('modal-create')">X</button></div>
     <label>Title</label>
-    <input id="c-title" style="width:100%" placeholder="Thursday Night Pilgrimage">
-    <label>Description</label>
-    <textarea id="c-desc" rows="2" style="width:100%" placeholder="Grounded 4-player push Normal -> Hell. Drop-ins welcome!"></textarea>
-    <label>Pinned Castalia Version</label>
-    <select id="c-version" style="width:100%"></select>
-    <div class="row">
+    <input id="c-title" style="width:100%" placeholder="Thursday Night Push — Normal to Hell">
+    <div class="row" style="margin-top:6px;">
       <div style="flex:2">
         <label>Campaign Style (locked at creation)</label>
         <select id="c-style" style="width:100%" onchange="onCreateModeChange()">
+          <option value="open:full" selected>&#9876; Open Party (Casual &middot; Imports &amp; Custom Start)</option>
           <option value="pilgrimage:full">&#127942; Full Pilgrimage (Lvl 1 &rarr; Hell Baal &middot; Hall of Heroes)</option>
           <option value="pilgrimage:normal">&#129353; Normal Pilgrimage (Lvl 1 &rarr; Norm Baal)</option>
           <option value="pilgrimage:nightmare">&#129352; Nightmare Pilgrimage (Lvl 44 &rarr; NM Baal)</option>
           <option value="pilgrimage:hell">&#129351; Hell Pilgrimage (Lvl 65 &rarr; Hell Baal)</option>
-          <option value="open:full">&#9876; Open Party (Casual &middot; Imports &amp; Custom Start)</option>
         </select>
       </div>
       <div style="flex:1"><label>Max Seats</label><input id="c-seats" type="number" min="2" max="8" value="5" style="width:100%"></div>
@@ -918,25 +914,14 @@ function updateSessionPreview(prefix) {
   prev.textContent = `${rel} · ${dayTxt} at ${timeTxt} (GMT${tz >= 0 ? "+" : ""}${tz})`;
 }
 
+function _latestCastaliaVersion() {
+  const rel = (STATE.versions || []).find(v => v && v.version);
+  return (rel && rel.version) || (STATE.env && STATE.env.installed_mod_version) || "1.0.5";
+}
+
 function openCreateModal() {
-  const sel = document.getElementById("c-version");
-  // Group releases by MAJOR.MINOR (e.g. "0.4") so Hosts pick a minor line (0.4.x)
-  // that automatically tracks the latest patch release in that line.
-  const byMinor = new Map();
-  for (const v of (STATE.versions || [])) {
-    const m = String(v.version || "").match(/^v?(\d+)\.(\d+)\.(\d+)$/);
-    if (!m) continue;
-    const minorKey = `${m[1]}.${m[2]}`;
-    const patchNum = Number(m[3]);
-    const prev = byMinor.get(minorKey);
-    if (!prev || patchNum > prev.patchNum) {
-      byMinor.set(minorKey, { minorKey, patchNum, version: `${m[1]}.${m[2]}.${m[3]}` });
-    }
-  }
-  const minorOpts = Array.from(byMinor.values())
-    .map(g => `<option value="${esc(g.version)}">v${esc(g.minorKey)}.x (latest: v${esc(g.version)})</option>`)
-    .join("");
-  sel.innerHTML = minorOpts || `<option value="0.4.3">v0.4.x (latest: v0.4.3)</option>`;
+  const styleEl = document.getElementById("c-style");
+  if (styleEl) styleEl.value = "open:full";
   _initSessionPicker("c", null);
   const atmoEl = document.getElementById("c-atmosphere");
   if (atmoEl) atmoEl.checked = true;
@@ -1012,11 +997,11 @@ async function submitCreateCampaign() {
     method: "POST",
     body: {
       title: document.getElementById("c-title").value,
-      description: document.getElementById("c-desc").value,
+      description: "",
       ruleset: "standard",
       campaign_mode: mode,
       pilgrimage_scope: scope,
-      castalia_version: document.getElementById("c-version").value,
+      castalia_version: _latestCastaliaVersion(),
       current_level: Number(document.getElementById("c-level").value || 1),
       current_wp: document.getElementById("c-wp").value,
       max_seats: Number(document.getElementById("c-seats").value || 5),

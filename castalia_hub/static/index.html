@@ -637,7 +637,8 @@ async function renderSolo() {
       <button class="btn danger" style="margin-left:6px;" onclick="deleteSoloChar(${idx})">Delete</button>
     </td>
   </tr>`).join("")
-    || `<tr><td colspan="5" style="color:var(--muted);">No solo characters yet.</td></tr>`;
+    || `<tr><td colspan="5" style="color:var(--muted);">No ${STATE.soloExpedition ? "Expedition " : ""}solo characters yet.</td></tr>`;
+  const soloProfilePath = STATE.soloExpedition ? "profiles/solo_expedition/" : "profiles/solo/";
   main.innerHTML = `
     <div class="space-between" style="margin-bottom:12px;">
       <h2>Solo Play (Isolated Profile)</h2>
@@ -648,10 +649,11 @@ async function renderSolo() {
     </div>
     <div class="card">
       <div class="space-between" style="margin-bottom:8px;">
-        <div style="font-size:12px;color:var(--muted);">Characters in <code>profiles/solo/</code> are completely isolated from your co-op campaigns.</div>
+        <div style="font-size:12px;color:var(--muted);">Characters in <code>${soloProfilePath}</code> are completely isolated from your co-op campaigns${STATE.soloExpedition ? " and standard solo saves" : ""}.</div>
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
           <input type="checkbox" style="width:auto;" ${STATE.soloExpedition ? "checked" : ""} onchange="toggleSoloExpedition(this.checked)">
-          <span><b>&#129517; Solo Expedition Mode</b> <span style="color:var(--muted);">(zero field Waypoints)</span></span>
+          <span><b>EXPEDITION MODE</b></span>
+          <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box">Removes all field Waypoints (towns only). Players start with a 7-charge <b>Summoning Stone</b> that opens a one-way 15-second portal to regroup fallen allies.</span></span>
         </label>
       </div>
       <table><thead><tr><th>Name</th><th>Class &amp; Level</th><th>Act / WP</th><th>Build</th><th></th></tr></thead><tbody>${rows}</tbody></table>
@@ -1039,7 +1041,7 @@ async function openDropInModal(autoPrompt = false, soloMode = false) {
     document.getElementById("di-title").textContent = "Create Solo Character";
     banner.style.display = "";
     banner.innerHTML =
-      `Creates a new character in <code>profiles/solo/</code> with level-matched starter gold, Gem/Rune kit, and unlocked Act quests/waypoints.${STATE.soloExpedition ? " <b>&#129517; Solo Expedition Mode ON:</b> spawns with a 7-charge Summoning Stone." : ""}`;
+      `Creates a new character in <code>profiles/${STATE.soloExpedition ? "solo_expedition" : "solo"}/</code> with level-matched starter gold, Gem/Rune kit, and unlocked Act quests/waypoints.${STATE.soloExpedition ? " <b>&#129517; Expedition Mode ON:</b> spawns with a 7-charge Summoning Stone." : ""}`;
     document.getElementById("di-level").value = "1";
     document.getElementById("di-wp").value = "a1n";
     document.getElementById("di-save-btn").textContent = "Create Character";
@@ -1309,7 +1311,8 @@ async function saveAtmosphereSettings() {
 async function toggleSoloExpedition(enabled) {
   const res = await api("/local/expedition", { method: "POST", body: { enabled: Boolean(enabled) } });
   STATE.soloExpedition = Boolean(res.enabled);
-  toast(res.enabled ? "Solo Expedition Mode enabled (zero field Waypoints)!" : "Solo Expedition Mode disabled (all Waypoints restored).");
+  toast(res.enabled ? "Expedition Mode enabled (isolated solo_expedition profile)." : "Expedition Mode disabled (standard solo profile).");
+  if (STATE.currentTab === "solo") renderSolo();
 }
 async function exportTokens() { const r = await api("/local/tokens/export"); await copyText(r.tokens_json); }
 async function importTokens() { const raw = prompt("Paste exported tokens.json:"); if (raw) { const r = await api("/local/tokens/import", { method: "POST", body: { tokens_json: raw } }); toast(`Imported ${r.imported} campaign tokens!`); } }

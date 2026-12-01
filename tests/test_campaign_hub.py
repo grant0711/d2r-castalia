@@ -441,6 +441,38 @@ class TestCampaignHub(unittest.TestCase):
         self.assertEqual(ok["char_name"], "Valen_K")
         self.assertTrue(os.path.isfile(os.path.join(self.hub.profile_dir_for("solo"), "Valen_K.d2s")))
 
+    def test_solo_expedition_isolates_profile_and_stash(self):
+        """Solo Expedition Mode isolates characters & shared stash into profiles/solo_expedition/."""
+        # Standard solo (Expedition OFF)
+        self.hub.set_solo_expedition_enabled(False)
+        self.hub.create_dropin_char("solo", "StdHero", "pal", 1, "a1n")
+        std_names = {c["char_name"] for c in self.hub.list_profile_chars("solo")}
+        self.assertIn("StdHero", std_names)
+
+        # Toggle Expedition ON -> isolated profiles/solo_expedition/
+        self.hub.set_solo_expedition_enabled(True)
+        self.assertEqual(self.hub.list_profile_chars("solo"), [])
+        self.hub.create_dropin_char("solo", "ExpHero", "sor", 1, "a1n")
+        exp_names = {c["char_name"] for c in self.hub.list_profile_chars("solo")}
+        self.assertEqual(exp_names, {"ExpHero"})
+        self.assertTrue(os.path.isfile(os.path.join(self.hub.profile_dir_for("solo_expedition"), "ExpHero.d2s")))
+        self.assertFalse(os.path.isfile(os.path.join(self.hub.profile_dir_for("solo"), "ExpHero.d2s")))
+
+        # Dry-run launch in Solo Expedition uses solo_expedition profile & isolated stash
+        launch_exp = self.hub.launch_session("solo", dry_run=True)
+        self.assertEqual(launch_exp["profile_id"], "solo_expedition")
+        ap = self.hub._load_json(self.hub.active_profile_path, {})
+        self.assertEqual(ap.get("stash_source"), "solo_expedition")
+        self.assertTrue(os.path.isfile(os.path.join(self.save_dir, "ExpHero.d2s")))
+        self.assertFalse(os.path.isfile(os.path.join(self.save_dir, "StdHero.d2s")))
+        self.hub.sync_back_active_profile()
+
+        # Delete operates only on active solo profile (solo_expedition), leaving StdHero intact
+        self.hub.delete_solo_char("ExpHero")
+        self.assertEqual(self.hub.list_profile_chars("solo"), [])
+        self.hub.set_solo_expedition_enabled(False)
+        self.assertIn("StdHero", {c["char_name"] for c in self.hub.list_profile_chars("solo")})
+
 
 if __name__ == "__main__":
     unittest.main()

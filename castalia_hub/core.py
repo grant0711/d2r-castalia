@@ -422,7 +422,12 @@ class CastaliaHub:
         safe = re.sub(r"[^A-Za-z0-9_-]", "", str(target or "").strip())
         if not safe or safe == "solo":
             return "solo"
+        if safe == "solo_expedition":
+            return "solo_expedition"
         return safe if safe.startswith("campaign-") else f"campaign-{safe}"
+
+    def active_solo_profile_id(self) -> str:
+        return "solo_expedition" if self.get_solo_expedition_enabled() else "solo"
 
     def profile_dir_for(self, target: str) -> str:
         pid = self.profile_id_for(target)
@@ -483,7 +488,7 @@ class CastaliaHub:
         stash_source = state.get("stash_source")
         if pid:
             self._sync_live_to_profile(pid, stash_source=stash_source)
-            if pid != "solo":
+            if pid not in ("solo", "solo_expedition"):
                 try:
                     marker = os.path.join(self.profile_dir_for(pid), ".crash_recovered")
                     with open(marker, "w", encoding="utf-8") as mf:
@@ -689,6 +694,7 @@ class CastaliaHub:
         """List all .d2s characters (with telemetry & build summary) in a profile."""
         if target == "solo":
             self.migrate_initial_solo_saves()
+            target = self.active_solo_profile_id()
         pdir = self.profile_dir_for(target)
         gdir = self.config.get("d2r_game_dir")
         chars = []
@@ -722,10 +728,13 @@ class CastaliaHub:
         solo_dir = os.path.join(self.profiles_dir, "solo")
         if os.path.isdir(solo_dir):
             sources.append(("Solo", solo_dir))
+        solo_exp_dir = os.path.join(self.profiles_dir, "solo_expedition")
+        if os.path.isdir(solo_exp_dir):
+            sources.append(("Solo (Expedition)", solo_exp_dir))
         if os.path.isdir(self.profiles_dir):
             target_pid = self.profile_id_for(campaign_id)
             for entry in sorted(os.listdir(self.profiles_dir)):
-                if entry in ("solo", target_pid):
+                if entry in ("solo", "solo_expedition", "_global_stash", target_pid):
                     continue
                 cdir = os.path.join(self.profiles_dir, entry)
                 if os.path.isdir(cdir):
@@ -802,15 +811,16 @@ class CastaliaHub:
     def respec_profile_char(self, target: str, char_name: str, reset_stats: bool = True) -> Dict[str, Any]:
         """Launcher-level respec: refund all skill points (and optionally stat points) on a profile .d2s."""
         from mod_builder.char_manager import configure_character_d2s
-        pdir = self.profile_dir_for(target)
+        effective_target = self.active_solo_profile_id() if target == "solo" else target
+        pdir = self.profile_dir_for(effective_target)
         low_target = f"{char_name.strip().lower()}.d2s"
         match = next((f for f in os.listdir(pdir) if f.lower() == low_target), None)
         if not match:
-            raise FileNotFoundError(f"Character '{char_name}' not found in profile '{target}'.")
+            raise FileNotFoundError(f"Character '{char_name}' not found in profile '{effective_target}'.")
         dst_d2s = os.path.join(pdir, match)
         configure_character_d2s(dst_d2s, reset_skills=True, reset_stats=bool(reset_stats), reroll_seed=False)
-        # Keep live save folder in sync if this profile is currently active
-        if target == "solo":
+        # Keep live save folder in sync if standard solo is currently live
+        if effective_target == "solo" and self._is_solo_live():
             live_dir = self.config.get("d2r_save_dir") or ""
             live_copy = os.path.join(live_dir, match)
             if live_dir and os.path.isfile(live_copy):
@@ -915,13 +925,14 @@ class CastaliaHub:
                     removed.append(fn)
             return removed
 
-        solo_dir = self.profile_dir_for("solo")
+        active_solo = self.active_solo_profile_id()
+        solo_dir = self.profile_dir_for(active_solo)
         removed_solo = _purge_in(solo_dir)
         if not removed_solo:
             raise FileNotFoundError(f"Solo character '{clean}' not found.")
 
         live_dir = self.config.get("d2r_save_dir") or ""
-        if live_dir and os.path.isdir(live_dir) and self._is_solo_live():
+        if active_solo == "solo" and live_dir and os.path.isdir(live_dir) and self._is_solo_live():
             _purge_in(live_dir)
 
         return {"deleted": clean, "files_removed": len(removed_solo)}
@@ -1034,7 +1045,8 @@ class CastaliaHub:
             raise ValueError(
                 "Invalid D2R character name: must be 2–15 letters only (no numbers or spaces, at most one '-' or '_')."
             )
-        pdir = self.profile_dir_for(target)
+        effective_target = self.active_solo_profile_id() if target == "solo" else target
+        pdir = self.profile_dir_for(effective_target)
         is_expedition = False
         if target == "solo":
             is_expedition = self.get_solo_expedition_enabled()
@@ -2535,8 +2547,14 @@ class CastaliaHub:
             intent_data = self._load_json(intent_path, {})
             if intent_data.get("game_name"):
                 self.copy_to_clipboard(intent_data["game_name"])
-        use_shared_stash = bool(campaign.get("shared_stash")) if campaign else True
-        pid = self.swap_to_profile(target, shared_stash=use_shared_stash)
+        if campaign:
+            swap_target = target
+            use_shared_stash = bool(campaign.get("shared_stash"))
+        else:
+            solo_exp = self.get_solo_expedition_enabled()
+            swap_target = "solo_expedition" if solo_exp else "solo"
+            use_shared_stash = not solo_exp
+        pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash)
         if campaign and not dry_run:
             launch_rules_snapshot = self.apply_launch_rules(
                 campaign,

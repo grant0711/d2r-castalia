@@ -162,16 +162,6 @@
       </div>
       <div style="flex:1"><label>Max Seats</label><input id="c-seats" type="number" min="2" max="8" value="5" style="width:100%"></div>
     </div>
-    <div id="c-open-start-row" class="row" style="display:none;margin-top:6px;">
-      <div style="flex:1"><label>Start Level</label><input id="c-level" type="number" min="1" max="99" value="1" style="width:100%"></div>
-      <div style="flex:1"><label>Start Act / WP</label>
-        <select id="c-wp" style="width:100%">
-          <option value="a1n">Normal Act 1 (a1n)</option><option value="a2n">Normal Act 2 (a2n)</option><option value="a3n">Normal Act 3 (a3n)</option><option value="a4n">Normal Act 4 (a4n)</option><option value="a5n">Normal Act 5 (a5n)</option>
-          <option value="a1nm">Nightmare Act 1 (a1nm)</option><option value="a2nm">Nightmare Act 2 (a2nm)</option><option value="a3nm">Nightmare Act 3 (a3nm)</option><option value="a4nm">Nightmare Act 4 (a4nm)</option><option value="a5nm">Nightmare Act 5 (a5nm)</option>
-          <option value="a1h">Hell Act 1 (a1h)</option><option value="a2h">Hell Act 2 (a2h)</option><option value="a3h">Hell Act 3 (a3h)</option><option value="a4h">Hell Act 4 (a4h)</option><option value="a5h">Hell Act 5 (a5h)</option>
-        </select>
-      </div>
-    </div>
     <div style="margin-top:8px;">
       <label style="display:block;margin-bottom:4px;">Next Session</label>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px;">
@@ -936,17 +926,6 @@ function onCreateModeChange() {
   const isPilg = mode === "pilgrimage";
   const isExp = Boolean(document.getElementById("c-expedition") && document.getElementById("c-expedition").checked);
 
-  const openRow = document.getElementById("c-open-start-row");
-  const lvEl = document.getElementById("c-level");
-  const wpEl = document.getElementById("c-wp");
-  if (openRow) openRow.style.display = isPilg ? "none" : "flex";
-  if (isPilg) {
-    const starts = { full: ["1", "a1n"], normal: ["1", "a1n"], nightmare: ["44", "a1nm"], hell: ["65", "a1h"] };
-    const [lvl, wp] = starts[scope] || ["1", "a1n"];
-    lvEl.value = lvl;
-    wpEl.value = wp;
-  }
-
   const oathBox = document.getElementById("c-oath-box");
   if (!oathBox) return;
 
@@ -971,6 +950,8 @@ async function submitCreateCampaign() {
     return;
   }
   const { mode, scope } = _parseCreateStyle();
+  const starts = { full: [1, "a1n"], normal: [1, "a1n"], nightmare: [44, "a1nm"], hell: [65, "a1h"] };
+  const [startLvl, startWp] = mode === "pilgrimage" ? (starts[scope] || [1, "a1n"]) : [1, "a1n"];
   const tzVal = document.getElementById("c-tz").value;
   localStorage.setItem("castalia_tz_offset", tzVal);
   const res = await api("/local/campaigns", {
@@ -982,8 +963,8 @@ async function submitCreateCampaign() {
       campaign_mode: mode,
       pilgrimage_scope: scope,
       castalia_version: _latestCastaliaVersion(),
-      current_level: Number(document.getElementById("c-level").value || 1),
-      current_wp: document.getElementById("c-wp").value,
+      current_level: startLvl,
+      current_wp: startWp,
       max_seats: Number(document.getElementById("c-seats").value || 5),
       shared_stash: mode === "open",
       expedition_mode: Boolean(document.getElementById("c-expedition") && document.getElementById("c-expedition").checked),

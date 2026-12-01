@@ -1216,6 +1216,7 @@ async function browseDir(inputId, title) {
   const el = document.getElementById(inputId);
   const res = await api("/local/browse-dir", { method: "POST", body: { title, initial_dir: el.value } });
   if (res && res.path) { el.value = res.path; toast("Folder selected — click Save Settings."); }
+  else if (res && res.unavailable) { toast(res.message || "No folder picker available — paste the folder path directly."); }
 }
 async function testHostAddr() {
   const st = document.getElementById("s-host-status");

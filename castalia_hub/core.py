@@ -938,6 +938,12 @@ class CastaliaHub:
         return {"deleted": clean, "files_removed": len(removed_solo)}
 
     @staticmethod
+    def has_directory_picker() -> bool:
+        if sys.platform == "win32":
+            return True
+        return any(shutil.which(bin_name) for bin_name in ("zenity", "kdialog", "yad"))
+
+    @staticmethod
     def browse_directory(title: str = "Select Folder", initial_dir: Optional[str] = None) -> Optional[str]:
         """Open a native OS folder picker dialog and return the chosen path (or None if cancelled)."""
         if sys.platform == "win32":
@@ -948,10 +954,13 @@ class CastaliaHub:
                 init_part = f"$f.SelectedPath = '{safe_init}'; "
             ps = (
                 "Add-Type -AssemblyName System.Windows.Forms; "
+                "$top = New-Object System.Windows.Forms.Form; "
+                "$top.TopMost = $true; $top.StartPosition = 'CenterScreen'; "
                 "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
                 f"$f.Description = '{safe_title}'; "
                 f"{init_part}"
-                "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }"
+                "if ($f.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }; "
+                "$top.Dispose()"
             )
             try:
                 res = subprocess.run(
@@ -959,16 +968,18 @@ class CastaliaHub:
                     capture_output=True,
                     text=True,
                     timeout=120,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 chosen = (res.stdout or "").strip()
                 return chosen or None
             except Exception:
                 return None
 
-        # Linux: try zenity or kdialog
+        # Linux: try zenity, kdialog, or yad
         for cmd in (
             ["zenity", "--file-selection", "--directory", f"--title={title}"],
             ["kdialog", "--getexistingdirectory", initial_dir or os.path.expanduser("~"), "--title", title],
+            ["yad", "--file-selection", "--directory", f"--title={title}"],
         ):
             if shutil.which(cmd[0]):
                 try:

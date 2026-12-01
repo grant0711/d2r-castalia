@@ -255,6 +255,16 @@ def make_ui_handler(hub: CastaliaHub):
                     status = hub.ensure_version_installed(ver)
                     return self._send_json(200, {"status": status, "version": ver})
                 if p == "/local/browse-dir":
+                    if not hub.has_directory_picker():
+                        return self._send_json(
+                            200,
+                            {
+                                "path": None,
+                                "cancelled": False,
+                                "unavailable": True,
+                                "message": "No folder picker installed on this system (install zenity or kdialog, or paste the path directly).",
+                            },
+                        )
                     chosen = hub.browse_directory(
                         title=str(body.get("title") or "Select Folder"),
                         initial_dir=body.get("initial_dir"),

@@ -697,7 +697,7 @@ class CastaliaHub:
                 continue
             full = os.path.join(self.backups_dir, fn)
             # Filename format: YYYYMMDD_HHMMSS_<reason>_<CharName>_<hash8>.d2s
-            m = re.match(r"^(\d{8}_\d{6})_([A-Za-z0-9-]+)_(.+)_[0-9a-f]{8}\.d2s$", fn, flags=re.I)
+            m = re.match(r"^(\d{8}_\d{6})_(pre_[a-z]+|sync_back|live_merge|[A-Za-z0-9-]+)_(.+)_[0-9a-f]{8}\.d2s$", fn, flags=re.I)
             ts_str = m.group(1) if m else ""
             reason = m.group(2) if m else "backup"
             try:
@@ -2929,7 +2929,7 @@ class CastaliaHub:
                 self.restore_launch_rules(launch_rules_snapshot)
                 self.write_launch_intent(None, False)
                 self.sync_back_active_profile()
-                if target != "solo":
+                if pid != "solo":
                     self._restore_solo_to_live()
         finally:
             if tcp_guard is not None:

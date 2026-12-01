@@ -466,12 +466,15 @@ class TestCampaignHub(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.save_dir, "ExpHero.d2s")))
         self.assertFalse(os.path.isfile(os.path.join(self.save_dir, "StdHero.d2s")))
         self.hub.sync_back_active_profile()
+        self.hub._restore_solo_to_live()
 
         # Delete operates only on active solo profile (solo_expedition), leaving StdHero intact
         self.hub.delete_solo_char("ExpHero")
         self.assertEqual(self.hub.list_profile_chars("solo"), [])
         self.hub.set_solo_expedition_enabled(False)
-        self.assertIn("StdHero", {c["char_name"] for c in self.hub.list_profile_chars("solo")})
+        std_after = {c["char_name"] for c in self.hub.list_profile_chars("solo")}
+        self.assertIn("StdHero", std_after)
+        self.assertNotIn("ExpHero", std_after)
 
     def test_live_solo_progress_never_wiped_and_backup_recovery_works(self):
         """

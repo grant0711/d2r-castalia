@@ -900,7 +900,7 @@ function updateSessionPreview(prefix) {
 
 function _latestCastaliaVersion() {
   const rel = (STATE.versions || []).find(v => v && v.version);
-  return (rel && rel.version) || (STATE.env && STATE.env.installed_mod_version) || "1.0.5";
+  return (rel && rel.version) || (STATE.env && STATE.env.installed_mod_version) || "1.0.6";
 }
 
 function openCreateModal() {
@@ -1259,18 +1259,19 @@ async function loadSaveBackups() {
   if (!el) return;
   try {
     const baks = await api("/local/backups");
-    if (!baks || !baks.length) {
+    STATE.saveBackups = baks || [];
+    if (!STATE.saveBackups.length) {
       el.innerHTML = `<div style="color:var(--muted);">No automatic backups recorded yet.</div>`;
       return;
     }
-    const rows = baks.slice(0, 25).map(b => `<tr>
+    const rows = STATE.saveBackups.slice(0, 25).map((b, idx) => `<tr>
       <td><b>${esc(b.char_name)}</b></td>
       <td>Lvl ${Number(b.char_level) || 1} ${esc(b.class_name || "")}</td>
       <td>${esc(b.char_wp || "")}</td>
       <td style="color:var(--muted);">${esc(b.reason || "auto")}</td>
       <td style="color:var(--muted);">${b.backup_mtime ? esc(new Date(b.backup_mtime * 1000).toLocaleString()) : ""}</td>
       <td style="text-align:right;white-space:nowrap;">
-        <button class="btn ghost" style="padding:3px 8px;font-size:11px;" onclick="restoreBackup(${JSON.stringify(b.filename)}, ${JSON.stringify(b.char_name)}, ${Number(b.char_level) || 1})">Restore to Solo</button>
+        <button class="btn ghost" style="padding:3px 8px;font-size:11px;" onclick="restoreBackupIdx(${idx})">Restore to Solo</button>
       </td>
     </tr>`).join("");
     el.innerHTML = `<table><thead><tr><th>Character</th><th>Level &amp; Class</th><th>Act / WP</th><th>Trigger</th><th>Saved</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -1278,9 +1279,12 @@ async function loadSaveBackups() {
     el.innerHTML = `<div class="warn">Failed to load backups: ${esc(e.message)}</div>`;
   }
 }
-async function restoreBackup(filename, charName, charLevel) {
-  if (!confirm(`Restore "${charName}" (Level ${charLevel}) into your active Solo profile? Any existing save with the same name will be backed up first.`)) return;
-  const r = await api("/local/restore-backup", { method: "POST", body: { filename, target: "solo" } });
+async function restoreBackupIdx(idx) {
+  const b = (STATE.saveBackups || [])[idx];
+  if (!b) return;
+  const charLevel = Number(b.char_level) || 1;
+  if (!confirm(`Restore "${b.char_name}" (Level ${charLevel}) into your active Solo profile? Any existing save with the same name will be backed up first.`)) return;
+  const r = await api("/local/restore-backup", { method: "POST", body: { filename: b.filename, target: "solo" } });
   toast(`Restored ${r.char_name} (Lvl ${r.char_level}) to ${r.restored_to}!`);
   loadSaveBackups();
 }

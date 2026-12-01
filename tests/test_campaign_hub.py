@@ -441,6 +441,128 @@ class TestCampaignHub(unittest.TestCase):
         self.assertEqual(ok["char_name"], "Valen_K")
         self.assertTrue(os.path.isfile(os.path.join(self.hub.profile_dir_for("solo"), "Valen_K.d2s")))
 
+    def test_solo_expedition_isolates_profile_and_stash(self):
+        """Solo Expedition Mode isolates characters & shared stash into profiles/solo_expedition/."""
+        # Standard solo (Expedition OFF)
+        self.hub.set_solo_expedition_enabled(False)
+        self.hub.create_dropin_char("solo", "StdHero", "pal", 1, "a1n")
+        std_names = {c["char_name"] for c in self.hub.list_profile_chars("solo")}
+        self.assertIn("StdHero", std_names)
+
+        # Toggle Expedition ON -> isolated profiles/solo_expedition/
+        self.hub.set_solo_expedition_enabled(True)
+        self.assertEqual(self.hub.list_profile_chars("solo"), [])
+        self.hub.create_dropin_char("solo", "ExpHero", "sor", 1, "a1n")
+        exp_names = {c["char_name"] for c in self.hub.list_profile_chars("solo")}
+        self.assertEqual(exp_names, {"ExpHero"})
+        self.assertTrue(os.path.isfile(os.path.join(self.hub.profile_dir_for("solo_expedition"), "ExpHero.d2s")))
+        self.assertFalse(os.path.isfile(os.path.join(self.hub.profile_dir_for("solo"), "ExpHero.d2s")))
+
+        # Dry-run launch in Solo Expedition uses solo_expedition profile & isolated stash
+        launch_exp = self.hub.launch_session("solo", dry_run=True)
+        self.assertEqual(launch_exp["profile_id"], "solo_expedition")
+        ap = self.hub._load_json(self.hub.active_profile_path, {})
+        self.assertEqual(ap.get("stash_source"), "solo_expedition")
+        self.assertTrue(os.path.isfile(os.path.join(self.save_dir, "ExpHero.d2s")))
+        self.assertFalse(os.path.isfile(os.path.join(self.save_dir, "StdHero.d2s")))
+        self.hub.sync_back_active_profile()
+        self.hub._restore_solo_to_live()
+
+        # Delete operates only on active solo profile (solo_expedition), leaving StdHero intact
+        self.hub.delete_solo_char("ExpHero")
+        self.assertEqual(self.hub.list_profile_chars("solo"), [])
+        self.hub.set_solo_expedition_enabled(False)
+        std_after = {c["char_name"] for c in self.hub.list_profile_chars("solo")}
+        self.assertIn("StdHero", std_after)
+        self.assertNotIn("ExpHero", std_after)
+
+    def test_live_solo_progress_never_wiped_and_backup_recovery_works(self):
+        """
+        Regression test for the Lvl 16 -> Lvl 1 reset bug:
+        1. Playing outside the Launcher (newer .d2s in live_dir) is merged into profiles/solo/ before swap.
+        2. Deleting a character snapshots it into profiles/_backups/ so 1-click restore recovers it.
+        """
+        import time
+        from castalia_hub.d2s_telemetry import generate_dropin_character, parse_d2s_telemetry
+
+        self.hub.set_solo_expedition_enabled(False)
+        self.hub.create_dropin_char("solo", "HammerPal", "pal", 1, "a1n")
+
+        # Simulate playing directly via D2RLoader.exe outside the Launcher -> Level 16 in live_dir
+        generate_dropin_character(self.save_dir, "HammerPal", "pal", 16, "a2n")
+        live_d2s = os.path.join(self.save_dir, "HammerPal.d2s")
+        future_ts = time.time() + 10.0
+        os.utime(live_d2s, (future_ts, future_ts))
+
+        # Launching via Launcher (swap_to_profile) MUST preserve Level 16, never revert to Level 1
+        self.hub.swap_to_profile("solo", shared_stash=True)
+        self.assertEqual(parse_d2s_telemetry(live_d2s)["char_level"], 16)
+        self.hub.sync_back_active_profile()
+
+        # Accidental delete -> automatically backed up and recoverable via restore_save_backup()
+        self.hub.delete_solo_char("HammerPal")
+        self.assertNotIn("HammerPal", {c["char_name"] for c in self.hub.list_profile_chars("solo")})
+
+        baks = [b for b in self.hub.list_save_backups() if b.get("char_name") == "HammerPal" and b.get("char_level") == 16]
+        self.assertTrue(baks, "Expected Level 16 HammerPal backup in profiles/_backups/")
+
+        restored = self.hub.restore_save_backup(baks[0]["filename"], target="solo")
+        self.assertEqual(restored["char_name"], "HammerPal")
+        self.assertEqual(restored["char_level"], 16)
+        self.assertEqual(parse_d2s_telemetry(live_d2s)["char_level"], 16)
+
+    def test_open_party_uses_solo_profile_by_expedition_and_pilgrimage_is_always_isolated(self):
+        """Open Party uses Solo/Solo-Expedition directly; Pilgrimage is always isolated."""
+        self.hub.set_solo_expedition_enabled(False)
+        self.hub.create_dropin_char("solo", "MySoloPal", "pal", 10, "a1n")
+
+        # 1. Open Party (Standard) -> sees & launches profiles/solo/ + _global_stash
+        open_std = self.hub.create_campaign({
+            "title": "Open Standard Run",
+            "campaign_mode": "open",
+            "shared_stash": True,
+            "expedition_mode": False,
+            "castalia_version": "1.0.5",
+        })
+        cid_std = open_std["campaign"]["id"]
+        self.assertIn("MySoloPal", {c["char_name"] for c in self.hub.list_profile_chars(cid_std)})
+        res_std = self.hub.launch_session(cid_std, dry_run=True)
+        self.assertEqual(res_std["profile_id"], "solo")
+        self.assertEqual(self.hub._load_json(self.hub.active_profile_path, {}).get("stash_source"), "_global_stash")
+        self.hub.sync_back_active_profile()
+
+        # 2. Open Party (Expedition) -> sees & launches profiles/solo_expedition/ + isolated stash
+        open_exp = self.hub.create_campaign({
+            "title": "Open Expedition Run",
+            "campaign_mode": "open",
+            "shared_stash": True,
+            "expedition_mode": True,
+            "castalia_version": "1.0.5",
+        })
+        cid_exp = open_exp["campaign"]["id"]
+        self.assertEqual(self.hub.list_profile_chars(cid_exp), [])
+        self.hub.create_dropin_char(cid_exp, "MyExpSorc", "sor", 1, "a1n")
+        self.assertIn("MyExpSorc", {c["char_name"] for c in self.hub.list_profile_chars(cid_exp)})
+        res_exp = self.hub.launch_session(cid_exp, dry_run=True)
+        self.assertEqual(res_exp["profile_id"], "solo_expedition")
+        self.assertEqual(self.hub._load_json(self.hub.active_profile_path, {}).get("stash_source"), "solo_expedition")
+        self.hub.sync_back_active_profile()
+
+        # 3. Pilgrimage -> always isolated campaign-<id> profile & isolated stash
+        pilg = self.hub.create_campaign({
+            "title": "Pure Pilgrimage Run",
+            "campaign_mode": "pilgrimage",
+            "shared_stash": False,
+            "expedition_mode": False,
+            "castalia_version": "1.0.5",
+        })
+        cid_pilg = pilg["campaign"]["id"]
+        self.assertEqual(self.hub.list_profile_chars(cid_pilg), [])
+        res_pilg = self.hub.launch_session(cid_pilg, dry_run=True)
+        self.assertEqual(res_pilg["profile_id"], f"campaign-{cid_pilg}")
+        self.assertEqual(self.hub._load_json(self.hub.active_profile_path, {}).get("stash_source"), f"campaign-{cid_pilg}")
+        self.hub.sync_back_active_profile()
+
 
 if __name__ == "__main__":
     unittest.main()

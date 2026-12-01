@@ -118,6 +118,8 @@ def make_ui_handler(hub: CastaliaHub):
                     return self._send_json(200, hub.list_importable_chars(cid))
                 if p == "/local/chronicles":
                     return self._send_json(200, hub.list_chronicles())
+                if p == "/local/backups":
+                    return self._send_json(200, hub.list_save_backups())
                 if p == "/local/tokens/export":
                     return self._send_json(200, {"tokens_json": hub.export_tokens_json()})
                 self._send_json(404, {"error": "not_found"})
@@ -133,6 +135,12 @@ def make_ui_handler(hub: CastaliaHub):
                 body = self._read_json()
                 if p == "/local/config":
                     return self._send_json(200, hub.update_config(body))
+                if p == "/local/restore-backup":
+                    res = hub.restore_save_backup(
+                        filename=str(body.get("filename") or ""),
+                        target=str(body.get("target") or "solo"),
+                    )
+                    return self._send_json(200, res)
                 if p == "/local/tokens/import":
                     cnt = hub.import_tokens_json(body.get("tokens_json", "{}"))
                     return self._send_json(200, {"imported": cnt})
@@ -255,6 +263,16 @@ def make_ui_handler(hub: CastaliaHub):
                     status = hub.ensure_version_installed(ver)
                     return self._send_json(200, {"status": status, "version": ver})
                 if p == "/local/browse-dir":
+                    if not hub.has_directory_picker():
+                        return self._send_json(
+                            200,
+                            {
+                                "path": None,
+                                "cancelled": False,
+                                "unavailable": True,
+                                "message": "No folder picker installed on this system (install zenity or kdialog, or paste the path directly).",
+                            },
+                        )
                     chosen = hub.browse_directory(
                         title=str(body.get("title") or "Select Folder"),
                         initial_dir=body.get("initial_dir"),
@@ -275,6 +293,10 @@ def make_ui_handler(hub: CastaliaHub):
                                 return self._send_json(400, {"error": chk.get("reason") or "Pilgrimage launch blocked.", "blocked": True})
                             if not allow_inval:
                                 return self._send_json(409, {"error": chk.get("reason") or "Pilgrimage integrity warning.", "can_invalidate": True})
+                        try:
+                            hub.preflight_host_ports(target)
+                        except RuntimeError as exc:
+                            return self._send_json(400, {"error": str(exc)})
                     # Run D2RLoader in background thread so UI stays responsive
                     t = threading.Thread(
                         target=hub.launch_session,

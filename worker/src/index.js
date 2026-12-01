@@ -52,19 +52,20 @@ function sanitizeRsvp(row) {
   return rest;
 }
 
-function formatLiveLabel(camp) {
+function formatLiveLabel(camp, confirmed = 0) {
   if (camp.status === "live") {
     if (camp.live_state === "in_game") return "🟢 LIVE — IN GAME";
     if (camp.live_state === "local_game") return "🟠 LIVE — LOCAL GAME (NOT HOSTING)";
     return "🟢 LIVE — IN LOBBY";
   }
-  return { recruiting: "🟡 Recruiting", active: "🔵 Active", completed: "🏆 Completed" }[camp.status] || camp.status;
+  if (camp.status === "completed") return "🏆 Completed";
+  return Number(confirmed || 0) >= Number(camp.max_seats || 5) ? "🔒 Full" : "🟡 Recruiting";
 }
 
 async function syncDiscord(env, camp, confirmed, bumpToBottom = false) {
   const webhook = env.DISCORD_CAMPAIGN_WEBHOOK_URL;
   if (!webhook) return camp.discord_msg_id || null;
-  const label = formatLiveLabel(camp);
+  const label = formatLiveLabel(camp, confirmed);
   const startDt = camp.next_session_utc ? new Date(camp.next_session_utc) : null;
   const epoch = startDt && !Number.isNaN(startDt.getTime()) ? Math.floor(startDt.getTime() / 1000) : null;
   let nextField = camp.schedule_text || "TBD";
@@ -360,8 +361,9 @@ export default {
             ? rawState
             : (joinInfo ? "in_game" : "lobby");
           const changed = row.status !== "live" || (row.live_state || null) !== liveState || (row.live_join_info || "") !== joinInfo;
-          await env.DB.prepare("UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, updated_at = ? WHERE id = ?")
-            .bind(joinInfo, liveState, now, cid).run();
+          const nextUtc = row.status !== "live" ? now : row.next_session_utc;
+          await env.DB.prepare("UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, next_session_utc = ?, updated_at = ? WHERE id = ?")
+            .bind(joinInfo, liveState, nextUtc, now, cid).run();
           const updated = await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(cid).first();
           const camp = sanitizeCampaign(updated, true);
           if (changed) {

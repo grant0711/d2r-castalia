@@ -147,13 +147,14 @@ class TestAtmosphereAddon(unittest.TestCase):
             self.assertTrue(os.path.isfile(live_vis))
             hub.restore_launch_rules(snap_on)
 
-            # Unconfigured player joining a campaign where Host unchecked atmosphere_addon gets it OFF
+            # Unconfigured player always uses their personal default (ON) regardless of campaign flags
             snap_off = hub.apply_launch_rules(
                 {"campaign_mode": "pilgrimage", "atmosphere_addon": 0},
                 is_host=False,
                 persist_to_active_profile=False,
             )
-            self.assertFalse(os.path.isfile(active_dll))
+            self.assertTrue(os.path.isfile(active_dll))
+            self.assertTrue(os.path.isfile(live_vis))
             hub.restore_launch_rules(snap_off)
 
             # Enable via curated settings -> DLL moves to plugins/, vis copied to castalia.mpq, TOML written

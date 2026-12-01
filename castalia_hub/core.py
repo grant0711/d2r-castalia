@@ -25,6 +25,12 @@ import zipfile
 from typing import Any, Dict, List, Optional, Tuple
 
 from castalia_hub.d2s_telemetry import generate_dropin_character, parse_d2s_telemetry
+from castalia_hub.tcp_guard import (
+    RESERVED_HOST_PORT,
+    RESERVED_PUBLIC_PORT,
+    TcpGuardThread,
+    check_port_available,
+)
 
 REPO_ROOT = getattr(sys, "_MEIPASS", os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 GITHUB_REPO = "grant0711/d2r-castalia"
@@ -111,11 +117,13 @@ class CastaliaHub:
         self.active_profile_path = os.path.join(self.data_dir, "active_profile.json")
         self.global_keybinds_key = os.path.join(self.data_dir, "global_keybinds.key")
         self.global_keybinds_ctl = os.path.join(self.data_dir, "global_keybinds.ctl")
+        self.backups_dir = os.path.join(self.profiles_dir, "_backups")
 
         os.makedirs(self.versions_dir, exist_ok=True)
         os.makedirs(self.profiles_dir, exist_ok=True)
         os.makedirs(os.path.join(self.profiles_dir, "solo"), exist_ok=True)
         os.makedirs(self.global_stash_dir, exist_ok=True)
+        os.makedirs(self.backups_dir, exist_ok=True)
 
         self.config = self._load_json(self.config_path, default={})
         if api_url:
@@ -422,7 +430,41 @@ class CastaliaHub:
         safe = re.sub(r"[^A-Za-z0-9_-]", "", str(target or "").strip())
         if not safe or safe == "solo":
             return "solo"
+        if safe == "solo_expedition":
+            return "solo_expedition"
         return safe if safe.startswith("campaign-") else f"campaign-{safe}"
+
+    def active_solo_profile_id(self) -> str:
+        return "solo_expedition" if self.get_solo_expedition_enabled() else "solo"
+
+    def resolve_profile_for_target(
+        self,
+        target: str,
+        campaign: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[str, bool]:
+        """
+        Return (profile_id, use_global_stash) for any character/launch target:
+          - Solo: ("solo_expedition", False) if solo Expedition ON else ("solo", True)
+          - Open Party campaign: uses Solo profile & Solo stash, segregated only by Expedition Mode
+          - Pilgrimage campaign: always isolated campaign-<id> profile & isolated campaign stash
+        """
+        if not target or target == "solo":
+            if self.get_solo_expedition_enabled():
+                return "solo_expedition", False
+            return "solo", True
+        if target == "solo_expedition":
+            return "solo_expedition", False
+        camp = campaign
+        if camp is None:
+            try:
+                camp = self.get_campaign(target)
+            except Exception:
+                camp = None
+        if camp and str(camp.get("campaign_mode") or "pilgrimage").strip().lower() == "open":
+            if camp.get("expedition_mode"):
+                return "solo_expedition", False
+            return "solo", True
+        return self.profile_id_for(target), False
 
     def profile_dir_for(self, target: str) -> str:
         pid = self.profile_id_for(target)
@@ -483,7 +525,7 @@ class CastaliaHub:
         stash_source = state.get("stash_source")
         if pid:
             self._sync_live_to_profile(pid, stash_source=stash_source)
-            if pid != "solo":
+            if pid not in ("solo", "solo_expedition"):
                 try:
                     marker = os.path.join(self.profile_dir_for(pid), ".crash_recovered")
                     with open(marker, "w", encoding="utf-8") as mf:
@@ -581,6 +623,182 @@ class CastaliaHub:
                     seeded[kind] = True
         return seeded
 
+    def _backup_d2s_files(
+        self,
+        directory: str,
+        reason: str = "swap",
+        only_stem: Optional[str] = None,
+        max_backups: int = 50,
+    ) -> int:
+        """
+        Snapshot .d2s files from `directory` into profiles/_backups/ before any overwrite/delete.
+        Deduplicates by (char_name, sha256) so unchanged saves never spam disk, and prunes to `max_backups`.
+        """
+        if not directory or not os.path.isdir(directory):
+            return 0
+        os.makedirs(self.backups_dir, exist_ok=True)
+        safe_reason = re.sub(r"[^A-Za-z0-9_-]", "", str(reason or "auto"))[:20] or "auto"
+        existing_hashes: set = set()
+        for bfn in os.listdir(self.backups_dir):
+            if bfn.lower().endswith(".d2s"):
+                try:
+                    existing_hashes.add(_sha256_file(os.path.join(self.backups_dir, bfn)))
+                except Exception:
+                    pass
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d_%H%M%S")
+        saved = 0
+        only_low = only_stem.strip().lower() if only_stem else None
+        for fn in sorted(os.listdir(directory)):
+            if not fn.lower().endswith(".d2s"):
+                continue
+            stem = os.path.splitext(fn)[0]
+            if only_low and stem.lower() != only_low:
+                continue
+            src = os.path.join(directory, fn)
+            try:
+                digest = _sha256_file(src)
+            except Exception:
+                continue
+            if digest in existing_hashes:
+                continue
+            safe_stem = re.sub(r"[^A-Za-z0-9_-]", "", stem)[:24] or "Char"
+            dst = os.path.join(self.backups_dir, f"{stamp}_{safe_reason}_{safe_stem}_{digest[:8]}.d2s")
+            try:
+                shutil.copy2(src, dst)
+                existing_hashes.add(digest)
+                saved += 1
+            except Exception:
+                pass
+        # Prune oldest backups beyond max_backups
+        try:
+            all_baks = [
+                os.path.join(self.backups_dir, f)
+                for f in os.listdir(self.backups_dir)
+                if f.lower().endswith(".d2s")
+            ]
+            if len(all_baks) > max_backups:
+                all_baks.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+                for old_p in all_baks[max_backups:]:
+                    try:
+                        os.remove(old_p)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        return saved
+
+    def list_save_backups(self) -> List[Dict[str, Any]]:
+        """List automatic .d2s safety backups in profiles/_backups/ (newest first)."""
+        os.makedirs(self.backups_dir, exist_ok=True)
+        gdir = self.config.get("d2r_game_dir")
+        out: List[Dict[str, Any]] = []
+        for fn in os.listdir(self.backups_dir):
+            if not fn.lower().endswith(".d2s"):
+                continue
+            full = os.path.join(self.backups_dir, fn)
+            # Filename format: YYYYMMDD_HHMMSS_<reason>_<CharName>_<hash8>.d2s
+            m = re.match(r"^(\d{8}_\d{6})_(pre_[a-z]+|sync_back|live_merge|[A-Za-z0-9-]+)_(.+)_[0-9a-f]{8}\.d2s$", fn, flags=re.I)
+            ts_str = m.group(1) if m else ""
+            reason = m.group(2) if m else "backup"
+            try:
+                info = parse_d2s_telemetry(full, d2r_game_dir=gdir)
+            except Exception as e:
+                info = {"char_name": os.path.splitext(fn)[0], "char_level": 0, "class_name": "?", "char_wp": "?", "error": str(e)}
+            info["filename"] = fn
+            info["reason"] = reason
+            info["backup_stamp"] = ts_str
+            info["backup_mtime"] = os.path.getmtime(full)
+            out.append(info)
+        out.sort(key=lambda x: -float(x.get("backup_mtime", 0)))
+        return out
+
+    def restore_save_backup(self, filename: str, target: str = "solo") -> Dict[str, Any]:
+        """Restore a .d2s snapshot from profiles/_backups/ into Solo (or Solo Expedition)."""
+        clean_fn = os.path.basename(str(filename or "").strip())
+        if not clean_fn or not clean_fn.lower().endswith(".d2s"):
+            raise ValueError("Invalid backup filename.")
+        src = os.path.join(self.backups_dir, clean_fn)
+        if not os.path.isfile(src):
+            raise FileNotFoundError(f"Backup '{clean_fn}' not found.")
+
+        gdir = self.config.get("d2r_game_dir")
+        info = parse_d2s_telemetry(src, d2r_game_dir=gdir)
+        char_name = re.sub(r"[^A-Za-z0-9_-]", "", str(info.get("char_name") or "").strip())[:15]
+        if not char_name:
+            raise ValueError("Could not read character name from backup file.")
+
+        effective_target = self.active_solo_profile_id() if target == "solo" else target
+        dst_dir = self.profile_dir_for(effective_target)
+        # Back up any existing save of the same name before overwriting
+        self._backup_d2s_files(dst_dir, reason="pre_restore", only_stem=char_name)
+        dst = os.path.join(dst_dir, f"{char_name}.d2s")
+        shutil.copy2(src, dst)
+        self.seed_char_keybinds(dst_dir, char_name, overwrite=False)
+
+        # Keep live_dir in sync if standard solo is currently live
+        live_dir = self.config.get("d2r_save_dir") or ""
+        if effective_target == "solo" and live_dir and os.path.isdir(live_dir) and self._is_solo_live():
+            self._backup_d2s_files(live_dir, reason="pre_restore", only_stem=char_name)
+            shutil.copy2(src, os.path.join(live_dir, f"{char_name}.d2s"))
+
+        res = parse_d2s_telemetry(dst, d2r_game_dir=gdir)
+        res["restored_to"] = effective_target
+        return res
+
+    def _sync_newer_live_to_solo(self) -> int:
+        """
+        When no campaign is swapped in (active_profile.json absent), merge any newer or newly-created
+        saves in live_dir back into profiles/solo/ (and _global_stash) so playing directly via
+        D2RLoader.exe outside the Launcher can NEVER be overwritten by stale profile copies.
+        """
+        if os.path.isfile(self.active_profile_path):
+            return 0
+        live_dir = self.config.get("d2r_save_dir") or ""
+        if not live_dir or not os.path.isdir(live_dir):
+            return 0
+        solo_dir = self.profile_dir_for("solo")
+        os.makedirs(self.global_stash_dir, exist_ok=True)
+        synced = 0
+        # 1. Sync any .d2s in live_dir that is missing from solo_dir OR strictly newer than solo_dir
+        updated_stems: set = set()
+        for fn in os.listdir(live_dir):
+            if not fn.lower().endswith(".d2s"):
+                continue
+            src = os.path.join(live_dir, fn)
+            dst = os.path.join(solo_dir, fn)
+            try:
+                src_mtime = os.path.getmtime(src)
+                dst_mtime = os.path.getmtime(dst) if os.path.isfile(dst) else -1.0
+            except OSError:
+                continue
+            if (not os.path.isfile(dst)) or (src_mtime > dst_mtime + 0.5):
+                if os.path.isfile(dst):
+                    self._backup_d2s_files(solo_dir, reason="live_merge", only_stem=os.path.splitext(fn)[0])
+                shutil.copy2(src, dst)
+                updated_stems.add(os.path.splitext(fn)[0].lower())
+                synced += 1
+        # Copy matching sidecars for any updated/new character
+        if updated_stems:
+            for fn in os.listdir(live_dir):
+                if _is_char_file(fn) and not fn.lower().endswith(".d2s"):
+                    stem = os.path.splitext(fn)[0].lower()
+                    # Also handle <Name>0.keyo / <Name>0.ctlo
+                    if stem in updated_stems or (stem.endswith("0") and stem[:-1] in updated_stems):
+                        shutil.copy2(os.path.join(live_dir, fn), os.path.join(solo_dir, fn))
+        # 2. Sync newer .d2i shared stash into _global_stash
+        for fn in os.listdir(live_dir):
+            if not _is_stash_file(fn):
+                continue
+            src = os.path.join(live_dir, fn)
+            dst = os.path.join(self.global_stash_dir, fn)
+            try:
+                if (not os.path.isfile(dst)) or (os.path.getmtime(src) > os.path.getmtime(dst) + 0.5):
+                    shutil.copy2(src, dst)
+                    synced += 1
+            except OSError:
+                pass
+        return synced
+
     def _sync_live_to_profile(self, profile_id: str, stash_source: Optional[str] = None) -> int:
         live_dir = self.config["d2r_save_dir"]
         pdir = self.profile_dir_for(profile_id)
@@ -588,6 +806,7 @@ class CastaliaHub:
         if not os.path.isdir(live_dir):
             return 0
         self.capture_global_keybinds([live_dir])
+        self._backup_d2s_files(pdir, reason="sync_back")
         # Sync character files (.d2s/.key/.keyo/.ma*/.ctl/.ctlo) -> profile dir
         for fn in os.listdir(pdir):
             if _is_char_file(fn):
@@ -614,7 +833,11 @@ class CastaliaHub:
         """
         self.migrate_initial_solo_saves()
         self._migrate_global_stash()
-        self.recover_if_dirty()
+        recovered_pid = self.recover_if_dirty()
+        # Preserve any solo progress played outside the Launcher before clearing live_dir
+        # (only when we did NOT just recover a crashed campaign session still sitting in live_dir)
+        if not recovered_pid:
+            self._sync_newer_live_to_solo()
 
         pid = self.profile_id_for(target)
         pdir = self.profile_dir_for(pid)
@@ -624,6 +847,8 @@ class CastaliaHub:
 
         live_dir = self.config["d2r_save_dir"]
         os.makedirs(live_dir, exist_ok=True)
+        # Rolling safety backup of any .d2s in live_dir before clearing it
+        self._backup_d2s_files(live_dir, reason="pre_swap")
 
         for fn in os.listdir(live_dir):
             if _is_save_file(fn):
@@ -687,9 +912,11 @@ class CastaliaHub:
 
     def list_profile_chars(self, target: str) -> List[Dict[str, Any]]:
         """List all .d2s characters (with telemetry & build summary) in a profile."""
-        if target == "solo":
+        pid, _ = self.resolve_profile_for_target(target)
+        if pid == "solo":
             self.migrate_initial_solo_saves()
-        pdir = self.profile_dir_for(target)
+            self._sync_newer_live_to_solo()
+        pdir = self.profile_dir_for(pid)
         gdir = self.config.get("d2r_game_dir")
         chars = []
         for fn in sorted(os.listdir(pdir)):
@@ -722,10 +949,13 @@ class CastaliaHub:
         solo_dir = os.path.join(self.profiles_dir, "solo")
         if os.path.isdir(solo_dir):
             sources.append(("Solo", solo_dir))
+        solo_exp_dir = os.path.join(self.profiles_dir, "solo_expedition")
+        if os.path.isdir(solo_exp_dir):
+            sources.append(("Solo (Expedition)", solo_exp_dir))
         if os.path.isdir(self.profiles_dir):
             target_pid = self.profile_id_for(campaign_id)
             for entry in sorted(os.listdir(self.profiles_dir)):
-                if entry in ("solo", target_pid):
+                if entry in ("solo", "solo_expedition", "_global_stash", "_backups", target_pid):
                     continue
                 cdir = os.path.join(self.profiles_dir, entry)
                 if os.path.isdir(cdir):
@@ -802,15 +1032,17 @@ class CastaliaHub:
     def respec_profile_char(self, target: str, char_name: str, reset_stats: bool = True) -> Dict[str, Any]:
         """Launcher-level respec: refund all skill points (and optionally stat points) on a profile .d2s."""
         from mod_builder.char_manager import configure_character_d2s
-        pdir = self.profile_dir_for(target)
+        effective_target, _ = self.resolve_profile_for_target(target)
+        pdir = self.profile_dir_for(effective_target)
         low_target = f"{char_name.strip().lower()}.d2s"
         match = next((f for f in os.listdir(pdir) if f.lower() == low_target), None)
         if not match:
-            raise FileNotFoundError(f"Character '{char_name}' not found in profile '{target}'.")
+            raise FileNotFoundError(f"Character '{char_name}' not found in profile '{effective_target}'.")
         dst_d2s = os.path.join(pdir, match)
+        self._backup_d2s_files(pdir, reason="pre_respec", only_stem=os.path.splitext(match)[0])
         configure_character_d2s(dst_d2s, reset_skills=True, reset_stats=bool(reset_stats), reroll_seed=False)
-        # Keep live save folder in sync if this profile is currently active
-        if target == "solo":
+        # Keep live save folder in sync if standard solo is currently live
+        if effective_target == "solo" and self._is_solo_live():
             live_dir = self.config.get("d2r_save_dir") or ""
             live_copy = os.path.join(live_dir, match)
             if live_dir and os.path.isfile(live_copy):
@@ -915,16 +1147,24 @@ class CastaliaHub:
                     removed.append(fn)
             return removed
 
-        solo_dir = self.profile_dir_for("solo")
+        active_solo = self.active_solo_profile_id()
+        solo_dir = self.profile_dir_for(active_solo)
+        self._backup_d2s_files(solo_dir, reason="pre_delete", only_stem=clean)
         removed_solo = _purge_in(solo_dir)
         if not removed_solo:
             raise FileNotFoundError(f"Solo character '{clean}' not found.")
 
         live_dir = self.config.get("d2r_save_dir") or ""
-        if live_dir and os.path.isdir(live_dir) and self._is_solo_live():
+        if active_solo == "solo" and live_dir and os.path.isdir(live_dir) and self._is_solo_live():
             _purge_in(live_dir)
 
         return {"deleted": clean, "files_removed": len(removed_solo)}
+
+    @staticmethod
+    def has_directory_picker() -> bool:
+        if sys.platform == "win32":
+            return True
+        return any(shutil.which(bin_name) for bin_name in ("zenity", "kdialog", "yad"))
 
     @staticmethod
     def browse_directory(title: str = "Select Folder", initial_dir: Optional[str] = None) -> Optional[str]:
@@ -937,10 +1177,13 @@ class CastaliaHub:
                 init_part = f"$f.SelectedPath = '{safe_init}'; "
             ps = (
                 "Add-Type -AssemblyName System.Windows.Forms; "
+                "$top = New-Object System.Windows.Forms.Form; "
+                "$top.TopMost = $true; $top.StartPosition = 'CenterScreen'; "
                 "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
                 f"$f.Description = '{safe_title}'; "
                 f"{init_part}"
-                "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }"
+                "if ($f.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }; "
+                "$top.Dispose()"
             )
             try:
                 res = subprocess.run(
@@ -948,16 +1191,18 @@ class CastaliaHub:
                     capture_output=True,
                     text=True,
                     timeout=120,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 chosen = (res.stdout or "").strip()
                 return chosen or None
             except Exception:
                 return None
 
-        # Linux: try zenity or kdialog
+        # Linux: try zenity, kdialog, or yad
         for cmd in (
             ["zenity", "--file-selection", "--directory", f"--title={title}"],
             ["kdialog", "--getexistingdirectory", initial_dir or os.path.expanduser("~"), "--title", title],
+            ["yad", "--file-selection", "--directory", f"--title={title}"],
         ):
             if shutil.which(cmd[0]):
                 try:
@@ -1034,7 +1279,7 @@ class CastaliaHub:
             raise ValueError(
                 "Invalid D2R character name: must be 2–15 letters only (no numbers or spaces, at most one '-' or '_')."
             )
-        pdir = self.profile_dir_for(target)
+        camp = None
         is_expedition = False
         if target == "solo":
             is_expedition = self.get_solo_expedition_enabled()
@@ -1042,14 +1287,14 @@ class CastaliaHub:
             try:
                 camp = self.get_campaign(target)
                 is_expedition = bool(camp.get("expedition_mode"))
-                if self.get_token(target, "host_token"):
-                    existing_d2s = [f for f in os.listdir(pdir) if f.lower().endswith(".d2s")]
-                    if existing_d2s and str(camp.get("campaign_mode") or "pilgrimage") == "pilgrimage":
-                        raise ValueError("Pilgrimage Hosts are locked to their original Level 1 character.")
-            except ValueError:
-                raise
             except Exception:
-                pass
+                camp = None
+        effective_target, _ = self.resolve_profile_for_target(target, campaign=camp)
+        pdir = self.profile_dir_for(effective_target)
+        if camp is not None and self.get_token(target, "host_token"):
+            existing_d2s = [f for f in os.listdir(pdir) if f.lower().endswith(".d2s")]
+            if existing_d2s and str(camp.get("campaign_mode") or "pilgrimage") == "pilgrimage":
+                raise ValueError("Pilgrimage Hosts are locked to their original Level 1 character.")
         res = generate_dropin_character(
             pdir,
             char_name,
@@ -1979,7 +2224,7 @@ class CastaliaHub:
             return {"prev_toml_overrides": {}, "prev_settings_overrides": {}}
 
         mode = str(campaign.get("campaign_mode") or "open").strip().lower()
-        target_port = 4000 if is_host else (int(join_port) if join_port else 4000)
+        target_port = RESERVED_HOST_PORT if is_host else (int(join_port) if join_port else RESERVED_PUBLIC_PORT)
 
         # Reliability guards (both modes, Host & Joiner)
         toml_overrides: Dict[str, Dict[str, Any]] = {
@@ -2020,13 +2265,8 @@ class CastaliaHub:
         prev_toml = self._apply_d2rloader_toml_overrides(toml_overrides, raw_literals=False)
         prev_settings = self._apply_settings_json_overrides(settings_overrides)
         personal_atmo = self.get_atmosphere_config()
-        raw_atmo = self.config.get("atmosphere")
-        user_explicit_atmo = isinstance(raw_atmo, dict) and ("enabled" in raw_atmo)
-        if user_explicit_atmo:
-            effective_atmo_enabled = bool(personal_atmo.get("enabled"))
-        else:
-            effective_atmo_enabled = bool(campaign.get("atmosphere_addon", True))
-        prev_atmo_enabled = bool(personal_atmo.get("enabled"))
+        effective_atmo_enabled = bool(personal_atmo.get("enabled", True))
+        prev_atmo_enabled = effective_atmo_enabled
         self.apply_atmosphere_addon(effective_atmo_enabled, cfg=personal_atmo)
         prev_exp_enabled = self.get_solo_expedition_enabled()
         effective_exp_enabled = bool(campaign.get("expedition_mode"))
@@ -2475,6 +2715,66 @@ class CastaliaHub:
                     }
         return {"ok": True, "role": "joiner"}
 
+    @staticmethod
+    def _is_d2r_running_windows() -> bool:
+        """True if D2R.exe is currently running on Windows."""
+        if sys.platform != "win32":
+            return False
+        try:
+            res = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq D2R.exe", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            return "d2r.exe" in (res.stdout or "").lower()
+        except Exception:
+            return False
+
+    @classmethod
+    def _wait_for_d2r_exit_windows(cls, spawn_grace_s: float = 12.0, poll_s: float = 2.0) -> None:
+        """
+        On Windows, D2RLoader.exe can spawn D2R.exe and exit early. Wait for D2R.exe
+        to appear (up to spawn_grace_s) and then block until D2R.exe exits before
+        syncing saves back or tearing down TcpGuard / launch rules.
+        """
+        if sys.platform != "win32":
+            return
+        deadline = time.monotonic() + spawn_grace_s
+        saw_d2r = False
+        while time.monotonic() < deadline:
+            if cls._is_d2r_running_windows():
+                saw_d2r = True
+                break
+            time.sleep(0.5)
+        if not saw_d2r:
+            return
+        while cls._is_d2r_running_windows():
+            time.sleep(poll_s)
+
+    def preflight_host_ports(self, target: str) -> None:
+        """
+        Verify both reserved hosting ports (4000 for Castalia TCP Guard, 4001 for D2RLoader host)
+        are free before launching a Host session. No-op for Solo or Joiners.
+        """
+        if not target or target == "solo" or not self.get_token(target, "host_token"):
+            return
+        try:
+            check_port_available("0.0.0.0", RESERVED_PUBLIC_PORT)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Port {RESERVED_PUBLIC_PORT} (reserved for Castalia TCP Guard) is already in use ({exc}). "
+                f"Close any standalone d2r-tcp-guard or other process using port {RESERVED_PUBLIC_PORT} and retry."
+            ) from exc
+        try:
+            check_port_available("127.0.0.1", RESERVED_HOST_PORT)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Port {RESERVED_HOST_PORT} (reserved for D2RLoader host) is already in use ({exc}). "
+                f"Close any other D2R or proxy process using port {RESERVED_HOST_PORT} and retry."
+            ) from exc
+
     def launch_session(self, target: str, dry_run: bool = False, allow_invalidate: bool = False) -> Dict[str, Any]:
         if dry_run:
             return self._launch_session_inner(target, dry_run=True, allow_invalidate=allow_invalidate)
@@ -2535,90 +2835,105 @@ class CastaliaHub:
                 except Exception:
                     pass
 
-        intent_path = self.write_launch_intent(campaign, is_host)
-        if campaign and is_host and intent_path:
-            intent_data = self._load_json(intent_path, {})
-            if intent_data.get("game_name"):
-                self.copy_to_clipboard(intent_data["game_name"])
-        use_shared_stash = bool(campaign.get("shared_stash")) if campaign else True
-        pid = self.swap_to_profile(target, shared_stash=use_shared_stash)
-        if campaign and not dry_run:
-            launch_rules_snapshot = self.apply_launch_rules(
-                campaign,
-                is_host=is_host,
-                join_port=join_port,
-                persist_to_active_profile=True,
+        tcp_guard: Optional[TcpGuardThread] = None
+        if campaign and is_host and not dry_run:
+            tcp_guard = TcpGuardThread(
+                listen_host="0.0.0.0",
+                listen_port=RESERVED_PUBLIC_PORT,
+                target_host="127.0.0.1",
+                target_port=RESERVED_HOST_PORT,
             )
-        elif not campaign and not dry_run:
-            try:
-                self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
-                self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
-            except Exception:
-                pass
-        result: Dict[str, Any] = {
-            "profile_id": pid,
-            "version_status": ver_status,
-            "copied_game_id": copied_game_id,
-            "launch_intent_path": intent_path,
-            "dry_run": dry_run,
-        }
-        if dry_run:
-            return result
+            tcp_guard.start()
 
-        stop_evt = threading.Event()
-        tail_thread = None
-        hosted_char_names: List[str] = []
-        if campaign and is_host:
-            host_addr = (self.config.get("host_connect_address") or "").strip()
-            try:
-                self._refresh_playit_tunnel_if_stale()
-                self.go_live(target, host_addr, live_state="lobby")
-            except Exception:
-                pass
-            tail_thread = threading.Thread(
-                target=self._tail_d2rloader_log_for_game_id,
-                args=(
-                    target,
-                    stop_evt,
-                    hosted_char_names,
-                    "lobby",
-                    host_addr,
-                    campaign.get("current_level"),
-                    campaign.get("current_wp"),
-                ),
-                daemon=True,
-            )
-            tail_thread.start()
-
-        session_t0 = time.monotonic()
         try:
-            d2r_mod_bin = os.path.join(REPO_ROOT, "bin", "d2r-mod")
-            if sys.platform != "win32" and os.path.isfile(d2r_mod_bin):
-                cmd = ["bash", d2r_mod_bin, "--coop"] if campaign else ["bash", d2r_mod_bin]
-                subprocess.run(cmd, check=False)
-            else:
-                loader_exe = os.path.join(self.config["d2r_game_dir"], "D2RLoader.exe")
-                if not os.path.isfile(loader_exe):
-                    raise RuntimeError(
-                        f"D2RLoader.exe not found in '{self.config['d2r_game_dir']}'. "
-                        "Install D2RLoader (https://d2rloader.net/) into your D2R folder "
-                        "or update your D2R Game Directory in Settings."
-                    )
-                subprocess.run(
-                    [loader_exe, "-mod", "castalia", "-txt"],
-                    cwd=self.config["d2r_game_dir"],
-                    check=False,
+            intent_path = self.write_launch_intent(campaign, is_host)
+            if campaign and is_host and intent_path:
+                intent_data = self._load_json(intent_path, {})
+                if intent_data.get("game_name"):
+                    self.copy_to_clipboard(intent_data["game_name"])
+            swap_target, use_shared_stash = self.resolve_profile_for_target(target, campaign=campaign)
+            pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash)
+            if campaign and not dry_run:
+                launch_rules_snapshot = self.apply_launch_rules(
+                    campaign,
+                    is_host=is_host,
+                    join_port=join_port,
+                    persist_to_active_profile=True,
                 )
+            elif not campaign and not dry_run:
+                try:
+                    self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
+                    self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
+                except Exception:
+                    pass
+            result: Dict[str, Any] = {
+                "profile_id": pid,
+                "version_status": ver_status,
+                "copied_game_id": copied_game_id,
+                "launch_intent_path": intent_path,
+                "dry_run": dry_run,
+            }
+            if dry_run:
+                return result
+
+            stop_evt = threading.Event()
+            tail_thread = None
+            hosted_char_names: List[str] = []
+            if campaign and is_host:
+                host_addr = (self.config.get("host_connect_address") or "").strip()
+                try:
+                    self._refresh_playit_tunnel_if_stale()
+                    self.go_live(target, host_addr, live_state="lobby")
+                except Exception:
+                    pass
+                tail_thread = threading.Thread(
+                    target=self._tail_d2rloader_log_for_game_id,
+                    args=(
+                        target,
+                        stop_evt,
+                        hosted_char_names,
+                        "lobby",
+                        host_addr,
+                        campaign.get("current_level"),
+                        campaign.get("current_wp"),
+                    ),
+                    daemon=True,
+                )
+                tail_thread.start()
+
+            session_t0 = time.monotonic()
+            try:
+                d2r_mod_bin = os.path.join(REPO_ROOT, "bin", "d2r-mod")
+                if sys.platform != "win32" and os.path.isfile(d2r_mod_bin):
+                    cmd = ["bash", d2r_mod_bin, "--coop"] if campaign else ["bash", d2r_mod_bin]
+                    subprocess.run(cmd, check=False)
+                else:
+                    loader_exe = os.path.join(self.config["d2r_game_dir"], "D2RLoader.exe")
+                    if not os.path.isfile(loader_exe):
+                        raise RuntimeError(
+                            f"D2RLoader.exe not found in '{self.config['d2r_game_dir']}'. "
+                            "Install D2RLoader (https://d2rloader.net/) into your D2R folder "
+                            "or update your D2R Game Directory in Settings."
+                        )
+                    subprocess.run(
+                        [loader_exe, "-mod", "castalia", "-txt"],
+                        cwd=self.config["d2r_game_dir"],
+                        check=False,
+                    )
+                    self._wait_for_d2r_exit_windows()
+            finally:
+                session_seconds = max(0, int(round(time.monotonic() - session_t0)))
+                stop_evt.set()
+                if tail_thread:
+                    tail_thread.join(timeout=2)
+                self.restore_launch_rules(launch_rules_snapshot)
+                self.write_launch_intent(None, False)
+                self.sync_back_active_profile()
+                if pid != "solo":
+                    self._restore_solo_to_live()
         finally:
-            session_seconds = max(0, int(round(time.monotonic() - session_t0)))
-            stop_evt.set()
-            if tail_thread:
-                tail_thread.join(timeout=2)
-            self.restore_launch_rules(launch_rules_snapshot)
-            self.write_launch_intent(None, False)
-            self.sync_back_active_profile()
-            if target != "solo":
-                self._restore_solo_to_live()
+            if tcp_guard is not None:
+                tcp_guard.stop()
 
         # Post-exit .d2s telemetry, SHA-256 hash update & Host auto-rollover
         chars = self.list_profile_chars(target)

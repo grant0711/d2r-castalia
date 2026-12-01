@@ -8,6 +8,41 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.6] - 2026-12-01
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+### Changes
+- Merge remote-tracking branch 'origin/release' (d773aa0)
+- chore(launcher): remove Start Level/Act inputs from Create Campaign modal (f3bcd66)
+- refactor(launcher): unify Open Party with Solo profiles (by Expedition Mode) and isolate Pilgrimage saves/stash (50480da)
+- fix(launcher): prevent live save overwrite on swap, wait for D2R.exe on Windows, and add rolling .d2s backup & 1-click recovery (3574b61)
+- chore(launcher): clarify free port-forward vs playit.gg Custom TCP in Host Tunnel tooltip (4cb5c28)
+- chore(launcher): add playit.gg link and setup hover tooltip to Host Tunnel setting (7e2402b)
+- feat(launcher): bundle automatic Host TCP Guard reserving ports 4000->4001 with loud preflight (a7fdcd8)
+- chore(launcher): left-align EXPEDITION MODE checkbox on Solo Play card (b4852c9)
+- chore(launcher): simplify Solo Play header and remove verbose profile description (c83fac4)
+- chore(launcher): move + Create Campaign button from global topbar into Campaigns view (4cf8cc3)
+- fix(launcher): make Windows Browse dialog TopMost/windowless and toast when Linux picker is missing (c7e57fe)
+- feat(launcher): isolate Solo Expedition saves into profiles/solo_expedition/ and match EXPEDITION MODE tooltip (a1f63ec)
+- chore(launcher): standardize Solo green launch buttons to ▶ Play (e4f8f88)
+- chore(launcher): standardize green campaign launch buttons to ▶ Play (b14f29c)
+- chore(launcher): remove verbose Level 1 starter kit banner from Create Character modal (3090220)
+- chore(launcher): remove Heart of Darkness toggle from campaign view; always use personal Settings (default ON) (cc8159d)
+- chore(launcher): keep Create Campaign submit button label static (898b0b9)
+- chore(launcher): style Right Now preset button as ghost to match other time presets (581f689)
+- feat(hub,worker,launcher): show Recruiting when seats open and Full when party is full (0e85109)
+- chore(launcher): require non-empty campaign title on Create Campaign submit (2a3d0c0)
+- feat(hub,worker): set next_session_utc to now when host goes live (730ffd2)
+- chore(launcher): remove Tonight/Tomorrow 8 PM quick-pick buttons (cec5e51)
+- feat(launcher): add hover ? tooltip next to EXPEDITION MODE in Create Campaign modal (0405ac8)
+- chore(launcher): simplify Campaign Rules box to SHARED STASH and EXPEDITION MODE (f866f6e)
+- chore(launcher): streamline Create Campaign modal (remove description/version picker, default to Open Party) (9dfdc6e)
+- chore(launcher): clean up removed _defaultNextSessionLocal fallback in _utcIsoToTzInput (ab49b92)
+- feat(launcher): replace datetime-local with 3-dropdown Day/Time/TZ picker, quick presets, and live preview (5aef6d0)
+- chore(launcher): remove Schedule Label input from campaign create & schedule modals (825fd20)
+- feat(launcher): add Right Now / +15m / +30m / +1h quick session time buttons to campaign modals (fec6bb7)
+
 ## [v1.0.5] - 2026-12-01
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

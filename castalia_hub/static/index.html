@@ -201,7 +201,7 @@
     </div>
     <div class="row" style="justify-content:flex-end; margin-top:14px;">
       <button class="btn ghost" onclick="closeModal('modal-create')">Cancel</button>
-      <button class="btn primary" id="c-submit-btn" onclick="submitCreateCampaign()">Swear Pilgrimage &amp; Publish</button>
+      <button class="btn primary" id="c-submit-btn" onclick="submitCreateCampaign()">Create Campaign</button>
     </div>
   </div>
 </div>
@@ -968,22 +968,17 @@ function onCreateModeChange() {
   }
 
   const oathBox = document.getElementById("c-oath-box");
-  const submitBtn = document.getElementById("c-submit-btn");
-  if (!submitBtn) return;
+  if (!oathBox) return;
 
   const isAscendant = isPilg && scope === "full" && isExp && !isShared;
   if (isAscendant) {
-    if (oathBox) oathBox.style.borderColor = "#d9534f";
-    submitBtn.textContent = "\uD83D\uDD25 Swear Expedition Oath & Publish";
+    oathBox.style.borderColor = "#d9534f";
   } else if (isPilg && isExp) {
-    if (oathBox) oathBox.style.borderColor = "var(--gold)";
-    submitBtn.textContent = "Swear Expedition Pilgrimage & Publish";
+    oathBox.style.borderColor = "var(--gold)";
   } else if (isPilg) {
-    if (oathBox) oathBox.style.borderColor = "var(--gold-dim)";
-    submitBtn.textContent = isShared ? "Begin Pilgrimage & Publish" : "Swear Pilgrimage & Publish";
+    oathBox.style.borderColor = "var(--gold-dim)";
   } else {
-    if (oathBox) oathBox.style.borderColor = isExp ? "var(--gold)" : "var(--border)";
-    submitBtn.textContent = isExp ? "Create Expedition Open Party" : "Create Open Party";
+    oathBox.style.borderColor = isExp ? "var(--gold)" : "var(--border)";
   }
 }
 

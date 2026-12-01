@@ -120,9 +120,9 @@ Making co-op harder without making it *more rewarding* discourages group play. S
 
 ### Mechanism: Linear `clc6`-Scaled Co-Op Bounty State (`coop_bounty`, `45–60s` Duration)
 - Delivered by **Act Bosses & Super Uniques** via a 1-frame `SubMissile1` (`pSrvDoFunc = 2` → `pSrvDoFunc = 14`, `Param1 = 1`, `Param2 = 30`, `Range = 2`) firing a wide `30`-subtile **`coop_bounty`** pulse (`auratargetstate = coop_bounty`, `curse = ""` — never overwrites curses, and applies to all fighting players in the room even if they dodge the attack!). **Duriel** delivers it directly via his native `MonHolyFreeze` (`Id 365`) aura.
-- **Smooth Linear Per-Player `calc` Scaling (No Tiered `if/then`):**
-  - `aurastat1 = item_magicbonus`: **`(clc6 - 1) * 25`** → `0%` (P1), `+25%` (P2), `+50%` (P3), `+75%` (P4), ..., **`+175%` (P8)**
-  - `aurastat2 = item_goldbonus`: **`(clc6 - 1) * 25`** → `0%` (P1) → **`+175%` (P8)**
+- **Smooth Linear Per-Player `calc` Scaling (No Tiered `if/then`, Preserves MF Gear Value):**
+  - `aurastat1 = item_magicbonus`: **`(clc6 - 1) * 15`** → `0%` (P1), `+15%` (P2), `+45%` (P4), ..., **`+105%` (P8)** *(keeps dedicated `150%–250%` MF gear strongly advantageous under D2R's `250`-curve diminishing returns)*
+  - `aurastat2 = item_goldbonus`: **`(clc6 - 1) * 20`** → `0%` (P1), `+20%` (P2), `+60%` (P4), ..., **`+140%` (P8)** *(offsets co-op repair/potion/merc-revive sinks)*
   - `auralencalc = 1500` (**`60` seconds** — guarantees every party member still has the boon active on the killing blow even if the boss dies well after its last cast).
 - **Suitability Inventory:**
   - **Highest (Native Aura):** **Duriel** (`MonHolyFreeze` `365`).

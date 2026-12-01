@@ -99,6 +99,12 @@ Align encounter complexity (**Resistance Diversity × Behavioral Archetype Diver
   - **Difficulty Ramp (`MonDen` / `MonUMin-Max`):** Normal `0.40–0.45×` (`1` Unique) → Nightmare `0.50–0.55×` (`1–2` Uniques) → Hell `0.60–0.65×` (`2` Uniques).
   - **Archetype Pack Size (`MinGrp`/`MaxGrp`):** Swarmers `5–8` (demanding AoE), Brutes/Chargers `1–3` (heavy single-target/CC), Casters/Support `1–2` (surgical priority targets).
   - **Expedition-Leg Rhythm:** Lower density (`0.40–0.45×`) on overland approach zones vs. higher density (`0.60–0.70×`) in climax dungeons (`Claw Viper Temple`, `Durance 2`, `Chaos Sanctuary`, `Worldstone Keep`).
+- **Balanced 5-Act Diegetic Biome Resistance Matrix (~2× Resist & ~2× Weakness per Element across all 6 Damage Types):**
+  - **Act 1 (Cold, Wet Moorlands):** Resists **Cold** & **Poison** (wet moors, undead rot); Weak to **Fire** & **Lightning** (rot burns, wet ground conducts). *Keep Fire resist strictly on fire-casting **Fallen Shamans** rather than regular Fallen/Carver grunts.*
+  - **Act 2 (Blazing Desert Sun):** Resists **Fire** (sun-baked fauna: `pantherwoman`, `slinger`, `sandleaper`, `sandraider`, `clawviper`) & **Lightning** (`scarab`); Weak to **Cold** & **Poison** (living sun-parched raiders/beasts). *Sub-biomes: **Arcane Sanctuary** introduces **Magic Resist**; **Tombs** bring Physical-resistant / Magic-vulnerable undead.*
+  - **Act 3 (Damp Jungles & Swamps):** Resists **Poison** (swamp fauna: `fetish`, `arach`, `mosquito`, `frogdemon`) & **Magic** (Kurast Zealots/Temples); Weak to **Fire** & **Lightning** (jungle burns, wet swamp conducts). *Contrast: fire-breathing **Shamans** & **Travincal Council**.*
+  - **Act 4 (Hellfire & Brimstone):** Resists **Fire** (`megademon`/`venomlord`), **Lightning** (`willowisp`), & **Physical** (`doomknight`); Weak to **Cold**, **Magic**, & **Physical** (frail `willowisp`).
+  - **Act 5 (Frozen Highlands & Siege):** Resists **Cold** (ice natives), **Physical** (`siegebeast`/`bloodlord`), & **Magic** (Worldstone guardians); Weak to **Fire** (melts ice), **Poison** (living highland beasts/demons), & **Physical** (`succubus`/`imp`). *Contrast: invading Siege **Imps/Overseers** (Fire).*
 - **Iconic Monster Family Co-Op Escalation:**
   - **Ranged Casters:** `Gloams` (Lightning), `Oblivion Knights` (Elemental Bolts), `Fallen Shamans` (Fireball), `Succubi` (Blood Star) — wider `Range` / conditional split sub-missiles.
   - **Frontline Bruisers:** `Death Lords` / `Minotaurs` / `Claw Vipers` — faster charge/frenzy tempo or wider cleave/shockwave impact.

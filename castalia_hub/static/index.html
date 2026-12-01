@@ -163,17 +163,14 @@
       </div>
     </div>
     <div class="row" style="margin-top:6px;">
-      <div style="flex:1"><label>Schedule Label</label><input id="c-sched" style="width:100%" value="Thursdays 8:00–10:00 PM"></div>
-    </div>
-    <div class="row">
       <div style="flex:2"><label>Next Session Date &amp; Time</label><input id="c-next" type="datetime-local" style="width:100%"></div>
       <div style="flex:1"><label>Timezone (GMT)</label><select id="c-tz" style="width:100%"></select></div>
     </div>
     <div class="row" style="gap:6px;margin-top:4px;">
-      <button type="button" class="btn" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz','c-sched',0)">&#9889; Right Now</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz','c-sched',15)">+15 min</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz','c-sched',30)">+30 min</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz','c-sched',60)">+1 hr</button>
+      <button type="button" class="btn" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz',0)">&#9889; Right Now</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz',15)">+15 min</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz',30)">+30 min</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('c-next','c-tz',60)">+1 hr</button>
     </div>
     <div id="c-oath-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--gold-dim);border-radius:6px;background:#17130d;">
       <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">&#128220; Campaign Oath &amp; Rules</div>
@@ -254,17 +251,15 @@
 <div class="modal-backdrop" id="modal-schedule">
   <div class="modal">
     <div class="space-between"><h3>Update Next Session</h3><button class="btn ghost" onclick="closeModal('modal-schedule')">X</button></div>
-    <label>Schedule Label</label>
-    <input id="es-sched" style="width:100%" placeholder="Fri 8 PM CT">
-    <div class="row">
+    <div class="row" style="margin-top:8px;">
       <div style="flex:2"><label>Next Session Date &amp; Time</label><input id="es-next" type="datetime-local" style="width:100%"></div>
       <div style="flex:1"><label>Timezone (GMT)</label><select id="es-tz" style="width:100%"></select></div>
     </div>
     <div class="row" style="gap:6px;margin-top:4px;">
-      <button type="button" class="btn" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz','es-sched',0)">&#9889; Right Now</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz','es-sched',15)">+15 min</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz','es-sched',30)">+30 min</button>
-      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz','es-sched',60)">+1 hr</button>
+      <button type="button" class="btn" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz',0)">&#9889; Right Now</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz',15)">+15 min</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz',30)">+30 min</button>
+      <button type="button" class="btn ghost" style="font-size:11px;padding:3px 8px;" onclick="setQuickSessionTime('es-next','es-tz',60)">+1 hr</button>
     </div>
     <div class="row" style="margin-top:14px;justify-content:flex-end;">
       <button class="btn ghost" onclick="closeModal('modal-schedule')">Cancel</button>
@@ -804,13 +799,11 @@ function _defaultNextSessionLocal() {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function setQuickSessionTime(inputId, tzId, schedId, offsetMins) {
+function setQuickSessionTime(inputId, tzId, offsetMins) {
   const tz = Number(document.getElementById(tzId)?.value || 0);
   const dt = new Date(Date.now() + offsetMins * 60000);
   const el = document.getElementById(inputId);
   if (el) el.value = _utcIsoToTzInput(dt.toISOString(), tz);
-  const sc = schedId ? document.getElementById(schedId) : null;
-  if (sc && offsetMins === 0) sc.value = "Starting Now";
 }
 
 function openCreateModal() {
@@ -920,7 +913,7 @@ async function submitCreateCampaign() {
       max_seats: Number(document.getElementById("c-seats").value || 5),
       shared_stash: Boolean(document.getElementById("c-shared-stash").checked),
       expedition_mode: Boolean(document.getElementById("c-expedition") && document.getElementById("c-expedition").checked),
-      schedule_text: document.getElementById("c-sched").value,
+      schedule_text: "",
       next_session_utc: _localInputToUtcIso(nextVal, tzVal),
     },
   });
@@ -1100,7 +1093,6 @@ async function promptComplete(cid) { const s = prompt("Hall of Heroes summary:")
 function openScheduleModal() {
   const c = STATE.activeCampaign;
   if (!c) return;
-  document.getElementById("es-sched").value = c.schedule_text || "";
   _populateTzSelect("es-tz");
   const tzVal = document.getElementById("es-tz").value;
   if (c.next_session_utc) {
@@ -1114,7 +1106,7 @@ function openScheduleModal() {
 async function submitScheduleUpdate() {
   const c = STATE.activeCampaign;
   if (!c) return;
-  const sched = document.getElementById("es-sched").value.trim();
+  const sched = "";
   const nextEl = document.getElementById("es-next");
   if (nextEl.validity && nextEl.validity.badInput) {
     return toast("Please complete both date and time (including AM/PM).");

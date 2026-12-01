@@ -74,9 +74,15 @@ class TestExpeditionMode(unittest.TestCase):
             self.assertEqual(stone["prop1"], "charged")
             self.assertEqual(stone["par1"], SUMMON_ALLY_SKILL_ID)
             self.assertEqual(stone["min1"], SUMMON_STONE_CHARGES)
+            with open(os.path.join(tmp, "skills.txt"), "r", encoding="utf-8-sig", newline="") as f:
+                s_by_id = {(r.get("*Id") or "").strip(): r for r in csv.DictReader(f, delimiter="\t")}
+            self.assertEqual(s_by_id[SUMMON_ALLY_SKILL_ID]["srvdofunc"], "109")
 
-            # Disable Expedition Mode -> clean revert
+            # Disable Expedition Mode -> clean revert + neutralize Townportal O Skill
             apply_expedition_mode(enabled=False, excel_dir=tmp, vanilla_excel_dir=src_excel, update_strings=False)
+            with open(os.path.join(tmp, "skills.txt"), "r", encoding="utf-8-sig", newline="") as f:
+                s_by_id2 = {(r.get("*Id") or "").strip(): r for r in csv.DictReader(f, delimiter="\t")}
+            self.assertEqual(s_by_id2[SUMMON_ALLY_SKILL_ID]["srvdofunc"], "")
             with open(os.path.join(tmp, "levels.txt"), "r", encoding="utf-8-sig", newline="") as f:
                 restored_wps = [
                     int(r["Id"])
@@ -160,6 +166,7 @@ class TestExpeditionMode(unittest.TestCase):
             TEMPLATE_DIR,
             calc_d2s_checksum,
             inject_summoning_stone,
+            strip_summoning_stone,
         )
 
         for tmpl_name in ("default.d2s", "tier3_normal.d2s"):
@@ -176,6 +183,13 @@ class TestExpeditionMode(unittest.TestCase):
             self.assertEqual(struct.unpack_from("<H", raw, jm + 2)[0], orig_cnt + 1)
             # Idempotent: calling again does not duplicate
             self.assertFalse(inject_summoning_stone(raw))
+            # Strip cleanly removes the injected stone and restores original size/count/checksum
+            self.assertTrue(strip_summoning_stone(raw), f"Should strip from {tmpl_name}")
+            self.assertEqual(len(raw), orig_len)
+            self.assertEqual(struct.unpack_from("<I", raw, 8)[0], orig_len)
+            self.assertEqual(struct.unpack_from("<I", raw, 12)[0], calc_d2s_checksum(raw))
+            self.assertEqual(struct.unpack_from("<H", raw, jm + 2)[0], orig_cnt)
+            self.assertFalse(strip_summoning_stone(raw))
 
     def test_save_schema_breaking_migration_archives_old_saves(self):
         import json

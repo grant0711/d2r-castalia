@@ -733,13 +733,19 @@ class CastaliaHub:
         self._backup_d2s_files(dst_dir, reason="pre_restore", only_stem=char_name)
         dst = os.path.join(dst_dir, f"{char_name}.d2s")
         shutil.copy2(src, dst)
+        if effective_target == "solo":
+            try:
+                from mod_builder.char_manager import strip_summoning_stone_file
+                strip_summoning_stone_file(dst)
+            except Exception:
+                pass
         self.seed_char_keybinds(dst_dir, char_name, overwrite=False)
 
         # Keep live_dir in sync if standard solo is currently live
         live_dir = self.config.get("d2r_save_dir") or ""
         if effective_target == "solo" and live_dir and os.path.isdir(live_dir) and self._is_solo_live():
             self._backup_d2s_files(live_dir, reason="pre_restore", only_stem=char_name)
-            shutil.copy2(src, os.path.join(live_dir, f"{char_name}.d2s"))
+            shutil.copy2(dst, os.path.join(live_dir, f"{char_name}.d2s"))
 
         res = parse_d2s_telemetry(dst, d2r_game_dir=gdir)
         res["restored_to"] = effective_target
@@ -1080,6 +1086,7 @@ class CastaliaHub:
             calc_d2s_checksum,
             grant_completed_act_waypoints,
             set_name_and_class,
+            strip_summoning_stone,
         )
 
         src_dir = self.profile_dir_for(campaign_id)
@@ -1102,6 +1109,7 @@ class CastaliaHub:
         with open(src_d2s, "rb") as f:
             raw = bytearray(f.read())
         set_name_and_class(raw, clean_new)
+        strip_summoning_stone(raw)
         wps_granted = grant_completed_act_waypoints(raw)
         struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
 

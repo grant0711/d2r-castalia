@@ -520,6 +520,52 @@ def inject_summoning_stone_file(d2s_path: str) -> bool:
     return True
 
 
+def strip_summoning_stone(raw: bytearray) -> bool:
+    """
+    Remove an injected 40-byte Expedition Summoning Stone from a .d2s bytearray so
+    non-Expedition Solo / Open Party profiles cannot inherit it.
+    Updates JM item count, file size (offset 8), and checksum (offset 12).
+    Returns True if removed, False if not present or fixture missing.
+    """
+    if not os.path.isfile(SUMMONING_STONE_ITEM_PATH):
+        return False
+    with open(SUMMONING_STONE_ITEM_PATH, "rb") as f:
+        stone_bytes = f.read()
+    if len(stone_bytes) != 40:
+        return False
+
+    jm = raw.find(b"JM")
+    if jm == -1:
+        return False
+    jm2 = raw.find(b"JM", jm + 4)
+    if jm2 == -1:
+        return False
+
+    idx = raw.find(stone_bytes, jm + 4, jm2)
+    if idx == -1:
+        return False
+
+    cnt = struct.unpack_from("<H", raw, jm + 2)[0]
+    if cnt <= 0:
+        return False
+    del raw[idx : idx + len(stone_bytes)]
+    struct.pack_into("<H", raw, jm + 2, cnt - 1)
+    struct.pack_into("<I", raw, 8, len(raw))
+    struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
+    return True
+
+
+def strip_summoning_stone_file(d2s_path: str) -> bool:
+    """Remove an injected Expedition Summoning Stone from a .d2s file in-place."""
+    with open(d2s_path, "rb") as f:
+        raw = bytearray(f.read())
+    if not strip_summoning_stone(raw):
+        return False
+    with open(d2s_path, "wb") as f:
+        f.write(raw)
+    return True
+
+
 def grant_completed_act_waypoints(raw: bytearray) -> int:
     """
     Inspect the 'Woo!' quest section across Normal, Nightmare, and Hell and unlock

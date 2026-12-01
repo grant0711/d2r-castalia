@@ -1034,9 +1034,11 @@ async function openDropInModal(autoPrompt = false, soloMode = false) {
   DROPIN_CTX = { solo: soloMode };
   const soloOpts = document.getElementById("di-solo-opts");
   if (soloOpts) soloOpts.style.display = soloMode ? "flex" : "none";
+  const banner = document.getElementById("di-banner");
   if (soloMode) {
     document.getElementById("di-title").textContent = "Create Solo Character";
-    document.getElementById("di-banner").innerHTML =
+    banner.style.display = "";
+    banner.innerHTML =
       `Creates a new character in <code>profiles/solo/</code> with level-matched starter gold, Gem/Rune kit, and unlocked Act quests/waypoints.${STATE.soloExpedition ? " <b>&#129517; Solo Expedition Mode ON:</b> spawns with a 7-charge Summoning Stone." : ""}`;
     document.getElementById("di-level").value = "1";
     document.getElementById("di-wp").value = "a1n";
@@ -1046,13 +1048,15 @@ async function openDropInModal(autoPrompt = false, soloMode = false) {
     const c = STATE.activeCampaign;
     const isFresh = Number(c.current_level) <= 1;
     document.getElementById("di-title").textContent = isFresh
-      ? "Create Fresh Level 1 Campaign Character"
+      ? "Create Character"
       : "Generate Drop-In Starter-Kit Character";
-    const note = autoPrompt ? `<div class="warn" style="margin-bottom:4px;">No character in this campaign profile yet — create one first so you can jump straight into Multiplayer!</div>` : "";
+    const note = autoPrompt ? `<div class="warn" style="margin-bottom:${isFresh ? "0" : "4px"};">No character in this campaign profile yet — create one first so you can jump straight into Multiplayer!</div>` : "";
     const kit = isFresh
-      ? "Fresh Level 1 start (4x Minor Healing Potions + <b>2,000 Gold</b> to buy starter gear) — ready immediately on Character Select."
+      ? ""
       : `Locked to Campaign Snapshot: <b>Level ${c.current_level} &middot; ${c.current_wp}</b> (tier-matched Starter Kit).`;
-    document.getElementById("di-banner").innerHTML = `${note}${kit} &middot; Castalia <b>v${c.castalia_version}</b>`;
+    const bannerHtml = `${note}${kit}`;
+    banner.innerHTML = bannerHtml;
+    banner.style.display = bannerHtml ? "" : "none";
     document.getElementById("di-save-btn").textContent = "Create .d2s & RSVP";
     document.getElementById("di-launch-btn").textContent = c.is_host ? "Start Campaign" : "Join Campaign";
   }

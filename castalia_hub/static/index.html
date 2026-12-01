@@ -798,7 +798,7 @@ function _localInputToUtcIso(dtLocal, tzOffsetHours) {
 
 function _utcIsoToTzInput(utcIso, tzOffsetHours) {
   const d = new Date(utcIso);
-  if (isNaN(d.getTime())) return _defaultNextSessionLocal();
+  if (isNaN(d.getTime())) return "";
   const shifted = new Date(d.getTime() + Number(tzOffsetHours || 0) * 3600000);
   return shifted.toISOString().slice(0, 16);
 }

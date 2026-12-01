@@ -482,7 +482,7 @@ async function loadCampaignList() {
       <div class="card ${c.status === 'live' ? 'live' : ''}">
         <div class="space-between">
           <div>
-            ${c.status === 'live' ? `<span class="pill live">${c.live_state === 'in_game' ? '&#128994; LIVE &mdash; IN GAME' : (c.live_state === 'local_game' ? '&#128992; LOCAL GAME (NOT HOSTING)' : '&#128994; LIVE &mdash; IN LOBBY')}</span>` : `<span class="pill">${esc(String(c.status || "").toUpperCase())}</span>`}
+            ${c.status === 'live' ? `<span class="pill live">${c.live_state === 'in_game' ? '&#128994; LIVE &mdash; IN GAME' : (c.live_state === 'local_game' ? '&#128992; LOCAL GAME (NOT HOSTING)' : '&#128994; LIVE &mdash; IN LOBBY')}</span>` : `<span class="pill">${c.status === 'completed' ? 'COMPLETED' : (Number(c.confirmed_seats || 0) >= Number(c.max_seats || 5) ? 'FULL' : 'RECRUITING')}</span>`}
             <b class="serif" style="font-size:16px;color:var(--gold);">${esc(c.title)}</b>
             <span class="pill">v${esc(c.castalia_version)}</span>
             <span class="pill">${fmtModeBadge(c)}</span>

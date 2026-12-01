@@ -52,19 +52,20 @@ function sanitizeRsvp(row) {
   return rest;
 }
 
-function formatLiveLabel(camp) {
+function formatLiveLabel(camp, confirmed = 0) {
   if (camp.status === "live") {
     if (camp.live_state === "in_game") return "🟢 LIVE — IN GAME";
     if (camp.live_state === "local_game") return "🟠 LIVE — LOCAL GAME (NOT HOSTING)";
     return "🟢 LIVE — IN LOBBY";
   }
-  return { recruiting: "🟡 Recruiting", active: "🔵 Active", completed: "🏆 Completed" }[camp.status] || camp.status;
+  if (camp.status === "completed") return "🏆 Completed";
+  return Number(confirmed || 0) >= Number(camp.max_seats || 5) ? "🔒 Full" : "🟡 Recruiting";
 }
 
 async function syncDiscord(env, camp, confirmed, bumpToBottom = false) {
   const webhook = env.DISCORD_CAMPAIGN_WEBHOOK_URL;
   if (!webhook) return camp.discord_msg_id || null;
-  const label = formatLiveLabel(camp);
+  const label = formatLiveLabel(camp, confirmed);
   const startDt = camp.next_session_utc ? new Date(camp.next_session_utc) : null;
   const epoch = startDt && !Number.isNaN(startDt.getTime()) ? Math.floor(startDt.getTime() / 1000) : null;
   let nextField = camp.schedule_text || "TBD";

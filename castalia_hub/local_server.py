@@ -173,10 +173,10 @@ class CampaignDB:
                 status_emoji = "🟠 LIVE — LOCAL GAME (NOT HOSTING)"
             else:
                 status_emoji = "🟢 LIVE — IN LOBBY"
+        elif camp["status"] == "completed":
+            status_emoji = "🏆 Completed"
         else:
-            status_emoji = {"recruiting": "🟡 Recruiting", "active": "🔵 Active", "completed": "🏆 Completed"}.get(
-                camp["status"], camp["status"]
-            )
+            status_emoji = "🔒 Full" if int(confirmed_count) >= int(camp.get("max_seats") or 5) else "🟡 Recruiting"
         embed = {
             "title": f"{status_emoji} — {camp['title']} (v{camp['castalia_version']})",
             "description": camp["description"][:1500],

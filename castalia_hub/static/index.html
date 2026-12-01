@@ -68,6 +68,21 @@
     background: var(--panel2); color: var(--gold); margin-right: 4px;
   }
   .pill.live { border-color: var(--green); color: var(--green); font-weight: bold; }
+  .tip-wrap { position: relative; display: inline-flex; align-items: center; }
+  .tip-q {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 14px; height: 14px; border-radius: 50%; margin-left: 4px;
+    border: 1px solid var(--gold-dim); color: var(--gold); font-size: 10px;
+    font-weight: 700; line-height: 1; cursor: help; user-select: none;
+  }
+  .tip-box {
+    display: none; position: absolute; left: 50%; bottom: calc(100% + 7px);
+    transform: translateX(-50%); width: 260px; padding: 8px 10px; z-index: 80;
+    background: #14110c; border: 1px solid var(--gold-dim); border-radius: 5px;
+    color: var(--text); font-size: 11.5px; font-weight: normal; line-height: 1.4;
+    text-transform: none; box-shadow: 0 4px 16px rgba(0,0,0,0.75); pointer-events: none;
+  }
+  .tip-wrap:hover .tip-box { display: block; }
 
   .btn {
     background: #2b2112; border: 1px solid var(--border-hi); color: var(--gold);
@@ -183,6 +198,7 @@
       <label style="display:flex;align-items:center;gap:8px;margin-top:6px;cursor:pointer;font-size:12.5px;">
         <input type="checkbox" id="c-expedition" style="width:auto;" onchange="onCreateModeChange()">
         <span><b>EXPEDITION MODE</b></span>
+        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box">Removes all field Waypoints (towns only). Players start with a 7-charge <b>Summoning Stone</b> that opens a one-way 15-second portal to regroup fallen allies.</span></span>
       </label>
     </div>
     <div class="row" style="justify-content:flex-end; margin-top:14px;">

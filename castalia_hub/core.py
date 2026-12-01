@@ -2020,13 +2020,8 @@ class CastaliaHub:
         prev_toml = self._apply_d2rloader_toml_overrides(toml_overrides, raw_literals=False)
         prev_settings = self._apply_settings_json_overrides(settings_overrides)
         personal_atmo = self.get_atmosphere_config()
-        raw_atmo = self.config.get("atmosphere")
-        user_explicit_atmo = isinstance(raw_atmo, dict) and ("enabled" in raw_atmo)
-        if user_explicit_atmo:
-            effective_atmo_enabled = bool(personal_atmo.get("enabled"))
-        else:
-            effective_atmo_enabled = bool(campaign.get("atmosphere_addon", True))
-        prev_atmo_enabled = bool(personal_atmo.get("enabled"))
+        effective_atmo_enabled = bool(personal_atmo.get("enabled", True))
+        prev_atmo_enabled = effective_atmo_enabled
         self.apply_atmosphere_addon(effective_atmo_enabled, cfg=personal_atmo)
         prev_exp_enabled = self.get_solo_expedition_enabled()
         effective_exp_enabled = bool(campaign.get("expedition_mode"))

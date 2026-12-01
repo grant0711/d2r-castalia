@@ -614,10 +614,6 @@ async function openCampaign(cid) {
         </div>
       </div>
       ${charRows}
-      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);cursor:pointer;font-size:12px;">
-        <input type="checkbox" style="width:auto;" ${(STATE.atmosphere && STATE.atmosphere.enabled !== undefined ? STATE.atmosphere.enabled : true) ? "checked" : ""} onchange="toggleQuickAtmosphere(this.checked)">
-        <span><b>&#127785; Heart of Darkness Ambience</b></span>
-      </label>
     </div>
     <div class="card">
       <h3>Session Roster (${Number(c.confirmed_seats) || 0}/${Number(c.max_seats) || 5} Confirmed)</h3>
@@ -1305,11 +1301,6 @@ async function saveAtmosphereSettings() {
   const res = await api("/local/atmosphere", { method: "POST", body: payload });
   STATE.atmosphere = res;
   toast(res.enabled ? "Atmosphere Addon enabled & saved!" : "Atmosphere Addon disabled (vanilla lighting restored).");
-}
-async function toggleQuickAtmosphere(enabled) {
-  const res = await api("/local/atmosphere", { method: "POST", body: { enabled: Boolean(enabled) } });
-  STATE.atmosphere = res;
-  toast(res.enabled ? "Atmosphere Addon enabled!" : "Atmosphere Addon disabled (vanilla lighting restored).");
 }
 async function toggleSoloExpedition(enabled) {
   const res = await api("/local/expedition", { method: "POST", body: { enabled: Boolean(enabled) } });

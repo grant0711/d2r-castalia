@@ -148,8 +148,8 @@
 <div class="modal-backdrop" id="modal-create">
   <div class="modal">
     <div class="space-between"><h3>Create New Campaign</h3><button class="btn ghost" onclick="closeModal('modal-create')">X</button></div>
-    <label>Title</label>
-    <input id="c-title" style="width:100%" placeholder="Thursday Night Push — Normal to Hell">
+    <label>Title *</label>
+    <input id="c-title" required style="width:100%" placeholder="Thursday Night Push — Normal to Hell">
     <div class="row" style="margin-top:6px;">
       <div style="flex:2">
         <label>Campaign Style (locked at creation)</label>
@@ -988,13 +988,20 @@ function onCreateModeChange() {
 }
 
 async function submitCreateCampaign() {
+  const titleEl = document.getElementById("c-title");
+  const title = (titleEl ? titleEl.value : "").trim();
+  if (!title) {
+    toast("Please enter a campaign title.");
+    if (titleEl) titleEl.focus();
+    return;
+  }
   const { mode, scope } = _parseCreateStyle();
   const tzVal = document.getElementById("c-tz").value;
   localStorage.setItem("castalia_tz_offset", tzVal);
   const res = await api("/local/campaigns", {
     method: "POST",
     body: {
-      title: document.getElementById("c-title").value,
+      title,
       description: "",
       ruleset: "standard",
       campaign_mode: mode,

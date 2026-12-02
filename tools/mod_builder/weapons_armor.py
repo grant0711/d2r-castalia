@@ -22,7 +22,11 @@ from mod_builder.common import (
     update_mod_strings_json,
     write_excel_tsv,
 )
-from mod_builder.itemtypes_automagic import VENDOR_TYPE_MAP
+from mod_builder.itemtypes_automagic import (
+    VENDOR_SHIELD_TYPE2_MAP,
+    VENDOR_TAG_CODE,
+    VENDOR_TYPE_MAP,
+)
 
 # Populated during build_weapons / build_armor: maps vendor clone code -> original field code
 _VENDOR_CLONE_MAP: Dict[str, str] = {}
@@ -106,7 +110,13 @@ def _append_vendor_clones(
         vc = orig_to_v[oc]
         clone = dict(orig)
         clone["code"] = vc
-        clone["type"] = VENDOR_TYPE_MAP[orig["type"]]
+        if orig["type"] == "shie":
+            # Keep primary type="shie" so D2R's Character Select screen orients the 3D shield correctly;
+            # carry the 'vshp' vendor tag (plus weight subtype) via type2 instead.
+            clone["type"] = "shie"
+            clone["type2"] = VENDOR_SHIELD_TYPE2_MAP.get(orig.get("type2", ""), VENDOR_TAG_CODE)
+        else:
+            clone["type"] = VENDOR_TYPE_MAP[orig["type"]]
         # D2R vendors require spawnable=1 for non-PermStoreItem stock; monster auto-TCs
         # exclude vendor clones via rarity=0 AND itemtypes.txt TreasureClass=0 / Rarity=0.
         clone["spawnable"] = "1"

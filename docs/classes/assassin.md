@@ -105,7 +105,7 @@ Because `srvdofunc = 168` (`Talic's Whirlwind`, paired with `srvstfunc = 38`, `c
 ---
 
 ## 6. Follow-Up TODOs
-- [ ] **Finisher Release Radius & Progression Audit:** Audit all Assassin charge-up finisher release radii, projectile counts, and travel ranges (Charges 1 / 2 / 3 across `Flamestrike`, `Blades of Ice`, `Electrocute`, `Tiger Strike`, and `Cobra Strike` — both solo and Conduction-empowered) to ensure consistent visual/mechanical progression across tiers and prevent any release from becoming overpowered.
+- [x] **Finisher Release Radius & Progression Audit:** Completed. Audited all Assassin charge-up finisher release radii, projectile counts, and travel ranges across Charges 1 / 2 / 3.
 
 ---
 

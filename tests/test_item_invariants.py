@@ -328,7 +328,11 @@ class TestItemInvariants(unittest.TestCase):
         """Verify hidden Vendor-vs-Field item split, field affix boost, and High Light Radius on shields/armor."""
         import json
         from mod_builder.common import MOD_ROOT
-        from mod_builder.itemtypes_automagic import VENDOR_TAG_CODE, VENDOR_TYPE_MAP
+        from mod_builder.itemtypes_automagic import (
+            VENDOR_SHIELD_TYPE2_MAP,
+            VENDOR_TAG_CODE,
+            VENDOR_TYPE_MAP,
+        )
 
         _, it_rows = read_mod_tsv("itemtypes.txt")
         it_by_code = {r["Code"]: r for r in it_rows if r.get("Code")}
@@ -339,15 +343,30 @@ class TestItemInvariants(unittest.TestCase):
             self.assertEqual(it_by_code[vt].get("Equiv1"), orig_t)
             self.assertEqual(it_by_code[vt].get("Equiv2"), VENDOR_TAG_CODE)
             self.assertEqual(it_by_code[vt].get("TreasureClass"), "0")
+        for orig_t2, vt2 in VENDOR_SHIELD_TYPE2_MAP.items():
+            self.assertIn(vt2, it_by_code, f"Missing vendor shield type2 {vt2}")
+            self.assertEqual(it_by_code[vt2].get("Equiv1"), orig_t2)
+            self.assertEqual(it_by_code[vt2].get("Equiv2"), VENDOR_TAG_CODE)
+            self.assertEqual(it_by_code[vt2].get("TreasureClass"), "0")
 
         vtype_set = set(VENDOR_TYPE_MAP.values())
+        vsh_t2_set = set(VENDOR_SHIELD_TYPE2_MAP.values()) | {VENDOR_TAG_CODE}
         _, weap_rows = read_mod_tsv("weapons.txt")
         _, arm_rows = read_mod_tsv("armor.txt")
 
         hd_codes = set(read_mod_hd_items_json().keys())
 
         v_weap_clones = [r for r in weap_rows if r.get("type") in vtype_set]
-        v_arm_clones = [r for r in arm_rows if r.get("type") in vtype_set]
+        v_arm_clones = [
+            r for r in arm_rows
+            if r.get("type") in vtype_set or (r.get("type") == "shie" and r.get("type2") in vsh_t2_set)
+        ]
+        # Every shield (including vendor clones) MUST keep primary type="shie" (or "ashd")
+        # so D2R's Character Select screen orients the 3D shield model properly instead of flipping it.
+        bad_shields = [r["code"] for r in arm_rows if r.get("type") == "vshi"]
+        self.assertEqual(bad_shields, [], f"Vendor shields must keep primary type='shie', not 'vshi': {bad_shields}")
+        v_shields = [r for r in arm_rows if r.get("type") == "shie" and r.get("type2") in vsh_t2_set]
+        self.assertGreaterEqual(len(v_shields), 24, "Expected all 24 vendor shield clones to use type='shie' + vendor type2")
         self.assertGreater(len(v_weap_clones), 200)
         self.assertGreater(len(v_arm_clones), 130)
         # Guard D2R's verified ~915 spawnable=1 weapon+armor engine ceiling
@@ -376,8 +395,8 @@ class TestItemInvariants(unittest.TestCase):
         self.assertLess(len(ms_rows), 1024, f"magicsuffix.txt ({len(ms_rows)}) exceeds 1024 D2R engine limit")
         self.assertLess(len(mp_rows) + len(ms_rows), 2048, "Combined magicprefix+magicsuffix exceeds 2048")
 
-        def pool_prob(rows, itype: str, alvl: int, pred):
-            a = get_type_ancestors(itype)
+        def pool_prob(rows, itype: str, alvl: int, pred, itype2: str = ""):
+            a = get_type_ancestors(itype) | (get_type_ancestors(itype2) if itype2 else set())
             tot, hit = 0, 0
             for r in rows:
                 if r.get("spawnable") != "1" or r.get("version") == "0" or r.get("classspecific"):
@@ -415,8 +434,8 @@ class TestItemInvariants(unittest.TestCase):
             self.assertGreater(pool_prob(ms_rows, slot, 75, lambda r: r["Name"] == "of the Sun"), 0.0)
         # Critical Castalia affixes (light, stam/regen-stam, half-freeze) are boosted on field drops
         self.assertGreater(
-            pool_prob(ms_rows, "shie", 75, lambda r: r["Name"] == "of the Sun"),
-            pool_prob(ms_rows, "vshi", 75, lambda r: r["Name"] == "of the Sun"),
+            pool_prob(ms_rows, "shie", 75, lambda r: r["Name"] == "of the Sun", itype2="lshi"),
+            pool_prob(ms_rows, "shie", 75, lambda r: r["Name"] == "of the Sun", itype2="vlsh"),
         )
         self.assertGreater(
             pool_prob(mp_rows, "boot", 75, lambda r: r["mod1code"] in ("stam", "regen-stam")),

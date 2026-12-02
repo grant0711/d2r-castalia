@@ -24,23 +24,37 @@ While player skills cannot read a target monster's HP in `skills.txt`, **monster
 - Currently in `monstats.txt`, spawnable monsters have a median `maxHP / minHP` spread of **`1.50×`** (90th percentile `2.02×`), which is barely noticeable in gameplay but blurs `maxhp` thresholds.
 - Fixing `minHP = maxHP` (using the midpoint) makes base HP deterministic per monster ID and difficulty.
 
-### B. Exact Player-Count Detection on Act Bosses & Super Uniques
-- Act Bosses (`Andariel`, `Duriel`, `Mephisto`, `Diablo`, `Baal`, `Ancients`) and Super Uniques (`Countess`, `Summoner`, `Nihlathak`, `Izual`, `Hephasto`, `Smith`) have a **fixed `mlvl`** and **never roll Champion/Unique HP multipliers**.
-- With `minHP = maxHP`, their `P1` `maxhp` is **100% deterministic**, so their skills can detect exact player-count tiers:
-  - **Solo (`P1`):** `maxhp < P1_HP * 1.25`
-  - **Duo (`P2–P3`):** `P1_HP * 1.25 <= maxhp < P1_HP * 2.25` (`1.5×` – `2.0×`)
-  - **Full Party (`P4+`):** `maxhp >= P1_HP * 2.25` (`2.5×` – `4.5×`)
+### B. Exact Player-Count Detection (`clc6 = 1..8`) on Act Bosses & Super Uniques
+- Act Bosses (`Andariel`, `Duriel`, `Mephisto`, `Diablo`, `Baal`) and Super Uniques (`Blood Raven`, `Countess`, `Radament`, `Summoner`, `Council`, `Izual`, `Hephasto`, `Nihlathak`, `Ancients`) have a **fixed `mlvl` (`ulvl`)** per difficulty and **never roll Champion/Unique HP multipliers** (and Act Bosses already have `minHP == maxHP` in Castalia).
+- Because Nightmare P8 HP overlaps Hell P1 HP (e.g., NM Diablo P8 is `1.36M` vs. Hell Diablo P1 `396k`), we **gate on `ulvl` first** to identify Normal / Nightmare / Hell, then solve $\text{HP}(N) = \text{P1\_HP} \times \frac{N+1}{2}$ for exact integer player count `N = 1..8`:
+  ```text
+  calc5 = (ulvl < 40) ? <P1_HP_N> : ((ulvl < 75) ? <P1_HP_NM> : <P1_HP_H>)   // Auto-generated from monstats+monlvl
+  calc6 = (((stat('maxhp'.accr) / 256) * 2 + clc5 / 2) / clc5) - 1           // Exact player count: 1..8
+  ```
+  - **32-Bit Overflow Guard:** Divide `stat('maxhp'.accr)` by `256` *before* multiplying by `2` (Hell Baal P8 `maxhp` is `~2.13B`, right under `INT32_MAX`).
+  - **Immune to `Static Field`:** `Static Field` reduces `hitpoints`, never `maxhp`, so `clc6` stays locked for the entire encounter.
 
-### C. Natural Dual-Scaling on Regular Monster Archetypes
-- Regular monsters' `maxhp` scales with `mlvl`, Champion/Unique multipliers (`2×` in Hell), *and* player count (`1.5×` P2, `2.5×` P4, `4.5×` P8).
-- Scaling monster skills off `maxhp` thresholds creates a clean **win-win**:
-  - In **solo P1**, Champions and Uniques cross the threshold and cast upgraded elite patterns.
-  - In **co-op P3–P8**, even regular packs cross the threshold and escalate their tactical threat alongside their HP.
+### C. Random Unique Packs (`monumod.txt`) & Regular Monster Escalation
+- In Hell, random Uniques roll a `2×` HP multiplier (`3×` NM, `4×` Normal) stacked multiplicatively with `/players N`:
+  - **Solo P1 Trash:** `1.0×` | **Solo P1 Unique:** `2.0×` | **Co-Op P2 Unique:** `3.0×` | **Co-Op P4 Unique:** `5.0×` | **Co-Op P8 Unique:** `9.0×`
+- Setting **`ulvl`-bucketed Co-Op Unique thresholds** at **`>= 2.6×`** (Duo Unique) and **`>= 4.5×`** (Full Party Unique) cleanly escalates **Co-Op Unique packs** (`Lightning Enchanted` Charged Bolts, `Cold`/`Fire Enchanted` death novas, `Aura Enchanted` Paladin auras gated on `maxmana == 0`) **without over-buffing Solo P1 Uniques**.
+- For regular monster families (`Gloams`, `Oblivion Knights`, `Fallen Shamans`, `Succubi`), setting `minHP = maxHP` + `ulvl`-bucketed `maxhp` tiers escalates both Champions/Uniques in Solo and packs in Co-Op.
 
-### D. HP-Threshold Boss Phases (`hitpoints * 100 / maxhp`)
-- Independent of player count, any boss skill or innate aura can evaluate current HP %:
-  - `(stat('hitpoints'.accr) * 100) / max(256, stat('maxhp'.accr))`
-- Below `50%` or `25%` HP, bosses can enter a **Phase 2 / Enrage state** (higher speed, extra projectiles, new sub-missiles), combining WoW-style encounter phases with co-op scaling.
+### D. Co-Op-Only `<40%` HP Boss Enrage Phases (`clc4 = 0..7`, P2+ Only)
+- Act Boss low-HP enrages trigger **strictly at `P2+` (`clc6 >= 2`) when HP drops below `40%`**, ramping smoothly with every additional player (`1` at P2 → `3` at P4 → `7` at P8; always `0` in Solo P1):
+  ```text
+  calc4 = (clc6 >= 2) ? ((((stat('hitpoints'.accr) * 100) / max(256, stat('maxhp'.accr))) < 40) ? (clc6 - 1) : 0) : 0
+  ```
+- **Automatic Visual Telegraph:** Because `srvdofunc = 65` / `18` only activates `aurastate` when an `aurastatcalc` is non-zero, the boss looks completely normal above `40%` HP (and in Solo P1), then **immediately flares its Phase 2 overlay** the instant HP crosses `<40%` in `P2+`:
+  - **Andariel (*Venomous Frenzy*, `bloodlust_state`):** `+velocitypercent` / `+attackrate` (`clc4`-ramped) + lingering poison ground pools on `AndrialSpray`.
+  - **Duriel (*Permafrost Rampage*, `holyfreeze` / `shiverarmor`):** Wider/faster `MonHolyFreeze` + radial Frost Nova bursts on `Charge`/`Smite` impacts (no raw movespeed inflation).
+  - **Mephisto (*Hatred's Tempest*, `holyshockfront` / `convictionfront`):** Extra `PrimeBolt` bolts (`clc4`-ramped), splitting frost/lightning sparks on `MephistoMissile`, and wider `MephFrostNova`.
+  - **Diablo (*Cataclysm of Terror*, `aura_holyfire_front` + `bloodlust_state`):** Faster pursuit speed (`DiabRun`), lingering secondary ember patches on `DiabWall`, and longer `PrimeFirewall` lanes.
+  - **Baal (*Destruction Unbound*, `sanctuaryfront`):** Secondary radial sparks on `Baal Nova`, wider `Hoarfrost Wedge`, and heavier `Mana Rift` / tentacle pressure.
+
+### E. Safety & Anti-Cheese Guardrails
+1. **Clone Shared Player Skills First:** Bosses that currently point at player skill rows (`Duriel` `Charge`/`Smite`, `Mephisto` `Blizzard`, `Summoner`/`Izual` `Frost Nova`/`Fire Ball`, `Council` `Hydra`, `Ancients` `Whirlwind`/`Shout`) must be given dedicated monster-only skill rows before modifying them.
+2. **Never Shrink Ranged Boss `Range` Below AI Cast Distance (`~22–24` subtiles):** Hardcoded C++ boss AIs (`Diablo`, `BaalCrab`) cast ranged spells/novas whenever the player is within `~20–24` subtiles without checking `missiles.txt` `Range`. Keep P1 ranged boss `Range` at a non-cheesable `>= 22–24` subtile floor (trimming only 45–64 subtile off-screen excess), and drive co-op escalation primarily through **projectile count/density, conditional secondary sub-missiles (`Range = 0` in P1 → `> 0` in P2+), pursuit/cast tempo (`aidel` + speed aura), `EDmgSymPerCalc`, and close-range aura/nova radius (`MephFrostNova`, `MonHolyFreeze`)**.
 
 ---
 
@@ -64,18 +78,37 @@ All four levers below use proven D2R mechanics already verified elsewhere in Cas
 - Export or compute a reference table of exact `P1` `maxhp` values (Normal / Nightmare / Hell) for every Act Boss & Super Unique so `skills.txt` / `missiles.txt` formulas never hardcode drift-prone magic numbers.
 - Add unit tests in `tests/test_monster_invariants.py` verifying `minHP == maxHP` and `P1 / P2 / P4 / P8` threshold separation.
 
-### Phase 2 — Act Boss Co-Op & Phase Overhaul
-Design signature P2+ / P4+ and `<50%` HP escalations for the 5 Act Bosses (plus `Ancients`):
-- **Andariel:** Wider poison spray + secondary poison clouds on impact in co-op; faster melee frenzy below 50% HP.
-- **Duriel:** Stronger chill/charge tempo in co-op; frost nova sub-bursts on hit in P2+/P4+.
-- **Mephisto:** Additional lightning/cold sub-missiles on Skull Missile & Charged Bolt; faster cast cadence in co-op (rewards Paladin `Salvation`).
-- **Diablo:** Wider Fire Nova & Lightning Hose reach + secondary Firestorm eruptions in P2+/P4+; `<50%` HP enrage aura.
-- **Baal:** Hoarfrost Wedge / Mana Rift range & sub-missile escalation in co-op; faster clone/summon tempo.
+### Phase 2 — Act Boss & Super Unique Skill-by-Skill Overhaul (`clc6 = 1..8` + `<50%` HP Phase 2)
+Clone any shared player skill rows into dedicated monster-only rows first, then wire exact `clc6` escalations:
+- **Andariel (`AndrialSpray` `164`, `AndyPoisonBolt` `201`):** Denser poison spray fan with `clc6`; at `P2+` / `<50%` HP, spray leaves **lingering secondary poison clouds** (`Range = 0` in P1) forcing melee repositioning; `EDmgSymPerCalc` scaling.
+- **Duriel (`MonHolyFreeze` `365`, cloned `DurielCharge` / `DurielSmite`):** Wider `MonHolyFreeze` radius (`8 → 12 → 18` st) & faster pulse tempo with `clc6`; `DurielCharge`/`Smite` triggers a **radial Frost Nova sub-burst** at `P2+` / `P4+` so clustered melee must spread out.
+- **Mephisto (`PrimeBolt` `186`, `MephistoMissile` `334`, `MephFrostNova` `346`, `PrimePoisonNova` `192`, `PrimeLightning` `185`):** `PrimeBolt` count scales with `clc6` (`base + (clc6-1)*2`); `MephistoMissile` (Skull) splits into **radial frost/lightning sparks** on hit at `P2+` / `<50%` HP; wider `MephFrostNova` (`10 → 16 → 22` st) & `PrimePoisonNova`; `EDmgSymPerCalc` scaling.
+- **Diablo (`DiabFire` `195`, `DiabWall` `197`, `DiabLight` `193`, `PrimeFirewall` `188`):** `DiabWall` (Firestorm) drops **lingering secondary ember bursts** at `P2+` / `<50%` HP; longer `PrimeFirewall` lane-splitting in `P4+`; `<50%` HP enrage speed aura (`velocitypercent` + `attackrate`) + lower `aidel` so Diablo aggressively pursues ranged players; `EDmgSymPerCalc` scaling.
+- **Baal (`Baal Cold Missiles` `318`, `Baal Nova` `316`, `Baal Inferno` `317`, `Baal Tentacle` `315`):** Wider Hoarfrost Wedge (`318`) & Mana Rift (`317`) pressure in co-op; `Baal Nova` releases secondary ember sparks at `P4+` / `<50%` HP; brisker tentacle pressure in co-op.
+- **Key Super Uniques (Dedicated Cloned Skills, Linear `P2 → P8` Scaling, NO `<40%` Enrage):**
+  - Clone each Super Unique's target skill(s) into dedicated Super Unique rows (leaving player skills and regular monster skills untouched) and scale their extra effects **linearly via `clc6 - 1` (`0` at P1, `1` subtle at P2 → `7` appreciable at P8)** with **no `<40%` HP enrage** (reserving multi-phase enrages for Act Bosses):
+  - **Blood Raven** (`Quick Strike` extra arrows + `Nest` tempo), **Radament** (`UnHolyBolt` multi-bolt fan), **The Summoner** (cloned `Glacial`/`Fireball` splits + `VampireFirewall`), **Travincal Council** (cloned `CouncilHydra` tempo + `ZakarumHeal`), **Izual** (cloned `IzualFrostNova` wider chill + radial ice shards), **Nihlathak** (cloned `Horror Arctic Blast` + `MinionSpawner` tempo), **The Ancients** (cloned `MonLeapAttack` landing shockwave + `AncientWhirlwind`/`Shout`), and **Baal Waves 1–5** (cloned `ShamanFire`, `UnHolyBolt`, `Hydra`, `MegademonInferno`, `Smite`).
 
-### Phase 3 — Iconic Monster Family Co-Op Escalation
-Extend `maxhp`-scaled tactical upgrades to key Hell monster skills (so packs feel genuinely more dangerous in co-op *and* Champions/Uniques stand out in solo):
-- **Ranged Casters:** `Gloams` (Lightning), `Oblivion Knights` (Elemental Bolts), `Fallen Shamans` (Fireball), `Succubi` (Blood Star) — wider `Range` / conditional split sub-missiles.
-- **Frontline Bruisers:** `Death Lords` / `Minotaurs` / `Claw Vipers` — faster charge/frenzy tempo or wider cleave/shockwave impact.
+### Phase 3 — Expedition Progression Curve: Deterministic Zone Curation, Density & Monster Families
+Align encounter complexity (**Resistance Diversity × Behavioral Archetype Diversity**) with the player's growing active toolkit across Normal → Nightmare → Hell:
+- **Curated Deterministic `levels.txt` (`mon1..10` Normal vs. `nmon1..10` NM/Hell):**
+  - Full zone-by-zone roster, archetype, damage EType, resist, and vulnerability specification: [`docs/plans/EXPEDITION_LEVELS_MATRIX.md`](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md).
+  - Replace high-variance `6/3` and `7/3` random pools (`Black Marsh`, `Claw Viper Temple`, `Flayer Jungle`, `Outer Steppes`, `River of Flame`) with curated archetype-slot recipes (`NumMon` matched to pool size) so every zone reliably spawns its intended tactical puzzle (`Swarmer + Brute + Ranged/Caster`).
+  - Leverage `mon1..10` (Normal) vs. `nmon1..10` (NM/Hell) so archetype diversity ramps progressively across difficulties, and fill Hell flat spots (`Dry Hills`, `Lower Kurast`, `Bloody Foothills`).
+  - *(Optional Stage 2: Campaign-Seeded roster swapper in `castalia_hub` picking 1 monster per archetype pool from a campaign `world_seed` — deterministic within a campaign, varied across campaigns.)*
+- **Progressive Density, Pack Size & Zone-Role Pacing (replacing flat `0.45×` / `0.55×` multipliers):**
+  - **Difficulty Ramp (`MonDen` / `MonUMin-Max`):** Normal `0.40–0.45×` (`1` Unique) → Nightmare `0.50–0.55×` (`1–2` Uniques) → Hell `0.60–0.65×` (`2` Uniques).
+  - **Archetype Pack Size (`MinGrp`/`MaxGrp`):** Swarmers `5–8` (demanding AoE), Brutes/Chargers `1–3` (heavy single-target/CC), Casters/Support `1–2` (surgical priority targets).
+  - **Expedition-Leg Rhythm:** Lower density (`0.40–0.45×`) on overland approach zones vs. higher density (`0.60–0.70×`) in climax dungeons (`Claw Viper Temple`, `Durance 2`, `Chaos Sanctuary`, `Worldstone Keep`).
+- **Balanced 5-Act Diegetic Biome Resistance Matrix (~2× Resist & ~2× Weakness per Element across all 6 Damage Types):**
+  - **Act 1 (Cold, Wet Moorlands):** Resists **Cold** & **Poison** (wet moors, undead rot); Weak to **Fire** & **Lightning** (rot burns, wet ground conducts). *Keep Fire resist strictly on fire-casting **Fallen Shamans** rather than regular Fallen/Carver grunts.*
+  - **Act 2 (Blazing Desert Sun):** Resists **Fire** (sun-baked fauna: `pantherwoman`, `slinger`, `sandleaper`, `sandraider`, `clawviper`) & **Lightning** (`scarab`); Weak to **Cold** & **Poison** (living sun-parched raiders/beasts). *Sub-biomes: **Arcane Sanctuary** introduces **Magic Resist**; **Tombs** bring Physical-resistant / Magic-vulnerable undead.*
+  - **Act 3 (Damp Jungles & Swamps):** Resists **Poison** (swamp fauna: `fetish`, `arach`, `mosquito`, `frogdemon`) & **Magic** (Kurast Zealots/Temples); Weak to **Fire** & **Lightning** (jungle burns, wet swamp conducts). *Contrast: fire-breathing **Shamans** & **Travincal Council**.*
+  - **Act 4 (Hellfire & Brimstone):** Resists **Fire** (`megademon`/`venomlord`), **Lightning** (`willowisp`), & **Physical** (`doomknight`); Weak to **Cold**, **Magic**, & **Physical** (frail `willowisp`).
+  - **Act 5 (Frozen Highlands & Siege):** Resists **Cold** (ice natives), **Physical** (`siegebeast`/`bloodlord`), & **Magic** (Worldstone guardians); Weak to **Fire** (melts ice), **Poison** (living highland beasts/demons), & **Physical** (`succubus`/`imp`). *Contrast: invading Siege **Imps/Overseers** (Fire).*
+- **Iconic Monster Family Co-Op Escalation:**
+  - **Ranged Casters:** `Gloams` (Lightning), `Oblivion Knights` (Elemental Bolts), `Fallen Shamans` (Fireball), `Succubi` (Blood Star) — wider `Range` / conditional split sub-missiles.
+  - **Frontline Bruisers:** `Death Lords` / `Minotaurs` / `Claw Vipers` — faster charge/frenzy tempo or wider cleave/shockwave impact.
 
 ### Phase 4 — Simulation & Live Co-Op Verification
 - Extend `tests/test_skill_simulation.py` to evaluate every reworked monster skill across simulated `P1`, `P2`, `P4`, `P8`, and `<50%` HP states.
@@ -91,21 +124,9 @@ To give co-op parties genuine role diversity (avoiding a single mandatory suppor
 | :--- | :--- | :--- | :--- | :--- |
 | **Paladin** | Sustained Aura & Targeted Cleric *(gated by Mana upkeep & Devotion)* | `Prayer` (steady aura) + `Holy Bolt` (targeted burst) | **`Vigor` (planned):** Tempered `+11% → +75%` Stamina Recovery Bonus (`staminarecoverybonus` in `aurastat3`, scaled by Mana Devotion; `+Max Stamina` stays removed so Barbarian keeps its niche) | `Meditation` (0-Mana active recovery stance) |
 | **Barbarian** | Tactical Burst Warcry Medic *(3.0s shared Warcry CD)* | `Battle Command` (instant party HP burst heal) | `Second Wind` (instant party Stamina refill) + `Enduring Cry` (party `+Max Stamina`) | — |
-| **Druid** *(planned rework)* | Stationary, Targetable Resource Totems *(long CD, high Mana cost, scaling HP/Res/Duration)* | **Life Totem** (party `item_healafterkill` aura) | — *(remains Paladin / Barbarian domain)* | **Mana Totem** (party `item_manaafterkill` aura) |
+| **Druid** *(design in [`druid.md`](file:///home/grant/games/d2r/docs/classes/druid.md))* | Targeted HoT + Stationary Totem Shrines (`petmax = 1` shared) | **`Regrowth`** (targeted HoT) + **Restoration Totem** (`deer_shrine` Portable Well: `hpregen`) | **Primal War Totem** (`horn_shrine`: Stamina Fatigue Exemption & effective Stamina Floor — preserves Desperation Barbarians!) | **Restoration Totem** (`deer_shrine`: high `manarecoverybonus`) |
 
-### Druid Co-Op Totem Design (Stationary, Targetable Party Anchors)
-Rather than duplicating Paladin's passive self-auras or Barbarian's burst Warcries, the Druid's co-op support revolves around **stationary, targetable Totems** that the party plants and defends during fights:
-
-1. **Life Totem (Party `item_healafterkill`):**
-   - Stationary (`Velocity = 0`, `Run = 0`), targetable summon with scaling **Life, Resistances, Duration, and Aura Radius** so it can absorb hits rather than dying to a single stray arrow, while still demanding smart placement and protection.
-   - High Mana cost and long cooldown — planting it is a deliberate tactical commitment for a pack or boss room.
-   - Radiates **`item_healafterkill`** to all nearby allies, rewarding aggressive pack clearing.
-2. **Mana Totem (Party `item_manaafterkill`):**
-   - Same stationary, targetable totem architecture (scaling Life, Resistances, Duration, Radius; high Mana cost & long cooldown).
-   - Radiates **`item_manaafterkill`** to all nearby allies — giving casters and Auradins an active, kill-driven Mana sustain engine completely distinct from Paladin's passive `Meditation` stance.
-3. **Domain Boundaries & Conduction Hooks:**
-   - **No Stamina restore** on Druid — Stamina recovery stays strictly in the Paladin (`Vigor`) and Barbarian (`Second Wind` / `Enduring Cry`) domains.
-   - Under Sorceress `Conduction`, Totem duration scales with **`Stasis`** and Totem aura radius scales with **`Expansion`**.
+*(See [`docs/classes/druid.md`](file:///home/grant/games/d2r/docs/classes/druid.md) for the full Druid Totem Shrine, `Regrowth`, and `Primal War Totem` design.)*
 
 ---
 
@@ -113,11 +134,16 @@ Rather than duplicating Paladin's passive self-auras or Barbarian's burst Warcri
 
 Making co-op harder without making it *more rewarding* discourages group play. Since D2R's `/players N` only lowers trash `NoDrop` (and gives **zero** drop bonus on Act Bosses / Super Uniques, which already have `NoDrop = 0`), we can use the exact same `stat('maxhp'.accr)` detection to reward parties directly:
 
-### Mechanism: `maxhp`-Gated Co-Op Bounty State (`coop_bounty`)
-- Broadly applied by **Act Bosses, Super Uniques, AND normal monsters** (via monster skills, auras, or event hooks wherever a monster cleanly supports it): applies a short-duration (5–10s) state **`coop_bounty`** (`aurastat1 = item_magicbonus`, `aurastat2 = item_goldbonus`) to nearby fighting players **only when `stat('maxhp'.accr)` crosses a co-op (`P2+` / `P4+`) threshold**.
-- **Solo (`P1`):** `aurastatcalc1 = 0` → **`+0%` MF / GF** (zero solo inflation).
-- **Duo (`P2–P3`):** e.g. **`+50%` MF / `+50%` GF** while actively engaged near the boss.
-- **Full Party (`P4+`):** e.g. **`+100%` to `+150%` MF / `+100%` GF** (and optionally an extra bump during `<50%` HP boss enrage phases).
+### Mechanism: Linear `clc6`-Scaled Co-Op Bounty State (`coop_bounty`, `45–60s` Duration)
+- Delivered by **Act Bosses & Super Uniques** via a 1-frame `SubMissile1` (`pSrvDoFunc = 2` → `pSrvDoFunc = 14`, `Param1 = 1`, `Param2 = 30`, `Range = 2`) firing a wide `30`-subtile **`coop_bounty`** pulse (`auratargetstate = coop_bounty`, `curse = ""` — never overwrites curses, and applies to all fighting players in the room even if they dodge the attack!). **Duriel** delivers it directly via his native `MonHolyFreeze` (`Id 365`) aura.
+- **Smooth Linear Per-Player `calc` Scaling (No Tiered `if/then`, Preserves MF Gear Value):**
+  - `aurastat1 = item_magicbonus`: **`(clc6 - 1) * 15`** → `0%` (P1), `+15%` (P2), `+45%` (P4), ..., **`+105%` (P8)** *(keeps dedicated `150%–250%` MF gear strongly advantageous under D2R's `250`-curve diminishing returns)*
+  - `aurastat2 = item_goldbonus`: **`(clc6 - 1) * 20`** → `0%` (P1), `+20%` (P2), `+60%` (P4), ..., **`+140%` (P8)** *(offsets co-op repair/potion/merc-revive sinks)*
+  - `auralencalc = 1500` (**`60` seconds** — guarantees every party member still has the boon active on the killing blow even if the boss dies well after its last cast).
+- **Suitability Inventory:**
+  - **Highest (Native Aura):** **Duriel** (`MonHolyFreeze` `365`).
+  - **High (`pSrvDoFunc = 2` → `14` on frequent casts):** **Andariel** (`AndrialSpray`/`AndyPoisonBolt`), **Mephisto** (`PrimeBolt`/`MephistoMissile`/`MephFrostNova`/`PrimeLightning`), **Diablo** (`DiabFire`/`DiabWall`/`DiabLight`), **Baal** (`Baal Nova`/`Baal Cold Missiles`/`Baal Inferno`), **Blood Raven** (`Quick Strike`), **Radament & Wave 2** (`UnHolyBolt`), **Summoner** (cloned spells), **Council & Wave 3** (`CouncilHydra`), **Izual** (`IzualFrostNova`), **Nihlathak** (`Horror Arctic Blast`), **Baal Waves 1 & 4** (`ShamanFire`/`MegademonInferno`).
+  - **Skip / Low:** **The Ancients** (drop no loot), **Baal Wave 5 (`Lister`)** (`Smite` `do=150` has no missile/state; Baal immediately follows).
 
 ### Why This Works So Well in D2R
 - **Directly rewards fighting together:** Whoever lands the killing blow has `coop_bounty` active when D2R rolls the drop table — and because it is proximity/combat-applied with a short duration, AFK town leechers don't receive it.

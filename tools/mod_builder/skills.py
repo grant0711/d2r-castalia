@@ -265,6 +265,14 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         sf["*eol"] = "0"
         s_rows.append(sf)
 
+    # Neutralize `Townportal O Skill` (*Id 411) in the default non-Expedition build so a leaked
+    # Summoning Stone can never open a two-way Town Portal in standard Solo / Open Party play.
+    # (`expedition.py` restores `srvdofunc = 109` only when Expedition Mode is toggled ON.)
+    for _r in s_rows:
+        if (_r.get("*Id") or "").strip() == "411":
+            _r["srvdofunc"] = ""
+            break
+
     # Append hidden Stun Fatigue (domeleeattack) & Stun Reset (attackedinmelee / kill) helper skills:
     # Consecutive uninterrupted melee swings increment shortparam1 (1 -> 2 -> 3 -> 4, 5.0s window),
     # scaling Smite stun 100% -> 75% -> 50% -> 25% -> 0% on Hit 5+. Getting attacked in melee or scoring

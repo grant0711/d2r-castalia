@@ -182,6 +182,8 @@ def _ensure_summoning_stone_tables(
         _write_tsv_path(u_path, u_headers, u_rows)
 
     # D. skills.txt: tune `Townportal O Skill` (*Id 411) charge repair cost (~3,500g/charge)
+    #    When Expedition Mode is OFF, clear `srvdofunc` so no Summoning Stone can ever open a
+    #    two-way Town Portal in non-Expedition Solo or Open Party play.
     s_path = os.path.join(target_excel, "skills.txt")
     v_s = os.path.join(ref_excel, "skills.txt")
     if os.path.isfile(s_path) or os.path.isfile(v_s):
@@ -189,9 +191,11 @@ def _ensure_summoning_stone_tables(
         for row in s_rows:
             if (row.get("*Id") or "").strip() == SUMMON_ALLY_SKILL_ID:
                 if enabled:
+                    row["srvdofunc"] = "109"
                     row["cost mult"] = SUMMON_ALLY_COST_MULT
                     row["cost add"] = SUMMON_ALLY_COST_ADD
                 else:
+                    row["srvdofunc"] = ""
                     row["cost mult"] = ""
                     row["cost add"] = "0"
                 break

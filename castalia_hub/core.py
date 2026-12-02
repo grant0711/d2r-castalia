@@ -733,13 +733,19 @@ class CastaliaHub:
         self._backup_d2s_files(dst_dir, reason="pre_restore", only_stem=char_name)
         dst = os.path.join(dst_dir, f"{char_name}.d2s")
         shutil.copy2(src, dst)
+        if effective_target == "solo":
+            try:
+                from mod_builder.char_manager import strip_summoning_stone_file
+                strip_summoning_stone_file(dst)
+            except Exception:
+                pass
         self.seed_char_keybinds(dst_dir, char_name, overwrite=False)
 
         # Keep live_dir in sync if standard solo is currently live
         live_dir = self.config.get("d2r_save_dir") or ""
         if effective_target == "solo" and live_dir and os.path.isdir(live_dir) and self._is_solo_live():
             self._backup_d2s_files(live_dir, reason="pre_restore", only_stem=char_name)
-            shutil.copy2(src, os.path.join(live_dir, f"{char_name}.d2s"))
+            shutil.copy2(dst, os.path.join(live_dir, f"{char_name}.d2s"))
 
         res = parse_d2s_telemetry(dst, d2r_game_dir=gdir)
         res["restored_to"] = effective_target
@@ -1080,6 +1086,7 @@ class CastaliaHub:
             calc_d2s_checksum,
             grant_completed_act_waypoints,
             set_name_and_class,
+            strip_summoning_stone,
         )
 
         src_dir = self.profile_dir_for(campaign_id)
@@ -1102,6 +1109,7 @@ class CastaliaHub:
         with open(src_d2s, "rb") as f:
             raw = bytearray(f.read())
         set_name_and_class(raw, clean_new)
+        strip_summoning_stone(raw)
         wps_granted = grant_completed_act_waypoints(raw)
         struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
 
@@ -1389,7 +1397,7 @@ class CastaliaHub:
         return False
 
     @staticmethod
-    def _parse_semver(ver: Optional[str]) -> Tuple[int, ...]:
+    def _semver_tuple(ver: Optional[str]) -> Tuple[int, ...]:
         if not ver:
             return (0, 0, 0)
         parts = []
@@ -1418,14 +1426,14 @@ class CastaliaHub:
         latest_rel = None
         for rel in self.list_github_releases(force_refresh=force_refresh):
             if rel.get("launcher_zip_url"):
-                if latest_rel is None or self._parse_semver(rel.get("version")) > self._parse_semver(latest_rel.get("version")):
+                if latest_rel is None or self._semver_tuple(rel.get("version")) > self._semver_tuple(latest_rel.get("version")):
                     latest_rel = rel
 
         latest_ver = str(latest_rel.get("version") or "").lstrip("v") if latest_rel else current_ver
         available = (
             (not is_git_checkout)
             and bool(latest_rel)
-            and self._parse_semver(latest_ver) > self._parse_semver(current_ver)
+            and self._semver_tuple(latest_ver) > self._semver_tuple(current_ver)
         )
         return {
             "supported": not is_git_checkout,
@@ -2830,7 +2838,7 @@ class CastaliaHub:
                     inst = str(env.get("installed_mod_version") or "").lstrip("v")
                     rels = self.list_github_releases()
                     latest = next((r["version"] for r in rels if r.get("zip_url")), None)
-                    if latest and inst != latest:
+                    if latest and self._semver_tuple(latest) > self._semver_tuple(inst):
                         ver_status = self.ensure_version_installed(latest)
                 except Exception:
                     pass

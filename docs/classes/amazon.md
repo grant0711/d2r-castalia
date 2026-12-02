@@ -12,8 +12,8 @@
 
 ---
 
-## 2. Core Mechanical Identity: **Cadence & Counter-Attack**
-Instead of adding a second resource bar on top of Stamina, the Amazon plays as Castalia's **rhythmic duelist, skirmisher, and siege marksman**, built around **two intuitive reactive counters**, **one proactive opener→payoff cadence**, and a **diegetic Bow vs. Crossbow split**:
+## 2. Core Mechanical Identity: **Pure Selfish DPS — Cadence, Counters & Weapon Mastery**
+Contrasting directly with the co-op-focused Druid, the Amazon is Castalia's **purest DPS class** — **zero party auras, zero heals, and zero party stat transfers**. Even `Decoy` and `Valkyrie` exist strictly as **personal firing-line anchors** to line up `Pierce`, `Ballista`, and `Lightning Fury`. Her gameplay revolves around **two intuitive reactive counters**, **one proactive opener→payoff cadence**, a **diegetic Bow vs. Crossbow split**, and a **Physical Javelin Thrower** option:
 
 ### A. Two Reactive Counter Windows (`3s`, Engine-Native `events.txt`)
 1. **`Riposte` (Melee Spear/Javelin Counter — `attackedinmelee`):**
@@ -84,11 +84,11 @@ Instead of adding a second resource bar on top of Stamina, the Amazon plays as C
 | Id | Pos | Req | Vanilla Slot | Proposed Castalia Role |
 |---:|:---:|---:|---|---|
 | 10 | R1C1 | 1 | Jab | **Jab** — `0` Mana, rapid spear/jav strikes (Stamina-scaled) |
-| 14 | R2C2 | 8 | Power Strike | *Candidate slot for **`Riposte`** (Spear/Jav reactive counter, 3s `attackedinmelee` window)!* |
-| 15 | R2C3 | 8 | Poison Javelin | **Poison Javelin** — Poison opener (grants 4s `Sighted` for melee follow-up!) |
+| 14 | R2C2 | 8 | Power Strike | **Riposte** — Spear/Jav reactive counter (`3s` `attackedinmelee` window, massive `%ED`/AR/Stun) |
+| 15 | R2C3 | 8 | Poison Javelin | **Poison Javelin** — Poison opener (grants 4s `Sighted` for melee/throw follow-up!) |
 | 19 | R3C1 | 16 | Impale | **Impale** — `0` Mana, heavy spear **Opener** (grants 4s `Sighted` + 33% Stun rule) |
-| 20 | R3C3 | 16 | Lightning Bolt | **Lightning Bolt** — Single-target Lightning javelin (Mana) |
-| 24 | R4C2 | 24 | Charged Strike | **Charged Strike** — Close-range Lightning payoff (`Sighted` bonus, tuned for Hell) |
+| 20 | R3C3 | 16 | Lightning Bolt | **Javelin Barrage** — `0` Mana, **rapid-fire physical Javelin Throw** (`Strafe` hook `srvstfunc = 8` / `srvdofunc = 12`, `itypea1 = jave`, `anim = TH`, Stamina-scaled, `Sighted` payoff; *1-variable check on `TH` rollback; fallback `Multiple Shot` `srvdofunc = 8` fan*) |
+| 24 | R4C2 | 24 | Charged Strike | **Charged Strike** — Close-range Lightning boss melter (`Sighted` bonus, tuned for Hell) |
 | 25 | R4C3 | 24 | Plague Javelin | **Plague Javelin** — Poison cloud zone denial (Mana) |
 | 30 | R5C1 | 32 | Fend | **Fend** — `0` Mana, multi-target spear **Payoff** (`Sighted` bonus, Stamina-scaled) |
 | 34 | R6C2 | 40 | Lightning Strike | **Lightning Strike** — Chaining Lightning melee capstone (Mana) |
@@ -96,7 +96,7 @@ Instead of adding a second resource bar on top of Stamina, the Amazon plays as C
 
 ---
 
-## 5. Next Decisions to Lock In
-1. **Bow & Crossbow Slot Budget (10 slots):** To fit **`Countershot`** + **1–2 Crossbow-only skills** (`Siege Bolt`, `Ballista/Heavy Quarrel`), which vanilla Bow stepping stones should we consolidate? (e.g., `Cold Arrow` + `Ice Arrow` → single `Cold Arrow` + `Freezing Arrow`; `Fire Arrow` + `Exploding Arrow` → `Exploding Arrow` + `Immolation Arrow`!)
-2. **Javelin & Spear Slot for `Riposte`:** Reclaiming **`Power Strike`** (redundant with `Charged Strike` / `Lightning Strike`) gives `Riposte` a clean Row 2 (Lvl 8) slot right alongside `Jab` and `Impale`!
-3. **Conduction Co-Op Hooks:** Should Amazon's Fire/Cold Bow & Lightning Javelin skills receive Sorceress Conduction upgrades (matching Paladin & Assassin)?
+## 5. Next Decisions & 1-Variable Prototypes to Lock In
+1. **Bow & Crossbow Slot Budget (10 slots):** To fit **`Countershot`** + **2 Crossbow-only skills** (`Siege Bolt`, `Ballista/Heavy Quarrel`), consolidate vanilla Bow stepping stones (`Ice Arrow` + `Fire Arrow` → keeping `Cold Arrow` → `Freezing Arrow` and `Exploding Arrow` → `Immolation Arrow`).
+2. **`Javelin Barrage` (`Strafe` `srvstfunc = 8` / `srvdofunc = 12` on `itypea1 = jave`):** Run a 1-variable in-game test to confirm `Strafe`'s rapid frame-rollback (`cltdofunc = 20`) plays cleanly with throwing animation `anim = TH` and javelin projectiles (with `Multiple Shot` `srvdofunc = 8` fan as verified backup).
+3. **Conduction Co-Op Hooks:** Decide which Amazon Fire/Cold Bow & Lightning Javelin skills receive Sorceress Conduction upgrades (matching Paladin & Assassin).

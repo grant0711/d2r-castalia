@@ -228,15 +228,11 @@ Instead of relying solely on vanilla's blind `monumod.txt` affix roulette (which
 
 ### B. Campaign-Seeded Determinism (`world_seed`) & Sawtooth Pairing Pools
 - **Deterministic *Within* a Campaign, Varied *Between* Campaigns:** Every player in a campaign shares a single `world_seed` from the Campaign Hub; before launch, the Launcher deterministically compiles the tiny TSVs (`monstats.txt`, `monprop.txt`, `superuniques.txt`, `levels.txt` — `< 100 ms`, never touching `cubemain.txt` or `.d2s` saves). Parties that retreat from a tough Captain can scout, counter-gear, and come back to beat *that exact threat* (huge synergy with Expedition Mode).
-- **Sawtooth Affix Tiers:**
+- **4-Stage Sawtooth Affix Tiers:**
   - **Stage 1 (Act Opener / Breather):** 1 mild identity (`Spectral Hit`, `Cold Enchanted`, `Extra Strong` on slow mobs, `MonBlessedAim`, or `MonHolyFire`).
   - **Stage 2 (Mid-Act Gauntlet):** 2 curated mods (`Extra Fast` *non-ranged*, `Multiple Shots` *ranged*, `Stone Skin`, `Mana Burn`, `Fire`/`Lightning`/`Cold` Enchanted + `MonHolyShock` / `MonMight` / `MonHolyFreeze`).
-  - **Stage 3 (Act Climax / Side Dungeon Boss):** Bespoke `+20%` Captain + 2–3 curated mods (`Extra Strong`, `Multiple Shots`, `Cursed`, elemental enchant, `MonHolyFreeze`, `MonFanaticism` *never with Fast*, or `MonConviction` *telegraphed slow caster only*).
-- **Explicitly Banned Toxic Pairings:**
-  - `Extra Fast` + `Fanaticism` (or `Extra Fast` + `Extra Strong` + `Cursed`)
-  - `MonConviction` + `Lightning Enchanted` / `Fire Enchanted` on ranged/fast mobs
-  - `Stone Skin` + `Teleportation` (or `Magic Resistant` + `Teleportation`)
-  - `Mana Burn` + `Extra Fast` + `Multiple Shots`
+  - **Stage 3 (Late Required Act Climax Zones):** Bespoke `+20%` Captain + 2–3 curated mods (`Extra Strong`, `Multiple Shots`, `Cursed`, elemental enchant, `MonHolyFreeze`, `MonFanaticism`, or `MonConviction` on telegraphed climax encounters).
+  - **Stage 4 (Optional Side Dungeons Only — High-Risk Apex Pairings):** Unlocks the nastiest bespoke pairings as deliberate, opt-in gauntlet threats (`Extra Fast` + `Fanaticism`, `Extra Fast` + `Extra Strong` + `Cursed`, `MonConviction` + `Lightning`/`Fire Enchanted`, `Stone Skin` + `Teleportation`, `Mana Burn` + `Extra Fast` + `Multiple Shots`) — kept out of Stage 1–2 mandatory zones so early/mid progression stays fair while optional dungeons deliver real teeth.
 
 ### C. Physical & Magic Resistance Strip Ceiling (Anti-Cure-All Guardrail)
 To prevent Physical or Magic damage from bypassing Castalia's 2-step resistance affinities and Zero-Pierce boundary:
@@ -253,7 +249,7 @@ To prevent Physical or Magic damage from bypassing Castalia's 2-step resistance 
 ### D. Incorporeal Spirits Exception (`wraith1..9` — True Diegetic Physical Immunity)
 - Unlike Heavy Brutes, Ghosts/Wraiths (`wraith1..9`) have low raw Hell HP (`200%`) and represent incorporeal spirits.
 - Set `wraith1..9` to **`ResDm = 150%`** across **Normal, Nightmare, and Hell** (the **sole** intentional `>= 100%` immunity exception in `test_monster_invariants.py`):
-  - D2R natively displays **"Immune to Physical"** under their nameplate from Act 1 Normal onward.
+  - D2R natively displays **"Immune to Physical"** under their nameplate from Act 1 Normal onward — **suppress Castalia's custom `Resists: Physical ++` nameplate tag on `wraith1..9`** so the UI never displays redundant duplicate Physical resistance text.
   - Unbreakable even by peak `-43%` co-op strip (at D2's 1/5 immunity penalty, `-43%` only subtracts `-8%`).
   - Because raw HP is low (`200%`), any elemental skill, magic attack, Alchemical Grenade, or Chipped-Gem-socketed swap weapon melts them cleanly — a classic, diegetic RPG check starting in Act 1 Forgotten Tower & Jail.
 

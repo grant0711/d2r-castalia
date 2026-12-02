@@ -228,11 +228,15 @@ Instead of relying solely on vanilla's blind `monumod.txt` affix roulette (which
 
 ### B. Campaign-Seeded Determinism (`world_seed`) & Sawtooth Pairing Pools
 - **Deterministic *Within* a Campaign, Varied *Between* Campaigns:** Every player in a campaign shares a single `world_seed` from the Campaign Hub; before launch, the Launcher deterministically compiles the tiny TSVs (`monstats.txt`, `monprop.txt`, `superuniques.txt`, `levels.txt` — `< 100 ms`, never touching `cubemain.txt` or `.d2s` saves). Parties that retreat from a tough Captain can scout, counter-gear, and come back to beat *that exact threat* (huge synergy with Expedition Mode).
-- **4-Stage Sawtooth Affix Tiers:**
-  - **Stage 1 (Act Opener / Breather):** 1 mild identity (`Spectral Hit`, `Cold Enchanted`, `Extra Strong` on slow mobs, `MonBlessedAim`, or `MonHolyFire`).
-  - **Stage 2 (Mid-Act Gauntlet):** 2 curated mods (`Extra Fast` *non-ranged*, `Multiple Shots` *ranged*, `Stone Skin`, `Mana Burn`, `Fire`/`Lightning`/`Cold` Enchanted + `MonHolyShock` / `MonMight` / `MonHolyFreeze`).
-  - **Stage 3 (Late Required Act Climax Zones):** Bespoke `+20%` Captain + 2–3 curated mods (`Extra Strong`, `Multiple Shots`, `Cursed`, elemental enchant, `MonHolyFreeze`, `MonFanaticism`, or `MonConviction` on telegraphed climax encounters).
-  - **Stage 4 (Optional Side Dungeons Only — High-Risk Apex Pairings):** Unlocks the nastiest bespoke pairings as deliberate, opt-in gauntlet threats (`Extra Fast` + `Fanaticism`, `Extra Fast` + `Extra Strong` + `Cursed`, `MonConviction` + `Lightning`/`Fire Enchanted`, `Stone Skin` + `Teleportation`, `Mana Burn` + `Extra Fast` + `Multiple Shots`) — kept out of Stage 1–2 mandatory zones so early/mid progression stays fair while optional dungeons deliver real teeth.
+- **4-Stage Sawtooth Affix Tiers × Progressive Difficulty Escalation (`Normal < Nightmare < Hell`):**
+  Normal intentionally holds back both Captain density and affix count so Nightmare and Hell feel like genuine mechanical escalations (not just higher HP):
+
+  | Sawtooth Stage | Normal *(Learn Biomes)* | Nightmare *(Tactical Escalation)* | Hell *(Full Crucible)* |
+  | :--- | :--- | :--- | :--- |
+  | **Stage 1 (Act Opener)** | **0–1** Captain · **1 mod** *(mild: `Spectral Hit`, `Cold Enchanted`, `MonBlessedAim`, `MonHolyFire`)* | **1** Captain · **1–2 mods** | **1** Captain · **2 mods** |
+  | **Stage 2 (Mid-Act)** | **0–1** Captain *(skip if zone has a Super Unique)* · **1 mod** *(or 1 + mild flavor)* | **1** Captain · **2 mods** *(unlocks `MonMight`, `MonHolyShock`, `Multiple Shots`, `Mana Burn`)* | **1–2** Captains · **2–3 mods** |
+  | **Stage 3 (Late Required Climax)** | **1** Captain per ~2 floors · **2 mods max** *(no `MonFanaticism` / `MonConviction` in Normal required zones)* | **1** Captain/floor · **2–3 mods** *(unlocks `MonHolyFreeze` & `MonFanaticism`)* | **1** Captain/floor · **3 mods** *(counter-element shifts clamped `<= 99%`, `+20%` missile vel/range, `MonFanaticism` / `MonConviction`)* |
+  | **Stage 4 (Optional Side Dungeons Only)** | **1** Captain in final vault · **2 mods** *(taste of `MonMight` / `MonHolyFreeze`; no 3-mod apex combos)* | **1–2** Captains · **3 mods** *(unlocks `MonConviction` & first apex pairings)* | **1–2** Captains · **3-mod Apex Pairings** *(`Extra Fast + Fanaticism`, `Fast + Strong + Cursed`, `MonConviction + LE/FE`, `Stone Skin + Teleport`, `Mana Burn + Fast + Multishot`)* |
 
 ### C. Physical & Magic Resistance Strip Ceiling (Anti-Cure-All Guardrail)
 To prevent Physical or Magic damage from bypassing Castalia's 2-step resistance affinities and Zero-Pierce boundary:

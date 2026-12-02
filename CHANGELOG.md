@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.7] - 2026-12-02
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Expedition Mode v0.5.2 boss quest portal fix & non-Expedition Summoning Stone isolation; disabled vanilla random rain in calm towns & Act 1 starter meadows; fixed flipped 3D vendor shields on Character Select screen; Launcher semver downgrade guard; polished Website Roadmap tab.
+
 ## [v1.0.6] - 2026-12-01
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

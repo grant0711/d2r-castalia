@@ -50,7 +50,7 @@ To keep co-op screens readable and eliminate vanilla's 8-summon bloat, redundant
 ### Tree 1: Curses (`SkillPage = 1`)
 | Id | Pos | Req | Vanilla Slot | Proposed Castalia Role |
 |---:|:---:|---:|---|---|
-| 66 | R1C2 | 1 | Amplify Damage | **Amplify Damage** — Heavily reigned-in modest Physical vulnerability (`-15%` to `-25%` PDR, no trivial `-100%` melt) |
+| 66 | R1C2 | 1 | Amplify Damage | **Amplify Damage** — Reigned-in Physical vulnerability capped at **`-33%` PDR** (`curse = 1`, mutually exclusive with Barb `War Cry` & `Decrepify`; max `-43%` with Sorc Fire `-10%`) |
 | 71 | R2C1 | 8 | Dim Vision | **Dim Vision** — AoE Blind shutting down Hell ranged packs (Gloams/Archers) |
 | 72 | R2C3 | 8 | Weaken | **Weaken** — Strong `-Enemy Damage%` mitigation against Hell spikes |
 | 76 | R3C2 | 16 | Iron Maiden | **Iron Maiden** — *(Open for rework: viable Thorns/Punish curse or Anti-Attacker debuff)* |
@@ -58,7 +58,7 @@ To keep co-op screens readable and eliminate vanilla's 8-summon bloat, redundant
 | 81 | R4C1 | 24 | Confuse | **Confuse** — AoE AI chaos turning dense packs on themselves |
 | 82 | R4C2 | 24 | Life Tap | **Life Tap** — Aggressive melee sustain enablement |
 | 86 | R5C1 | 32 | Attract | **Attract** — Single-target aggro magnet forcing nearby enemies to dogpile one monster |
-| 87 | R5C3 | 32 | Decrepify | **Decrepify** — Tempo control (Slow + `-Enemy Damage%` + heavily reigned-in PDR) |
+| 87 | R5C3 | 32 | Decrepify | **Decrepify** — Tempo control (Slow + `-Enemy Damage%` + capped **`-17%` PDR**, mutually exclusive with `Amp` & Barb `War Cry`) |
 | 91 | R6C2 | 40 | Lower Resist | **Death's Command** *(`srvdofunc = 155`, zero teleport)* — Non-curse undead swarm focus-fire (`calc1 = 0`, `calc2 = 5–8`) + flat `-PDR/-MDR` multi-hit amp |
 
 ### Tree 2: Poison & Bone (`SkillPage = 2`)

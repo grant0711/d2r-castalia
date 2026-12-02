@@ -37,10 +37,11 @@ Single source of truth for what is shipped in **`v1.0.6`** and the staged releas
 
 ### `v1.1.0` — Biomes & Expedition Pacing *(Top Priority — Next Up)*
 - **Balanced 6-Element 5-Act Diegetic Biome Matrix** + **Curated Deterministic Sawtooth `levels.txt`** (`NumMon = 2` Act breather openers ramping to `NumMon = 3–4` climax dungeons) + **Progressive Difficulty Density & Archetype Pack Sizes** ([`docs/plans/EXPEDITION_LEVELS_MATRIX.md`](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md)).
+- **Physical/Magic Resistance Strip Guardrails & Incorporeal Spirits:** Zero `magicresist` strip anywhere; mutually exclusive `curse = 1` Phys-strip caps (`Amplify Damage` `-33%`, Barb `War Cry` `-25%`, `Decrepify` `-17%`) + stackable Sorc Fire Burn (`-10%` → `-43%` max co-op); `wraith1..9` set to unbreakable **`ResDm = 150%`** (*Immune to Physical*) across Normal/NM/Hell ([`COOP_ENCOUNTERS.md` §10](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md)).
 - Locks in Sanctuary's world foundation (100% save-compatible) before shipping the remaining class overhauls.
 
 ### `v1.2.0` — The Co-Op Crucible ([`docs/plans/COOP_ENCOUNTERS.md`](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md))
-- Exact `ulvl` + `maxhp` player-count detection (`clc6 = 1..8`) on all 5 Act Bosses (with **P2+ `<40%` HP bespoke enrage phases**) and cloned Super Uniques (linear `P2 → P8` scaling, no enrage), plus Random Unique `2.6×`/`4.5×` Hell co-op escalation.
+- Exact `ulvl` + `maxhp` player-count detection (`clc6 = 1..8`) on all 5 Act Bosses (with **P2+ `<40%` HP bespoke enrage phases**) and cloned Super Uniques (linear `P2 → P8` scaling, no enrage), plus **Bespoke Curated Captains** (`+20%` HD scale, cloned monster-only auras, counter-element climax rolls clamped `<= 99%`, campaign-seeded `world_seed` Sawtooth pools) and Random Unique `2.6×`/`4.5×` Hell co-op escalation.
 - Linear `calc`-scaled **`coop_bounty`** (`+15%` MF / `+20%` GF per extra player, `60s` duration), calibrated Gem/Rune `Picks + NoDrop` co-op scaling, tempered Paladin `Vigor` Stamina Recovery (`aurastat3`), and `CSvBits` Save Isolation (`strength` bits `10 → 11`, if slated for a Major schema bump).
 
 ### `v1.3.0` — The Amazon (`30` Skills)

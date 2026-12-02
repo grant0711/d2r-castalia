@@ -215,6 +215,48 @@ Because Castalia targets **D2RLoader**, we are no longer bound by vanilla D2R's 
 3. **26 Signature Dungeon Mini-Bosses (`monstats.txt`):** Custom-paletted, `minHP = maxHP` mini-bosses with bespoke skill loadouts and `coop_bounty` profiles to anchor Castalia's optional dungeons as D&D-style micro-adventure climaxes.
 4. **Two-Role "Combo Packs" for Voice-Chat Callouts:** Pairing slow, high-HP bruisers with fragile aura/hex casters using dedicated buff states so co-op parties naturally coordinate target priority (*"Focus the Hex-Weaver while frontline holds the Juggernaut!"*).
 
+---
+
+## 10. Bespoke Curated Unique Captains, Campaign-Seeded Modifiers & Physical/Magic Resistance Guardrails
+
+### A. Replacing Affix Roulette with Bespoke Curated Captains (`monstats.txt` + `monprop.txt`)
+Instead of relying solely on vanilla's blind `monumod.txt` affix roulette (which rolls unfair combos like *Conviction + Extra Fast + Lightning Enchanted* and pushes `+70%` biome mobs past `100%` into unintended immunities), Castalia can curb/zero random unique spawns (`MonUMin = MonUMax = 0` or reduced) and populate zones with **curated Captain `monstats.txt` rows** alongside upgraded existing Super Uniques:
+- **Zero `.ds1` Editing Required:** Pre-allocate fixed Captain `monstats.txt` slots (`boss = 1` gold nameplate, `MinGrp = MaxGrp = 1`, `minion1 = <zone_mob>`, `PartyMin/Max = 3–5`, `Rarity = 1`, Elite-grade `TreasureClass` + `4–5×` XP) so `hcIdx` row indices never shift across seeds (100% save-compatible).
+- **Readable Visual & Mechanical Identity:** Each Captain gets its own `+20%` 3D model scale (`TransformComponent` in a lightweight `data/hd/character/enemy/<id>.json` wrapper), bespoke movement speed (`Velocity`/`Run`), and bespoke missile/skill rows (e.g., `+20%` fireball velocity & range over its minions).
+- **Counter-Element Climax Captains (Clamped `<= 99%`):** Trash mobs follow the biome's diegetic affinities, while Zone Climax Captains can deliberately roll **distinct counter-elements** to force mid-level stance swaps, hybrid skill pivots, or co-op role handoffs — with all `ResFi/Co/Lt/Po/Ma/Dm` explicitly clamped **`<= 99%`** (shifting a vulnerability down whenever a counter-resistance rises, never blindly stacking `+75%`/`+40%` into `100%+` walls).
+- **Cloned Monster-Only Aura Rows (`skills.txt`):** Because Castalia's Paladin `Conviction` scales off `Resist Fire/Cold/Lightning` hard points (`0` on monsters) and all Paladin auras scale by Aura Mana Devotion (`clc6`), monster-held auras (`monprop.txt` `aura`) must use dedicated monster-only clones (`MonMight`, `MonConcentration`, `MonFanaticism`, `MonHolyFreeze`, `MonHolyFire`, `MonHolyShock`, `MonConviction` tuned to `-25% / -35% / -50%` Res instead of vanilla's `-125%`).
+
+### B. Campaign-Seeded Determinism (`world_seed`) & Sawtooth Pairing Pools
+- **Deterministic *Within* a Campaign, Varied *Between* Campaigns:** Every player in a campaign shares a single `world_seed` from the Campaign Hub; before launch, the Launcher deterministically compiles the tiny TSVs (`monstats.txt`, `monprop.txt`, `superuniques.txt`, `levels.txt` — `< 100 ms`, never touching `cubemain.txt` or `.d2s` saves). Parties that retreat from a tough Captain can scout, counter-gear, and come back to beat *that exact threat* (huge synergy with Expedition Mode).
+- **Sawtooth Affix Tiers:**
+  - **Stage 1 (Act Opener / Breather):** 1 mild identity (`Spectral Hit`, `Cold Enchanted`, `Extra Strong` on slow mobs, `MonBlessedAim`, or `MonHolyFire`).
+  - **Stage 2 (Mid-Act Gauntlet):** 2 curated mods (`Extra Fast` *non-ranged*, `Multiple Shots` *ranged*, `Stone Skin`, `Mana Burn`, `Fire`/`Lightning`/`Cold` Enchanted + `MonHolyShock` / `MonMight` / `MonHolyFreeze`).
+  - **Stage 3 (Act Climax / Side Dungeon Boss):** Bespoke `+20%` Captain + 2–3 curated mods (`Extra Strong`, `Multiple Shots`, `Cursed`, elemental enchant, `MonHolyFreeze`, `MonFanaticism` *never with Fast*, or `MonConviction` *telegraphed slow caster only*).
+- **Explicitly Banned Toxic Pairings:**
+  - `Extra Fast` + `Fanaticism` (or `Extra Fast` + `Extra Strong` + `Cursed`)
+  - `MonConviction` + `Lightning Enchanted` / `Fire Enchanted` on ranged/fast mobs
+  - `Stone Skin` + `Teleportation` (or `Magic Resistant` + `Teleportation`)
+  - `Mana Burn` + `Extra Fast` + `Multiple Shots`
+
+### C. Physical & Magic Resistance Strip Ceiling (Anti-Cure-All Guardrail)
+To prevent Physical or Magic damage from bypassing Castalia's 2-step resistance affinities and Zero-Pierce boundary:
+- **`0%` Magic Resistance Strip Everywhere:** Remove `magicresist` strip from Barbarian `War Cry` (`0%` across all classes). Magic-resistant (`+35%`/`+70%`) monsters are represented evenly across all 5 Acts in the 6-element biome matrix.
+- **Mutually Exclusive Physical-Vulnerability Curse Slot (`curse = 1` in `states.txt`):**
+  - Set `curse = 1` on `bar_warcry_debuff` so **Barbarian `War Cry`**, **Necromancer `Amplify Damage`**, and **Necromancer `Decrepify`** are automatically mutually exclusive:
+    - **Necromancer `Amplify Damage`:** caps at **`-33%`** `damageresist`
+    - **Barbarian `War Cry`:** caps at **`-25%`** `damageresist` (`0%` `magicresist`)
+    - **Necromancer `Decrepify`:** caps at **`-17%`** (`16.67%`) `damageresist`
+- **Stackable Secondary Co-Op Debuff:**
+  - **Sorceress Fire Burn (`Meteor` / `Inferno` / `Hydra` / `Enchant`, `curse = ""`):** caps at **`-10%`** `damageresist` → **maximum possible co-op Physical strip = `-43%`** (`Amp` + `Fire Burn`).
+- **Heavy Brute HP Verification (`monstats.txt`):** Existing `99%` Phys Res Heavy Brutes (Yetis, Blunderbores, Thorned Hulks, Blood Lords, Siege Beasts) already have **`725%–1,592%` Hell HP** (`856.5%` median vs `247.5%` baseline = `3.5×` HP), yielding **`~7.9×`–`13×` effective physical HP** even under `-25%` to `-43%` strip — no HP buff needed.
+
+### D. Incorporeal Spirits Exception (`wraith1..9` — True Diegetic Physical Immunity)
+- Unlike Heavy Brutes, Ghosts/Wraiths (`wraith1..9`) have low raw Hell HP (`200%`) and represent incorporeal spirits.
+- Set `wraith1..9` to **`ResDm = 150%`** across **Normal, Nightmare, and Hell** (the **sole** intentional `>= 100%` immunity exception in `test_monster_invariants.py`):
+  - D2R natively displays **"Immune to Physical"** under their nameplate from Act 1 Normal onward.
+  - Unbreakable even by peak `-43%` co-op strip (at D2's 1/5 immunity penalty, `-43%` only subtracts `-8%`).
+  - Because raw HP is low (`200%`), any elemental skill, magic attack, Alchemical Grenade, or Chipped-Gem-socketed swap weapon melts them cleanly — a classic, diegetic RPG check starting in Act 1 Forgotten Tower & Jail.
+
 
 
 

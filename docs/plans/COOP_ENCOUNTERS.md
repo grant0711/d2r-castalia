@@ -253,9 +253,16 @@ To prevent Physical or Magic damage from bypassing Castalia's 2-step resistance 
 ### D. Incorporeal Spirits Exception (`wraith1..9` — True Diegetic Physical Immunity)
 - Unlike Heavy Brutes, Ghosts/Wraiths (`wraith1..9`) have low raw Hell HP (`200%`) and represent incorporeal spirits.
 - Set `wraith1..9` to **`ResDm = 150%`** across **Normal, Nightmare, and Hell** (the **sole** intentional `>= 100%` immunity exception in `test_monster_invariants.py`):
-  - D2R natively displays **"Immune to Physical"** under their nameplate from Act 1 Normal onward — **suppress Castalia's custom `Resists: Physical ++` nameplate tag on `wraith1..9`** so the UI never displays redundant duplicate Physical resistance text.
+  - D2R natively displays **"Immune to Physical"** under their nameplate from Act 1 Normal onward — **suppress Castalia's custom `Res: Phys++` nameplate tag on `wraith1..9`** so the UI never displays redundant duplicate Physical resistance text.
   - Unbreakable even by peak `-43%` co-op strip (at D2's 1/5 immunity penalty, `-43%` only subtracts `-8%`).
   - Because raw HP is low (`200%`), any elemental skill, magic attack, Alchemical Grenade, or Chipped-Gem-socketed swap weapon melts them cleanly — a classic, diegetic RPG check starting in Act 1 Forgotten Tower & Jail.
+
+### E. Compact Monster Nameplate Format (`DescStr` & Elite Readability)
+- **Standardized Compact Format:** Shorten `Vulnerable: X | Resists: Y` to **`Weak: <Elem>[++] | Res: <Elem>[++][, <Elem2>]`** using ASCII-safe 4-letter color-coded element names (`Fire` red, `Cold` blue, `Ltng` yellow, `Pois` green, `Mag` orange, `Phys` white) — e.g. `Weak: Cold | Res: Fire++, Phys | Resurrects` — leaving clean horizontal room for 2-resistance monsters and Captain traits without wrapping.
+- **Elites & Super Uniques:**
+  - **Bespoke Curated Captains (`boss = 1` + `monprop.txt`):** Display `DescStr` natively under their gold boss bar (combining seeded traits + `Weak:` / `Res:`).
+  - **Existing Super Uniques (`superuniques.txt`):** Carry a compact inline `Weak:` tag in `Name` (`monsters.json`) while Line 2 shows `Mod1..3`.
+  - **Future Polish (Optional Client-Only HUD Plugin):** Once consolidated on ABI 5 / `WidgetService`, a client-only D2RLoader HUD plugin can read live unit resistance stats directly to render unified `Weak:` / `Res:` nameplates across every monster class (including live curse/debuff shifts).
 
 
 

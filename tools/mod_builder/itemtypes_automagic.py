@@ -54,6 +54,16 @@ VENDOR_TYPE_MAP: Dict[str, str] = {
     "tors": "vtor",
 }
 
+# D2R Character Select screen checks armor.txt primary `type == "shie"` directly (without walking Equiv1)
+# to orient 3D shield models in the off-hand; a custom primary type like `vshi` renders shields flipped/backwards.
+# Vendor shields therefore KEEP primary `type = "shie"` and carry `vshp` via `type2` using these thin subtypes.
+VENDOR_SHIELD_TYPE2_MAP: Dict[str, str] = {
+    "lshi": "vlsh",
+    "mshi": "vmsh",
+    "hshi": "vhsh",
+    "bshd": "vbsh",
+}
+
 
 def build_itemtypes(cfg: dict) -> str:
     headers, rows = read_excel_tsv("itemtypes.txt")
@@ -304,6 +314,20 @@ def build_itemtypes(cfg: dict) -> str:
             vr["Rarity"] = "0"
             rows.append(vr)
             by_code[vcode] = vr
+    for orig_t2, vt2 in VENDOR_SHIELD_TYPE2_MAP.items():
+        if vt2 not in by_code and orig_t2 in by_code:
+            vr = dict(by_code[orig_t2])
+            vr["ItemType"] = f"Vendor {by_code[orig_t2]['ItemType']}"
+            vr["Code"] = vt2
+            vr["Equiv1"] = orig_t2
+            vr["Equiv2"] = VENDOR_TAG_CODE
+            vr["Body"] = "0"
+            vr["BodyLoc1"] = ""
+            vr["BodyLoc2"] = ""
+            vr["TreasureClass"] = "0"
+            vr["Rarity"] = "0"
+            rows.append(vr)
+            by_code[vt2] = vr
 
     # 6. Clear hardcoded StaffMods in itemtypes.txt so our automagic.txt 'skill-rand' groups (303, 305, 310..315)
     # control 100% of class skill rolls across all 6 progression tiers (reqlevel 1/8/16/24/32/40)!

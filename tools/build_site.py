@@ -1797,9 +1797,7 @@ def build_site() -> str:
   <a href="#class-bar" class="top-tab-btn" data-tab="tab-class-bar">Barbarian</a>
   <a href="#class-ass" class="top-tab-btn" data-tab="tab-class-ass">Assassin</a>
   <a href="#class-sor" class="top-tab-btn" data-tab="tab-class-sor">Sorceress</a>
-  <a href="#class-ama" class="top-tab-btn" data-tab="tab-class-ama" style="opacity:0.78;">Amazon <span style="font-size:10px;color:#998870;">(WIP)</span></a>
-  <a href="#class-dru" class="top-tab-btn" data-tab="tab-class-dru" style="opacity:0.78;">Druid <span style="font-size:10px;color:#998870;">(WIP)</span></a>
-  <a href="#class-nec" class="top-tab-btn" data-tab="tab-class-nec" style="opacity:0.78;">Necromancer <span style="font-size:10px;color:#998870;">(WIP)</span></a>
+  <a href="#roadmap" class="top-tab-btn" data-tab="tab-roadmap">&#128220; Roadmap</a>
 </div>
 
 <table width="100%" border="0" cellpadding="0" cellspacing="0">
@@ -2058,15 +2056,6 @@ def build_site() -> str:
           <td><b>2H Vanguard:</b> <i>Strike + Battle Orders + Might / Concentration</i> &nbsp;|&nbsp; <b>1H Dual-Wield:</b> <i>Frenzy + Double Swing + Might / Fanaticism + Iron Skin</i>.</td>
         </tr>
       </table>
-
-      <div style="border:1px solid #4a3c28;background:#14100b;padding:12px 16px;margin:0;line-height:1.6;font-size:13px;color:#d8cbb8;">
-        <div style="color:#d4af37;font-weight:bold;letter-spacing:0.5px;margin-bottom:6px;">UPCOMING (WIP) &mdash; REBUILDING MONSTER SKILLS FOR CO-OP</div>
-        <p style="margin:0 0 8px 0;">In vanilla <i>Diablo II</i>, adding players only inflates monster HP (+50%/player) and NM/Hell physical damage (+6.25%/player), leaving monster speed, spells, and attack patterns frozen at P1. Next up for Castalia's monster pass:</p>
-        <ul style="margin:0;padding-left:18px;">
-          <li style="margin-bottom:5px;"><b class="d2-gold">Player-Count-Aware Monster Skills:</b> Act Bosses, Super Uniques, and iconic Hell monster families will read their own co-op scaled HP to unlock <b>extra sub-missiles, faster attack tempo, wider AoE/range, co-op elemental spell scaling, and &lt;50% HP boss enrage phases</b> as party size grows.</li>
-          <li style="margin-bottom:0;"><b class="d2-gold">Co-Op Combat Bounty &amp; Drop Scaling:</b> Nearby teammates actively fighting together will earn a proximity <b>Magic Find &amp; Gold Find bounty</b> (rewarding combat gear over pure MF and preventing town leeching), alongside re-tuned Boss/Champion drops so 2&ndash;5 player runs scale Gems, Runes, and gear cleanly without changing solo P1 averages.</li>
-        </ul>
-      </div>
     </div>
     </div>
 
@@ -2220,57 +2209,135 @@ def build_site() -> str:
     <!-- TABS 5-8: INTERACTIVE CLASS SKILL TREES & COMPENDIUM -->
     {"".join(class_sections_html)}
 
-    <!-- WIP CLASS TABS: AMAZON, DRUID, NECROMANCER -->
-    <div class="tab-panel" id="tab-class-ama">
+    <!-- TAB 9: DEVELOPMENT ROADMAP -->
+    <div class="tab-panel" id="tab-roadmap">
+      <a name="roadmap"></a>
       <a name="class-ama"></a>
-      <div class="section-block">
-        <div class="section-title-bar">
-          <h2>AMAZON &mdash; WORK IN PROGRESS (NEXT UP)</h2>
-          <div class="section-sub">Not yet enabled in v1.0 &mdash; core design locked and next in the rework queue</div>
-        </div>
-        <div style="border:1px solid #4a3c28;background:#14100b;padding:14px 18px;margin:10px 0;line-height:1.65;font-size:13px;color:#d8cbb8;">
-          <p style="margin:0 0 10px 0;">The Amazon is being rebuilt from the ground up as Castalia's <b>rhythmic duelist, skirmisher, and siege marksman</b>:</p>
-          <ul style="margin:0;padding-left:18px;">
-            <li style="margin-bottom:6px;"><b class="d2-gold">Reactive Counter-Attacks (<code>Riposte</code> &amp; <code>Countershot</code>):</b> Being swung at in melee (even if you <i>Dodge</i> or block) opens a 3-second <b>Riposte</b> spear/javelin counter window; incoming missiles open a 3-second <b>Countershot</b> return-fire window.</li>
-            <li style="margin-bottom:6px;"><b class="d2-gold">Setup &rarr; Payoff Cadence (<code>Sighted</code>):</b> Tactical openers (<i>Inner Sight</i>, <i>Impale</i>, <i>Poison Javelin</i>, elemental arrows) light up a 4-second window empowering payoff volleys and flurries.</li>
-            <li style="margin-bottom:6px;"><b class="d2-gold">Bow vs. Crossbow Split:</b> Fast, Stamina-driven <b>Bows</b> for agile skirmishers vs. heavy <b>Crossbows</b> (<i>Siege Bolt</i>, <i>Ballista</i>) whose mechanical draw bypasses Stamina degradation &mdash; enabling a Heavy Armor Arbalest fighting behind <i>Valkyrie</i> and <i>Decoy</i>.</li>
-            <li style="margin-bottom:0;"><b class="d2-gold">Already Live Under the Hood:</b> 4-tier scaling Valkyrie equipment, resistance/elemental Quivers, and auto-replenishing Javelins.</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-
-    <div class="tab-panel" id="tab-class-dru">
       <a name="class-dru"></a>
-      <div class="section-block">
-        <div class="section-title-bar">
-          <h2>DRUID &mdash; WORK IN PROGRESS</h2>
-          <div class="section-sub">Not yet enabled in v1.0 &mdash; planned after the Amazon overhaul</div>
-        </div>
-        <div style="border:1px solid #4a3c28;background:#14100b;padding:14px 18px;margin:10px 0;line-height:1.65;font-size:13px;color:#d8cbb8;">
-          <p style="margin:0 0 10px 0;">The Druid overhaul focuses on <b>tactical field totems, high-impact companions, and grounded shapeshifting</b>:</p>
-          <ul style="margin:0;padding-left:18px;">
-            <li style="margin-bottom:6px;"><b class="d2-gold">Stationary Party Resource Totems:</b> High-mana, targetable <b>Life Totem</b> (party <i>Life After Each Kill</i>) and <b>Mana Totem</b> (party <i>Mana After Each Kill</i>) that you plant and defend as battlefield anchors.</li>
-            <li style="margin-bottom:6px;"><b class="d2-gold">Leaner, Tougher Beast Roster:</b> Fewer, more durable animal companions tuned for co-op readability and Nightmare/Hell survivability without body-blocking melee teammates.</li>
-            <li style="margin-bottom:0;"><b class="d2-gold">Shapeshifting &amp; Elemental Rhythms:</b> Full 6-tier Castalia skill grid integrating Martial Stamina into Werewolf/Werebear forms and giving Fire/Wind spells deliberate, active casting loops.</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-
-    <div class="tab-panel" id="tab-class-nec">
       <a name="class-nec"></a>
+
       <div class="section-block">
         <div class="section-title-bar">
-          <h2>NECROMANCER &mdash; WORK IN PROGRESS</h2>
-          <div class="section-sub">Not yet enabled in v1.0 &mdash; planned alongside the Druid overhaul</div>
+          <h2>CASTALIA DEVELOPMENT ROADMAP &mdash; v{mod_version} &rarr; v1.5</h2>
+          <div class="section-sub">Staged release plan from live v1.0 foundation through World Biomes, Co-Op Crucible, and all 7/7 reworked classes</div>
         </div>
-        <div style="border:1px solid #4a3c28;background:#14100b;padding:14px 18px;margin:10px 0;line-height:1.65;font-size:13px;color:#d8cbb8;">
-          <p style="margin:0 0 10px 0;">The Necromancer is being reimagined around <b>deliberate dark tactics and clean co-op armies</b>:</p>
+
+        <div style="border:1px solid #4a3c28;background:#14100b;padding:12px 16px;margin:10px 0 14px 0;line-height:1.6;font-size:13px;color:#d8cbb8;">
+          <p style="margin:0;">Castalia is built in disciplined, playable milestones. Every release keeps existing systems cohesive and save-compatible wherever possible, layering Sanctuary&rsquo;s world pacing and co-op encounters onto the live <b>v{mod_version}</b> foundation before shipping each remaining class overhaul on the 30-skill, 6-tier Castalia grid.</p>
+        </div>
+
+        <!-- STAGED RELEASE TIMELINE TABLE -->
+        <table width="100%" border="1" cellpadding="8" cellspacing="0" bordercolor="#4a3c28" class="arreat-table" style="margin-bottom:16px;">
+          <tr><th colspan="3" align="left" class="table-banner">STAGED RELEASE MILESTONES (v1.1 &rarr; v1.5)</th></tr>
+          <tr bgcolor="#1a140e" class="table-subhdr">
+            <th align="left" width="16%">Milestone</th>
+            <th align="left" width="16%">Status</th>
+            <th align="left" width="68%">Key Features &amp; Player Impact</th>
+          </tr>
+          <tr bgcolor="#17120c">
+            <td><b class="d2-bright-gold">v1.1.0</b><br><span class="d2-gold">Biomes &amp; Expedition Pacing</span></td>
+            <td><span style="display:inline-block;background:#3a2b14;border:1px solid #d4af37;color:#f5e1a4;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">NEXT UP</span></td>
+            <td style="line-height:1.55;">
+              <ul style="margin:0;padding-left:18px;">
+                <li style="margin-bottom:4px;"><b class="d2-gold">Balanced 6-Element 5-Act Diegetic Biomes:</b> Every Act is curated with readable, lore-grounded monster ecosystems so no element is brick-walled across an entire Act while preserving sharp resistance identities.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Deterministic Sawtooth Act Pacing:</b> Opening zones start brisk and readable (2 monster archetypes) before escalating into tense, multi-archetype climax dungeons (3&ndash;4 archetypes) for each Act finale.</li>
+                <li style="margin-bottom:0;"><b class="d2-gold">Progressive Difficulty Density &amp; Pack Sizes:</b> Tailored pack sizes and encounter density across Normal, Nightmare, and Hell &mdash; 100% save-compatible with v1.0 characters.</li>
+              </ul>
+            </td>
+          </tr>
+          <tr bgcolor="#120e0a">
+            <td><b class="d2-bright-gold">v1.2.0</b><br><span class="d2-gold">The Co-Op Crucible</span></td>
+            <td><span style="display:inline-block;background:#1e1a14;border:1px solid #6b5839;color:#d4c3a3;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">DESIGNED</span></td>
+            <td style="line-height:1.55;">
+              <ul style="margin:0;padding-left:18px;">
+                <li style="margin-bottom:4px;"><b class="d2-gold">Player-Count-Aware Act Bosses &amp; Super Uniques:</b> All 5 Act Bosses scale tempo, extra sub-missiles, AoE, and elemental spells with party size (P2&ndash;P8) and unlock bespoke <b>&lt;40% HP Co-Op Enrage Phases</b>; Super Uniques scale linearly with party size and Hell Random Uniques escalate cleanly.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Proximity Co-Op Combat Bounty:</b> Teammates actively fighting together earn a scaling proximity <b>Magic Find (+15%/player) &amp; Gold Find (+20%/player)</b> bounty, rewarding combat gear over pure MF and preventing town leeching.</li>
+                <li style="margin-bottom:0;"><b class="d2-gold">Calibrated Co-Op Gem &amp; Rune Drops:</b> Tuned Boss/Champion pick &amp; NoDrop curves so 2&ndash;5 player parties scale Gems, Runes, and crafting bases cleanly without altering solo P1 averages.</li>
+              </ul>
+            </td>
+          </tr>
+          <tr bgcolor="#17120c">
+            <td><b class="d2-bright-gold">v1.3.0</b><br><span class="d2-gold">The Amazon</span><br><span class="d2-dim">30 Skills</span></td>
+            <td><span style="display:inline-block;background:#1e1a14;border:1px solid #6b5839;color:#d4c3a3;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">DESIGN LOCKED</span></td>
+            <td style="line-height:1.55;">
+              <ul style="margin:0;padding-left:18px;">
+                <li style="margin-bottom:4px;"><b class="d2-gold">Reactive Counters (<code>Riposte</code> &amp; <code>Countershot</code>):</b> Incoming melee swings (even if dodged or blocked) open a 3-second spear/javelin <i>Riposte</i> window; incoming missiles open a 3-second <i>Countershot</i> return-fire window.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Setup &rarr; Payoff Cadence (<code>Sighted</code>):</b> Tactical openers (<i>Inner Sight</i>, <i>Impale</i>, <i>Poison Javelin</i>, elemental arrows) light up a 4-second window empowering payoff volleys, flurries, and <i>Javelin Barrage</i>.</li>
+                <li style="margin-bottom:0;"><b class="d2-gold">Bow vs. Crossbow Siege Split:</b> Fast, Stamina-driven <b>Bows</b> for agile skirmishers vs. heavy <b>Crossbows</b> (<i>Siege Bolt</i>, <i>Ballista</i>) whose mechanical draw bypasses Stamina degradation &mdash; enabling a Heavy Armor Arbalest fighting behind 4-tier scaling <i>Valkyrie</i> and <i>Decoy</i>.</li>
+              </ul>
+            </td>
+          </tr>
+          <tr bgcolor="#120e0a">
+            <td><b class="d2-bright-gold">v1.4.0</b><br><span class="d2-gold">The Druid</span><br><span class="d2-dim">30 Skills</span></td>
+            <td><span style="display:inline-block;background:#1e1a14;border:1px solid #6b5839;color:#d4c3a3;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">DESIGN DRAFTED</span></td>
+            <td style="line-height:1.55;">
+              <ul style="margin:0;padding-left:18px;">
+                <li style="margin-bottom:4px;"><b class="d2-gold">Twin Stationary Totem Shrines:</b> Targetable, defensible battlefield anchors &mdash; a Lvl 24 <b>Portable Well</b> sustain shrine and a Lvl 32 <b>War Totem</b> granting party Stamina-Exemption and combat tempo.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Lean Co-Op Beasts &amp; <code>Regrowth</code> HoT:</b> Fewer, tougher animal companions tuned for Nightmare/Hell survivability and clean party screen readability, backed by active heal-over-time support and <i>Heartwood Strike</i>.</li>
+                <li style="margin-bottom:0;"><b class="d2-gold">Distinct Shapeshifting Identities:</b> Short-duration, explosive <i>Rabid Death</i> Werewolf vs. immovable <i>Iron Bear</i> tank &mdash; with corpse-extended form loops and active Fire/Wind casting rhythms.</li>
+              </ul>
+            </td>
+          </tr>
+          <tr bgcolor="#17120c">
+            <td><b class="d2-bright-gold">v1.5.0</b><br><span class="d2-gold">The Necromancer</span><br><span class="d2-dim">30 Skills &middot; 7/7 Complete</span></td>
+            <td><span style="display:inline-block;background:#1e1a14;border:1px solid #6b5839;color:#d4c3a3;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">DESIGN DRAFTED</span></td>
+            <td style="line-height:1.55;">
+              <ul style="margin:0;padding-left:18px;">
+                <li style="margin-bottom:4px;"><b class="d2-gold">Battlefield Puppeteer &amp; AI-Manipulation Curses:</b> Tactical positioning and crowd-control Curses (zero free elemental immunity breakers, reined-in <i>Amplify Damage</i> &amp; <i>Decrepify</i>) paired with <i>Death&rsquo;s Command</i> swarm targeting.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Deterministic <code>Conduction</code> Trio:</b> Tight, co-op-readable armies featuring a deterministic elemental trio (<i>Frost Mage</i> / <i>Storm Mage</i> / <i>Fire Golem</i>) that hooks directly into party Conduction combos.</li>
+                <li style="margin-bottom:0;"><b class="d2-gold">Bone, Poison &amp; Diegetic Golem Crafting:</b> Intentional Bone/Poison/<i>Dark Pact</i> loops, re-tuned <i>Corpse Explosion</i>, and weapon-heft-scaled <i>Iron Golem</i> forging.</li>
+              </ul>
+            </td>
+          </tr>
+        </table>
+
+        <!-- SHIPPED TODAY SUMMARY -->
+        <table width="100%" border="1" cellpadding="7" cellspacing="0" bordercolor="#4a3c28" class="arreat-table" style="margin-bottom:16px;">
+          <tr><th colspan="3" align="left" class="table-banner">SHIPPED &amp; LIVE TODAY (v{mod_version})</th></tr>
+          <tr bgcolor="#1a140e" class="table-subhdr">
+            <th align="left" width="22%">System / Class</th>
+            <th align="left" width="16%">Status</th>
+            <th align="left" width="62%">Highlights</th>
+          </tr>
+          <tr bgcolor="#120e0a">
+            <td><a href="#class-pal" data-tab-link="tab-class-pal"><b class="d2-bright-gold">Paladin</b></a></td>
+            <td><span style="color:#78d98a;font-weight:bold;">&#10003; 30 / 30 Live</span></td>
+            <td>Aura Mana Devotion, 0-Mana recovery stances, Frontal Cleave <i>Vengeance</i>, Bouncing Chain <i>Blessed Hammer</i>, S-Curve Party <i>Conviction</i>, <i>Smite</i> + <i>Stun Fatigue</i>.</td>
+          </tr>
+          <tr bgcolor="#17120c">
+            <td><a href="#class-bar" data-tab-link="tab-class-bar"><b class="d2-bright-gold">Barbarian</b></a></td>
+            <td><span style="color:#78d98a;font-weight:bold;">&#10003; 30 / 30 Live</span></td>
+            <td>Stamina Pendulum, <i>Bloodlust</i> Fatigue immunity, 2.0s shared Warcry cadence, <i>Shield Slam</i> + <i>Stun Fatigue</i>, <i>Frenzy</i> velocity cap.</td>
+          </tr>
+          <tr bgcolor="#120e0a">
+            <td><a href="#class-ass" data-tab-link="tab-class-ass"><b class="d2-bright-gold">Assassin</b></a></td>
+            <td><span style="color:#78d98a;font-weight:bold;">&#10003; 30 / 30 Live</span></td>
+            <td>All-weapon Martial Arts, 15m Combo Orbs (hold to imbue / release AoE / spend into empowered Sentries), <i>Omnislash</i>.</td>
+          </tr>
+          <tr bgcolor="#17120c">
+            <td><a href="#class-sor" data-tab-link="tab-class-sor"><b class="d2-bright-gold">Sorceress</b></a></td>
+            <td><span style="color:#78d98a;font-weight:bold;">&#10003; 30 / 30 Live</span></td>
+            <td>Fire / Lightning / Cold (10/10 each), 3 Elemental Stances, 3 Cross-Tree Passives (<i>Expansion</i> / <i>Stasis</i> / <i>Arc</i>), and 3-Passive <i>Conduction</i>.</td>
+          </tr>
+          <tr bgcolor="#120e0a">
+            <td><a href="#overview" data-tab-link="tab-overview"><b class="d2-gold">Core Economy &amp; World</b></a></td>
+            <td><span style="color:#78d98a;font-weight:bold;">&#10003; Live</span></td>
+            <td>7 Gem/Skull families, 33 Semantic Runes, 7 Horadric Cube Recipes, Hidden Vendor-vs-Field item split (200% quadratic field affix boost + High Light Radius), Global Stamina &amp; Stun Fatigue, 2-Step Monster Affinities, 10-Slot Mercenaries.</td>
+          </tr>
+          <tr bgcolor="#17120c">
+            <td><a href="#coop" data-tab-link="tab-coop"><b class="d2-gold">Launcher &amp; Campaign Modes</b></a></td>
+            <td><span style="color:#78d98a;font-weight:bold;">&#10003; Live</span></td>
+            <td>Scheduled <b>&#127942; Pilgrimage</b> &amp; <b>&#9876; Open Party</b> co-op, <b>&#129517; Expedition Mode</b> (Summoning Stone, no field WPs), <b>Heart of Darkness Ambience</b>, Instant Town Vendor Refresh, Hall of Heroes, rolling save backups &amp; 1-click updates.</td>
+          </tr>
+        </table>
+
+        <!-- BACKBURNER / LAUNCHER & CAMPAIGN ENHANCEMENTS -->
+        <div style="border:1px solid #4a3c28;background:#14100b;padding:12px 16px;margin:0;line-height:1.6;font-size:13px;color:#d8cbb8;">
+          <div style="color:#d4af37;font-weight:bold;letter-spacing:0.5px;margin-bottom:6px;">FUTURE CAMPAIGN &amp; LAUNCHER ENHANCEMENTS (BACKBURNER)</div>
           <ul style="margin:0;padding-left:18px;">
-            <li style="margin-bottom:6px;"><b class="d2-gold">Quality-Over-Quantity Armies:</b> Tighter, tougher summon rosters tuned for Nightmare/Hell staying power and clean co-op screen readability rather than lagging walls of skeletons.</li>
-            <li style="margin-bottom:6px;"><b class="d2-gold">Tactical Curses &amp; Corpse Economy:</b> Rebalanced Curses (respecting Castalia's zero-free-immunity-breaker boundary) paired with intentional Bone, Poison, and Corpse-driven combat loops.</li>
-            <li style="margin-bottom:0;"><b class="d2-gold">Full 30-Skill Ground-Up Pass:</b> Rebuilt on the 6-tier level grid (<code>1 / 8 / 16 / 24 / 32 / 40</code>) with honest tooltips and active cross-tree synergies.</li>
+            <li style="margin-bottom:5px;"><b class="d2-gold">Campaign-Seeded Biome Variety:</b> Optional per-campaign deterministic zone seeds so repeat Pilgrimages roll fresh, curated monster-archetype combinations across Acts.</li>
+            <li style="margin-bottom:5px;"><b class="d2-gold">Hall of Heroes Playtime Chronicles:</b> Per-player playtime &amp; session-count tracking recorded permanently alongside every completed Pilgrimage entry.</li>
+            <li style="margin-bottom:0;"><b class="d2-gold">Custom Hell Pilgrimage Starter Kits &amp; Social QoL:</b> Hand-tuned Hell-only starter kits, unlisted invite-code campaigns, and deeper Discord/D2RLoader quality-of-life automation.</li>
           </ul>
         </div>
       </div>
@@ -3461,9 +3528,10 @@ var D2_CALC_DATA = {calc_payload_json};
     "#class-bar": "tab-class-bar",
     "#class-ass": "tab-class-ass",
     "#class-sor": "tab-class-sor",
-    "#class-ama": "tab-class-ama",
-    "#class-dru": "tab-class-dru",
-    "#class-nec": "tab-class-nec",
+    "#roadmap": "tab-roadmap",
+    "#class-ama": "tab-roadmap",
+    "#class-dru": "tab-roadmap",
+    "#class-nec": "tab-roadmap",
     "#gems-skulls": "tab-items",
     "#runes-33": "tab-items",
     "#monsters": "tab-world",
@@ -3472,7 +3540,7 @@ var D2_CALC_DATA = {calc_payload_json};
     "#coop": "tab-coop",
     "#coop-conduction": "tab-coop",
     "#coop-trinity": "tab-coop",
-    "#coop-roadmap": "tab-coop",
+    "#coop-roadmap": "tab-roadmap",
     "#coop-expedition": "tab-coop"
   }};
 

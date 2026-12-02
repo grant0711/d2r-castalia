@@ -95,3 +95,49 @@
 | **Leg 3: Halls of Anguish / Pain / Vaught (`122–124`)** | Nihlathak Vault (`0.55 / 0.65 / 0.75`) | `reanimatedhorde4`<br>`bloodlord2`<br>`putriddefiler2`<br>`succubus4` *(NM/H)* | Swarmer<br>Brute<br>Caster<br>Ranged | Phys+Charge<br>Phys+Frenzy<br>Pois<br>Phys+Curse | Cold<br>Physical<br>Poison<br>— | Fire<br>Poison<br>Fire<br>Physical |
 | **Leg 4: Worldstone Keep (`128–130`)** | Arcane Finale (`0.60 / 0.70 / 0.75`) | `reanimatedhorde5`<br>`bloodlord5`<br>`succubuswitch2`<br>`putriddefiler4` *(NM/H)* | Swarmer<br>Brute<br>Caster<br>Caster | Phys+Charge<br>Phys+Frenzy<br>Phys+Curse<br>Pois | Magic *(WSK)*<br>Physical<br>Magic *(WSK)*<br>Poison | Fire<br>Poison<br>Physical<br>Fire |
 | **Throne of Destruction (`131`)** | Climax Arena (`0.60 / 0.70 / 0.75`) | `bloodlord5`<br>`succubuswitch3`<br>`willowisp4` *(NM/H)* | Brute<br>Caster<br>Caster | Phys+Frenzy<br>Phys+Curse<br>Light | Physical<br>Magic *(WSK)*<br>Lightning | Poison<br>Physical<br>Physical |
+
+---
+
+## 7. Curated Bespoke Unique Captains, Resistance Guardrails & Compact Nameplates (`v1.1.0`)
+
+*(Scope boundary: In **`v1.1.0`**, existing static **Super Uniques stay as-is** — they get their co-op `clc6` scaling pass in `v1.2.0` [`COOP_ENCOUNTERS.md`](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md). In `v1.1.0`, we eliminate random Champion/Unique affix roulette and build curated bespoke Unique Captains directly into the 5-Act levels matrix.)*
+
+### A. Replacing Random Champion & Unique Packs with Bespoke Captains (`monstats.txt` + `monprop.txt` + `levels.txt`)
+- **Eliminate Random Champion/Unique Roulette:** Set `MonUMin = MonUMax = 0` across `levels.txt` (removing random Champion packs and blind `monumod.txt` affix roulette).
+- **Zero `.ds1` Editing Required:** Pre-allocate fixed Captain `monstats.txt` slots (`boss = 1` gold nameplate, `MinGrp = MaxGrp = 1`, `minion1 = <zone_mob>`, `PartyMin/Max = 3–5`, `Rarity = 1`, Elite-grade `TreasureClass` + `4–5×` XP) so `hcIdx` row indices never shift (100% save-compatible and ready for Campaign-Seeded `world_seed` swapping).
+- **Readable Visual & Mechanical Identity:** Each Captain gets its own `+20%` 3D model scale (`TransformComponent` in a lightweight `data/hd/character/enemy/<id>.json` wrapper), bespoke movement speed (`Velocity`/`Run`), and bespoke missile/skill rows (e.g., `+20%` projectile velocity & range over its minions).
+- **Counter-Element Climax Captains (Clamped `<= 99%`):** Trash mobs follow the biome's diegetic affinities, while Zone Climax Captains can deliberately carry **distinct counter-elements** to force mid-level stance swaps, hybrid skill pivots, or co-op role handoffs — with all `ResFi/Co/Lt/Po/Ma/Dm` explicitly clamped **`<= 99%`** (shifting a vulnerability down whenever a counter-resistance rises).
+- **Cloned Monster-Only Aura Rows (`skills.txt`):** Because Castalia's Paladin `Conviction` scales off `Resist Fire/Cold/Lightning` hard points (`0` on monsters) and all Paladin auras scale by Aura Mana Devotion (`clc6`), monster-held auras (`monprop.txt` `aura`) use dedicated monster-only clones (`MonMight`, `MonConcentration`, `MonFanaticism`, `MonHolyFreeze`, `MonHolyFire`, `MonHolyShock`, `MonConviction` tuned to `-25% / -35% / -50%` Res instead of vanilla's `-125%`).
+
+### B. 4-Stage Sawtooth Affix Tiers × Progressive Difficulty Escalation (`Normal < Nightmare < Hell`)
+Normal intentionally holds back both Captain density and affix count so Nightmare and Hell feel like genuine mechanical escalations (not just higher HP):
+
+| Sawtooth Stage | Normal *(Learn Biomes)* | Nightmare *(Tactical Escalation)* | Hell *(Full Crucible)* |
+| :--- | :--- | :--- | :--- |
+| **Stage 1 (Act Opener)** | **0–1** Captain · **1 mod** *(mild: `Spectral Hit`, `Cold Enchanted`, `MonBlessedAim`, `MonHolyFire`)* | **1** Captain · **1–2 mods** | **1** Captain · **2 mods** |
+| **Stage 2 (Mid-Act)** | **0–1** Captain *(skip if zone already has a Super Unique)* · **1 mod** *(or 1 + mild flavor)* | **1** Captain · **2 mods** *(unlocks `MonMight`, `MonHolyShock`, `Multiple Shots`, `Mana Burn`)* | **1–2** Captains · **2–3 mods** |
+| **Stage 3 (Late Required Climax)** | **1** Captain per ~2 floors · **2 mods max** *(no `MonFanaticism` / `MonConviction` in Normal required zones)* | **1** Captain/floor · **2–3 mods** *(unlocks `MonHolyFreeze` & `MonFanaticism`)* | **1** Captain/floor · **3 mods** *(counter-element shifts clamped `<= 99%`, `+20%` missile vel/range, `MonFanaticism` / `MonConviction`)* |
+| **Stage 4 (Optional Side Dungeons Only)** | **1** Captain in final vault · **2 mods** *(taste of `MonMight` / `MonHolyFreeze`; no 3-mod apex combos)* | **1–2** Captains · **3 mods** *(unlocks `MonConviction` & first apex pairings)* | **1–2** Captains · **3-mod Apex Pairings** *(`Extra Fast + Fanaticism`, `Fast + Strong + Cursed`, `MonConviction + LE/FE`, `Stone Skin + Teleport`, `Mana Burn + Fast + Multishot`)* |
+
+*(Future Stage 2 Launcher hook: **Campaign-Seeded Determinism (`world_seed`)** will roll each zone's Captain package from these Stage 1–4 pools once per campaign — deterministic within a campaign so scouting & counter-building matter, fresh between campaigns.)*
+
+### C. Physical & Magic Resistance Strip Ceiling (Anti-Cure-All Guardrail)
+- **`0%` Magic Resistance Strip Everywhere:** Remove `magicresist` strip from Barbarian `War Cry` (`0%` across all classes).
+- **Mutually Exclusive Physical-Vulnerability Curse Slot (`curse = 1` in `states.txt`):**
+  - Set `curse = 1` on `bar_warcry_debuff` so **Barbarian `War Cry`**, **Necromancer `Amplify Damage`**, and **Necromancer `Decrepify`** are mutually exclusive:
+    - **Necromancer `Amplify Damage`:** caps at **`-33%`** `damageresist`
+    - **Barbarian `War Cry`:** caps at **`-25%`** `damageresist` (`0%` `magicresist`)
+    - **Necromancer `Decrepify`:** caps at **`-17%`** (`16.67%`) `damageresist`
+- **Stackable Secondary Co-Op Debuff:**
+  - **Sorceress Fire Burn (`Meteor` / `Inferno` / `Hydra` / `Enchant`, `curse = ""`):** caps at **`-10%`** `damageresist` → **maximum possible co-op Physical strip = `-43%`** (`Amp` + `Fire Burn`).
+- **Heavy Brute HP Verification:** Existing `99%` Phys Res Heavy Brutes (`725%–1,592%` Hell HP, `856.5%` median = `3.5×` baseline) maintain **`~7.9×`–`13×` effective physical HP** even under `-25%` to `-43%` strip — no HP buff needed.
+
+### D. Incorporeal Spirits Exception (`wraith1..9` — True Diegetic Physical Immunity)
+- Set `wraith1..9` to **`ResDm = 150%`** across **Normal, Nightmare, and Hell** (the sole intentional `>= 100%` immunity exception in `test_monster_invariants.py`):
+  - D2R natively displays **"Immune to Physical"** under their nameplate from Act 1 Normal onward — **suppress Castalia's custom `Res: Phys++` tag on `wraith1..9`** so the UI never shows duplicate Physical resistance text.
+  - Unbreakable even by peak `-43%` co-op strip (`-8%` at 1/5 immunity penalty); low `200%` raw HP ensures any elemental skill, magic attack, Alchemical Grenade, or Chipped-Gem-socketed swap weapon melts them cleanly.
+
+### E. Compact Monster Nameplate Format (`DescStr` & Elite Readability)
+- **Standardized Compact Format:** Shorten `Vulnerable: X | Resists: Y` to **`Weak: <Elem>[++] | Res: <Elem>[++][, <Elem2>]`** using ASCII-safe 4-letter color-coded element names (`Fire` red, `Cold` blue, `Ltng` yellow, `Pois` green, `Mag` orange, `Phys` white) — e.g. `Weak: Cold | Res: Fire++, Phys | Resurrects` — leaving clean horizontal room for 2-resistance monsters and Captain traits.
+- **Bespoke Curated Captains (`boss = 1` + `monprop.txt`):** Display `DescStr` natively under their gold boss bar (combining seeded traits + `Weak:` / `Res:`).
+- **Future Polish:** Once consolidated on D2RLoader ABI 5 / `WidgetService`, an optional client-only HUD plugin can read live unit resistance stats directly to render unified `Weak:` / `Res:` nameplates across every monster class (including Super Uniques and live curse/debuff shifts).

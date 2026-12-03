@@ -1,5 +1,5 @@
 diff --git a/plugin/horror_night.cpp b/plugin/horror_night.cpp
-index c035296..7757ebb 100644
+index c035296..9d3e6eb 100644
 --- a/plugin/horror_night.cpp
 +++ b/plugin/horror_night.cpp
 @@ -330,6 +330,7 @@ struct DevilConfig {
@@ -145,7 +145,18 @@ index c035296..7757ebb 100644
  			}
  			++loaded;
  		}
-@@ -3464,8 +3527,9 @@ HANDLE            g_soundLoader = nullptr;
+@@ -3154,6 +3217,10 @@ int LevelTablePlaces(wchar_t (*places)[1400], int most) {
+ 		for (size_t n = wcslen(folder); n > 0 && (folder[n - 1] == L'\\' || folder[n - 1] == L'/'); --n) {
+ 			folder[n - 1] = L'\0';
+ 		}
++		if (count < most && folder[0] != L'\0') {
++			swprintf(places[count], 1400, L"%ls\\%ls", folder, kLevelsInMpq);
++			++count;
++		}
+ 		if (g_ctx->activeMod != nullptr && g_ctx->activeMod[0] != '\0') {
+ 			wchar_t mod[256] = {};
+ 			MultiByteToWideChar(CP_UTF8, 0, g_ctx->activeMod, -1, mod, 255);
+@@ -3464,8 +3531,9 @@ HANDLE            g_soundLoader = nullptr;
  
  uint64_t g_nextStrike  = 0; // tick count of the next strike, 0 = not scheduled
  uint64_t g_flashStart  = 0;
@@ -157,7 +168,7 @@ index c035296..7757ebb 100644
  bool     g_flashNow    = false;
  bool     g_flashLogged = false;
  int      g_strikeCount = 0;
-@@ -3656,6 +3720,7 @@ constexpr float    kBedStep    = 2.0f * kMixBlock / kMixRate; // most a bed's lo
+@@ -3656,6 +3724,7 @@ constexpr float    kBedStep    = 2.0f * kMixBlock / kMixRate; // most a bed's lo
  struct PlayRequest {
  	const Clip* clip;
  	float       gain;
@@ -165,7 +176,7 @@ index c035296..7757ebb 100644
  };
  SRWLOCK            g_playLock = SRWLOCK_INIT;
  PlayRequest        g_requests[16];
-@@ -3743,6 +3808,7 @@ struct Voice {
+@@ -3743,6 +3812,7 @@ struct Voice {
  	uint64_t    step;
  	float       gain;
  	int8_t      bed; // kNoBed: a sound on its own. Otherwise a gust of that bed: faded at both ends, and as loud as the bed is at that moment
@@ -173,7 +184,7 @@ index c035296..7757ebb 100644
  };
  
  // Keeps a bed going as overlapping gusts: a new one starts before the last has died away.
-@@ -3828,17 +3894,37 @@ void MixBlock(Voice* voices, int& voiceCount, const float* bedFrom, const float*
+@@ -3828,17 +3898,37 @@ void MixBlock(Voice* voices, int& voiceCount, const float* bedFrom, const float*
  		} else {
  			const bool  soft  = voice.gain > 1.0f; // above full strength the peaks are rounded off, not clipped
  			const float scale = voice.gain / 32768.0f;
@@ -221,7 +232,7 @@ index c035296..7757ebb 100644
  			}
  		}
  		if (i < kMixBlock) {
-@@ -4119,7 +4205,11 @@ DWORD WINAPI MixerThread(void*) {
+@@ -4119,7 +4209,11 @@ DWORD WINAPI MixerThread(void*) {
  		AcquireSRWLockExclusive(&g_playLock);
  		for (int i = 0; i < g_requestCount && voiceCount < kMaxVoices; ++i) {
  			const Clip* clip = g_requests[i].clip;
@@ -234,7 +245,7 @@ index c035296..7757ebb 100644
  		}
  		g_requestCount = 0;
  		ReleaseSRWLockExclusive(&g_playLock);
-@@ -4224,13 +4314,13 @@ void StopMixer() {
+@@ -4224,13 +4318,13 @@ void StopMixer() {
  }
  
  // Called from the game's threads: only queues the sound.
@@ -250,7 +261,7 @@ index c035296..7757ebb 100644
  	}
  	ReleaseSRWLockExclusive(&g_playLock);
  	SetEvent(g_mixEvent);
-@@ -4242,8 +4332,8 @@ void PlayDevilGust(float gain) {
+@@ -4242,8 +4336,8 @@ void PlayDevilGust(float gain) {
  	PlayClip(g_gust[turn++ % kGustCount], gain);
  }
  
@@ -261,7 +272,7 @@ index c035296..7757ebb 100644
  }
  
  // Called from the game's threads: how loud a bed should be from now on (0 = none). The mixer
-@@ -4444,12 +4534,18 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
+@@ -4444,12 +4538,18 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  					|| g_modAshstorm.load(std::memory_order_relaxed) != 0 || g_modBlizzard.load(std::memory_order_relaxed) != 0
  					|| g_modMonsoon.load(std::memory_order_relaxed) != 0
  				  : g_config.skyFlash != 0);
@@ -281,7 +292,7 @@ index c035296..7757ebb 100644
  		g_eventYield.store(0.0f, std::memory_order_relaxed);
  		return;
  	}
-@@ -4466,37 +4562,88 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
+@@ -4466,6 +4566,57 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  		SkyWrite(g_skyTestStage.load(std::memory_order_relaxed), g_skyTestBlend.load(std::memory_order_relaxed), 1);
  		return;
  	}
@@ -339,20 +350,7 @@ index c035296..7757ebb 100644
  	// Act 3 with the mod's monsoons: there the lightning stays, so the mod gives those areas four
  	// looks in a row - the flash, the night, the monsoon, the monsoon lit by lightning - and the
  	// blend is between the two that are wanted: night and monsoon as a storm comes and goes, the
- 	// monsoon and its lit look for a flash inside one, the flash and the night for one outside.
- 	if (MonsoonSky(g_level.load(std::memory_order_relaxed))) {
- 		float flash = intensity > 1.0f ? 1.0f : intensity;
- 		float storm = sand > 1.0f ? 1.0f : sand;
- 		if (storm > 0.001f && g_config.monsoonFlash == 0) {
- 			flash = 0.0f;
- 		}
- 		g_eventYield.store(flash > storm ? flash : storm, std::memory_order_relaxed);
- 		if (flash > 0.001f) {
- 			if (storm >= 0.5f) {
- 				SkyWrite(2, flash, 1);
- 			} else {
- 				SkyWrite(0, 1.0f - flash, 1);
- 			}
+@@ -4486,7 +4637,7 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  		} else if (storm > 0.001f) {
  			SkyWrite(1, storm, 1);
  		} else {
@@ -361,10 +359,7 @@ index c035296..7757ebb 100644
  		}
  		return;
  	}
- 	if (sand > intensity) {
- 		intensity = sand;
- 	}
- 	g_eventYield.store(intensity > 0.001f ? (intensity < 1.0f ? intensity : 1.0f) : 0.0f, std::memory_order_relaxed);
+@@ -4497,7 +4648,7 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  	if (intensity > 0.001f) {
  		SkyWrite(1, intensity > 1.0f ? 1.0f : intensity, 1);
  	} else {
@@ -372,7 +367,8 @@ index c035296..7757ebb 100644
 +		SkyWrite(1, 0.0f, 1);
  	}
  }
-@@ -4652,7 +4785,8 @@ void UpdateStorms(uint64_t now, int level) {
+ 
+@@ -4652,7 +4803,8 @@ void UpdateStorms(uint64_t now, int level) {
  		} else {
  			state.level = 0.0f; // any other area's "day" lighting is not this storm
  		}
@@ -382,7 +378,7 @@ index c035296..7757ebb 100644
  		Approach(state.wind, wind, step);
  		// what is heard of it: the wind, and under it the storm's own bed (the ash storm's fire,
  		// the blizzard's mountain wind), muffled together
-@@ -4670,8 +4804,17 @@ void UpdateStorms(uint64_t now, int level) {
+@@ -4670,8 +4822,17 @@ void UpdateStorms(uint64_t now, int level) {
  	for (int bed = 0; bed < kBeds; ++bed) {
  		SetBed(bed, bedGain[bed]);
  	}
@@ -402,7 +398,7 @@ index c035296..7757ebb 100644
  	}
  }
  
-@@ -4705,7 +4848,8 @@ float StormBlend() {
+@@ -4705,7 +4866,8 @@ float StormBlend() {
  		if (kind.noLook) {
  			continue; // nothing of the lighting is its to change
  		}
@@ -412,7 +408,7 @@ index c035296..7757ebb 100644
  		blend           = own > blend ? own : blend;
  	}
  	return blend;
-@@ -4733,10 +4877,12 @@ int StormLayers(int level, StormKind** which) {
+@@ -4733,10 +4895,12 @@ int StormLayers(int level, StormKind** which) {
  		if (configured == 0) {
  			return -1;
  		}
@@ -427,7 +423,7 @@ index c035296..7757ebb 100644
  		}
  		*which = &kind;
  		return up;
-@@ -6011,8 +6157,11 @@ void UpdateWeather(uint64_t now, int level, const StormKind* storm, int layers)
+@@ -6011,8 +6175,11 @@ void UpdateWeather(uint64_t now, int level, const StormKind* storm, int layers)
  	// rain and snow: also where a storm could blow but its marker is not up (the blizzard's snow
  	// falls between blizzards, and while one is only beginning)
  	if (!probe && marker == 0 && g_config.weatherEnabled != 0 && (IsRain(fall) || fall == kFallSnow || fall == kFallBlizzard)) {
@@ -441,7 +437,7 @@ index c035296..7757ebb 100644
  	}
  	const StormEffect* const markerEffect = marker == 0 ? nullptr : probe ? &kProbeEffects[marker] : &storm->effects[marker];
  	const int kind = marker == 0 ? type : probe ? kProbeKind + marker : kMarkerKind + kMarkerKind * static_cast<int>(storm - g_storms) + marker;
-@@ -6281,19 +6430,35 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6281,19 +6448,35 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
  	const Area     area   = !on ? Area::None : forced ? Area::Outdoor : StormArea(g_level.load(std::memory_order_relaxed));
  
  	// no weather, no storm: lightning only comes with the rain and snow
@@ -481,7 +477,7 @@ index c035296..7757ebb 100644
  			if (++g_strikeCount <= 5) {
  				Log("storm: strike %d (%s), level %d, screen %.0fx%.0f, thunder in %d ms", g_strikeCount, forced ? "forced" : area == Area::Indoor ? "indoor" : "outdoor",
  					g_level.load(), frame->screenWidth, frame->screenHeight, delay);
-@@ -6331,7 +6496,9 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6331,7 +6514,9 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
  
  	if (g_thunderAt != 0 && now >= g_thunderAt) {
  		g_thunderAt = 0;
@@ -492,3 +488,11 @@ index c035296..7757ebb 100644
  	}
  
  	if (g_flashNow) {
+@@ -7024,6 +7209,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context)
+ 		context->modDirectory != nullptr ? context->modDirectory : L"?", context->launchPlatform, context->runtimeFlags);
+ 	LoadConfig();
+ 	DefaultLevelInfo();
++	LoadLevelMonsters(); // Castalia: unconditionally load levels.tsv even if server Frame hook is unavailable
+ 	FindGameCode();
+ 	SetUpServer();
+ 	SetUpStorm();

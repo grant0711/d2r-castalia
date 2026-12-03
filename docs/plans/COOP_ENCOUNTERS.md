@@ -215,7 +215,7 @@ Because Castalia targets **D2RLoader**, we are no longer bound by vanilla D2R's 
 3. **26 Signature Dungeon Mini-Bosses (`monstats.txt`):** Custom-paletted, `minHP = maxHP` mini-bosses with bespoke skill loadouts and `coop_bounty` profiles to anchor Castalia's optional dungeons as D&D-style micro-adventure climaxes.
 4. **Two-Role "Combo Packs" for Voice-Chat Callouts:** Pairing slow, high-HP bruisers with fragile aura/hex casters using dedicated buff states so co-op parties naturally coordinate target priority (*"Focus the Hex-Weaver while frontline holds the Juggernaut!"*).
 
-*(Note: Curated Bespoke Unique Captains' `.txt` roster, Champion-pack removal, 4-Stage Sawtooth `N < NM < H` affix escalation, Physical/Magic resistance strip guardrails, Incorporeal `wraith1..9` Physical Immunity, and the compact `Weak:` / `Res:` nameplate format live in [`EXPEDITION_LEVELS_MATRIX.md` §7](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md) as part of **`v1.1.0`**. In **`v1.2.0`**, this pass adds `clc6` Act Boss / Super Unique scaling, `coop_bounty` rewards, AND the **`+20%` 3D model scaling (`TransformComponent`) + bespoke projectile velocity/range FX** on our Captains & Super Uniques.)*
+*(Note: Curated zone rosters, vanilla Uniques/Champions with curated `MonUMin`/`MonUMax` elite budgets, the hard `<= 1.10×` Effective Bodies crowd guardrail, Physical/Magic resistance strip guardrails, Incorporeal `wraith1..9` Physical Immunity, and the compact `Weak:` / `Res:` nameplate format live in [`EXPEDITION_LEVELS_MATRIX.md` §7](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md) as part of **`v1.1.0`**. In **`v1.2.0`**, this pass adds `clc6` Act Boss / Super Unique scaling and `coop_bounty` rewards.)*
 
 
 

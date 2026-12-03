@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.8] - 2026-12-03
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Sorceress starter spell collision/mana/range fixes (Fire Bolt, Ice Bolt, Static Lance), early-game onboarding economy (3,500 starting gold, 350g Minor Potions, Level-1 Triumphant MAEK on Staves/Orbs, Level-1 Slotted 1-socket prefix & 2-socket Mechanist's), and Heart of Darkness Ambience deterministic Act 1 weather fix in Expedition Mode.
+
 ## [v1.0.7] - 2026-12-02
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

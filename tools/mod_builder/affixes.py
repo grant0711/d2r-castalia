@@ -778,6 +778,57 @@ def build_magicprefix(cfg: dict) -> str:
         sp["add"] = "0"
         rows.append(sp)
 
+    # 7c. Level-1 Mana After Each Kill prefix on Staves & Orbs so fresh Sorceresses can buy/find
+    # immediate Level-1 mana sustain from Akara (ilvl 1..15, lvlreq 1, group 121 = Triumphant).
+    mk = {h: "" for h in headers}
+    mk["Name"] = "Triumphant"
+    mk["version"] = "100"
+    mk["spawnable"] = "1"
+    mk["rare"] = "1"
+    mk["level"] = "1"
+    mk["maxlevel"] = "15"
+    mk["levelreq"] = "1"
+    mk["frequency"] = "8"
+    mk["group"] = "121"
+    mk["mod1code"] = "mana-kill"
+    mk["mod1min"] = "1"
+    mk["mod1max"] = "2"
+    mk["itype1"] = "staf"
+    mk["itype2"] = "orb"
+    mk["multiply"] = "0"
+    mk["add"] = "0"
+    rows.append(mk)
+
+    # 7d. Socket prefix progression (group 122):
+    # - Slotted: level 1..15, lvlreq 1, always 1 socket (Magic & Rare)
+    # - Mechanist's: level 10+, lvlreq 7, always 2 sockets (Magic & Rare)
+    for r in rows:
+        if r.get("Name") == "Mechanist's" and r.get("group") == "122" and r.get("mod1code") == "sock":
+            r["mod1min"] = "2"
+            r["mod1max"] = "2"
+    sl = {h: "" for h in headers}
+    sl["Name"] = "Slotted"
+    sl["version"] = "100"
+    sl["spawnable"] = "1"
+    sl["rare"] = "1"
+    sl["level"] = "1"
+    sl["maxlevel"] = "15"
+    sl["levelreq"] = "1"
+    sl["frequency"] = "4"
+    sl["group"] = "122"
+    sl["mod1code"] = "sock"
+    sl["mod1min"] = "1"
+    sl["mod1max"] = "1"
+    sl["itype1"] = "weap"
+    sl["itype2"] = "shld"
+    sl["itype3"] = "helm"
+    sl["itype4"] = "tors"
+    sl["itype5"] = "circ"
+    sl["etype1"] = "thro"
+    sl["multiply"] = "0"
+    sl["add"] = "0"
+    rows.append(sl)
+
     # 7. Add level=1 prefix for Blacksmith's Malus (malu) so Gamble rolls cleanly
     mp = {h: "" for h in headers}
     mp["Name"] = "Forgemaster's"
@@ -1866,6 +1917,7 @@ def build_affix_strings(cfg: dict) -> str:
         (60096, "Ceaseless", "Ceaseless"),
         (60097, "Luminous", "Luminous"),
         (60098, "Solar", "Solar"),
+        (60099, "Slotted", "Slotted"),
     ]
     return update_mod_strings_json("item-nameaffixes.json", updates)
 

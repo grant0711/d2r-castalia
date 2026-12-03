@@ -55,7 +55,7 @@ def build_misc(cfg: dict) -> str:
     # while Ormus is the Skatsimi Mage (Caster Weapons, Caster Armor, Tomes/Scrolls, Mana Potions & Lockbox Keys).
     hp_caps = [120, 250, 400, 800, 1500]
     mp_caps = [80, 165, 270, 530, 1000]
-    pot_costs = [500, 1200, 2500, 5000, 9000]
+    pot_costs = [350, 1200, 2500, 5000, 9000]
     act1_3_hp_vendors = ["Akara", "Lysander", "Alkor"]
     act1_3_mp_vendors = ["Akara", "Lysander", "Drognan", "Alkor", "Ormus"]
     act4_5_pot_vendors = ["Jamella", "Malah"]

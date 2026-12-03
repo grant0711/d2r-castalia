@@ -251,19 +251,19 @@ def generate_dropin_character(
 
     if eff_level == 1:
         template_name = "default"
-        inv_gold = 2000
+        inv_gold = 3500
         stash_gold = 0
     elif is_act1_normal:
         # Party is still in Act 1 Normal (no Horadric Cube yet): use default.d2s (no Cube)
         # and anchor Act 1 drop-in gold to 10,000 at Level 15 (matching real playtest economy).
         template_name = "default"
         inv_gold = 0
-        stash_gold = min(10000, 2000 + (eff_level - 1) * 572)
+        stash_gold = min(10000, 3500 + (eff_level - 1) * 465)
     elif not allow_cube:
         # Party reached Act 2 Normal but host has not found the Horadric Cube yet: no Cube!
         template_name = "default"
         inv_gold = 0
-        stash_gold = min(15000, 2000 + (eff_level - 1) * 650)
+        stash_gold = min(15000, 3500 + (eff_level - 1) * 600)
     else:
         template_name = None  # auto-pick tier template matching level (includes Horadric Cube)
         inv_gold = 0

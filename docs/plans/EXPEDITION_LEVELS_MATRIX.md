@@ -95,3 +95,34 @@
 | **Leg 3: Halls of Anguish / Pain / Vaught (`122–124`)** | Nihlathak Vault (`0.55 / 0.65 / 0.75`) | `reanimatedhorde4`<br>`bloodlord2`<br>`putriddefiler2`<br>`succubus4` *(NM/H)* | Swarmer<br>Brute<br>Caster<br>Ranged | Phys+Charge<br>Phys+Frenzy<br>Pois<br>Phys+Curse | Cold<br>Physical<br>Poison<br>— | Fire<br>Poison<br>Fire<br>Physical |
 | **Leg 4: Worldstone Keep (`128–130`)** | Arcane Finale (`0.60 / 0.70 / 0.75`) | `reanimatedhorde5`<br>`bloodlord5`<br>`succubuswitch2`<br>`putriddefiler4` *(NM/H)* | Swarmer<br>Brute<br>Caster<br>Caster | Phys+Charge<br>Phys+Frenzy<br>Phys+Curse<br>Pois | Magic *(WSK)*<br>Physical<br>Magic *(WSK)*<br>Poison | Fire<br>Poison<br>Physical<br>Fire |
 | **Throne of Destruction (`131`)** | Climax Arena (`0.60 / 0.70 / 0.75`) | `bloodlord5`<br>`succubuswitch3`<br>`willowisp4` *(NM/H)* | Brute<br>Caster<br>Caster | Phys+Frenzy<br>Phys+Curse<br>Light | Physical<br>Magic *(WSK)*<br>Lightning | Poison<br>Physical<br>Physical |
+
+---
+
+## 7. Elite Budgets, Resistance Guardrails & Compact Nameplates (`v1.1.0`)
+
+*(Scope boundary: In **`v1.1.0`**, **Unique Bosses and Champions remain 100% vanilla behavior** — we control zone rosters (`mon1..N` / `umon1..N`), densities (`MonDen` with a hard `<= 1.10×` vanilla Effective Bodies crowd guardrail), pack sizes (`MinGrp`/`MaxGrp`), elite pack budgets (`MonUMin`/`MonUMax`), and curated static `superuniques.txt`. Co-op `clc6` Act Boss / Super Unique scaling moves to `v1.2.0` [`COOP_ENCOUNTERS.md`](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md).)*
+
+### A. Curated Elite Budgets & Crowd Guardrails (`levels.txt` + `monstats.txt`)
+- **Vanilla Uniques & Champions Preserved:** Do not clone custom Captain rows or override `monumod.txt` — D2R's native Unique/Champion system handles affix rolls, minion scaling (`+3` mlvl / `+125%` HP / `+85%` AR), and nameplates cleanly without UI quirks.
+- **Hard `<= 1.10×` Effective Bodies Ceiling:** Every zone across Normal, Nightmare, and Hell is clamped (`MonDen × AvgPackSize <= 1.10×` vanilla) and gated in `test_monster_invariants.py`, with at most 1 Swarmer family per non-Swarm zone (max 2 in Tier-1 Swarm zones).
+- **Optional Dungeon Spikes:** Optional side dungeons (Cave 2, Hole 1–2, Pit 1–2, Mausoleum, Crypt, etc.) spike above adjacent outdoor zones via higher area levels, curated rosters, and guaranteed elite budgets (`MonUMin`/`MonUMax` + `.ds1` Sparkly Chest `+1U` rooms).
+
+### B. Physical & Magic Resistance Strip Ceiling (Anti-Cure-All Guardrail)
+- **`0%` Magic Resistance Strip Everywhere:** Remove `magicresist` strip from Barbarian `War Cry` (`0%` across all classes).
+- **Mutually Exclusive Physical-Vulnerability Curse Slot (`curse = 1` in `states.txt`):**
+  - Set `curse = 1` on `bar_warcry_debuff` so **Barbarian `War Cry`**, **Necromancer `Amplify Damage`**, and **Necromancer `Decrepify`** are mutually exclusive:
+    - **Necromancer `Amplify Damage`:** caps at **`-33%`** `damageresist`
+    - **Barbarian `War Cry`:** caps at **`-25%`** `damageresist` (`0%` `magicresist`)
+    - **Necromancer `Decrepify`:** caps at **`-17%`** (`16.67%`) `damageresist`
+- **Stackable Secondary Co-Op Debuff:**
+  - **Sorceress Fire Burn (`Meteor` / `Inferno` / `Hydra` / `Enchant`, `curse = ""`):** caps at **`-10%`** `damageresist` → **maximum possible co-op Physical strip = `-43%`** (`Amp` + `Fire Burn`).
+- **Heavy Brute HP Verification:** Existing `99%` Phys Res Heavy Brutes (`725%–1,592%` Hell HP, `856.5%` median = `3.5×` baseline) maintain **`~7.9×`–`13×` effective physical HP** even under `-25%` to `-43%` strip — no HP buff needed.
+
+### C. Incorporeal Spirits Exception (`wraith1..9` — True Diegetic Physical Immunity)
+- Set `wraith1..9` to **`ResDm = 150%`** across **Normal, Nightmare, and Hell** (the sole intentional `>= 100%` immunity exception in `test_monster_invariants.py`):
+  - D2R natively displays **"Immune to Physical"** under their nameplate from Act 1 Normal onward — **suppress Castalia's custom `Res: Phys++` tag on `wraith1..9`** so the UI never shows duplicate Physical resistance text.
+  - Unbreakable even by peak `-43%` co-op strip (`-8%` at 1/5 immunity penalty); low `200%` raw HP ensures any elemental skill, magic attack, Alchemical Grenade, or Chipped-Gem-socketed swap weapon melts them cleanly.
+
+### D. Compact Monster Nameplate Format (`DescStr` & Elite Readability)
+- **Standardized Compact Format:** Shorten `Vulnerable: X | Resists: Y` to **`Weak: <Elem>[++] | Res: <Elem>[++][, <Elem2>]`** using ASCII-safe 4-letter color-coded element names (`Fire` red, `Cold` blue, `Ltng` yellow, `Pois` green, `Mag` orange, `Phys` white) — e.g. `Weak: Cold | Res: Fire++, Phys | Resurrects` — leaving clean horizontal room for 2-resistance monsters.
+- **Future Polish:** Once consolidated on D2RLoader ABI 5 / `WidgetService`, an optional client-only HUD plugin can read live unit resistance stats directly to render unified `Weak:` / `Res:` nameplates across every monster class (including Uniques, Super Uniques, and live curse/debuff shifts).

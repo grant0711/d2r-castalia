@@ -35,12 +35,14 @@ Single source of truth for what is shipped in **`v1.0.6`** and the staged releas
 1. **Expedition Plugin Room-Seam Fix (`castalia_expedition.cpp`):** Scan adjacent rooms (`pRoomsNear`) alongside the player's current room so Summoning Stone portals cast near room boundaries are always caught on frame 1.
 2. **Host↔Joiner Trade-Window Stability Check:** Run a 1-variable Host↔Joiner trade-window stability verification.
 
-### `v1.1.0` — Biomes & Expedition Pacing *(Top Priority — Next Up)*
-- **Balanced 6-Element 5-Act Diegetic Biome Matrix** + **Curated Deterministic Sawtooth `levels.txt`** (`NumMon = 2` Act breather openers ramping to `NumMon = 3–4` climax dungeons) + **Progressive Difficulty Density & Archetype Pack Sizes** ([`docs/plans/EXPEDITION_LEVELS_MATRIX.md`](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md)).
-- Locks in Sanctuary's world foundation (100% save-compatible) before shipping the remaining class overhauls.
+### `v1.1.0` — Biomes, Curated Encounters & Expedition Pacing *(Top Priority — Next Up)*
+- **Balanced 6-Element 5-Act Diegetic Biome Matrix** + **Curated Deterministic Sawtooth `levels.txt`** (`NumMon = 2` Act breather openers ramping to `NumMon = 3–4` climax dungeons) + **Progressive Difficulty Density, Archetype Pack Sizes & Hard `<= 1.10×` Crowd Guardrail** ([`docs/plans/EXPEDITION_LEVELS_MATRIX.md`](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md)).
+- **Vanilla Uniques & Champions + Curated Elite Budgets (`MonUMin`/`MonUMax`) & Static `superuniques.txt`:** Keep Unique Bosses and Champions 100% vanilla behavior (preserving authentic D2 elite combat and readable modifiers), while controlling zone rosters (`mon1..N` / `umon1..N`), elite pack budgets, optional-dungeon spikes, and static Super Uniques.
+- **Physical/Magic Resistance Strip Guardrails, Compact Nameplates & Incorporeal Spirits:** Zero `magicresist` strip anywhere; mutually exclusive `curse = 1` Phys-strip caps (`Amplify Damage` `-33%`, Barb `War Cry` `-25%`, `Decrepify` `-17%`) + stackable Sorc Fire Burn (`-10%` → `-43%` max co-op); compact color-coded `Weak:` / `Res:` nameplate format (`Fire`/`Cold`/`Ltng`/`Pois`/`Mag`/`Phys`); `wraith1..9` set to unbreakable **`ResDm = 150%`** (*Immune to Physical*, suppressing duplicate `Res: Phys++` tag) across Normal/NM/Hell ([`EXPEDITION_LEVELS_MATRIX.md` §7](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md)).
+- Locks in Sanctuary's world foundation (100% save-compatible) before shipping `v1.2.0` co-op bosses and the remaining class overhauls.
 
 ### `v1.2.0` — The Co-Op Crucible ([`docs/plans/COOP_ENCOUNTERS.md`](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md))
-- Exact `ulvl` + `maxhp` player-count detection (`clc6 = 1..8`) on all 5 Act Bosses (with **P2+ `<40%` HP bespoke enrage phases**) and cloned Super Uniques (linear `P2 → P8` scaling, no enrage), plus Random Unique `2.6×`/`4.5×` Hell co-op escalation.
+- Exact `ulvl` + `maxhp` player-count detection (`clc6 = 1..8`) on all 5 Act Bosses (with **P2+ `<40%` HP bespoke enrage phases**) and cloned Super Uniques (linear `P2 → P8` scaling, no enrage).
 - Linear `calc`-scaled **`coop_bounty`** (`+15%` MF / `+20%` GF per extra player, `60s` duration), calibrated Gem/Rune `Picks + NoDrop` co-op scaling, tempered Paladin `Vigor` Stamina Recovery (`aurastat3`), and `CSvBits` Save Isolation (`strength` bits `10 → 11`, if slated for a Major schema bump).
 
 ### `v1.3.0` — The Amazon (`30` Skills)

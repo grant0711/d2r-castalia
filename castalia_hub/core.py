@@ -1703,7 +1703,8 @@ class CastaliaHub:
         Returns True if we just started it (so callers can give it ~1.5s to connect),
         False if it was already running or not installed.
         """
-        if not (self.config.get("host_connect_address") or "").strip():
+        addr = (self.config.get("host_connect_address") or "").strip().lower()
+        if not addr or addr.startswith(("127.", "localhost", "example.")):
             return False
         try:
             if os.name == "nt":
@@ -1744,6 +1745,12 @@ class CastaliaHub:
                     )
                     if active.returncode == 0:
                         return False
+                    subprocess.run(
+                        ["systemctl", "--user", "reset-failed", "castalia-playit.service"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=3,
+                    )
                     subprocess.run(
                         ["systemctl", "--user", "start", "castalia-playit.service"],
                         stdout=subprocess.DEVNULL,

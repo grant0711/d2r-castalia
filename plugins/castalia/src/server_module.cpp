@@ -202,6 +202,195 @@ static int32_t gNearPtrOff  = -1;
 static int32_t gNearCntOff  = -1;
 static bool    gNearProbed  = false;
 
+// ── Resource Pool Telemetry (5 Hz per-zone-visit bands + dips) ──────────────
+static int32_t gStatListOff    = -1;
+static int32_t gBaseStatArrOff = -1;
+static int32_t gFullStatArrOff = -1;
+static bool    gStatProbed     = false;
+
+struct PoolStats {
+	uint32_t band[4] = { 0, 0, 0, 0 }; // [75..100, 50..74, 25..49, 0..24]
+	uint32_t dips50  = 0;
+	uint32_t dips25  = 0;
+	bool     armed50 = true;
+	bool     armed25 = true;
+
+	void Reset() {
+		band[0] = band[1] = band[2] = band[3] = 0;
+		dips50 = dips25 = 0;
+		armed50 = armed25 = true;
+	}
+
+	void Sample(int pct) {
+		if (pct >= 75)      ++band[0];
+		else if (pct >= 50) ++band[1];
+		else if (pct >= 25) ++band[2];
+		else                ++band[3];
+
+		if (armed50 && pct < 50)        { ++dips50; armed50 = false; }
+		else if (!armed50 && pct >= 55) { armed50 = true; }
+
+		if (armed25 && pct < 25)        { ++dips25; armed25 = false; }
+		else if (!armed25 && pct >= 30) { armed25 = true; }
+	}
+};
+
+struct ZoneVisit {
+	int32_t   lvl          = 0;
+	uint32_t  aliveSamples = 0; // 5 Hz -> sec = (aliveSamples + 2) / 5
+	uint32_t  deaths       = 0;
+	bool      wasAlive     = false;
+	PoolStats hp, mp, st;
+
+	void Reset(int32_t newLvl, bool startAlive) {
+		lvl = newLvl;
+		aliveSamples = 0;
+		deaths = 0;
+		wasAlive = startAlive;
+		hp.Reset();
+		mp.Reset();
+		st.Reset();
+	}
+};
+
+static ZoneVisit gVisit {};
+
+static void FormatPoolBand(const PoolStats& ps, uint32_t total, int out[4]) {
+	if (total == 0) {
+		out[0] = out[1] = out[2] = out[3] = 0;
+		return;
+	}
+	int sum = 0;
+	int maxIdx = 0;
+	for (int i = 0; i < 4; ++i) {
+		out[i] = static_cast<int>((ps.band[i] * 100ULL + total / 2) / total);
+		sum += out[i];
+		if (ps.band[i] > ps.band[maxIdx]) maxIdx = i;
+	}
+	if (sum != 100) out[maxIdx] += (100 - sum);
+	if (out[maxIdx] < 0) out[maxIdx] = 0;
+}
+
+static void FlushZoneVisit() {
+	if (gVisit.lvl <= 0 || IsTownLevel(gVisit.lvl)) return;
+	if (gVisit.aliveSamples < 15 && gVisit.deaths == 0) return; // skip <3s doorway passes unless a death happened
+	const uint32_t sec = (gVisit.aliveSamples + 2) / 5;
+	int hb[4], mb[4], sb[4];
+	FormatPoolBand(gVisit.hp, gVisit.aliveSamples, hb);
+	FormatPoolBand(gVisit.mp, gVisit.aliveSamples, mb);
+	FormatPoolBand(gVisit.st, gVisit.aliveSamples, sb);
+	LogLine("[Castalia] zstat=%d sec=%u deaths=%u hp=%d,%d,%d,%d,%u,%u mp=%d,%d,%d,%d,%u,%u st=%d,%d,%d,%d,%u,%u",
+		gVisit.lvl, sec, gVisit.deaths,
+		hb[0], hb[1], hb[2], hb[3], gVisit.hp.dips50, gVisit.hp.dips25,
+		mb[0], mb[1], mb[2], mb[3], gVisit.mp.dips50, gVisit.mp.dips25,
+		sb[0], sb[1], sb[2], sb[3], gVisit.st.dips50, gVisit.st.dips25);
+	gVisit.lvl = 0;
+}
+
+struct StatProbeVals {
+	int32_t hp = -1, maxHp = -1;
+	int32_t mp = -1, maxMp = -1;
+	int32_t st = -1, maxSt = -1;
+};
+
+static bool ScanStatArray(uintptr_t statListPtr, int32_t arrOff, StatProbeVals* out) {
+	uintptr_t arrPtr = 0;
+	uint32_t countWord = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(statListPtr) + arrOff, &arrPtr)) return false;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(statListPtr) + arrOff + 8, &countWord)) return false;
+	const uint16_t count = static_cast<uint16_t>(countWord & 0xFFFF);
+	if (arrPtr <= 0x10000 || (arrPtr & 0x3) != 0 || count < 3 || count > 512) return false;
+
+	for (uint16_t i = 0; i < count; ++i) {
+		uint32_t head = 0, valU = 0;
+		const uint8_t* elem = reinterpret_cast<const uint8_t*>(arrPtr) + static_cast<size_t>(i) * 8;
+		if (!SafeReadU32(elem + 0, &head) || !SafeReadU32(elem + 4, &valU)) return false;
+		const uint16_t statId = static_cast<uint16_t>((head >> 16) & 0xFFFF);
+		const int32_t val = static_cast<int32_t>(valU);
+		switch (statId) {
+			case 6:  out->hp    = val; break;
+			case 7:  out->maxHp = val; break;
+			case 8:  out->mp    = val; break;
+			case 9:  out->maxMp = val; break;
+			case 10: out->st    = val; break;
+			case 11: out->maxSt = val; break;
+			default: break;
+		}
+	}
+	return true;
+}
+
+static void DiscoverStatListLayout(Unit* player) {
+	if (gStatProbed || !player) return;
+	gStatProbed = true;
+	const int32_t unitOffs[] = { 0x88, 0x80, 0x90, 0x78, 0x98, 0x70, 0xA0 };
+	for (int32_t uOff : unitOffs) {
+		uintptr_t slPtr = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + uOff, &slPtr)) continue;
+		if (slPtr <= 0x10000 || (slPtr & 0x7) != 0) continue;
+
+		int32_t foundBase = -1;
+		int32_t foundFull = -1;
+		StatProbeVals bestVals {};
+		for (int32_t aOff = 0x20; aOff <= 0xB0; aOff += 0x08) {
+			StatProbeVals v {};
+			if (!ScanStatArray(slPtr, aOff, &v)) continue;
+			const bool hasPools = (v.hp >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) &&
+				v.maxMp > 0 && v.maxMp < (1 << 25) &&
+				v.maxSt > 0 && v.maxSt < (1 << 25));
+			if (hasPools && foundBase < 0) {
+				foundBase = aOff;
+				bestVals = v;
+			} else if (foundBase >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) && v.maxMp > 0 && v.maxSt > 0) {
+				foundFull = aOff;
+				if (v.maxHp > bestVals.maxHp) bestVals.maxHp = v.maxHp;
+				if (v.maxMp > bestVals.maxMp) bestVals.maxMp = v.maxMp;
+				if (v.maxSt > bestVals.maxSt) bestVals.maxSt = v.maxSt;
+				break;
+			}
+		}
+		if (foundBase >= 0) {
+			gStatListOff    = uOff;
+			gBaseStatArrOff = foundBase;
+			gFullStatArrOff = foundFull;
+			LogLine("[Castalia] Discovered Unit::pStatListEx=+0x%X, baseArr=+0x%X, fullArr=+0x%X (hp=%d/%d mp=%d/%d st=%d/%d)",
+				uOff, foundBase, foundFull,
+				bestVals.hp >> 8, bestVals.maxHp >> 8,
+				bestVals.mp >> 8, bestVals.maxMp >> 8,
+				bestVals.st >> 8, bestVals.maxSt >> 8);
+			return;
+		}
+	}
+	LogLine("[Castalia] Note: Unit::pStatListEx layout not matched; resource pool telemetry disabled.");
+}
+
+static bool ReadPlayerPools(Unit* player, StatProbeVals* out) {
+	if (gStatListOff < 0 || gBaseStatArrOff < 0 || !player) return false;
+	uintptr_t slPtr = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gStatListOff, &slPtr) || slPtr <= 0x10000) return false;
+	StatProbeVals base {};
+	if (!ScanStatArray(slPtr, gBaseStatArrOff, &base)) return false;
+	*out = base;
+	if (gFullStatArrOff >= 0) {
+		StatProbeVals full {};
+		if (ScanStatArray(slPtr, gFullStatArrOff, &full)) {
+			if (full.maxHp > out->maxHp) out->maxHp = full.maxHp;
+			if (full.maxMp > out->maxMp) out->maxMp = full.maxMp;
+			if (full.maxSt > out->maxSt) out->maxSt = full.maxSt;
+			if (out->hp < 0 && full.hp >= 0) out->hp = full.hp;
+			if (out->mp < 0 && full.mp >= 0) out->mp = full.mp;
+			if (out->st < 0 && full.st >= 0) out->st = full.st;
+		}
+	}
+	return out->maxHp > 0;
+}
+
+static int ComputePct(int32_t cur, int32_t mx) {
+	if (mx <= 0 || cur <= 0) return 0;
+	if (cur >= mx) return 100;
+	return static_cast<int>((static_cast<int64_t>(cur) * 100LL) / static_cast<int64_t>(mx));
+}
+
 static bool IsValidRoomPtr(uintptr_t ptr, RoomLevelFn roomLevel) {
 	if (ptr <= 0x10000 || (ptr & 0x7) != 0) return false;
 	uintptr_t probe = 0;
@@ -307,9 +496,30 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	uint32_t pGuid = 0;
 	if (SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &pGuid) && pGuid != 0) {
 		if (gTrackedPlayerGuid == 0) gTrackedPlayerGuid = pGuid;
-		if (pGuid == gTrackedPlayerGuid && lvl > 0 && lvl != gLastLoggedLvl) {
-			gLastLoggedLvl = lvl;
-			LogLine("[Castalia] zone=%d", lvl);
+		if (pGuid == gTrackedPlayerGuid && lvl > 0) {
+			if (!gStatProbed) DiscoverStatListLayout(player);
+			StatProbeVals pools {};
+			const bool hasPools = ReadPlayerPools(player, &pools);
+			if (lvl != gLastLoggedLvl) {
+				FlushZoneVisit();
+				gLastLoggedLvl = lvl;
+				gVisit.Reset(lvl, !hasPools || pools.hp > 0);
+				LogLine("[Castalia] zone=%d", lvl);
+			}
+			if (hasPools && !IsTownLevel(lvl)) {
+				if (pools.hp <= 0) {
+					if (gVisit.wasAlive) {
+						++gVisit.deaths;
+						gVisit.wasAlive = false;
+					}
+				} else {
+					gVisit.wasAlive = true;
+					++gVisit.aliveSamples;
+					gVisit.hp.Sample(ComputePct(pools.hp, pools.maxHp));
+					gVisit.mp.Sample(ComputePct(pools.mp, pools.maxMp));
+					gVisit.st.Sample(ComputePct(pools.st, pools.maxSt));
+				}
+			}
 		}
 	}
 	if (!gExpeditionEnabled) return;
@@ -378,10 +588,12 @@ static void FrameHook(Game* game) {
 	if (gOrigFrame) gOrigFrame(game);
 	if (!game || !gBase) return;
 	if (game != gLastGame) {
+		FlushZoneVisit();
 		gLastGame = game;
 		gTickCount = 0;
 		gTrackedPlayerGuid = 0;
 		gLastLoggedLvl = -1;
+		gVisit.Reset(0, false);
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
 		LogLine("[Expedition] New server game=%p", game);
@@ -422,6 +634,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 }
 
 static void ShutdownPlugin() {
+	FlushZoneVisit();
 	gTimedPortals.clear();
 	gIgnoredQuestPortals.clear();
 	if (gLogFile) {

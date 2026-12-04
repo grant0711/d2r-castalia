@@ -2044,6 +2044,10 @@ class CastaliaHub:
         game_dir = self.config.get("d2r_game_dir") or ""
         level_names = self._load_level_names(game_dir)
         zone_re = re.compile(r"\[(?:Castalia|Expedition)\]\s+zone=(\d+)")
+        zstat_re = re.compile(
+            r"\[Castalia\]\s+zstat=(\d+)\s+sec=(\d+)\s+deaths=(\d+)\s+"
+            r"hp=([\d,]+)\s+mp=([\d,]+)\s+st=([\d,]+)"
+        )
         plugin_log_path = os.path.join(game_dir, "mods", "castalia", "d2rloader", "logs", "castalia-expedition.log") if game_dir else ""
         initial_d2r_mt = os.path.getmtime(d2r_log_path) if os.path.isfile(d2r_log_path) else 0.0
         log_offset = initial_log_offset
@@ -2057,6 +2061,54 @@ class CastaliaHub:
         running_deaths = 0
         last_state: Optional[Tuple[Any, ...]] = None
         last_snap: Optional[Dict[str, Any]] = None
+
+        def _parse_pool(csv_str: str) -> List[int]:
+            return [int(x) for x in csv_str.split(",") if x.strip()][:6]
+
+        def _drain_plugin_log(cur_elapsed: int) -> None:
+            nonlocal plugin_log_offset, plugin_log_reset_for_session, current_zone, running_deaths
+            if not (plugin_log_path and os.path.isfile(plugin_log_path)):
+                return
+            try:
+                cur_sz = os.path.getsize(plugin_log_path)
+                cur_mt = os.path.getmtime(plugin_log_path)
+                if (not plugin_log_reset_for_session and cur_mt > initial_plugin_mt) or cur_sz < plugin_log_offset:
+                    plugin_log_offset = 0
+                    plugin_log_reset_for_session = True
+                if cur_sz <= plugin_log_offset:
+                    return
+                with open(plugin_log_path, "r", encoding="utf-8", errors="ignore") as pf:
+                    pf.seek(plugin_log_offset)
+                    pchunk = pf.read()
+                    plugin_log_offset = pf.tell()
+                for ln in pchunk.splitlines():
+                    zm = zone_re.search(ln)
+                    if zm:
+                        zid = int(zm.group(1))
+                        current_zone = level_names.get(zid, f"Zone#{zid}")
+                        continue
+                    sm = zstat_re.search(ln)
+                    if sm and len(out_timeline) < 250:
+                        zid = int(sm.group(1))
+                        zsec = int(sm.group(2))
+                        zdeaths = int(sm.group(3))
+                        snap = last_snap or {"lvl": 1, "wp": "a1n", "q": "Start", "gold": 0}
+                        out_timeline.append({
+                            "t": cur_elapsed,
+                            "zone": level_names.get(zid, f"Zone#{zid}"),
+                            "sec": zsec,
+                            "lvl": snap["lvl"],
+                            "wp": snap["wp"],
+                            "q": snap["q"],
+                            "gold": snap["gold"],
+                            "deaths": max(running_deaths, zdeaths),
+                            "zdeaths": zdeaths,
+                            "hp": _parse_pool(sm.group(4)),
+                            "mp": _parse_pool(sm.group(5)),
+                            "st": _parse_pool(sm.group(6)),
+                        })
+            except Exception:
+                pass
 
         while not stop_event.wait(poll_interval):
             if len(out_timeline) >= 250:
@@ -2109,26 +2161,8 @@ class CastaliaHub:
                                 running_deaths += 1
                 except Exception:
                     pass
-            # 2b. Read new castalia.dll server log lines for live [Castalia] zone=<LevelId> transitions
-            if plugin_log_path and os.path.isfile(plugin_log_path):
-                try:
-                    cur_sz = os.path.getsize(plugin_log_path)
-                    cur_mt = os.path.getmtime(plugin_log_path)
-                    if (not plugin_log_reset_for_session and cur_mt > initial_plugin_mt) or cur_sz < plugin_log_offset:
-                        plugin_log_offset = 0
-                        plugin_log_reset_for_session = True
-                    if cur_sz > plugin_log_offset:
-                        with open(plugin_log_path, "r", encoding="utf-8", errors="ignore") as pf:
-                            pf.seek(plugin_log_offset)
-                            pchunk = pf.read()
-                            plugin_log_offset = pf.tell()
-                        for ln in pchunk.splitlines():
-                            zm = zone_re.search(ln)
-                            if zm:
-                                zid = int(zm.group(1))
-                                current_zone = level_names.get(zid, f"Zone#{zid}")
-                except Exception:
-                    pass
+            # 2b. Read new castalia.dll server log lines for live zone transitions & per-zone-visit resource stats
+            _drain_plugin_log(elapsed)
             # 3. Append delta snapshot only when something actually changed
             if last_snap:
                 cur_state = (last_snap["lvl"], last_snap["wp"], last_snap["q"], last_snap["gold"], running_deaths, current_zone)
@@ -2145,6 +2179,9 @@ class CastaliaHub:
                     if current_zone:
                         entry["zone"] = current_zone
                     out_timeline.append(entry)
+
+        # Final drain on game exit so the last zone visit flushed by Server_Unload() is captured
+        _drain_plugin_log(max(0, int(round(time.monotonic() - session_t0))))
 
     def get_telemetry_summary(self, days: Optional[int] = None) -> Dict[str, Any]:
         suffix = f"?days={int(days)}" if (days is not None and int(days) > 0) else ""
@@ -3256,7 +3293,8 @@ class CastaliaHub:
         pre_match = pre_chars.get(local_char_name) if local_char_name else None
         newly_died = bool(latest_any and latest_any.get("has_died") and not (pre_match and pre_match.get("has_died")))
         timeline_deaths = max((int(pt.get("deaths") or 0) for pt in session_timeline), default=0)
-        session_deaths = max(log_deaths, timeline_deaths, 1 if newly_died else 0)
+        zstat_deaths = sum(int(pt.get("zdeaths") or 0) for pt in session_timeline)
+        session_deaths = max(log_deaths, timeline_deaths, zstat_deaths, 1 if newly_died else 0)
         try:
             _loc_status = self.detect_d2r_env()
             _mod_ver = str(_loc_status.get("installed_mod_version") or "")

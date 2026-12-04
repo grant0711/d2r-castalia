@@ -787,7 +787,6 @@ async function renderSettings() {
     <h2 style="margin-bottom:12px;">Settings &amp; Environment</h2>
     <div class="card">
       <label>Display Name</label><input id="s-name" style="width:100%" value="${esc(c.display_name || '')}">
-      <label>Campaign Hub API URL</label><input id="s-api" style="width:100%" value="${esc(c.api_url || '')}">
       <label style="display:flex;align-items:center;gap:6px;">
         <span>Host Tunnel / Public Address (<a href="https://playit.gg" target="_blank" rel="noopener">playit.gg &#8599;</a>)</span>
         <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box" style="width:330px;"><b>Only needed if you HOST campaigns:</b><br>&bull; <b>Router port-forward (free):</b> forward TCP port <b>4000</b> and enter <code>&lt;your-ip&gt;:4000</code>.<br>&bull; <b>playit.gg (no router config):</b> run the playit agent with a <b>Custom TCP</b> tunnel to <code>127.0.0.1:4000</code> and paste the assigned <code>host:port</code>.<br>Castalia automatically runs its built-in TCP Guard on port <b>4000 &rarr; 4001</b> whenever you host.</span></span>
@@ -1285,7 +1284,7 @@ async function submitScheduleUpdate() {
 async function promptDelete(cid, title) { if (confirm(`Permanently delete campaign "${title}"? (Local character saves in your profile folder are kept.)`)) { await api("/local/delete", { method: "POST", body: { campaign_id: cid } }); toast("Campaign deleted."); showTab("campaigns"); } }
 async function saveSettings() {
   const telEl = document.getElementById("s-telemetry");
-  await api("/local/config", { method: "POST", body: { display_name: document.getElementById("s-name").value, api_url: document.getElementById("s-api").value, host_connect_address: document.getElementById("s-hostaddr").value, d2r_game_dir: document.getElementById("s-gdir").value, d2r_save_dir: document.getElementById("s-sdir").value, telemetry_enabled: telEl ? telEl.checked : true } });
+  await api("/local/config", { method: "POST", body: { display_name: document.getElementById("s-name").value, host_connect_address: document.getElementById("s-hostaddr").value, d2r_game_dir: document.getElementById("s-gdir").value, d2r_save_dir: document.getElementById("s-sdir").value, telemetry_enabled: telEl ? telEl.checked : true } });
   await refreshState(); toast("Settings saved!"); renderSettings();
 }
 async function saveTelemetrySettings() {

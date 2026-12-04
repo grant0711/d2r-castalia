@@ -134,8 +134,8 @@
 <div class="shell">
   <div class="sidebar">
     <div>
-      <button class="nav-btn active" id="nav-campaigns" onclick="showTab('campaigns')">Campaigns</button>
-      <button class="nav-btn" id="nav-solo" onclick="showTab('solo')">Solo Play</button>
+      <button class="nav-btn active" id="nav-solo" onclick="showTab('solo')">Solo</button>
+      <button class="nav-btn" id="nav-campaigns" onclick="showTab('campaigns')">Co-Op</button>
       <button class="nav-btn" id="nav-hoh" onclick="showTab('hoh')">Hall of Heroes</button>
       <button class="nav-btn" id="nav-settings" onclick="showTab('settings')">Settings</button>
     </div>
@@ -144,17 +144,18 @@
   <div class="main" id="main"></div>
 </div>
 
-<!-- CREATE CAMPAIGN MODAL -->
+<!-- HOST CO-OP MODAL -->
 <div class="modal-backdrop" id="modal-create">
   <div class="modal">
-    <div class="space-between"><h3>Create New Campaign</h3><button class="btn ghost" onclick="closeModal('modal-create')">X</button></div>
-    <label>Title *</label>
+    <div class="space-between"><h3>Host Public Co-Op Party</h3><button class="btn ghost" onclick="closeModal('modal-create')">X</button></div>
+    <div style="font-size:11.5px;color:var(--muted);margin:-2px 0 8px;">Listed publicly in <b>Co-Op</b> &amp; Discord so other players can RSVP and join. For private play, use the <b>Solo</b> tab.</div>
+    <label>Party Title *</label>
     <input id="c-title" required style="width:100%" placeholder="Thursday Night Push — Normal to Hell">
     <div class="row" style="margin-top:6px;">
       <div style="flex:2">
-        <label>Campaign Style (locked at creation)</label>
+        <label>Co-Op Mode (locked at creation)</label>
         <select id="c-style" style="width:100%" onchange="onCreateModeChange()">
-          <option value="open:full" selected>&#9876; Open Party (Casual &middot; Imports &amp; Custom Start)</option>
+          <option value="open:full" selected>&#9876; Open Party (Drop-in &middot; Uses Solo Characters)</option>
           <option value="pilgrimage:full">&#127942; Full Pilgrimage (Lvl 1 &rarr; Hell Baal &middot; Hall of Heroes)</option>
           <option value="pilgrimage:normal">&#129353; Normal Pilgrimage (Lvl 1 &rarr; Norm Baal)</option>
           <option value="pilgrimage:nightmare">&#129352; Nightmare Pilgrimage (Lvl 44 &rarr; NM Baal)</option>
@@ -178,7 +179,7 @@
       <div id="c-preview" style="font-size:11.5px;color:var(--gold);margin-top:5px;"></div>
     </div>
     <div id="c-oath-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--gold-dim);border-radius:6px;background:#17130d;">
-      <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">Campaign Rules (Locked at Creation)</div>
+      <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">World Ruleset (Locked at Creation)</div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;">
         <input type="checkbox" id="c-expedition" style="width:auto;" onchange="onCreateModeChange()">
         <span><b>EXPEDITION MODE</b></span>
@@ -187,7 +188,7 @@
     </div>
     <div class="row" style="justify-content:flex-end; margin-top:14px;">
       <button class="btn ghost" onclick="closeModal('modal-create')">Cancel</button>
-      <button class="btn primary" id="c-submit-btn" onclick="submitCreateCampaign()">Create Campaign</button>
+      <button class="btn primary" id="c-submit-btn" onclick="submitCreateCampaign()">Host Co-Op Party</button>
     </div>
   </div>
 </div>
@@ -258,7 +259,7 @@
 
 <script>
 const SESSION_TOKEN = document.querySelector('meta[name="castalia-token"]')?.getAttribute("content") || "";
-let STATE = { config: {}, env: {}, versions: [], currentTab: "campaigns", activeCampaign: null, activeChars: [] };
+let STATE = { config: {}, env: {}, versions: [], currentTab: "solo", activeCampaign: null, activeChars: [] };
 
 function esc(v) {
   return String(v == null ? "" : v)
@@ -522,11 +523,14 @@ function showTab(tab) {
 async function renderCampaigns() {
   const main = document.getElementById("main");
   main.innerHTML = `<div class="space-between" style="margin-bottom:12px;">
-    <h2>Active Campaigns</h2>
+    <div>
+      <h2 style="margin-bottom:2px;">Co-Op</h2>
+      <div style="font-size:12px;color:var(--muted);">Public multiplayer parties listed on the Castalia Hub &amp; Discord.</div>
+    </div>
     <div class="row">
       <label style="margin:0;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="f-open" onchange="loadCampaignList()"> Open Seats Only</label>
       <button class="btn ghost" onclick="loadCampaignList()">Refresh</button>
-      <button class="btn primary" onclick="openCreateModal()">+ Create Campaign</button>
+      <button class="btn primary" onclick="openCreateModal()">+ Host Co-Op</button>
     </div>
   </div><div id="camp-list">Loading...</div>`;
   await loadCampaignList();
@@ -538,7 +542,7 @@ async function loadCampaignList() {
   try {
     const camps = await api(`/local/campaigns?open_seats=${open}`);
     if (!camps.length) {
-      listEl.innerHTML = `<div class="card">No active campaigns yet. Click <b>+ Create Campaign</b> to host the first one!</div>`;
+      listEl.innerHTML = `<div class="card">No public co-op parties right now. Click <b>+ Host Co-Op</b> to start a multiplayer party &mdash; or use the <b>Solo</b> tab for private offline play.</div>`;
       return;
     }
     listEl.innerHTML = camps.map(c => `
@@ -702,19 +706,22 @@ async function renderSolo() {
     || `<tr><td colspan="5" style="color:var(--muted);">No ${STATE.soloExpedition ? "Expedition " : ""}solo characters yet.</td></tr>`;
   main.innerHTML = `
     <div class="space-between" style="margin-bottom:12px;">
-      <h2>Solo Play</h2>
+      <div>
+        <h2 style="margin-bottom:2px;">Solo</h2>
+        <div style="font-size:12px;color:var(--muted);">Private offline play &middot; separate saves for Standard &amp; Expedition.</div>
+      </div>
       <div class="row">
         <button class="btn primary" onclick="openDropInModal(false, true)">+ New Character</button>
-        <button class="btn launch" onclick="launchTarget('solo')">&#9654; Play</button>
+        <button class="btn launch" onclick="launchTarget('solo')">&#9654; Play Solo</button>
       </div>
     </div>
     <div class="card">
-      <div style="display:flex;justify-content:flex-start;margin-bottom:8px;">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
-          <input type="checkbox" style="width:auto;" ${STATE.soloExpedition ? "checked" : ""} onchange="toggleSoloExpedition(this.checked)">
-          <span><b>EXPEDITION MODE</b></span>
-          <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box">Removes all field Waypoints (towns only). Players start with a 7-charge <b>Summoning Stone</b> that opens a one-way 15-second portal to regroup fallen allies.</span></span>
-        </label>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <div style="display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;">
+          <button type="button" class="btn ${!STATE.soloExpedition ? 'primary' : 'ghost'}" style="border:none;border-radius:0;padding:5px 12px;font-size:12px;" onclick="if(STATE.soloExpedition) toggleSoloExpedition(false)">Standard</button>
+          <button type="button" class="btn ${STATE.soloExpedition ? 'primary' : 'ghost'}" style="border:none;border-radius:0;padding:5px 12px;font-size:12px;" onclick="if(!STATE.soloExpedition) toggleSoloExpedition(true)">&#129517; Expedition</button>
+        </div>
+        <span style="font-size:11.5px;color:var(--muted);">${STATE.soloExpedition ? "No field Waypoints &middot; 15s one-way Summoning Stone" : "Classic Town Portals &amp; Waypoints"}</span>
       </div>
       <table><thead><tr><th>Name</th><th>Class &amp; Level</th><th>Act / WP</th><th>Build</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     </div>`;
@@ -1401,7 +1408,7 @@ async function restoreBackupIdx(idx) {
   loadSaveBackups();
 }
 
-(async () => { await refreshState(); showTab("campaigns"); })();
+(async () => { await refreshState(); showTab("solo"); })();
 </script>
 </body>
 </html>

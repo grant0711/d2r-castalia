@@ -1247,6 +1247,8 @@ class CastaliaHub:
                 "address": "",
                 "message": "No Host Connect Address configured yet (set your playit.gg IP:port in Settings).",
             }
+        if self.ensure_playit_running():
+            time.sleep(1.5)
         host, port = self.parse_host_port(raw_addr)
         t0 = time.monotonic()
         try:
@@ -1694,6 +1696,78 @@ class CastaliaHub:
             tokens.pop(campaign_id, None)
             self._save_json(self.tokens_path, tokens)
         return res
+
+    def ensure_playit_running(self) -> bool:
+        """
+        Ensure the local playit.gg agent is running in the background if installed.
+        Returns True if we just started it (so callers can give it ~1.5s to connect),
+        False if it was already running or not installed.
+        """
+        if not (self.config.get("host_connect_address") or "").strip():
+            return False
+        try:
+            if os.name == "nt":
+                chk = subprocess.run(
+                    ["tasklist", "/FI", "IMAGENAME eq playit.exe", "/NH"],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                if "playit.exe" in (chk.stdout or "").lower():
+                    return False
+                cands = [
+                    shutil.which("playit") or "",
+                    r"C:\Program Files\playit_gg\bin\playit.exe",
+                    os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "playit_gg", "playit.exe"),
+                ]
+                exe = next((p for p in cands if p and os.path.isfile(p)), "")
+                if not exe:
+                    return False
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+                subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+                return True
+            else:
+                # 1. Prefer systemd user service if installed
+                has_svc = subprocess.run(
+                    ["systemctl", "--user", "cat", "castalia-playit.service"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3,
+                )
+                if has_svc.returncode == 0:
+                    active = subprocess.run(
+                        ["systemctl", "--user", "is-active", "--quiet", "castalia-playit.service"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=3,
+                    )
+                    if active.returncode == 0:
+                        return False
+                    subprocess.run(
+                        ["systemctl", "--user", "start", "castalia-playit.service"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=8,
+                    )
+                    return True
+                # 2. Fallback: launch local playit binary directly if present
+                pg = subprocess.run(["pgrep", "-x", "playit"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+                if pg.returncode == 0:
+                    return False
+                exe = shutil.which("playit") or os.path.expanduser("~/.local/bin/playit")
+                if not (exe and os.path.isfile(exe)):
+                    return False
+                cmd = [exe]
+                secret_path = os.path.join(self.data_dir, "playit.toml")
+                if os.path.isfile(secret_path):
+                    cmd += ["--secret_path", secret_path]
+                log_path = os.path.join(self.data_dir, "playit.log")
+                lf = open(log_path, "ab")
+                subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
+                return True
+        except Exception:
+            return False
 
     @staticmethod
     def _refresh_playit_tunnel_if_stale(max_age_seconds: int = 1800) -> None:
@@ -3150,6 +3224,7 @@ class CastaliaHub:
 
         tcp_guard: Optional[TcpGuardThread] = None
         if campaign and is_host and not dry_run:
+            self.ensure_playit_running()
             tcp_guard = TcpGuardThread(
                 listen_host="0.0.0.0",
                 listen_port=RESERVED_PUBLIC_PORT,

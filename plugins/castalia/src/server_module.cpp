@@ -198,30 +198,66 @@ static void MakeFieldPortalOneWay(Unit* fieldPortal, uint32_t guid, int32_t lvl)
 	}
 }
 
-static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
-	if (!player || !gBase) return;
-	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
-	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
-	Room* room = unitRoom(player);
-	if (!room) return;
-	const int32_t lvl = roomLevel(room);
-	uint32_t pGuid = 0;
-	if (SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &pGuid) && pGuid != 0) {
-		if (gTrackedPlayerGuid == 0) gTrackedPlayerGuid = pGuid;
-		if (pGuid == gTrackedPlayerGuid && lvl > 0 && lvl != gLastLoggedLvl) {
-			gLastLoggedLvl = lvl;
-			LogLine("[Castalia] zone=%d", lvl);
+static int32_t gNearPtrOff  = -1;
+static int32_t gNearCntOff  = -1;
+static bool    gNearProbed  = false;
+
+static bool IsValidRoomPtr(uintptr_t ptr, RoomLevelFn roomLevel) {
+	if (ptr <= 0x10000 || (ptr & 0x7) != 0) return false;
+	uintptr_t probe = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(ptr) + kRoomUnitFirstOff, &probe)) return false;
+	const int32_t lvl = roomLevel(reinterpret_cast<Room*>(ptr));
+	return lvl > 0 && lvl < 256;
+}
+
+static void DiscoverRoomsNearLayout(Room* room, RoomLevelFn roomLevel) {
+	if (gNearProbed || !room) return;
+	gNearProbed = true;
+	const uintptr_t selfPtr = reinterpret_cast<uintptr_t>(room);
+	for (int32_t ptrOff = 0x00; ptrOff <= 0x40; ptrOff += 0x08) {
+		uintptr_t arr = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(room) + ptrOff, &arr)) continue;
+		if (arr <= 0x10000 || (arr & 0x7) != 0) continue;
+		bool foundSelf = false;
+		int validRun = 0;
+		for (int i = 0; i < 16; ++i) {
+			uintptr_t elem = 0;
+			if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(arr) + i * sizeof(uintptr_t), &elem)) break;
+			if (!IsValidRoomPtr(elem, roomLevel)) break;
+			if (elem == selfPtr) foundSelf = true;
+			++validRun;
+		}
+		if (!foundSelf || validRun < 2) continue;
+		// Find matching count field (uint32_t == validRun) on Room1
+		for (int32_t cntOff = 0x08; cntOff <= 0xC0; cntOff += 0x04) {
+			if (cntOff == ptrOff || cntOff == ptrOff + 4) continue;
+			uint32_t cnt = 0;
+			if (!SafeReadU32(reinterpret_cast<const uint8_t*>(room) + cntOff, &cnt)) continue;
+			if (cnt == static_cast<uint32_t>(validRun)) {
+				gNearPtrOff = ptrOff;
+				gNearCntOff = cntOff;
+				LogLine("[Expedition] Discovered Room1::pRoomsNear=+0x%X, dwRoomsNear=+0x%X (initial count=%u)",
+					ptrOff, cntOff, cnt);
+				return;
+			}
 		}
 	}
-	if (!gExpeditionEnabled) return;
+	LogLine("[Expedition] Note: Room1::pRoomsNear layout not matched; falling back to single-room scan.");
+}
+
+static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) {
+	if (!targetRoom) return;
+	const int32_t lvl = roomLevel(targetRoom);
+	if (lvl <= 0) return;
 	const bool inTown = IsTownLevel(lvl);
+	if (inTown) return;
 
 	struct Target { Unit* unit; uint32_t cls; uint32_t guid; };
 	Target wpTargets[16];
 	int wpCount = 0;
 
 	uintptr_t cur = 0;
-	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(room) + kRoomUnitFirstOff, &cur)) return;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(targetRoom) + kRoomUnitFirstOff, &cur)) return;
 	int guard = 0;
 	while (cur > 0x10000 && guard++ < 256) {
 		uint32_t uType = 0xFFFFFFFF, uClass = 0xFFFFFFFF, uGuid = 0xFFFFFFFF;
@@ -229,11 +265,11 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 		SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x04, &uClass);
 		SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x08, &uGuid);
 		if (uType == 2) {
-			if (!inTown && IsWaypointClass(uClass)) {
+			if (IsWaypointClass(uClass)) {
 				if (wpCount < 16) {
 					wpTargets[wpCount++] = { reinterpret_cast<Unit*>(cur), uClass, uGuid };
 				}
-			} else if (!inTown && uClass == 59 && !IsPortalTracked(uGuid)) {
+			} else if (uClass == 59 && !IsPortalTracked(uGuid)) {
 				const uint32_t townGuid = FindTwinTownPortal(game, uGuid);
 				if (townGuid == 0) {
 					// One-sided quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
@@ -258,6 +294,48 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 		LogLine("[Expedition] Erasing Field Waypoint stone (level=%d classId=%u guid=%u)",
 			lvl, wpTargets[i].cls, wpTargets[i].guid);
 		VanishObject(game, wpTargets[i].unit, wpTargets[i].guid);
+	}
+}
+
+static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
+	if (!player || !gBase) return;
+	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+	Room* room = unitRoom(player);
+	if (!room) return;
+	const int32_t lvl = roomLevel(room);
+	uint32_t pGuid = 0;
+	if (SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &pGuid) && pGuid != 0) {
+		if (gTrackedPlayerGuid == 0) gTrackedPlayerGuid = pGuid;
+		if (pGuid == gTrackedPlayerGuid && lvl > 0 && lvl != gLastLoggedLvl) {
+			gLastLoggedLvl = lvl;
+			LogLine("[Castalia] zone=%d", lvl);
+		}
+	}
+	if (!gExpeditionEnabled) return;
+
+	if (!gNearProbed) {
+		DiscoverRoomsNearLayout(room, roomLevel);
+	}
+
+	ScanSingleRoom(game, room, roomLevel);
+
+	if (gNearPtrOff >= 0 && gNearCntOff >= 0) {
+		uintptr_t arr = 0;
+		uint32_t cnt = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(room) + gNearPtrOff, &arr) &&
+			SafeReadU32(reinterpret_cast<const uint8_t*>(room) + gNearCntOff, &cnt) &&
+			arr > 0x10000 && cnt > 0 && cnt <= 25) {
+			for (uint32_t i = 0; i < cnt; ++i) {
+				uintptr_t nearPtr = 0;
+				if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(arr) + i * sizeof(uintptr_t), &nearPtr)) break;
+				Room* nearRoom = reinterpret_cast<Room*>(nearPtr);
+				if (!nearRoom || nearRoom == room) continue;
+				if (IsValidRoomPtr(nearPtr, roomLevel)) {
+					ScanSingleRoom(game, nearRoom, roomLevel);
+				}
+			}
+		}
 	}
 }
 

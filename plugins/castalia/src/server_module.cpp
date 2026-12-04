@@ -206,6 +206,8 @@ static bool    gNearProbed  = false;
 static int32_t gStatListOff    = -1;
 static int32_t gBaseStatArrOff = -1;
 static int32_t gFullStatArrOff = -1;
+static int32_t gStatStride     = 8;
+static int32_t gStatIdShift    = 16; // 16 = statId at +0x02 (standard D2StatStrc), 0 = statId at +0x00
 static bool    gStatProbed     = false;
 
 struct PoolStats {
@@ -293,7 +295,7 @@ struct StatProbeVals {
 	int32_t st = -1, maxSt = -1;
 };
 
-static bool ScanStatArray(uintptr_t statListPtr, int32_t arrOff, StatProbeVals* out) {
+static bool ScanStatArrayEx(uintptr_t statListPtr, int32_t arrOff, int32_t stride, int32_t idShift, StatProbeVals* out) {
 	uintptr_t arrPtr = 0;
 	uint32_t countWord = 0;
 	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(statListPtr) + arrOff, &arrPtr)) return false;
@@ -303,9 +305,9 @@ static bool ScanStatArray(uintptr_t statListPtr, int32_t arrOff, StatProbeVals* 
 
 	for (uint16_t i = 0; i < count; ++i) {
 		uint32_t head = 0, valU = 0;
-		const uint8_t* elem = reinterpret_cast<const uint8_t*>(arrPtr) + static_cast<size_t>(i) * 8;
+		const uint8_t* elem = reinterpret_cast<const uint8_t*>(arrPtr) + static_cast<size_t>(i) * static_cast<size_t>(stride);
 		if (!SafeReadU32(elem + 0, &head) || !SafeReadU32(elem + 4, &valU)) return false;
-		const uint16_t statId = static_cast<uint16_t>((head >> 16) & 0xFFFF);
+		const uint16_t statId = static_cast<uint16_t>((head >> idShift) & 0xFFFF);
 		const int32_t val = static_cast<int32_t>(valU);
 		switch (statId) {
 			case 6:  out->hp    = val; break;
@@ -320,54 +322,75 @@ static bool ScanStatArray(uintptr_t statListPtr, int32_t arrOff, StatProbeVals* 
 	return true;
 }
 
-static int     gStatProbeTries = 0;
+static int gStatProbeTries = 0;
 
-static bool TryStatListPtr(uintptr_t slPtr, int32_t* outBase, int32_t* outFull, StatProbeVals* outVals) {
+static bool TryStatListPtr(uintptr_t slPtr, int32_t* outBase, int32_t* outFull, int32_t* outStride, int32_t* outShift, StatProbeVals* outVals) {
 	if (slPtr <= 0x10000 || (slPtr & 0x7) != 0) return false;
-	int32_t foundBase = -1;
-	int32_t foundFull = -1;
-	StatProbeVals bestVals {};
-	for (int32_t aOff = 0x00; aOff <= 0x120; aOff += 0x08) {
-		StatProbeVals v {};
-		if (!ScanStatArray(slPtr, aOff, &v)) continue;
-		const bool hasHpMp = (v.hp >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) &&
-			v.maxMp > 0 && v.maxMp < (1 << 25));
-		if (hasHpMp && foundBase < 0) {
-			foundBase = aOff;
-			bestVals = v;
-		} else if (foundBase >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) && v.maxMp > 0) {
-			foundFull = aOff;
-			if (v.maxHp > bestVals.maxHp) bestVals.maxHp = v.maxHp;
-			if (v.maxMp > bestVals.maxMp) bestVals.maxMp = v.maxMp;
-			if (v.maxSt > bestVals.maxSt) bestVals.maxSt = v.maxSt;
-			if (bestVals.st < 0 && v.st >= 0) bestVals.st = v.st;
-			break;
+	const int32_t strides[] = { 8, 12, 16 };
+	const int32_t shifts[]  = { 16, 0 };
+	for (int32_t stride : strides) {
+		for (int32_t shift : shifts) {
+			int32_t foundBase = -1;
+			int32_t foundFull = -1;
+			StatProbeVals bestVals {};
+			for (int32_t aOff = 0x18; aOff <= 0x140; aOff += 0x08) {
+				StatProbeVals v {};
+				if (!ScanStatArrayEx(slPtr, aOff, stride, shift, &v)) continue;
+				const bool hasHpMp = (v.hp >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) &&
+					v.maxMp > 0 && v.maxMp < (1 << 25));
+				if (hasHpMp && foundBase < 0) {
+					foundBase = aOff;
+					bestVals = v;
+				} else if (foundBase >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) && v.maxMp > 0) {
+					foundFull = aOff;
+					if (v.maxHp > bestVals.maxHp) bestVals.maxHp = v.maxHp;
+					if (v.maxMp > bestVals.maxMp) bestVals.maxMp = v.maxMp;
+					if (v.maxSt > bestVals.maxSt) bestVals.maxSt = v.maxSt;
+					if (bestVals.st < 0 && v.st >= 0) bestVals.st = v.st;
+					break;
+				}
+			}
+			if (foundBase >= 0) {
+				*outBase   = foundBase;
+				*outFull   = foundFull;
+				*outStride = stride;
+				*outShift  = shift;
+				*outVals   = bestVals;
+				return true;
+			}
 		}
-	}
-	if (foundBase >= 0) {
-		*outBase = foundBase;
-		*outFull = foundFull;
-		*outVals = bestVals;
-		return true;
 	}
 	return false;
 }
 
-static void DiscoverStatListLayout(Unit* player) {
+static void DiscoverStatListLayout(Unit* player, uint32_t pGuid) {
 	if (gStatProbed || !player) return;
 	++gStatProbeTries;
-	for (int32_t uOff = 0x40; uOff <= 0x140; uOff += 0x08) {
+	// Pass 1: Look for exact StatListEx signature (eOwnerType==0 at +0x08, OwnerGUID==pGuid at +0x0C)
+	int32_t ownerMatchOff = -1;
+	uintptr_t ownerMatchPtr = 0;
+	for (int32_t uOff = 0x40; uOff <= 0x180; uOff += 0x08) {
 		uintptr_t slPtr = 0;
 		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + uOff, &slPtr)) continue;
-		int32_t foundBase = -1, foundFull = -1;
+		if (slPtr <= 0x10000 || (slPtr & 0x7) != 0) continue;
+		uint32_t oType = 0xFFFFFFFF, oGuid = 0xFFFFFFFF;
+		if (SafeReadU32(reinterpret_cast<const uint8_t*>(slPtr) + 0x08, &oType) &&
+			SafeReadU32(reinterpret_cast<const uint8_t*>(slPtr) + 0x0C, &oGuid) &&
+			oType == 0 && oGuid == pGuid) {
+			ownerMatchOff = uOff;
+			ownerMatchPtr = slPtr;
+		}
+		int32_t foundBase = -1, foundFull = -1, foundStride = 8, foundShift = 16;
 		StatProbeVals bestVals {};
-		if (TryStatListPtr(slPtr, &foundBase, &foundFull, &bestVals)) {
+		if (TryStatListPtr(slPtr, &foundBase, &foundFull, &foundStride, &foundShift, &bestVals)) {
 			gStatProbed     = true;
 			gStatListOff    = uOff;
 			gBaseStatArrOff = foundBase;
 			gFullStatArrOff = foundFull;
-			LogLine("[Castalia] Discovered Unit::pStatListEx=+0x%X, baseArr=+0x%X, fullArr=+0x%X (hp=%d/%d mp=%d/%d st=%d/%d)",
-				uOff, foundBase, foundFull,
+			gStatStride     = foundStride;
+			gStatIdShift    = foundShift;
+			LogLine("[Castalia] Discovered Unit::pStatListEx=+0x%X, baseArr=+0x%X, fullArr=+0x%X, stride=%d, shift=%d (hp=%d/%d mp=%d/%d st=%d/%d)",
+				uOff, foundBase, foundFull, foundStride, foundShift,
 				bestVals.hp >> 8, bestVals.maxHp >> 8,
 				bestVals.mp >> 8, bestVals.maxMp >> 8,
 				bestVals.st >> 8, bestVals.maxSt >> 8);
@@ -376,7 +399,26 @@ static void DiscoverStatListLayout(Unit* player) {
 	}
 	if (gStatProbeTries >= 5) {
 		gStatProbed = true;
-		LogLine("[Castalia] Note: Unit::pStatListEx layout not matched after %d tries; resource pool telemetry disabled.", gStatProbeTries);
+		if (ownerMatchOff >= 0) {
+			LogLine("[Castalia] StatListEx owner-matched at player+0x%X (ptr=0x%llx) but array not matched; dumping headers:",
+				ownerMatchOff, (unsigned long long)ownerMatchPtr);
+			for (int32_t off = 0x18; off <= 0xB0; off += 0x08) {
+				uintptr_t p = 0; uint32_t w = 0;
+				SafeReadPtr(reinterpret_cast<const uint8_t*>(ownerMatchPtr) + off, &p);
+				SafeReadU32(reinterpret_cast<const uint8_t*>(ownerMatchPtr) + off + 8, &w);
+				if (p > 0x10000 && (w & 0xFFFF) > 0 && (w & 0xFFFF) < 512) {
+					uint32_t e0 = 0, e1 = 0, e2 = 0, e3 = 0;
+					SafeReadU32(reinterpret_cast<const uint8_t*>(p) + 0, &e0);
+					SafeReadU32(reinterpret_cast<const uint8_t*>(p) + 4, &e1);
+					SafeReadU32(reinterpret_cast<const uint8_t*>(p) + 8, &e2);
+					SafeReadU32(reinterpret_cast<const uint8_t*>(p) + 12, &e3);
+					LogLine("[Castalia]   +0x%X: ptr=0x%llx cnt=%u first=[%08X %08X | %08X %08X]",
+						off, (unsigned long long)p, (w & 0xFFFF), e0, e1, e2, e3);
+				}
+			}
+		} else {
+			LogLine("[Castalia] Note: Unit::pStatListEx not matched after %d tries (pGuid=%u).", gStatProbeTries, pGuid);
+		}
 	}
 }
 
@@ -385,11 +427,11 @@ static bool ReadPlayerPools(Unit* player, StatProbeVals* out) {
 	uintptr_t slPtr = 0;
 	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gStatListOff, &slPtr) || slPtr <= 0x10000) return false;
 	StatProbeVals base {};
-	if (!ScanStatArray(slPtr, gBaseStatArrOff, &base)) return false;
+	if (!ScanStatArrayEx(slPtr, gBaseStatArrOff, gStatStride, gStatIdShift, &base)) return false;
 	*out = base;
 	if (gFullStatArrOff >= 0) {
 		StatProbeVals full {};
-		if (ScanStatArray(slPtr, gFullStatArrOff, &full)) {
+		if (ScanStatArrayEx(slPtr, gFullStatArrOff, gStatStride, gStatIdShift, &full)) {
 			if (full.maxHp > out->maxHp) out->maxHp = full.maxHp;
 			if (full.maxMp > out->maxMp) out->maxMp = full.maxMp;
 			if (full.maxSt > out->maxSt) out->maxSt = full.maxSt;
@@ -513,7 +555,7 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	if (SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &pGuid) && pGuid != 0) {
 		if (gTrackedPlayerGuid == 0) gTrackedPlayerGuid = pGuid;
 		if (pGuid == gTrackedPlayerGuid && lvl > 0) {
-			if (!gStatProbed) DiscoverStatListLayout(player);
+			if (!gStatProbed) DiscoverStatListLayout(player, pGuid);
 			StatProbeVals pools {};
 			const bool hasPools = ReadPlayerPools(player, &pools);
 			if (lvl != gLastLoggedLvl) {

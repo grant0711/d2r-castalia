@@ -822,11 +822,11 @@ async function renderSettings() {
     <div class="card">
       <h3>&#128202; Anonymous Gameplay Telemetry</h3>
       <div style="font-size:12px;color:var(--muted);margin:4px 0 10px 0;">
-        Helps tune Castalia's balance by sharing anonymous session progress (class, level, gold, quest progress, playtime, and death count detected via D2RLoader's local <code>chat_messages</code> death pattern). <b>No IP address, character name, or chat text is ever logged, printed, or sent.</b> Turning this off also disables D2RLoader <code>chat_messages</code> logging.
+        Castalia is built by a single dev &mdash; anonymous gameplay data is critical to tuning a challenging, rewarding experience. <b>We never collect IP addresses, character names, or in-game chat text.</b>
       </div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
         <input type="checkbox" id="s-telemetry" style="width:auto;" onchange="saveTelemetrySettings()" ${(c.telemetry_enabled !== false) ? "checked" : ""}>
-        <span><b>Enable Anonymous Session Telemetry &amp; Death Counting</b></span>
+        <span><b>Enable Anonymous Gameplay Telemetry</b></span>
       </label>
     </div>
     <div class="card">

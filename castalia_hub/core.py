@@ -3298,6 +3298,8 @@ class CastaliaHub:
         try:
             _loc_status = self.detect_d2r_env()
             _mod_ver = str(_loc_status.get("installed_mod_version") or "")
+            if os.environ.get("CASTALIA_LAUNCHER_DEV") == "1" and _mod_ver and not _mod_ver.endswith("-dev"):
+                _mod_ver = f"{_mod_ver}-dev"
             _exp_on = bool(campaign.get("expedition_mode")) if campaign else bool(self.get_solo_expedition_enabled())
             _atm_on = bool(campaign.get("atmosphere_addon")) if campaign else bool(self.get_atmosphere_config().get("enabled", True))
             self.report_anonymous_session(

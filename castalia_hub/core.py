@@ -3181,10 +3181,10 @@ class CastaliaHub:
         newly_died = bool(latest_any and latest_any.get("has_died") and not (pre_match and pre_match.get("has_died")))
         session_deaths = max(log_deaths, 1 if newly_died else 0)
         try:
-            _loc_status = self.get_local_status()
+            _loc_status = self.detect_d2r_env()
             _mod_ver = str(_loc_status.get("installed_mod_version") or "")
-            _exp_on = bool(campaign.get("expedition_mode")) if campaign else bool(self.config.get("solo_expedition_mode", False))
-            _atm_on = bool(campaign.get("atmosphere_addon")) if campaign else bool(self.config.get("solo_atmosphere_addon", False))
+            _exp_on = bool(campaign.get("expedition_mode")) if campaign else bool(self.get_solo_expedition_enabled())
+            _atm_on = bool(campaign.get("atmosphere_addon")) if campaign else bool(self.get_atmosphere_config().get("enabled", True))
             self.report_anonymous_session(
                 mode="campaign" if campaign else "solo",
                 session_seconds=session_seconds,

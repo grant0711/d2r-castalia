@@ -390,7 +390,15 @@ async function quitLauncher() {
 
 // Keepalive heartbeat so background pythonw.exe exits cleanly ~15s after the window closes (once any D2R session finishes)
 setInterval(() => {
-  api("/local/heartbeat", { method: "POST", body: {} }).catch(() => {});
+  api("/local/heartbeat", { method: "POST", body: {} }).then((res) => {
+    if (res && res.pending_feedback) {
+      const curId = STATE.pendingFeedback ? STATE.pendingFeedback.id : null;
+      if (res.pending_feedback.id !== curId) {
+        STATE.pendingFeedback = res.pending_feedback;
+        renderFeedbackBanner();
+      }
+    }
+  }).catch(() => {});
 }, 5000);
 
 async function installModVersion(ver) {

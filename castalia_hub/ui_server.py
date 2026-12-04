@@ -241,7 +241,11 @@ def make_ui_handler(hub: CastaliaHub):
                 if p == "/local/heartbeat":
                     self.server.client_connected = True
                     self.server.last_heartbeat = time.monotonic()
-                    return self._send_json(200, {"ok": True, "active_session": hub.has_active_session()})
+                    return self._send_json(200, {
+                        "ok": True,
+                        "active_session": hub.has_active_session(),
+                        "pending_feedback": hub.get_pending_feedback(),
+                    })
                 if p == "/local/telemetry-feedback":
                     if body.get("dismiss"):
                         return self._send_json(200, hub.dismiss_session_feedback())

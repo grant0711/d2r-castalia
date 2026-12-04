@@ -2000,6 +2000,32 @@ class CastaliaHub:
         self._pending_feedback = None
         return res
 
+    @staticmethod
+    def _load_level_names(d2r_game_dir: str) -> Dict[int, str]:
+        candidates = [
+            os.path.join(d2r_game_dir or "", "mods", "castalia", "castalia.mpq", "data", "global", "excel", "levels.txt"),
+            os.path.join(REPO_ROOT, "vanilla-reference", "data", "global", "excel", "levels.txt"),
+        ]
+        lvl_path = next((p for p in candidates if p and os.path.isfile(p)), "")
+        if not lvl_path:
+            return {}
+        names: Dict[int, str] = {}
+        try:
+            with open(lvl_path, "r", encoding="utf-8", errors="ignore") as f:
+                lines = f.read().splitlines()
+            if not lines:
+                return {}
+            hdr = lines[0].split("\t")
+            i_id = hdr.index("Id")
+            i_nm = hdr.index("LevelName")
+            for ln in lines[1:]:
+                cols = ln.split("\t")
+                if len(cols) > max(i_id, i_nm) and cols[i_id].isdigit() and cols[i_nm]:
+                    names[int(cols[i_id])] = cols[i_nm].strip()
+        except Exception:
+            pass
+        return names
+
     def _collect_session_timeline(
         self,
         stop_event: threading.Event,
@@ -2010,14 +2036,18 @@ class CastaliaHub:
         poll_interval: float = 4.0,
     ) -> None:
         """
-        Lightweight in-session poller that captures incremental .d2s autosave snapshots (~30s)
-        and local-player death counts in memory (buffered locally, sent once on session exit).
+        Lightweight in-session poller that captures incremental .d2s autosave snapshots (~30s),
+        live zone transitions (`[Expedition] zone=<id>`), and local-player death counts in memory
+        (buffered locally, sent once on session exit).
         """
         save_dir = self.config.get("d2r_save_dir") or ""
         game_dir = self.config.get("d2r_game_dir") or ""
+        level_names = self._load_level_names(game_dir)
+        zone_re = re.compile(r"\[Expedition\]\s+zone=(\d+)")
         log_offset = initial_log_offset
         last_mtime = 0.0
         active_char_name = ""
+        current_zone = ""
         running_deaths = 0
         last_state: Optional[Tuple[Any, ...]] = None
         last_snap: Optional[Dict[str, Any]] = None
@@ -2049,8 +2079,9 @@ class CastaliaHub:
                         }
                 except Exception:
                     pass
-            # 2. Count ONLY local player's own deaths from d2rloader.log (never store/log chat text)
-            if active_char_name and os.path.isfile(d2r_log_path):
+            # 2. Read new d2rloader.log lines for zone=<LevelId> transitions & local player deaths
+            #    (never stores, prints, or transmits chat text)
+            if os.path.isfile(d2r_log_path):
                 try:
                     cur_sz = os.path.getsize(d2r_log_path)
                     if cur_sz < log_offset:
@@ -2060,23 +2091,32 @@ class CastaliaHub:
                             lf.seek(log_offset)
                             chunk = lf.read()
                             log_offset = lf.tell()
-                        death_re = re.compile(rf"\b{re.escape(active_char_name)}\s+was slain by\b", re.IGNORECASE)
-                        running_deaths += sum(1 for ln in chunk.splitlines() if death_re.search(ln))
+                        death_re = re.compile(rf"\b{re.escape(active_char_name)}\s+was slain by\b", re.IGNORECASE) if active_char_name else None
+                        for ln in chunk.splitlines():
+                            zm = zone_re.search(ln)
+                            if zm:
+                                zid = int(zm.group(1))
+                                current_zone = level_names.get(zid, f"Zone#{zid}")
+                            if death_re and death_re.search(ln):
+                                running_deaths += 1
                 except Exception:
                     pass
             # 3. Append delta snapshot only when something actually changed
             if last_snap:
-                cur_state = (last_snap["lvl"], last_snap["wp"], last_snap["q"], last_snap["gold"], running_deaths)
+                cur_state = (last_snap["lvl"], last_snap["wp"], last_snap["q"], last_snap["gold"], running_deaths, current_zone)
                 if cur_state != last_state:
                     last_state = cur_state
-                    out_timeline.append({
+                    entry: Dict[str, Any] = {
                         "t": elapsed,
                         "lvl": last_snap["lvl"],
                         "wp": last_snap["wp"],
                         "q": last_snap["q"],
                         "gold": last_snap["gold"],
                         "deaths": running_deaths,
-                    })
+                    }
+                    if current_zone:
+                        entry["zone"] = current_zone
+                    out_timeline.append(entry)
 
     def get_telemetry_summary(self, days: Optional[int] = None) -> Dict[str, Any]:
         suffix = f"?days={int(days)}" if (days is not None and int(days) > 0) else ""

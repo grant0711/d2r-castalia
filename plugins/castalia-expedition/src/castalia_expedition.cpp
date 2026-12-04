@@ -77,6 +77,8 @@ static FILE*                      gLogFile    = nullptr;
 static FrameFn                    gOrigFrame  = nullptr;
 static Game*                      gLastGame   = nullptr;
 static uint32_t                   gTickCount  = 0;
+static uint32_t                   gTrackedPlayerGuid = 0;
+static int32_t                    gLastLoggedLvl = -1;
 static std::vector<TimedPortal>   gTimedPortals;
 static std::vector<uint32_t>      gIgnoredQuestPortals;
 
@@ -212,6 +214,14 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	Room* room = unitRoom(player);
 	if (!room) return;
 	const int32_t lvl = roomLevel(room);
+	uint32_t pGuid = 0;
+	if (SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &pGuid) && pGuid != 0) {
+		if (gTrackedPlayerGuid == 0) gTrackedPlayerGuid = pGuid;
+		if (pGuid == gTrackedPlayerGuid && lvl > 0 && lvl != gLastLoggedLvl) {
+			gLastLoggedLvl = lvl;
+			LogLine("[Expedition] zone=%d", lvl);
+		}
+	}
 	const bool inTown = IsTownLevel(lvl);
 
 	struct Target { Unit* unit; uint32_t cls; uint32_t guid; };
@@ -300,6 +310,8 @@ static void FrameHook(Game* game) {
 	if (game != gLastGame) {
 		gLastGame = game;
 		gTickCount = 0;
+		gTrackedPlayerGuid = 0;
+		gLastLoggedLvl = -1;
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
 		LogLine("[Expedition] New server game=%p", game);

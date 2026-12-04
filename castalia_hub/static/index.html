@@ -787,15 +787,6 @@ async function renderSettings() {
     <h2 style="margin-bottom:12px;">Settings &amp; Environment</h2>
     <div class="card">
       <label>Display Name</label><input id="s-name" style="width:100%" value="${esc(c.display_name || '')}">
-      <label style="display:flex;align-items:center;gap:6px;">
-        <span>Host Tunnel / Public Address (<a href="https://playit.gg" target="_blank" rel="noopener">playit.gg &#8599;</a>)</span>
-        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box" style="width:330px;"><b>Only needed if you HOST campaigns:</b><br>&bull; <b>Router port-forward (free):</b> forward TCP port <b>4000</b> and enter <code>&lt;your-ip&gt;:4000</code>.<br>&bull; <b>playit.gg (no router config):</b> run the playit agent with a <b>Custom TCP</b> tunnel to <code>127.0.0.1:4000</code> and paste the assigned <code>host:port</code>.<br>Castalia automatically runs its built-in TCP Guard on port <b>4000 &rarr; 4001</b> whenever you host.</span></span>
-      </label>
-      <div class="row" style="gap:6px;">
-        <input id="s-hostaddr" style="flex:1" placeholder="209.25.140.16:11887 (optional)" value="${esc(c.host_connect_address || '')}">
-        <button class="btn" onclick="testHostAddr()">Test Connection</button>
-      </div>
-      <div id="s-host-status" style="font-size:12px;margin-top:4px;color:var(--muted);"></div>
       <label>Diablo II: Resurrected Install Dir</label>
       <div class="row" style="gap:6px;">
         <input id="s-gdir" style="flex:1" value="${esc(c.d2r_game_dir || '')}">
@@ -806,6 +797,15 @@ async function renderSettings() {
         <input id="s-sdir" style="flex:1" value="${esc(c.d2r_save_dir || '')}">
         <button class="btn" onclick="browseDir('s-sdir', 'Select D2R Castalia Saves Folder')">Browse...</button>
       </div>
+      <label style="display:flex;align-items:center;gap:6px;">
+        <span>Co-Op Host Address (<a href="https://playit.gg" target="_blank" rel="noopener">playit.gg &#8599;</a>)</span>
+        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box" style="width:300px;"><b>Only needed if you host Co-Op games:</b><br>Run the free <b>playit.gg</b> app, create a <b>Custom TCP</b> tunnel to port <b>4000</b>, and paste the address it gives you here.<br><span style="color:var(--muted);">(Or forward TCP port 4000 on your router.)</span></span></span>
+      </label>
+      <div class="row" style="gap:6px;">
+        <input id="s-hostaddr" style="flex:1" placeholder="Optional — only for hosting Co-Op" value="${esc(c.host_connect_address || '')}">
+        <button class="btn" onclick="testHostAddr()">Test Connection</button>
+      </div>
+      <div id="s-host-status" style="font-size:12px;margin-top:4px;color:var(--muted);"></div>
       <div style="margin-top:10px;"><button class="btn primary" onclick="saveSettings()">Save Settings</button></div>
     </div>
     <div class="card">

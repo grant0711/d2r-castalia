@@ -2043,7 +2043,7 @@ class CastaliaHub:
         save_dir = self.config.get("d2r_save_dir") or ""
         game_dir = self.config.get("d2r_game_dir") or ""
         level_names = self._load_level_names(game_dir)
-        zone_re = re.compile(r"\[Expedition\]\s+zone=(\d+)")
+        zone_re = re.compile(r"\[(?:Castalia|Expedition)\]\s+zone=(\d+)")
         log_offset = initial_log_offset
         last_mtime = 0.0
         active_char_name = ""
@@ -2564,7 +2564,9 @@ class CastaliaHub:
     def apply_expedition_mode_addon(self, enabled: bool) -> Dict[str, Any]:
         """
         Toggle Expedition Mode cleanly on disk:
-          - Moves castalia-expedition.dll between plugins/ and plugins_disabled/
+          - Writes mods/castalia/d2rloader/config/castalia_plugin.json (`{"expedition_mode": true/false}`)
+            for unified `castalia.dll` (so zone telemetry & Auto-Host stay always-on in Standard Mode)
+          - Legacy fallback: moves `castalia-expedition.dll` if present on older installs
           - Applies or reverts Expedition `.txt` tables in castalia.mpq/data/global/excel/
         """
         gdir = self.config.get("d2r_game_dir") or ""
@@ -2572,8 +2574,14 @@ class CastaliaHub:
             return {"expedition_applied": False, "dll_installed": False}
 
         mod_dir = os.path.join(gdir, "mods", "castalia")
+        cfg_dir = os.path.join(mod_dir, "d2rloader", "config")
+        os.makedirs(cfg_dir, exist_ok=True)
+        plugin_cfg_path = os.path.join(cfg_dir, "castalia_plugin.json")
+        self._save_json(plugin_cfg_path, {"expedition_mode": bool(enabled)})
+
         plugins_dir = os.path.join(mod_dir, "d2rloader", "plugins")
         disabled_dir = os.path.join(mod_dir, "d2rloader", "plugins_disabled")
+        unified_dll = os.path.join(plugins_dir, "castalia.dll")
         active_dll = os.path.join(plugins_dir, EXPEDITION_DLL_NAME)
         disabled_dll = os.path.join(disabled_dir, EXPEDITION_DLL_NAME)
 
@@ -2597,7 +2605,7 @@ class CastaliaHub:
         return {
             "expedition_applied": True,
             "expedition_enabled": bool(enabled),
-            "dll_installed": os.path.isfile(active_dll),
+            "dll_installed": os.path.isfile(unified_dll) or os.path.isfile(active_dll),
         }
 
     def get_atmosphere_config(self) -> Dict[str, Any]:

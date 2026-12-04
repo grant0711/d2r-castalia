@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS telemetry_sessions (
   session_deaths    INTEGER NOT NULL DEFAULT 0,
   build_summary     TEXT,
   session_seconds   INTEGER NOT NULL DEFAULT 0,
+  timeline_json     TEXT,
+  feedback_rating   TEXT,
+  feedback_note     TEXT,
   created_at        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_telem_install ON telemetry_sessions(install_id);

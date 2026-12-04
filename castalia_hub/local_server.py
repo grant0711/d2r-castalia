@@ -104,6 +104,9 @@ CREATE TABLE IF NOT EXISTS telemetry_sessions (
   session_deaths    INTEGER NOT NULL DEFAULT 0,
   build_summary     TEXT,
   session_seconds   INTEGER NOT NULL DEFAULT 0,
+  timeline_json     TEXT,
+  feedback_rating   TEXT,
+  feedback_note     TEXT,
   created_at        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_telem_install ON telemetry_sessions(install_id);
@@ -621,6 +624,17 @@ class CampaignDB:
             except Exception:
                 return None
 
+        timeline_raw = body.get("timeline")
+        timeline_json: Optional[str] = None
+        if isinstance(timeline_raw, list) and timeline_raw:
+            trimmed = timeline_raw[:250]
+            try:
+                s = json.dumps(trimmed, separators=(",", ":"))
+                if len(s) <= 32768:
+                    timeline_json = s
+            except Exception:
+                timeline_json = None
+
         with self._conn() as conn:
             conn.execute(
                 """
@@ -630,8 +644,8 @@ class CampaignDB:
                     char_class, is_hardcore, start_level, end_level,
                     start_gold, end_gold, start_wp, end_wp,
                     quest_position, quests_completed, has_died, session_deaths,
-                    build_summary, session_seconds, created_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    build_summary, session_seconds, timeline_json, created_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     ev_id,
@@ -657,11 +671,35 @@ class CampaignDB:
                     _opt_int(body.get("session_deaths"), 0, 9999) or 0,
                     (str(body.get("build_summary") or "").strip()[:120] or None),
                     _opt_int(body.get("session_seconds"), 0, 86400 * 7) or 0,
+                    timeline_json,
                     now,
                 ),
             )
             conn.commit()
         return {"ok": True, "id": ev_id, "created_at": now}
+
+    def attach_telemetry_feedback(self, ev_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        install_id = str(body.get("install_id") or "").strip()[:64]
+        if not install_id:
+            raise ValueError("install_id is required")
+        rating = str(body.get("rating") or "").strip().lower()[:32]
+        if rating and rating not in ("too_easy", "challenging_rewarding", "too_brutal"):
+            raise ValueError("invalid rating")
+        note = str(body.get("note") or "").strip()[:500]
+        if not rating and not note:
+            raise ValueError("rating or note is required")
+        with self._conn() as conn:
+            row = conn.execute("SELECT install_id FROM telemetry_sessions WHERE id = ?", (ev_id,)).fetchone()
+            if not row:
+                raise KeyError("telemetry session not found")
+            if row["install_id"] != install_id:
+                raise PermissionError("install_id mismatch")
+            conn.execute(
+                "UPDATE telemetry_sessions SET feedback_rating = ?, feedback_note = ? WHERE id = ?",
+                (rating or None, note or None, ev_id),
+            )
+            conn.commit()
+        return {"ok": True, "id": ev_id, "feedback_rating": rating or None, "feedback_note": note or None}
 
     def get_telemetry_summary(self, days: Optional[int] = None) -> Dict[str, Any]:
         where = ""
@@ -684,6 +722,7 @@ class CampaignDB:
         by_class: Dict[str, int] = {}
         by_quest: Dict[str, int] = {}
         by_level_bucket: Dict[str, int] = {}
+        by_feedback_rating: Dict[str, int] = {}
         total_seconds = 0
         total_deaths = 0
         died_sessions = 0
@@ -718,9 +757,18 @@ class CampaignDB:
                 expedition_sessions += 1
             if r["atmosphere_addon"]:
                 atmosphere_sessions += 1
+            fr = r["feedback_rating"]
+            if fr:
+                by_feedback_rating[fr] = by_feedback_rating.get(fr, 0) + 1
 
         recent = []
         for r in rows[:50]:
+            tl = []
+            if r["timeline_json"]:
+                try:
+                    tl = json.loads(r["timeline_json"])
+                except Exception:
+                    tl = []
             recent.append({
                 "id": r["id"],
                 "install_tag": str(r["install_id"])[:8],
@@ -742,6 +790,9 @@ class CampaignDB:
                 "session_deaths": int(r["session_deaths"] or 0),
                 "build_summary": r["build_summary"],
                 "session_seconds": int(r["session_seconds"] or 0),
+                "timeline": tl,
+                "feedback_rating": r["feedback_rating"],
+                "feedback_note": r["feedback_note"],
                 "created_at": r["created_at"],
             })
 
@@ -759,6 +810,7 @@ class CampaignDB:
             "by_class": by_class,
             "by_level_bucket": by_level_bucket,
             "by_quest_position": by_quest,
+            "by_feedback_rating": by_feedback_rating,
             "recent_sessions": recent,
         }
 
@@ -809,6 +861,8 @@ def make_handler(db: CampaignDB):
                     return self._send(200, db.list_chronicles())
                 if parts == ["api", "telemetry", "session"] and method == "POST":
                     return self._send(201, db.record_telemetry_session(self._read_json()))
+                if len(parts) == 5 and parts[0] == "api" and parts[1] == "telemetry" and parts[2] == "session" and parts[4] == "feedback" and method == "PATCH":
+                    return self._send(200, db.attach_telemetry_feedback(parts[3], self._read_json()))
                 if parts == ["api", "telemetry", "summary"] and method == "GET":
                     days_raw = qs.get("days", [None])[0]
                     days_val = int(days_raw) if (days_raw and days_raw.isdigit()) else None

@@ -100,6 +100,7 @@ def make_ui_handler(hub: CastaliaHub):
                         "env": hub.detect_d2r_env(),
                         "tokens": list(hub.load_tokens().keys()),
                         "launcher_update": hub.get_launcher_update_info(),
+                        "pending_feedback": hub.get_pending_feedback(),
                     })
                 if p == "/local/versions":
                     return self._send_json(200, hub.list_github_releases())
@@ -241,6 +242,17 @@ def make_ui_handler(hub: CastaliaHub):
                     self.server.client_connected = True
                     self.server.last_heartbeat = time.monotonic()
                     return self._send_json(200, {"ok": True, "active_session": hub.has_active_session()})
+                if p == "/local/telemetry-feedback":
+                    if body.get("dismiss"):
+                        return self._send_json(200, hub.dismiss_session_feedback())
+                    sid = str(body.get("session_id") or "").strip()
+                    if not sid:
+                        return self._send_json(400, {"error": "session_id is required"})
+                    return self._send_json(200, hub.submit_session_feedback(
+                        sid,
+                        rating=str(body.get("rating") or ""),
+                        note=str(body.get("note") or ""),
+                    ))
                 if p == "/local/shutdown":
                     def _do_shutdown():
                         time.sleep(0.15)

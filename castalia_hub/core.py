@@ -144,6 +144,7 @@ class CastaliaHub:
         self._sync_mod_excel_env()
         self._active_sessions = 0
         self._active_sessions_lock = threading.Lock()
+        self._pending_feedback: Optional[Dict[str, Any]] = None
 
     def _sync_mod_excel_env(self) -> None:
         gdir = (self.config.get("d2r_game_dir") or "").strip()
@@ -1914,6 +1915,7 @@ class CastaliaHub:
         expedition_mode: bool = False,
         atmosphere_addon: bool = False,
         mod_version: str = "",
+        timeline: Optional[List[Dict[str, Any]]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Send an anonymous session summary (no IP, no character name) if telemetry_enabled is True."""
         if not self.config.get("telemetry_enabled", True):
@@ -1935,6 +1937,8 @@ class CastaliaHub:
             "session_seconds": max(0, int(session_seconds)),
             "session_deaths": max(0, int(session_deaths)),
         }
+        if timeline:
+            payload["timeline"] = list(timeline)[:250]
         if post_char:
             payload.update({
                 "char_class": post_char.get("char_class"),
@@ -1951,9 +1955,128 @@ class CastaliaHub:
                 "build_summary": str(post_char.get("build_summary") or ""),
             })
         try:
-            return self._api("POST", "/api/telemetry/session", body=payload)
+            res = self._api("POST", "/api/telemetry/session", body=payload)
+            min_sec = int(os.environ.get("CASTALIA_FEEDBACK_MIN_SECONDS", "60") or "60")
+            if res and res.get("ok") and res.get("id") and session_seconds >= min_sec:
+                self._pending_feedback = {
+                    "id": str(res["id"]),
+                    "mode": payload["mode"],
+                    "char_class": payload.get("char_class") or "",
+                    "end_level": payload.get("end_level"),
+                    "session_seconds": payload["session_seconds"],
+                    "session_deaths": payload["session_deaths"],
+                }
+            return res
         except Exception:
             return None
+
+    def get_pending_feedback(self) -> Optional[Dict[str, Any]]:
+        if not self.config.get("telemetry_enabled", True):
+            return None
+        return dict(self._pending_feedback) if self._pending_feedback else None
+
+    def dismiss_session_feedback(self) -> Dict[str, Any]:
+        self._pending_feedback = None
+        return {"ok": True}
+
+    def submit_session_feedback(
+        self,
+        session_id: str,
+        rating: str = "",
+        note: str = "",
+    ) -> Dict[str, Any]:
+        install_id = str(self.config.get("install_id") or "").strip()
+        if not install_id:
+            raise ValueError("install_id missing")
+        res = self._api(
+            "PATCH",
+            f"/api/telemetry/session/{session_id}/feedback",
+            body={
+                "install_id": install_id,
+                "rating": str(rating or "").strip().lower(),
+                "note": str(note or "").strip()[:500],
+            },
+        )
+        self._pending_feedback = None
+        return res
+
+    def _collect_session_timeline(
+        self,
+        stop_event: threading.Event,
+        session_t0: float,
+        d2r_log_path: str,
+        initial_log_offset: int,
+        out_timeline: List[Dict[str, Any]],
+        poll_interval: float = 4.0,
+    ) -> None:
+        """
+        Lightweight in-session poller that captures incremental .d2s autosave snapshots (~30s)
+        and local-player death counts in memory (buffered locally, sent once on session exit).
+        """
+        save_dir = self.config.get("d2r_save_dir") or ""
+        game_dir = self.config.get("d2r_game_dir") or ""
+        log_offset = initial_log_offset
+        last_mtime = 0.0
+        active_char_name = ""
+        running_deaths = 0
+        last_state: Optional[Tuple[Any, ...]] = None
+        last_snap: Optional[Dict[str, Any]] = None
+
+        while not stop_event.wait(poll_interval):
+            if len(out_timeline) >= 250:
+                continue
+            elapsed = max(0, int(round(time.monotonic() - session_t0)))
+            # 1. Inspect most recently updated .d2s in live save dir if mtime changed
+            if save_dir and os.path.isdir(save_dir):
+                try:
+                    best_p, best_mt = None, last_mtime
+                    for fn in os.listdir(save_dir):
+                        if fn.lower().endswith(".d2s"):
+                            fp = os.path.join(save_dir, fn)
+                            mt = os.path.getmtime(fp)
+                            if mt > best_mt:
+                                best_mt = mt
+                                best_p = fp
+                    if best_p:
+                        last_mtime = best_mt
+                        telem = parse_d2s_telemetry(best_p, d2r_game_dir=game_dir)
+                        active_char_name = str(telem.get("char_name") or "").strip()
+                        last_snap = {
+                            "lvl": int(telem.get("char_level") or 1),
+                            "wp": str(telem.get("char_wp") or "a1n"),
+                            "q": str(telem.get("quest_position") or "Start"),
+                            "gold": int(telem.get("total_gold") or 0),
+                        }
+                except Exception:
+                    pass
+            # 2. Count ONLY local player's own deaths from d2rloader.log (never store/log chat text)
+            if active_char_name and os.path.isfile(d2r_log_path):
+                try:
+                    cur_sz = os.path.getsize(d2r_log_path)
+                    if cur_sz < log_offset:
+                        log_offset = 0
+                    if cur_sz > log_offset:
+                        with open(d2r_log_path, "r", encoding="utf-8", errors="ignore") as lf:
+                            lf.seek(log_offset)
+                            chunk = lf.read()
+                            log_offset = lf.tell()
+                        death_re = re.compile(rf"\b{re.escape(active_char_name)}\s+was slain by\b", re.IGNORECASE)
+                        running_deaths += sum(1 for ln in chunk.splitlines() if death_re.search(ln))
+                except Exception:
+                    pass
+            # 3. Append delta snapshot only when something actually changed
+            if last_snap:
+                cur_state = (last_snap["lvl"], last_snap["wp"], last_snap["q"], last_snap["gold"], running_deaths)
+                if cur_state != last_state:
+                    last_state = cur_state
+                    out_timeline.append({
+                        "t": elapsed,
+                        "lvl": last_snap["lvl"],
+                        "wp": last_snap["wp"],
+                        "q": last_snap["q"],
+                        "gold": last_snap["gold"],
+                        "deaths": running_deaths,
+                    })
 
     def get_telemetry_summary(self, days: Optional[int] = None) -> Dict[str, Any]:
         suffix = f"?days={int(days)}" if (days is not None and int(days) > 0) else ""
@@ -2992,6 +3115,15 @@ class CastaliaHub:
             d2r_log_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "logs", "d2rloader.log")
             d2r_log_offset = os.path.getsize(d2r_log_path) if os.path.isfile(d2r_log_path) else 0
             session_t0 = time.monotonic()
+            session_timeline: List[Dict[str, Any]] = []
+            timeline_thread = None
+            if self.config.get("telemetry_enabled", True):
+                timeline_thread = threading.Thread(
+                    target=self._collect_session_timeline,
+                    args=(stop_evt, session_t0, d2r_log_path, d2r_log_offset, session_timeline),
+                    daemon=True,
+                )
+                timeline_thread.start()
             try:
                 d2r_mod_bin = os.path.join(REPO_ROOT, "bin", "d2r-mod")
                 if sys.platform != "win32" and os.path.isfile(d2r_mod_bin):
@@ -3016,6 +3148,8 @@ class CastaliaHub:
                 stop_evt.set()
                 if tail_thread:
                     tail_thread.join(timeout=2)
+                if timeline_thread:
+                    timeline_thread.join(timeout=2)
                 self.restore_launch_rules(launch_rules_snapshot)
                 self.write_launch_intent(None, False)
                 self.sync_back_active_profile()
@@ -3061,6 +3195,7 @@ class CastaliaHub:
                 expedition_mode=_exp_on,
                 atmosphere_addon=_atm_on,
                 mod_version=_mod_ver,
+                timeline=session_timeline,
             )
         except Exception:
             pass

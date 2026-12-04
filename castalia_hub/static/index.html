@@ -129,6 +129,7 @@
 </div>
 
 <div id="schema-notice" style="display:none;background:#2a1712;border-bottom:1px solid #8a4b38;padding:10px 18px;font-size:12px;color:#f3d7c6;"></div>
+<div id="feedback-banner" style="display:none;background:#1a1e26;border-bottom:1px solid #3c4d6b;padding:10px 18px;font-size:12px;color:#dbe6f5;"></div>
 
 <div class="shell">
   <div class="sidebar">
@@ -332,6 +333,7 @@ async function refreshState() {
   STATE.soloExpedition = Boolean(s.solo_expedition);
   STATE.env = s.env;
   STATE.launcherUpdate = s.launcher_update || {};
+  STATE.pendingFeedback = s.pending_feedback || null;
   STATE.versions = await api("/local/versions");
   const e = STATE.env;
   const lu = STATE.launcherUpdate;
@@ -345,6 +347,7 @@ async function refreshState() {
     (needsUpdate ? `<button class="btn primary" style="width:100%;margin-top:8px;font-size:11px;" onclick="installModVersion('${esc(latestRel.version)}')">&#11015; Update Mod to v${esc(latestRel.version)}</button>` : "") +
     `<button class="btn" style="width:100%;margin-top:8px;font-size:11px;opacity:0.8;" onclick="quitLauncher()">Quit Launcher</button>`;
   renderSchemaNotice();
+  renderFeedbackBanner();
 }
 
 async function updateLauncherApp(ver) {
@@ -423,6 +426,77 @@ async function dismissSchemaNotice() {
   await api("/local/dismiss-schema-notice", { method: "POST", body: "{}" });
   if (STATE.config) delete STATE.config.pending_schema_notice;
   renderSchemaNotice();
+}
+
+let _fbSelectedRating = "";
+function renderFeedbackBanner() {
+  const el = document.getElementById("feedback-banner");
+  const fb = STATE.pendingFeedback;
+  if (!el || !fb) {
+    if (el) el.style.display = "none";
+    return;
+  }
+  const mins = Math.max(1, Math.round((fb.session_seconds || 0) / 60));
+  const lvlTxt = fb.end_level ? `Lvl ${esc(fb.end_level)}` : "";
+  const clsTxt = fb.char_class ? esc(fb.char_class.toUpperCase()) : "";
+  const tag = [clsTxt, lvlTxt, `${mins}m`].filter(Boolean).join(" · ");
+  el.style.display = "flex";
+  el.style.flexWrap = "wrap";
+  el.style.alignItems = "center";
+  el.style.justifyContent = "space-between";
+  el.style.gap = "10px";
+  const btnStyle = (r) => _fbSelectedRating === r
+    ? "background:#3b5998;border-color:#7aa7ff;color:#fff;"
+    : "";
+  el.innerHTML =
+    `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">` +
+      `<b>How did that session feel?</b> <span style="color:var(--muted);">(${tag})</span>` +
+      `<button class="btn" style="padding:3px 9px;font-size:11px;${btnStyle('too_easy')}" onclick="selectFeedbackRating('too_easy')">Too Easy</button>` +
+      `<button class="btn" style="padding:3px 9px;font-size:11px;${btnStyle('challenging_rewarding')}" onclick="selectFeedbackRating('challenging_rewarding')">Challenging &amp; Rewarding</button>` +
+      `<button class="btn" style="padding:3px 9px;font-size:11px;${btnStyle('too_brutal')}" onclick="selectFeedbackRating('too_brutal')">Too Brutal</button>` +
+    `</div>` +
+    `<div style="display:flex;align-items:center;gap:6px;flex:1;min-width:220px;max-width:460px;">` +
+      `<input id="fb-note" style="flex:1;padding:4px 8px;font-size:12px;" maxlength="500" placeholder="Optional note (e.g. which zone/boss felt off?)" />` +
+      `<button class="btn primary" style="padding:4px 10px;font-size:11px;" onclick="submitSessionFeedback()">Send</button>` +
+      `<button class="btn ghost" style="padding:4px 8px;font-size:11px;" onclick="dismissSessionFeedback()">Dismiss</button>` +
+    `</div>`;
+}
+
+function selectFeedbackRating(rating) {
+  _fbSelectedRating = rating;
+  const noteVal = document.getElementById("fb-note") ? document.getElementById("fb-note").value : "";
+  renderFeedbackBanner();
+  const inp = document.getElementById("fb-note");
+  if (inp) inp.value = noteVal;
+}
+
+async function submitSessionFeedback() {
+  const fb = STATE.pendingFeedback;
+  if (!fb) return;
+  const note = (document.getElementById("fb-note")?.value || "").trim();
+  if (!_fbSelectedRating && !note) {
+    toast("Pick a rating or enter a quick note first.");
+    return;
+  }
+  try {
+    await api("/local/telemetry-feedback", {
+      method: "POST",
+      body: { session_id: fb.id, rating: _fbSelectedRating, note },
+    });
+    _fbSelectedRating = "";
+    STATE.pendingFeedback = null;
+    renderFeedbackBanner();
+    toast("Thanks — feedback attached to your session!");
+  } catch (e) {
+    toast("Could not send feedback: " + e.message);
+  }
+}
+
+async function dismissSessionFeedback() {
+  try { await api("/local/telemetry-feedback", { method: "POST", body: { dismiss: true } }); } catch {}
+  _fbSelectedRating = "";
+  STATE.pendingFeedback = null;
+  renderFeedbackBanner();
 }
 
 function showTab(tab) {

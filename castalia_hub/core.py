@@ -2644,6 +2644,31 @@ class CastaliaHub:
         plugin_cfg_path = os.path.join(cfg_dir, "castalia_plugin.json")
         self._save_json(plugin_cfg_path, {"expedition_mode": bool(enabled)})
 
+        # Expedition Mode only: prevent inventory/stash gold drop on death (MIT, credited to RuffnecKk)
+        patches_dir = os.path.join(mod_dir, "d2rloader", "patches")
+        no_gold_loss_patch = os.path.join(patches_dir, "castalia-no-gold-loss-on-death.json")
+        if enabled:
+            os.makedirs(patches_dir, exist_ok=True)
+            self._save_json(no_gold_loss_patch, {
+                "version": 1,
+                "name": "Castalia Expedition: No Gold Loss on Death",
+                "description": "Expedition Mode only: prevents death from dropping or deducting player gold (MIT, credited to RuffnecKk).",
+                "patches": [
+                    {
+                        "description": "Skip the player gold death penalty",
+                        "op": "nop",
+                        "rva": "0x424AD1",
+                        "size": 5,
+                        "expected": "E8 DA 11 00 00",
+                    }
+                ],
+            })
+        elif os.path.isfile(no_gold_loss_patch):
+            try:
+                os.remove(no_gold_loss_patch)
+            except OSError:
+                pass
+
         plugins_dir = os.path.join(mod_dir, "d2rloader", "plugins")
         disabled_dir = os.path.join(mod_dir, "d2rloader", "plugins_disabled")
         unified_dll = os.path.join(plugins_dir, "castalia.dll")

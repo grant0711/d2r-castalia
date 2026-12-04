@@ -22,7 +22,7 @@ static constexpr D2RL::PluginInfo PluginMetadata {
 	.version     = "1.0.0",
 	.author      = "Castalia",
 	.description = "Unified Castalia plugin: live zone telemetry, Auto-Host guide, and configurable Expedition Mode.",
-	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::Server,
+	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::Server | D2RL::PluginFlags::NativeHooks,
 };
 
 static bool ReadExpeditionModeFlag() {

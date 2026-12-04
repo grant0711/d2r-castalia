@@ -1,0 +1,27 @@
+name: Build Castalia Unified Core Plugin
+
+on:
+  push:
+    paths:
+      - "plugins/castalia/**"
+      - ".github/workflows/build-castalia-plugin.yml"
+  workflow_dispatch:
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (MSVC x64)
+        run: cmake -S plugins/castalia -B build -A x64
+
+      - name: Build castalia.dll (Release)
+        run: cmake --build build --config Release --target castalia
+
+      - name: Upload castalia.dll artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: castalia-win64
+          path: build/Release/castalia.dll

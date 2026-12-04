@@ -186,6 +186,7 @@
         <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box">Removes all field Waypoints (towns only). Players start with a 7-charge <b>Summoning Stone</b> that opens a one-way 15-second portal to regroup fallen allies.</span></span>
       </label>
     </div>
+    <div id="c-host-check" style="display:none;margin-top:10px;padding:8px 10px;border-radius:6px;font-size:12px;"></div>
     <div class="row" style="justify-content:flex-end; margin-top:14px;">
       <button class="btn ghost" onclick="closeModal('modal-create')">Cancel</button>
       <button class="btn primary" id="c-submit-btn" onclick="submitCreateCampaign()">Host Co-Op Party</button>
@@ -1024,6 +1025,45 @@ function openCreateModal() {
   if (expEl) expEl.checked = false;
   onCreateModeChange();
   openModal("modal-create");
+  _checkHostTunnelInCreateModal();
+}
+
+async function _checkHostTunnelInCreateModal() {
+  const box = document.getElementById("c-host-check");
+  if (!box) return;
+  const addr = ((STATE.config && STATE.config.host_connect_address) || "").trim();
+  const settingsBtn = `<button type="button" class="btn ghost" style="padding:2px 8px;font-size:11px;margin-left:8px;" onclick="closeModal('modal-create');showTab('settings');">Open Settings</button>`;
+  box.style.display = "block";
+  if (!addr) {
+    box.style.background = "#2a1f12";
+    box.style.border = "1px solid #8a6432";
+    box.style.color = "#f3d9a4";
+    box.innerHTML = `&#9888; <b>No Co-Op Host Address configured.</b> Friends won't be able to connect until you add a free <a href="https://playit.gg" target="_blank" rel="noopener">playit.gg</a> tunnel (or port-forward TCP 4000) in Settings.${settingsBtn}`;
+    return;
+  }
+  box.style.background = "#181c22";
+  box.style.border = "1px solid var(--border)";
+  box.style.color = "var(--muted)";
+  box.innerHTML = `Checking Co-Op Host Address (<code>${esc(addr)}</code>)...`;
+  try {
+    const res = await api("/local/test-host", { method: "POST", body: { address: addr } });
+    if (res && res.reachable) {
+      box.style.background = "#122419";
+      box.style.border = "1px solid #2e6b44";
+      box.style.color = "#9be5b3";
+      box.innerHTML = `&#10003; Co-Op Host Address reachable (<code>${esc(addr)}</code>, ${Number(res.latency_ms) || 0} ms) &mdash; ready to host!`;
+    } else {
+      box.style.background = "#2a1f12";
+      box.style.border = "1px solid #8a6432";
+      box.style.color = "#f3d9a4";
+      box.innerHTML = `&#9888; <b>Could not reach <code>${esc(addr)}</code>.</b> Make sure your <b>playit.gg</b> app (Custom TCP &rarr; port 4000) or router port forwarding is running before going live.${settingsBtn}`;
+    }
+  } catch {
+    box.style.background = "#2a1f12";
+    box.style.border = "1px solid #8a6432";
+    box.style.color = "#f3d9a4";
+    box.innerHTML = `&#9888; Could not verify Co-Op Host Address.${settingsBtn}`;
+  }
 }
 
 function _parseCreateStyle() {

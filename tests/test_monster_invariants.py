@@ -93,14 +93,22 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                     self.assertEqual(dstr_key, "")
                 for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
                     for sfx in ("", "(N)", "(H)"):
-                        self.assertLess(int(r.get(f"Res{rtype}{sfx}") or "0"), 100)
+                        rval = int(r.get(f"Res{rtype}{sfx}") or "0")
+                        if bid in {"wraith1", "swarm1"} and rtype == "Dm":
+                            self.assertEqual(rval, 150, f"Incorporeal/swarm {mid} must have ResDm=150 across N/NM/H")
+                        else:
+                            self.assertLess(rval, 100, f"{mid} Res{rtype}{sfx}={rval} >= 100")
 
             ad_n, ad_nm, ad_h = int(r.get("aidist") or "0"), int(r.get("aidist(N)") or "0"), int(r.get("aidist(H)") or "0")
             self.assertTrue(38 <= ad_n < ad_nm < ad_h)
             if bid in HEAVY_BRUTE_BASES and eff_mid not in ("cowking", "darkelder"):
                 self.assertLessEqual(int(r.get("Velocity") or "0"), int(vr.get("Velocity") or "0"))
+            from mod_builder.monsters import SWARMER_BASES
             for gcol in ("MinGrp", "MaxGrp", "PartyMin", "PartyMax"):
-                self.assertLessEqual(int(r.get(gcol) or "0"), int(vr.get(gcol) or "0"))
+                if bid in SWARMER_BASES and gcol in ("MinGrp", "MaxGrp"):
+                    self.assertLessEqual(int(r.get(gcol) or "0"), max(6, int(vr.get(gcol) or "0")))
+                else:
+                    self.assertLessEqual(int(r.get(gcol) or "0"), int(vr.get(gcol) or "0"))
             for hcol in ("minHP", "maxHP", "MinHP(N)", "MaxHP(N)", "MinHP(H)", "MaxHP(H)"):
                 vh = int(vr.get(hcol) or "0")
                 if vh > 0:
@@ -313,6 +321,74 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
         ):
             spr_path = os.path.join(MOD_ROOT, spr_rel)
             self.assertTrue(os.path.exists(spr_path) and os.path.getsize(spr_path) == exp_len)
+
+    def test_crowd_density_bounds(self) -> None:
+        """
+        Hard Castalia Screen-Load Guardrail:
+        1. Effective Bodies (MonDen * AvgPackSize) must NEVER exceed 1.10x Vanilla across any zone (N/NM/H).
+        2. Curated Act 1 Normal zones must have <= 1 SWARMER_BASES family (<= 2 in Tier-1 Swarm zones).
+        """
+        from mod_builder.monsters import (
+            ACT1_NORMAL_LEVEL_MATRIX,
+            SWARMER_BASES,
+            ZONE_DENSITY_TIER_1_SWARM,
+        )
+
+        _, van_lvls = read_vanilla_tsv("levels.txt")
+        _, mod_lvls = read_mod_tsv("levels.txt")
+        _, van_ms = read_vanilla_tsv("monstats.txt")
+        _, mod_ms = read_mod_tsv("monstats.txt")
+        van_lvl_by_id = {r["Id"]: r for r in van_lvls if r.get("Id")}
+        van_ms_by_id = {r["Id"]: r for r in van_ms if r.get("Id")}
+        mod_ms_by_id = {r["Id"]: r for r in mod_ms if r.get("Id")}
+
+        def _pi(v: str, d: int = 0) -> int:
+            try:
+                return int((v or "").strip())
+            except ValueError:
+                return d
+
+        def _avg_pack(lrow: dict, ms_map: dict, mon_pfx: str) -> tuple[float, list[str]]:
+            nm = max(1, _pi(lrow.get("NumMon", "3"), 3))
+            roster = [
+                (lrow.get(f"{mon_pfx}{i}") or "").strip()
+                for i in range(1, 26)
+                if (lrow.get(f"{mon_pfx}{i}") or "").strip() in ms_map
+            ][:nm]
+            if not roster:
+                return 0.0, []
+            packs = [
+                (_pi(ms_map[m].get("MinGrp", "1"), 1) + _pi(ms_map[m].get("MaxGrp", "1"), 1)) / 2.0
+                + (_pi(ms_map[m].get("PartyMin", "0")) + _pi(ms_map[m].get("PartyMax", "0"))) / 2.0
+                for m in roster
+            ]
+            return sum(packs) / len(packs), roster
+
+        violations = []
+        for mrow in mod_lvls:
+            zid = (mrow.get("Id") or "").strip()
+            vrow = van_lvl_by_id.get(zid)
+            if not vrow or not mrow.get("Name"):
+                continue
+            for md_col, mon_pfx in (("MonDen", "mon"), ("MonDen(N)", "nmon"), ("MonDen(H)", "nmon")):
+                v_md = _pi(vrow.get(md_col, "0"))
+                m_md = _pi(mrow.get(md_col, "0"))
+                if v_md <= 0 or m_md <= 0:
+                    continue
+                v_pk, _ = _avg_pack(vrow, van_ms_by_id, mon_pfx)
+                m_pk, m_roster = _avg_pack(mrow, mod_ms_by_id, mon_pfx)
+                if v_pk <= 0 or m_pk <= 0:
+                    continue
+                ratio = (m_md * m_pk) / (v_md * v_pk)
+                if ratio > 1.101:
+                    violations.append(f"{mrow['LevelName']} ({md_col}): {ratio:.2f}x vanilla bodies (>1.10x)")
+                if md_col == "MonDen" and zid in ACT1_NORMAL_LEVEL_MATRIX:
+                    sw_cnt = sum(1 for m in m_roster if (mod_ms_by_id[m].get("BaseId") or "").strip() in SWARMER_BASES)
+                    max_sw = 2 if (mrow.get("Name") or "").strip() in ZONE_DENSITY_TIER_1_SWARM else 1
+                    if sw_cnt > max_sw:
+                        violations.append(f"{mrow['LevelName']}: {sw_cnt} swarmer families (max {max_sw})")
+
+        self.assertEqual(violations, [], "Crowd density ceiling violations:\n  " + "\n  ".join(violations))
 
 
 if __name__ == "__main__":

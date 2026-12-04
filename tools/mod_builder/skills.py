@@ -61,6 +61,35 @@ from mod_builder.common import (
 
 CLASS_ENGINES = (pal_engine, bar_engine, ass_engine, sorc_engine)
 
+# Hostile monster vanilla skill clones (decoupled from reworked Pal/Bar/Ass/Sor player skills)
+MONSTER_SKILL_CLONES = [
+    ("MonBlizzard", "Blizzard"),
+    ("MonChainLightning", "Chain Lightning"),
+    ("MonFireBall", "Fire Ball"),
+    ("MonFrostNova", "Frost Nova"),
+    ("MonGlacialSpike", "Glacial Spike"),
+    ("MonHydra", "Hydra"),
+    ("MonLightning", "Lightning"),
+    ("MonChillingArmor", "Chilling Armor"),
+    ("MonEnchant", "Enchant"),
+    ("MonCharge", "Charge"),
+    ("MonSmite", "Smite"),
+    ("MonWhirlwind", "Whirlwind"),
+    ("MonShout", "Shout"),
+    ("MonBash", "Bash"),
+]
+
+# Vanilla missile clones paired with Mon* Sorceress spells (so missiles.txt Skill & Range stay 100% vanilla)
+MONSTER_MISSILE_CLONES = [
+    ("mon_blizzardcenter", "blizzardcenter", "MonBlizzard"),
+    ("mon_chainlightning", "chainlightning", "MonChainLightning"),
+    ("mon_fireball", "fireball", "MonFireBall"),
+    ("mon_frostnova", "frostnova", "MonFrostNova"),
+    ("mon_glacialspike", "glacialspike", "MonGlacialSpike"),
+    ("mon_lightningbolt", "lightningbolt", "MonLightning"),
+    ("mon_chillingarmorbolt", "chillingarmorbolt", "MonChillingArmor"),
+]
+
 
 def apply_skill_missile_updates(rows_by_name: Dict[str, Dict[str, str]], rows: list = None, headers: list = None) -> None:
     """Apply all class and environmental skill-related missile updates (called by weapons_armor.build_missiles)."""
@@ -69,6 +98,23 @@ def apply_skill_missile_updates(rows_by_name: Dict[str, Dict[str, str]], rows: l
     bar_engine.apply_table_patches("missiles.txt", headers, rows)
     ass_engine.apply_table_patches("missiles.txt", headers, rows)
     sorc_engine.apply_table_patches("missiles.txt", headers, rows)
+    # Append 100% vanilla missile clones for monster-cast Mon* Sorceress spells
+    if rows is not None and headers is not None:
+        _, van_m_rows = read_excel_tsv("missiles.txt")
+        van_m_by_name = {r.get("Missile", ""): r for r in van_m_rows if r.get("Missile")}
+        next_mid = max((int(r["*ID"]) for r in rows if (r.get("*ID") or "").isdigit()), default=900) + 1
+        for new_m, van_m, mon_sk in MONSTER_MISSILE_CLONES:
+            if new_m in rows_by_name or van_m not in van_m_by_name:
+                continue
+            mr = {h: van_m_by_name[van_m].get(h, "") for h in headers}
+            mr["Missile"] = new_m
+            mr["*ID"] = str(next_mid)
+            next_mid += 1
+            if mr.get("Skill"):
+                mr["Skill"] = mon_sk
+            mr["*eol"] = "0"
+            rows.append(mr)
+            rows_by_name[new_m] = mr
 
 
 def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
@@ -333,6 +379,62 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         strst["*eol"] = "0"
         s_rows.append(strst)
 
+    # Physical resistance strip guardrails (mutually exclusive curse=1 slot with Barb War Cry -25%):
+    # Cap Amplify Damage at -33% PDR and Decrepify at -17% PDR (max -43% with Sorc Fire Burn -10%).
+    for _r in s_rows:
+        sk_name = (_r.get("skill") or "").strip()
+        if sk_name == "Amplify Damage":
+            _r["Param5"] = "33"
+        elif sk_name == "Decrepify":
+            _r["Param5"] = "-17"
+
+    # Append 8 dedicated monster-only aura clones (decoupled from Paladin Aura Mana Devotion clc6
+    # and Resist Fire/Cold/Lightning synergies) for Curated Captains via monprop.txt `aura`.
+    _, _van_s_rows = read_excel_tsv("skills.txt")
+    _van_by_skill = {r.get("skill", ""): r for r in _van_s_rows if r.get("skill")}
+    _mon_aura_clones = [
+        ("MonBlessedAim", "Blessed Aim"),
+        ("MonHolyFire", "Holy Fire"),
+        ("MonHolyShock", "Holy Shock"),
+        ("MonMight", "Might"),
+        ("MonConcentration", "Concentration"),
+        ("MonHolyFreeze", "Holy Freeze"),
+        ("MonFanaticism", "Fanaticism"),
+        ("MonConviction", "Conviction"),
+    ] + MONSTER_SKILL_CLONES
+    _van_to_mon_missile = {van_m: new_m for new_m, van_m, _ in MONSTER_MISSILE_CLONES}
+    _existing_skills = {r.get("skill", "") for r in s_rows}
+    for mon_name, van_name in _mon_aura_clones:
+        if mon_name in _existing_skills or van_name not in _van_by_skill:
+            continue
+        max_sid = max((int(r["*Id"]) for r in s_rows if (r.get("*Id") or "").isdigit()), default=430)
+        mr = {h: _van_by_skill[van_name].get(h, "") for h in s_headers}
+        mr["skill"] = mon_name
+        mr["*Id"] = str(max_sid + 1)
+        mr["charclass"] = ""
+        mr["skilldesc"] = ""
+        mr["reqlevel"] = ""
+        mr["reqskill1"] = ""
+        mr["reqskill2"] = ""
+        mr["reqskill3"] = ""
+        for _pi in range(1, 7):
+            if f"passivestat{_pi}" in mr:
+                mr[f"passivestat{_pi}"] = ""
+            if f"passivecalc{_pi}" in mr:
+                mr[f"passivecalc{_pi}"] = ""
+        for _mcol in ("srvmissile", "srvmissilea", "srvmissileb", "srvmissilec", "cltmissile", "cltmissilea", "cltmissileb", "cltmissilec"):
+            _mv = (mr.get(_mcol) or "").strip()
+            if _mv in _van_to_mon_missile:
+                mr[_mcol] = _van_to_mon_missile[_mv]
+        if mon_name == "MonConviction":
+            # Castalia-tuned monster Conviction: -22%..-50% Fire/Cold/Ltng Res (never vanilla -125%)
+            mr["aurastatcalc1"] = "0 - min(50, 20 + lvl * 2)"
+            mr["aurastatcalc2"] = "0 - min(50, 20 + lvl * 2)"
+            mr["aurastatcalc3"] = "0 - min(50, 20 + lvl * 2)"
+        mr["*eol"] = "0"
+        s_rows.append(mr)
+        _existing_skills.add(mon_name)
+
     p_skills = write_excel_tsv("skills.txt", s_headers, s_rows)
     p_desc = write_excel_tsv("skilldesc.txt", d_headers, d_rows)
     return p_skills, p_desc
@@ -372,6 +474,8 @@ def build_skills_all(cfg: dict) -> str:
     hd_pairs = []
     for eng in CLASS_ENGINES:
         hd_pairs.extend(eng.hd_missile_pairs())
+    for new_m, van_m, _ in MONSTER_MISSILE_CLONES:
+        hd_pairs.append((new_m, van_m))
     p15 = update_mod_hd_missiles_json(hd_pairs)
     p16 = _build_chargeboltsentry_hd()
     p17 = _build_asskilltree_pair()

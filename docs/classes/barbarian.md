@@ -181,7 +181,7 @@ calc1 = clc5 + ((EXHAUST_PCT) * clc6) / 100
 | 4.2 | 24 | **Battle Cry** (`battle_cry`) | `done` / `final` | `func -/68` `CD 2s` `state:battlecry` `Conduction` | fearsome cry that decreases / enemies' defense and damage |
 | 5.1 | 32 | **Battle Orders** (`battle_orders`) | `done` / `final` | `func -/68` `CD 2s` `state:battleorders` `Conduction` | increases maximum life for you and your party |
 | 5.3 | 32 | **Bloodlust** (`grim_ward`) | `done` / `final` | `func -/18` `CD 2s` `state:bar_totem_debuff` `Conduction` | boosts exhausted attacks for you, but drains life |
-| 6.2 | 40 | **War Cry** (`war_cry`) | `done` / `final` | `func -/68` `CD 2s` `state:bar_warcry_debuff` `Conduction` | stuns nearby enemies and lowers their / physical and magic resistance |
+| 6.2 | 40 | **War Cry** (`war_cry`) | `done` / `final` | `func -/68` `CD 2s` `state:bar_warcry_debuff` `Conduction` | stuns nearby enemies and lowers their / physical resistance |
 
 ### Shared Helpers (`specs/_shared.json` — variant `final`)
 

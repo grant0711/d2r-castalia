@@ -146,7 +146,7 @@ BARBARIAN_STATES = [
     ("bar_battle_trance", {"group": "11", "aura": "1", "overlay1": "battlecommand", "castoverlay": "battlecommandcast"}),
     ("bar_totem_debuff", {"group": "10", "aura": "1", "overlay1": "bloodlust_state", "castoverlay": "battleorderscast"}),
     ("bar_stamina_reflex", {"curable": "1", "curse": "1"}),
-    ("bar_warcry_debuff", {"overlay1": "battlecry", "onsound": "barbarian_battlecry_state"}),
+    ("bar_warcry_debuff", {"curse": "1", "overlay1": "battlecry", "onsound": "barbarian_battlecry_state"}),
 ]
 
 ASSASSIN_STATES = [

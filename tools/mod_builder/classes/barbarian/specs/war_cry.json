@@ -14,15 +14,15 @@
             "auralencalc": "((par3+(lvl-1)*par4)*(100+max(0,stat('target1'.accr)-1)/2))/100",
             "aurastat1": "damageresist",
             "aurastatcalc1": "-clc1",
-            "aurastat2": "magicresist",
-            "aurastatcalc2": "-clc1",
+            "aurastat2": "",
+            "aurastatcalc2": "",
             "localdelay": "50",
             "globaldelay": "50",
             "manashift": "7",
             "mana": "32",
             "lvlmana": "1",
-            "calc1": "ln56+skill('Battle Cry'.blvl)*par7",
-            "*calc1 desc": "Enemy Physical & Magic Resistance Reduced %",
+            "calc1": "min(25,par5+(lvl-1)*par6/2+skill('Battle Cry'.blvl)*par7/2)",
+            "*calc1 desc": "Enemy Physical Resistance Reduced % (max 25%, mutually exclusive with Amp/Decrep)",
             "calc4": "min(250,((ln12)*(100+max(0,stat('target1'.accr)-1)/2))/100)",
             "Param1": "35",
             "Param2": "6",
@@ -30,12 +30,12 @@
             "*Param3 Description": "Debuff Duration baseline",
             "Param4": "25",
             "*Param4 Description": "Debuff Duration per level",
-            "Param5": "17",
-            "*Param5 Description": "Enemy Physical & Magic Resistance Reduced % baseline",
-            "Param6": "3",
-            "*Param6 Description": "Enemy Physical & Magic Resistance Reduced % per level",
+            "Param5": "6",
+            "*Param5 Description": "Enemy Physical Resistance Reduced % baseline",
+            "Param6": "1",
+            "*Param6 Description": "Enemy Physical Resistance Reduced % per 2 levels",
             "Param7": "1",
-            "*Param7 Description": "Resistance break synergy from Battle Cry",
+            "*Param7 Description": "Resistance break synergy from Battle Cry (per 2 levels)",
             "Param8": "",
             "*Param8 Description": "",
             "MinDam": "1",
@@ -124,17 +124,17 @@
         [
           61051,
           "ModBarWarCryPhysMagBreak",
-          "Enemy Physical & Magic Resistance: %+d%%"
+          "Enemy Physical Resistance: %+d%%"
         ],
         [
           61055,
           "ModSynPhysMagBreakPerLev",
-          "%s: -%d%% Enemy Physical & Magic Resistance per Level"
+          "%s: -%d%% Enemy Physical Resistance per 2 Levels (Max -25%%)"
         ],
         [
           0,
           "skillld154",
-          "stuns nearby enemies and lowers their\nphysical and magic resistance"
+          "stuns nearby enemies and lowers their\nphysical resistance"
         ]
       ]
     }

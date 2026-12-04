@@ -137,7 +137,7 @@
             "auralencalc": "100",
             "aurarangecalc": "2",
             "aurastat1": "damageresist",
-            "aurastatcalc1": "0 - min(25, 5 + lvl * 3 / 4)"
+            "aurastatcalc1": "0 - min(10, 3 + lvl / 3)"
           },
           "HydraMissile": {
             "calc1": "(lvl > 30) ? 6 : 2",

@@ -1,0 +1,675 @@
+#!/usr/bin/env python3
+"""
+d2r-zone-difficulty: Physics-grounded 0.00-1.00 Zone Difficulty Index computed directly
+from compiled Castalia TSVs (levels.txt, monstats.txt, monlvl.txt, monprop.txt, monumod.txt, skills.txt).
+
+Combines real D2R combat math (monlvl.txt EHP density & incoming pack DPS vs. an on-level player)
+with zone resistance tax, archetype mix, and elite presence — zero hand-coded boss weights.
+
+Usage:
+  ./bin/d2r-zone-difficulty [--act 1..5] [--diff N|NM|H] [--all]
+"""
+import argparse
+import csv
+import math
+import os
+import sys
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
+
+from mod_builder.common import MOD_EXCEL, VANILLA_ROOT  # noqa: E402
+from mod_builder.monsters import (  # noqa: E402
+    ARCANE_CASTER_BASES,
+    HEAVY_BRUTE_BASES,
+    OPTIONAL_DUNGEON_IDS,
+    SWARMER_BASES,
+    ZONE_DENSITY_TIER_1_SWARM,
+)
+
+# Static Super Unique / Act Boss monstats IDs per zone (used strictly to look up real monstats/monlvl stats)
+ZONE_SUPERUNIQUE_MONS = {
+    "8": ["zombie1"], "3": ["fallenshaman1"], "17": ["bloodraven"], "9": ["cr_archer1"],
+    "18": ["skeleton1"], "4": ["fallen2"], "5": ["brute2"], "38": ["griswold"],
+    "25": ["corruptrogue3"], "28": ["smith"], "30": ["bighead2"], "33": ["skmage_cold2"],
+    "37": ["andariel"],
+    "49": ["radament"], "59": ["mummy2"], "60": ["pantherwoman2"], "43": ["scarab2"],
+    "64": ["maggotqueen1"], "44": ["zombie3"], "61": ["clawviper3"], "54": ["sandraider3"],
+    "74": ["summoner"], "73": ["duriel"],
+    "79": ["thornhulk3"], "91": ["fetishshaman4"], "94": ["corruptrogue4"],
+    "83": ["councilmember1"], "102": ["mephisto"],
+    "105": ["izual"], "107": ["hephasto"], "108": ["diablo"],
+    "110": ["overseer1"], "111": ["minion1"], "112": ["siegebeast3"], "114": ["snowyeti4"],
+    "115": ["reanimatedhorde5"], "119": ["frozenhorror3"], "121": ["reanimatedhorde5"],
+    "124": ["nihlathakboss"], "131": ["baalminion1"], "132": ["baalcrab"],
+}
+
+ELEMS = ("Dm", "Ma", "Fi", "Li", "Co", "Po")
+
+# Realistic Act 1 Normal player level progression (accounts for steep early leveling
+# where Blood Moor/Den share aLv 1 and Cold Plains/Cave 1/Cave 2 all share aLv 2).
+ACT1_NORMAL_EXPECTED_CLVL = {
+    "2": 2,    # Blood Moor (hits Lvl 2 after ~10 kills)
+    "8": 3,    # Den of Evil
+    "3": 4,    # Cold Plains
+    "9": 6,    # Cave Level 1
+    "13": 7,   # Cave Level 2 (typically Lvl 6-8)
+    "17": 6,   # Burial Grounds
+    "18": 7,   # Crypt
+    "19": 7,   # Mausoleum
+    "4": 8,    # Stony Field
+    "10": 8,   # Underground Passage Level 1
+    "14": 9,   # Underground Passage Level 2
+    "5": 9,    # Dark Wood
+    "38": 10,  # Tristram
+    "6": 10,   # Black Marsh
+    "11": 10,  # Hole Level 1
+    "15": 11,  # Hole Level 2
+    "21": 11,  # Tower Cellar Level 1
+    "22": 11,  # Tower Cellar Level 2
+    "23": 11,  # Tower Cellar Level 3
+    "24": 11,  # Tower Cellar Level 4
+    "25": 12,  # Tower Cellar Level 5
+    "7": 12,   # Tamoe Highland
+    "12": 12,  # Pit Level 1
+    "16": 12,  # Pit Level 2
+    "26": 12,  # Monastery Gate
+    "27": 12,  # Outer Cloister
+    "28": 13,  # Barracks
+    "29": 13,  # Jail Level 1
+    "30": 13,  # Jail Level 2
+    "31": 13,  # Jail Level 3
+    "32": 14,  # Inner Cloister
+    "33": 14,  # Cathedral
+    "34": 14,  # Catacombs Level 1
+    "35": 14,  # Catacombs Level 2
+    "36": 15,  # Catacombs Level 3
+    "37": 15,  # Catacombs Level 4 (Andariel)
+}
+
+# Realistic self-found Castalia playthrough cLvl for Act 2 Normal (continuing from Catacombs 4 = 15):
+ACT2_NORMAL_EXPECTED_CLVL: dict[str, int] = {
+    "47": 15,  # Sewers Level 1
+    "48": 15,  # Sewers Level 2
+    "49": 16,  # Sewers Level 3 (Radament)
+    "41": 16,  # Rocky Waste
+    "55": 16,  # Stony Tomb Level 1 (Optional)
+    "59": 17,  # Stony Tomb Level 2 (Optional)
+    "42": 17,  # Dry Hills
+    "56": 17,  # Halls of the Dead Level 1
+    "57": 17,  # Halls of the Dead Level 2
+    "60": 18,  # Halls of the Dead Level 3
+    "43": 18,  # Far Oasis
+    "62": 18,  # Maggot Lair Level 1
+    "63": 18,  # Maggot Lair Level 2
+    "64": 19,  # Maggot Lair Level 3
+    "44": 19,  # Lost City
+    "65": 19,  # Ancient Tunnels (Optional)
+    "45": 19,  # Valley of Snakes
+    "58": 19,  # Claw Viper Temple Level 1
+    "61": 20,  # Claw Viper Temple Level 2
+    "51": 20,  # Harem Level 2
+    "52": 20,  # Palace Cellar Level 1
+    "53": 20,  # Palace Cellar Level 2
+    "54": 21,  # Palace Cellar Level 3
+    "74": 21,  # Arcane Sanctuary
+    "46": 21,  # Canyon of the Magi
+    "66": 22,  # Tal Rasha's Tomb 1
+    "67": 22,  # Tal Rasha's Tomb 2
+    "68": 22,  # Tal Rasha's Tomb 3
+    "69": 22,  # Tal Rasha's Tomb 4
+    "70": 22,  # Tal Rasha's Tomb 5
+    "71": 22,  # Tal Rasha's Tomb 6
+    "72": 22,  # Tal Rasha's Tomb 7
+    "73": 22,  # Duriel's Lair
+}
+
+# Realistic self-found Castalia playthrough cLvl for Act 3 Normal (continuing from Duriel = 22):
+ACT3_NORMAL_EXPECTED_CLVL: dict[str, int] = {
+    "76": 22,  # Spider Forest
+    "84": 22,  # Spider Cave (Optional)
+    "85": 23,  # Spider Cavern
+    "77": 23,  # Great Marsh
+    "86": 23,  # Swampy Pit Level 1 (Optional)
+    "87": 23,  # Swampy Pit Level 2 (Optional)
+    "90": 24,  # Swampy Pit Level 3 (Optional)
+    "78": 23,  # Flayer Jungle
+    "88": 24,  # Flayer Dungeon Level 1
+    "89": 24,  # Flayer Dungeon Level 2
+    "91": 24,  # Flayer Dungeon Level 3
+    "79": 24,  # Lower Kurast
+    "80": 24,  # Kurast Bazaar
+    "92": 25,  # Kurast Sewers Level 1
+    "93": 25,  # Kurast Sewers Level 2
+    "94": 25,  # Ruined Temple
+    "95": 25,  # Disused Fane (Optional)
+    "96": 25,  # Forgotten Reliquary (Optional)
+    "81": 25,  # Upper Kurast
+    "82": 25,  # Kurast Causeway
+    "97": 26,  # Forgotten Temple (Optional)
+    "98": 26,  # Ruined Fane (Optional)
+    "99": 26,  # Disused Reliquary (Optional)
+    "83": 26,  # Travincal
+    "100": 26, # Durance of Hate Level 1
+    "101": 26, # Durance of Hate Level 2
+    "102": 27, # Durance of Hate Level 3 (Mephisto)
+}
+
+
+def expected_player_level(zid: str, zone_alvl: int, diff: str) -> int:
+    """Return realistic self-found Castalia player level when entering this zone."""
+    if diff == "N":
+        if zid in ACT1_NORMAL_EXPECTED_CLVL:
+            return ACT1_NORMAL_EXPECTED_CLVL[zid]
+        if zid in ACT2_NORMAL_EXPECTED_CLVL:
+            return ACT2_NORMAL_EXPECTED_CLVL[zid]
+        if zid in ACT3_NORMAL_EXPECTED_CLVL:
+            return ACT3_NORMAL_EXPECTED_CLVL[zid]
+        if zone_alvl <= 24:
+            # Acts 2-3 Normal: player starts ~3 levels above aLv 12 and converges by aLv 24
+            bonus = max(0.0, 3.0 * (24 - zone_alvl) / 12.0)
+            return max(1, int(round(zone_alvl + bonus)))
+        if zone_alvl <= 38:
+            return zone_alvl
+        # Late Act 5 Normal (WSK/Throne aLv 40-43): players typically finish ~Lvl 38-40
+        return int(round(38 + (zone_alvl - 38) * 0.4))
+    if diff == "NM":
+        # Enter NM around Lvl 40 (aLv 36), converging to aLv by Act 5 NM (aLv 66)
+        bonus = max(0.0, 4.0 * (66 - zone_alvl) / 30.0)
+        return max(36, int(round(zone_alvl + bonus)))
+    # Hell: players track area level closely (Lvl 67 -> 85)
+    return max(66, zone_alvl)
+
+
+def player_benchmarks(clvl: int) -> tuple[float, float, float]:
+    """Return (player_hp, player_dps, player_def) for a self-found Castalia character at clvl."""
+    player_hp = 55.0 + 16.0 * max(0, clvl - 1)
+    if clvl <= 35:
+        player_dps = 18.0 * (1.13 ** max(0, clvl - 1))
+    else:
+        base_35 = 18.0 * (1.13 ** 34)
+        player_dps = base_35 * (1.055 ** (clvl - 35))
+    player_def = 20.0 + 12.0 * clvl
+    return player_hp, player_dps, player_def
+
+
+def load_tsv(name: str, prefer_mod: bool = True) -> list[dict[str, str]]:
+    mod_p = os.path.join(MOD_EXCEL, name)
+    van_p = os.path.join(VANILLA_ROOT, "data/global/excel", name)
+    path = mod_p if (prefer_mod and os.path.exists(mod_p)) else van_p
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return list(csv.DictReader(f, delimiter="\t"))
+
+
+def parse_int(val: str, default: int = 0) -> int:
+    s = (val or "").strip()
+    try:
+        return int(s)
+    except ValueError:
+        return default
+
+
+def classify_archetype(m: dict[str, str]) -> str:
+    bid = (m.get("BaseId") or "").strip()
+    if bid in HEAVY_BRUTE_BASES:
+        return "Brute"
+    if bid in SWARMER_BASES:
+        return "Swarmer"
+    if bid in ARCANE_CASTER_BASES:
+        return "Caster"
+    if (m.get("rangedtype") or "").strip() == "1":
+        return "Ranged"
+    return "Infantry"
+
+
+def skill_hit_dps(
+    mr: dict[str, str],
+    skills_by_name: dict[str, dict[str, str]],
+    missiles_by_name: dict[str, dict[str, str]],
+    diff: str,
+) -> tuple[float, float]:
+    """
+    Compute (best_skill_dps, skill_tempo_mult) from monstats.txt Skill1..Skill5 -> skills.txt -> missiles.txt.
+    Handles both direct skill damage and missile-delegated damage (e.g. AndrialSpray, ShamanFire, VampireFireball, DiabLight).
+    """
+    diff_lvl_bonus = 0 if diff == "N" else (3 if diff == "NM" else 7)
+    best_dps = 0.0
+    tempo_mult = 1.0
+
+    for i in range(1, 6):
+        sname = (mr.get(f"Skill{i}") or "").strip()
+        if not sname:
+            continue
+        slvl = max(1, parse_int(mr.get(f"Sk{i}lvl", "1"), 1) + diff_lvl_bonus)
+        if sname == "MonHolyFreeze":
+            tempo_mult *= 1.35
+            continue
+        sr = skills_by_name.get(sname)
+        if not sr:
+            continue
+
+        # Direct skill damage (skills.txt)
+        hs_raw = (sr.get("HitShift") or "").strip()
+        hs_mult = 2.0 ** (parse_int(hs_raw, 8) - 8) if hs_raw else 1.0
+
+        def _lvl_scaled(row: dict[str, str], base_col: str, lev1_col: str) -> float:
+            b = parse_int(row.get(base_col, "0"))
+            l1 = parse_int(row.get(lev1_col, "0"))
+            return float(b + l1 * max(0, slvl - 1))
+
+        phys = (_lvl_scaled(sr, "MinDam", "MinLevDam1") + _lvl_scaled(sr, "MaxDam", "MaxLevDam1")) / 2.0 * hs_mult
+        elem = (_lvl_scaled(sr, "EMin", "EMinLev1") + _lvl_scaled(sr, "EMax", "EMaxLev1")) / 2.0 * hs_mult
+        etype = (sr.get("EType") or "").strip().lower()
+
+        # If skill delegates to a missile (srvmissile / srvmissilea), read missile damage
+        if phys <= 0 and elem <= 0:
+            mname = (sr.get("srvmissile") or sr.get("srvmissilea") or "").strip()
+            ms = missiles_by_name.get(mname) if mname else None
+            if ms:
+                m_hs_raw = (ms.get("HitShift") or "").strip()
+                # Blank HitShift in missiles.txt means 1/256 fixed-point storage (e.g. andarielspray)
+                m_mult = (2.0 ** (parse_int(m_hs_raw, 8) - 8)) if m_hs_raw else (1.0 / 256.0)
+                m_phys = (_lvl_scaled(ms, "MinDamage", "MinLevDam1") + _lvl_scaled(ms, "MaxDamage", "MaxLevDam1")) / 2.0 * m_mult
+                m_etype = (ms.get("EType") or "").strip().lower()
+                if m_etype == "pois":
+                    # Poison EMin/EMax in missiles.txt is bit-damage per frame (25 fps, 1/256 scale)
+                    p_rate = (_lvl_scaled(ms, "EMin", "EMinLev1") + _lvl_scaled(ms, "EMax", "EMaxLev1")) / 2.0
+                    m_elem = (p_rate * 25.0 / 256.0) * 2.0  # ~2s effective poison pressure per cast
+                else:
+                    m_elem = (_lvl_scaled(ms, "EMin", "EMinLev1") + _lvl_scaled(ms, "EMax", "EMaxLev1")) / 2.0 * m_mult
+                phys, elem, etype = m_phys, m_elem, m_etype
+
+        if etype == "pois" and phys <= 0 and elem > 0 and hs_raw:
+            elem = (elem * 25.0 / 256.0) * 2.0
+
+        raw_hit = phys + elem
+        if raw_hit <= 0:
+            continue
+
+        # Cadence & hit pressure by skill delivery archetype:
+        # - Delayed ground AoEs (meteor/wall): slow cadence & telegraphed
+        # - Cone/nova/beam (spray/nova/light): high-pressure multi-hit/undodgeable spread
+        # - Standard projectiles: moderate AI cast cadence
+        sn_low = sname.lower()
+        if any(k in sn_low for k in ("meteor", "wall", "blizzard")):
+            cast_mult = 0.35
+        elif any(k in sn_low for k in ("spray", "nova", "light")):
+            cast_mult = 1.25
+        else:
+            cast_mult = 0.55
+        best_dps = max(best_dps, raw_hit * cast_mult)
+
+    return best_dps, tempo_mult
+
+
+def monster_combat_stats(
+    mr: dict[str, str],
+    monlvl_by_lvl: dict[int, dict[str, str]],
+    mprop_by_id: dict[str, dict[str, str]],
+    skill_id_to_name: dict[str, str],
+    skills_by_name: dict[str, dict[str, str]],
+    missiles_by_name: dict[str, dict[str, str]],
+    diff: str,
+    zone_alvl: int,
+    clvl: int,
+    player_def: float,
+    is_unique: bool = False,
+    uniq_hp_mult: float = 4.2,
+) -> tuple[float, float]:
+    """
+    Return (true_hp, expected_dps_vs_player) computed directly from monlvl.txt + monstats.txt + monprop.txt + skills.txt + missiles.txt.
+    """
+    diff_sfx = "" if diff == "N" else ("(N)" if diff == "NM" else "(H)")
+    hp_min_col = "minHP" if diff == "N" else f"MinHP{diff_sfx}"
+    hp_max_col = "maxHP" if diff == "N" else f"MaxHP{diff_sfx}"
+    lvl_col = "Level" if diff == "N" else f"Level{diff_sfx}"
+
+    is_boss = (mr.get("boss") or "").strip() == "1"
+    # In Normal, D2 uses monstats.txt Level; in NM/Hell, D2 uses area MonLvl
+    base_mlvl = parse_int(mr.get(lvl_col, "1"), 1) if diff == "N" else max(1, zone_alvl)
+    mlvl = min(110, max(1, base_mlvl + (3 if (is_unique and not is_boss) else 0)))
+    ml_row = monlvl_by_lvl.get(mlvl, monlvl_by_lvl[1])
+
+    no_ratio = (mr.get("noRatio") or "").strip() == "1"
+    hp_pct = (parse_int(mr.get(hp_min_col, "100"), 100) + parse_int(mr.get(hp_max_col, "100"), 100)) / 2.0
+    l_hp = parse_int(ml_row.get(f"L-HP{diff_sfx}", "10"), 10)
+    hp = hp_pct if no_ratio else (l_hp * hp_pct / 100.0)
+    if is_unique and not is_boss:
+        hp *= uniq_hp_mult
+
+    # Attack damage (physical A1 + elemental El1, falling back to S1 for pure casters)
+    a1_avg = (parse_int(mr.get(f"A1MinD{diff_sfx}", "0")) + parse_int(mr.get(f"A1MaxD{diff_sfx}", "0"))) / 2.0
+    s1_avg = (parse_int(mr.get(f"S1MinD{diff_sfx}", "0")) + parse_int(mr.get(f"S1MaxD{diff_sfx}", "0"))) / 2.0
+    el1_avg = (parse_int(mr.get(f"El1MinD{diff_sfx}", "0")) + parse_int(mr.get(f"El1MaxD{diff_sfx}", "0"))) / 2.0
+    raw_dmg_pct = max(a1_avg, s1_avg, 50.0) + el1_avg * 0.6
+    l_dm = parse_int(ml_row.get(f"L-DM{diff_sfx}", "2"), 2)
+    dmg_per_hit = raw_dmg_pct if no_ratio else (l_dm * raw_dmg_pct / 100.0)
+
+    # AR & hit chance vs expected player at clvl
+    a1_th_pct = max(50, parse_int(mr.get(f"A1TH{diff_sfx}", "100"), 100))
+    l_th = parse_int(ml_row.get(f"L-TH{diff_sfx}", "10"), 10)
+    mon_ar = a1_th_pct if no_ratio else (l_th * a1_th_pct / 100.0)
+    if is_unique:
+        mon_ar *= 2.50
+
+    # Apply real MonProp combat & aura multipliers (dmg%, MonMight, MonBlessedAim, MonHolyFire/Shock/Freeze, Fanaticism)
+    dmg_mult = 1.0
+    ar_mult = 1.0
+    tempo_mult = 1.0
+    mp_id = (mr.get("MonProp") or "").strip()
+    if mp_id and mp_id in mprop_by_id:
+        mp = mprop_by_id[mp_id]
+        mp_sfx = "" if diff == "N" else f" {diff_sfx}"
+        for i in range(1, 7):
+            pcode = (mp.get(f"prop{i}{mp_sfx}") or "").strip()
+            ppar = (mp.get(f"par{i}{mp_sfx}") or "").strip()
+            pmin = parse_int(mp.get(f"min{i}{mp_sfx}", "0"))
+            if not pcode:
+                continue
+            if pcode == "dmg%":
+                dmg_mult += pmin / 100.0
+            elif pcode == "aura":
+                sname = skill_id_to_name.get(ppar, ppar)
+                alvl = max(1, pmin)
+                if sname == "MonMight":
+                    dmg_mult += (30 + 10 * alvl) / 100.0
+                elif sname == "MonConcentration":
+                    dmg_mult += (45 + 15 * alvl) / 100.0
+                elif sname == "MonBlessedAim":
+                    ar_mult += (75 + 15 * alvl) / 100.0
+                elif sname == "MonFanaticism":
+                    dmg_mult += (35 + 10 * alvl) / 100.0
+                    ar_mult += (40 + 5 * alvl) / 100.0
+                    tempo_mult *= 1.28
+                elif sname == "MonHolyFreeze":
+                    tempo_mult *= 1.35  # Slowing player effectively boosts incoming threat per player action
+                elif sname in ("MonHolyFire", "MonHolyShock"):
+                    dmg_mult += 0.25
+                elif sname == "MonConviction":
+                    dmg_mult += 0.35
+            elif pcode in ("cold-min", "ltng-min", "fire-min"):
+                dmg_per_hit += pmin * 1.5
+            elif pcode in ("swing2", "cast2"):
+                tempo_mult *= 1.0 + pmin / 150.0
+
+    # Hit chance vs self-found player defense at clvl
+    eff_ar = mon_ar * ar_mult
+    hit_chance = max(0.05, min(0.95, 2.0 * (eff_ar / (eff_ar + player_def)) * (mlvl / (mlvl + clvl))))
+    # Ranged/casters engage sooner; faster velocity closes gap sooner
+    vel = parse_int(mr.get("Velocity", "5"), 5)
+    engage_factor = 1.15 if (mr.get("rangedtype") == "1" or classify_archetype(mr) == "Caster") else (0.75 + 0.05 * min(12, vel))
+    sk_dps, sk_tempo = skill_hit_dps(mr, skills_by_name, missiles_by_name, diff)
+    attacks_per_sec = 0.85 * tempo_mult * sk_tempo * engage_factor
+    melee_dps = dmg_per_hit * dmg_mult * hit_chance * attacks_per_sec
+    expected_dps = max(melee_dps, sk_dps) + 0.35 * min(melee_dps, sk_dps)
+    return hp, expected_dps
+
+
+def effective_bodies(lvl: dict[str, str], mons_by_id: dict[str, dict[str, str]], diff: str) -> tuple[float, int]:
+    """Return (effective_bodies_per_1000_tiles, swarmer_family_count) for a zone."""
+    md_col = "MonDen" if diff == "N" else f"MonDen({'N' if diff == 'NM' else 'H'})"
+    md = parse_int(lvl.get(md_col, "0"))
+    mon_prefix = "mon" if diff == "N" else "nmon"
+    num_mon = max(1, parse_int(lvl.get("NumMon", "3"), 3))
+    roster = [
+        (lvl.get(f"{mon_prefix}{i}") or "").strip()
+        for i in range(1, 26)
+        if (lvl.get(f"{mon_prefix}{i}") or "").strip() in mons_by_id
+    ][:num_mon]
+    if not roster or md <= 0:
+        return 0.0, 0
+    packs = [
+        (parse_int(mons_by_id[m].get("MinGrp", "1"), 1) + parse_int(mons_by_id[m].get("MaxGrp", "1"), 1)) / 2.0
+        + (parse_int(mons_by_id[m].get("PartyMin", "0")) + parse_int(mons_by_id[m].get("PartyMax", "0"))) / 2.0
+        for m in roster
+    ]
+    swarmer_cnt = sum(1 for m in roster if (mons_by_id[m].get("BaseId") or "").strip() in SWARMER_BASES)
+    return (md * (sum(packs) / len(packs))) / 1000.0, swarmer_cnt
+
+
+def compute_zone_metrics(
+    lvl: dict[str, str],
+    van_lvl: dict[str, str],
+    mons_by_id: dict[str, dict[str, str]],
+    van_mons_by_id: dict[str, dict[str, str]],
+    monlvl_by_lvl: dict[int, dict[str, str]],
+    mprop_by_id: dict[str, dict[str, str]],
+    skill_id_to_name: dict[str, str],
+    skills_by_name: dict[str, dict[str, str]],
+    missiles_by_name: dict[str, dict[str, str]],
+    uniq_hp_mult: float,
+    diff: str,
+) -> dict:
+    diff_sfx = "" if diff == "N" else ("(N)" if diff == "NM" else "(H)")
+    base_res = 10 if diff == "N" else (20 if diff == "NM" else 30)
+    zid = lvl["Id"]
+    is_opt = zid in OPTIONAL_DUNGEON_IDS
+
+    alvl_col = "MonLvl" if diff == "N" else f"MonLvl{diff_sfx}"
+    zone_alvl = max(1, parse_int(lvl.get(alvl_col, "1"), 1))
+    md_col = "MonDen" if diff == "N" else f"MonDen{diff_sfx}"
+    mon_den = parse_int(lvl.get(md_col, "0"))
+    u_min = parse_int(lvl.get("MonUMin" if diff == "N" else f"MonUMin{diff_sfx}", "0"))
+    u_max = parse_int(lvl.get("MonUMax" if diff == "N" else f"MonUMax{diff_sfx}", "0"))
+    # Act 1 Optional Treasure floors (Cave 2, UP 2, Hole 2, Pit 2, Mausoleum) have a .ds1 Sparkly Chest room
+    # with a hardcoded `place_unique_pack` spawner (+1 Unique/Champion pack independent of MonUMin/MonUMax).
+    ds1_bonus_u = 1.0 if zid in {"13", "14", "15", "16", "19"} else 0.0
+    u_avg = (u_min + u_max) / 2.0 + ds1_bonus_u
+
+    mon_prefix = "mon" if diff == "N" else "nmon"
+    num_mon = parse_int(lvl.get("NumMon", "3"), 3)
+    roster = [
+        (lvl.get(f"{mon_prefix}{i}") or "").strip()
+        for i in range(1, 26)
+        if (lvl.get(f"{mon_prefix}{i}") or "").strip() in mons_by_id
+    ]
+    active_roster = roster[:max(1, num_mon)] if roster else []
+
+    umon_roster = (
+        [
+            (lvl.get(f"umon{i}") or "").strip()
+            for i in range(1, 26)
+            if (lvl.get(f"umon{i}") or "").strip() in mons_by_id
+        ]
+        if diff == "N"
+        else list(active_roster)
+    )
+
+    # Realistic self-found Castalia player benchmarks for this zone
+    clvl = expected_player_level(zid, zone_alvl, diff)
+    player_hp, player_dps, player_def = player_benchmarks(clvl)
+
+    # 1. Real Pack EHP & Incoming Pack DPS from monlvl.txt + monstats.txt + skills.txt + missiles.txt
+    pack_ehps, pack_dpss = [], []
+    for mid in active_roster:
+        mr = mons_by_id[mid]
+        hp, dps = monster_combat_stats(mr, monlvl_by_lvl, mprop_by_id, skill_id_to_name, skills_by_name, missiles_by_name, diff, zone_alvl, clvl, player_def, False, uniq_hp_mult)
+        grp = (parse_int(mr.get("MinGrp", "1"), 1) + parse_int(mr.get("MaxGrp", "1"), 1)) / 2.0
+        pty = (parse_int(mr.get("PartyMin", "0")) + parse_int(mr.get("PartyMax", "0"))) / 2.0
+        # Average mitigation across the 6 damage types
+        avg_res = sum(min(99, parse_int(mr.get(f"Res{e}{diff_sfx}", str(base_res)), base_res)) for e in ELEMS) / 6.0
+        eff_hp = hp / max(0.05, 1.0 - avg_res / 100.0)
+        pack_ehps.append(eff_hp * (grp + pty))
+        pack_dpss.append(dps * min(4.0, grp + pty * 0.7))
+
+    avg_pack_ehp = sum(pack_ehps) / len(pack_ehps) if pack_ehps else 1.0
+    avg_pack_dps = sum(pack_dpss) / len(pack_dpss) if pack_dpss else 1.0
+
+    # Add Peak Elite Encounter (Curated Captain + its cloned minions, or Super Unique)
+    elite_ehp, elite_dps = 0.0, 0.0
+    if u_avg > 0 and umon_roster:
+        for cid in umon_roster:
+            cmr = mons_by_id[cid]
+            chp, cdps = monster_combat_stats(cmr, monlvl_by_lvl, mprop_by_id, skill_id_to_name, skills_by_name, missiles_by_name, diff, zone_alvl, clvl, player_def, True, uniq_hp_mult)
+            min_id = (cmr.get("minion1") or "").strip()
+            m_cnt = (parse_int(cmr.get("PartyMin", "3"), 3) + parse_int(cmr.get("PartyMax", "4"), 4)) / 2.0
+            if min_id and min_id in mons_by_id:
+                min_hp_mult = {"N": 2.25, "NM": 2.50, "H": 2.75}[diff]
+                mhp, mdps = monster_combat_stats(mons_by_id[min_id], monlvl_by_lvl, mprop_by_id, skill_id_to_name, skills_by_name, missiles_by_name, diff, zone_alvl, clvl, player_def, True, min_hp_mult)
+            else:
+                mhp, mdps = chp * 0.5, cdps * 0.5
+            elite_ehp = max(elite_ehp, chp + mhp * m_cnt)
+            elite_dps = max(elite_dps, cdps + mdps * min(3.0, m_cnt))
+
+    su_ids = ZONE_SUPERUNIQUE_MONS.get(zid, [])
+    for su_mid in su_ids:
+        if su_mid in mons_by_id:
+            shp, sdps = monster_combat_stats(mons_by_id[su_mid], monlvl_by_lvl, mprop_by_id, skill_id_to_name, skills_by_name, missiles_by_name, diff, zone_alvl, clvl, player_def, True, uniq_hp_mult)
+            elite_ehp = max(elite_ehp, shp)
+            elite_dps = max(elite_dps, sdps * 1.4)
+
+    # Normalize EHP density (seconds to clear an average pack * density pressure + elite count load) -> 0..1
+    total_elites = u_avg + len(su_ids)
+    elite_ehp_mult = 1.0 + 0.30 * max(0.0, total_elites - 1.0)
+    elite_dps_mult = 1.0 + 0.15 * max(0.0, total_elites - 1.0)
+    den_factor = max(0.25, mon_den / 500.0)
+    ehp_ttk_sec = ((avg_pack_ehp * den_factor) + elite_ehp * 0.35 * elite_ehp_mult) / max(1.0, player_dps)
+    ehp_score = min(1.0, math.log1p(ehp_ttk_sec) / math.log1p(45.0))
+
+    # Normalize Incoming DPS (% of player HP per second under trash + peak elite overlap risk) -> 0..1
+    peak_dps_ratio = (avg_pack_dps * 0.60 + max(avg_pack_dps, elite_dps * elite_dps_mult) * 0.40) / max(1.0, player_hp)
+    dps_score = min(1.0, peak_dps_ratio / 0.35)
+
+    # 3. Resistance Tax (exact worst-element average resistance across the zone's roster) -> 0..1
+    all_zone_mons = list(set(active_roster) | (set(umon_roster) if u_avg > 0 else set()))
+    elem_avgs = {}
+    has_immune = False
+    for e in ELEMS:
+        vals = []
+        for mid in all_zone_mons:
+            rv = parse_int(mons_by_id[mid].get(f"Res{e}{diff_sfx}", str(base_res)), base_res)
+            if rv >= 100:
+                has_immune = True
+            vals.append(min(100, rv))
+        elem_avgs[e] = (sum(vals) / len(vals)) if vals else base_res
+    worst_elem, worst_res = max(elem_avgs.items(), key=lambda kv: kv[1])
+    res_tax_score = min(1.0, max(0.0, (worst_res - base_res) / 70.0) + (0.20 if has_immune else 0.0))
+
+    # 4. Archetype Mix (distinct roles in active roster) -> 0..1
+    archetypes = {classify_archetype(mons_by_id[mid]) for mid in active_roster}
+    mix_score = min(1.0, len(archetypes) / 3.5)
+
+    # Weighted Physics-Grounded Difficulty Index (0.00 - 1.00):
+    # 35% Real EHP Density | 35% Real Incoming DPS | 15% Real Resistance Tax | 15% Archetype Mix
+    index = 0.35 * ehp_score + 0.35 * dps_score + 0.15 * res_tax_score + 0.15 * mix_score
+
+    # Crowd / Screen-Load guardrail metrics (Effective Bodies vs. Vanilla + Swarmer cap)
+    mod_bodies, swarmer_cnt = effective_bodies(lvl, mons_by_id, diff)
+    van_bodies, _ = effective_bodies(van_lvl, van_mons_by_id, diff) if van_lvl else (0.0, 0)
+    body_ratio = (mod_bodies / van_bodies) if van_bodies > 0 else 0.0
+    max_swarmers = 2 if (lvl.get("Name") or "").strip() in ZONE_DENSITY_TIER_1_SWARM else 1
+    crowd_flag = (body_ratio > 1.101) or (swarmer_cnt > max_swarmers)
+
+    return {
+        "id": zid,
+        "name": (lvl.get("LevelName") or lvl.get("Name") or "").strip(),
+        "alvl": zone_alvl,
+        "clvl": clvl,
+        "is_opt": is_opt,
+        "ehp_raw": avg_pack_ehp,
+        "dps_raw": max(avg_pack_dps, elite_dps),
+        "ehp_score": ehp_score,
+        "dps_score": dps_score,
+        "res_score": res_tax_score,
+        "mix_score": mix_score,
+        "worst_elem": f"{worst_elem}:{worst_res:.0f}%",
+        "has_immune": has_immune,
+        "elites": f"{int(u_avg)}U+{len(su_ids)}SU",
+        "bodies": mod_bodies,
+        "body_ratio": body_ratio,
+        "crowd_flag": crowd_flag,
+        "index": round(index, 3),
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Physics-grounded 0.00-1.00 Zone Difficulty Index.")
+    ap.add_argument("act", nargs="?", type=int, default=1, help="Act number 1..5 (default: 1)")
+    ap.add_argument("--act", dest="act_flag", type=int, default=None, help="Act number 1..5")
+    ap.add_argument("--diff", choices=("N", "NM", "H"), default="N", help="Difficulty N|NM|H (default: N)")
+    ap.add_argument("--all", action="store_true", help="Show all 5 Acts")
+    ap.add_argument("--sort-alvl", action="store_true", help="Sort zones by area level (default: playthrough order)")
+    args = ap.parse_args()
+    act_num = args.act_flag if args.act_flag is not None else args.act
+
+    levels = load_tsv("levels.txt")
+    van_levels_by_id = {r["Id"]: r for r in load_tsv("levels.txt", prefer_mod=False) if r.get("Id")}
+    mons_by_id = {r["Id"]: r for r in load_tsv("monstats.txt") if r.get("Id")}
+    van_mons_by_id = {r["Id"]: r for r in load_tsv("monstats.txt", prefer_mod=False) if r.get("Id")}
+    monlvl_by_lvl = {parse_int(r["Level"]): r for r in load_tsv("monlvl.txt", prefer_mod=False) if (r.get("Level") or "").isdigit()}
+    mprop_by_id = {r["Id"]: r for r in load_tsv("monprop.txt") if r.get("Id")}
+    van_mprop_by_id = {r["Id"]: r for r in load_tsv("monprop.txt", prefer_mod=False) if r.get("Id")}
+    skill_rows = load_tsv("skills.txt")
+    skill_id_to_name = {r["*Id"]: r["skill"] for r in skill_rows if r.get("*Id") and r.get("skill")}
+    skills_by_name = {r["skill"]: r for r in skill_rows if r.get("skill")}
+    van_skill_rows = load_tsv("skills.txt", prefer_mod=False)
+    van_skill_id_to_name = {r["*Id"]: r["skill"] for r in van_skill_rows if r.get("*Id") and r.get("skill")}
+    van_skills_by_name = {r["skill"]: r for r in van_skill_rows if r.get("skill")}
+    missiles_by_name = {r["Missile"]: r for r in load_tsv("missiles.txt") if r.get("Missile")}
+    van_missiles_by_name = {r["Missile"]: r for r in load_tsv("missiles.txt", prefer_mod=False) if r.get("Missile")}
+    umod_consts = {r["id"]: parse_int(r.get("constants", "0")) for r in load_tsv("monumod.txt") if r.get("id")}
+    van_umod_consts = {r["id"]: parse_int(r.get("constants", "0")) for r in load_tsv("monumod.txt", prefer_mod=False) if r.get("id")}
+    uniq_key = {"N": "7", "NM": "8", "H": "9"}[args.diff]
+    uniq_hp_mult = 1.0 + umod_consts.get(uniq_key, 320) / 100.0
+    van_uniq_hp_mult = 1.0 + van_umod_consts.get(uniq_key, 300) / 100.0
+
+    target_acts = {str(a) for a in range(5)} if args.all else {str(act_num - 1)}
+    skip_ids = {"0", "1", "20", "39", "40", "75", "103", "109", "133", "134", "135", "136", "137"}
+
+    print(f"Castalia Zone Difficulty Index — {'All Acts' if args.all else f'Act {act_num}'} ({args.diff})")
+    print("Weights: Real EHP/Clear 35% | Real In-DPS/HP 35% | Worst-Elem ResTax 15% | Archetype Mix 15%")
+    print(f"{'Id':>3s} | {'Zone':<26s} | {'aLv':>3s} {'pLv':>3s} | {'Idx':>4s} {'Van':>4s} {'Diff':>5s} | {'Bar':<12s} | {'EHP':>4s} {'DPS':>4s} {'Res':>4s} {'Mix':>4s} | {'Bod':>4s} {'vsVan':>5s} | {'Elites':<6s} | {'Notes'}")
+    print("-" * 141)
+
+    rows_out = []
+    for lvl in levels:
+        zid = (lvl.get("Id") or "").strip()
+        if lvl.get("Act") not in target_acts or zid in skip_ids or not lvl.get("Name"):
+            continue
+        md_col = "MonDen" if args.diff == "N" else f"MonDen({'N' if args.diff == 'NM' else 'H'})"
+        if parse_int(lvl.get(md_col, "0")) <= 0 and zid not in ZONE_SUPERUNIQUE_MONS:
+            continue
+        van_lvl = van_levels_by_id.get(zid, {})
+        m = compute_zone_metrics(lvl, van_lvl, mons_by_id, van_mons_by_id, monlvl_by_lvl, mprop_by_id, skill_id_to_name, skills_by_name, missiles_by_name, uniq_hp_mult, args.diff)
+        if van_lvl:
+            vm = compute_zone_metrics(van_lvl, van_lvl, van_mons_by_id, van_mons_by_id, monlvl_by_lvl, van_mprop_by_id, van_skill_id_to_name, van_skills_by_name, van_missiles_by_name, van_uniq_hp_mult, args.diff)
+            m["van_index"] = vm["index"]
+        else:
+            m["van_index"] = 0.0
+        rows_out.append(m)
+
+    if args.sort_alvl:
+        rows_out.sort(key=lambda m: (m["alvl"], int(m["id"])))
+
+    scores = []
+    van_scores = []
+    for m in rows_out:
+        scores.append(m["index"])
+        van_scores.append(m["van_index"])
+        delta = m["index"] - m["van_index"]
+        filled = int(round(m["index"] * 10))
+        bar = "[" + "#" * filled + "." * (10 - filled) + "]"
+        notes = []
+        if m["crowd_flag"]:
+            notes.append("CROWD!")
+        if m["is_opt"]:
+            notes.append("OPT")
+        if m["has_immune"]:
+            notes.append("IMMUNE")
+        notes.append(m["worst_elem"])
+        print(
+            f"{m['id']:>3s} | {m['name']:<26s} | {m['alvl']:3d} {m['clvl']:3d} | {m['index']:4.2f} {m['van_index']:4.2f} {delta:+5.2f} | {bar:<12s} | "
+            f"{m['ehp_score']:4.2f} {m['dps_score']:4.2f} {m['res_score']:4.2f} {m['mix_score']:4.2f} | "
+            f"{m['bodies']:4.2f} {m['body_ratio']:4.2f}x | {m['elites']:<6s} | {' '.join(notes)}"
+        )
+
+    if scores:
+        print("-" * 141)
+        print(
+            f"Zones: {len(scores)} | Castalia Min: {min(scores):.2f} Avg: {sum(scores)/len(scores):.2f} Max: {max(scores):.2f} | "
+            f"Vanilla Min: {min(van_scores):.2f} Avg: {sum(van_scores)/len(van_scores):.2f} Max: {max(van_scores):.2f}"
+        )
+
+
+if __name__ == "__main__":
+    main()

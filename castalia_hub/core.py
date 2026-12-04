@@ -2044,7 +2044,13 @@ class CastaliaHub:
         game_dir = self.config.get("d2r_game_dir") or ""
         level_names = self._load_level_names(game_dir)
         zone_re = re.compile(r"\[(?:Castalia|Expedition)\]\s+zone=(\d+)")
+        plugin_log_path = os.path.join(game_dir, "mods", "castalia", "d2rloader", "logs", "castalia-expedition.log") if game_dir else ""
+        initial_d2r_mt = os.path.getmtime(d2r_log_path) if os.path.isfile(d2r_log_path) else 0.0
         log_offset = initial_log_offset
+        log_reset_for_session = not os.path.isfile(d2r_log_path)
+        initial_plugin_mt = os.path.getmtime(plugin_log_path) if (plugin_log_path and os.path.isfile(plugin_log_path)) else 0.0
+        plugin_log_offset = os.path.getsize(plugin_log_path) if (plugin_log_path and os.path.isfile(plugin_log_path)) else 0
+        plugin_log_reset_for_session = not (plugin_log_path and os.path.isfile(plugin_log_path))
         last_mtime = 0.0
         active_char_name = ""
         current_zone = ""
@@ -2079,13 +2085,15 @@ class CastaliaHub:
                         }
                 except Exception:
                     pass
-            # 2. Read new d2rloader.log lines for zone=<LevelId> transitions & local player deaths
-            #    (never stores, prints, or transmits chat text)
+            # 2a. Read new d2rloader.log lines for zone=<LevelId> transitions & local player deaths
+            #     (never stores, prints, or transmits chat text)
             if os.path.isfile(d2r_log_path):
                 try:
                     cur_sz = os.path.getsize(d2r_log_path)
-                    if cur_sz < log_offset:
+                    cur_mt = os.path.getmtime(d2r_log_path)
+                    if (not log_reset_for_session and cur_mt > initial_d2r_mt) or cur_sz < log_offset:
                         log_offset = 0
+                        log_reset_for_session = True
                     if cur_sz > log_offset:
                         with open(d2r_log_path, "r", encoding="utf-8", errors="ignore") as lf:
                             lf.seek(log_offset)
@@ -2099,6 +2107,26 @@ class CastaliaHub:
                                 current_zone = level_names.get(zid, f"Zone#{zid}")
                             if death_re and death_re.search(ln):
                                 running_deaths += 1
+                except Exception:
+                    pass
+            # 2b. Read new castalia.dll server log lines for live [Castalia] zone=<LevelId> transitions
+            if plugin_log_path and os.path.isfile(plugin_log_path):
+                try:
+                    cur_sz = os.path.getsize(plugin_log_path)
+                    cur_mt = os.path.getmtime(plugin_log_path)
+                    if (not plugin_log_reset_for_session and cur_mt > initial_plugin_mt) or cur_sz < plugin_log_offset:
+                        plugin_log_offset = 0
+                        plugin_log_reset_for_session = True
+                    if cur_sz > plugin_log_offset:
+                        with open(plugin_log_path, "r", encoding="utf-8", errors="ignore") as pf:
+                            pf.seek(plugin_log_offset)
+                            pchunk = pf.read()
+                            plugin_log_offset = pf.tell()
+                        for ln in pchunk.splitlines():
+                            zm = zone_re.search(ln)
+                            if zm:
+                                zid = int(zm.group(1))
+                                current_zone = level_names.get(zid, f"Zone#{zid}")
                 except Exception:
                     pass
             # 3. Append delta snapshot only when something actually changed
@@ -3227,7 +3255,8 @@ class CastaliaHub:
                 log_deaths = 0
         pre_match = pre_chars.get(local_char_name) if local_char_name else None
         newly_died = bool(latest_any and latest_any.get("has_died") and not (pre_match and pre_match.get("has_died")))
-        session_deaths = max(log_deaths, 1 if newly_died else 0)
+        timeline_deaths = max((int(pt.get("deaths") or 0) for pt in session_timeline), default=0)
+        session_deaths = max(log_deaths, timeline_deaths, 1 if newly_died else 0)
         try:
             _loc_status = self.detect_d2r_env()
             _mod_ver = str(_loc_status.get("installed_mod_version") or "")

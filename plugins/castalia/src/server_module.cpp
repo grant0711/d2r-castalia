@@ -320,36 +320,49 @@ static bool ScanStatArray(uintptr_t statListPtr, int32_t arrOff, StatProbeVals* 
 	return true;
 }
 
+static int     gStatProbeTries = 0;
+
+static bool TryStatListPtr(uintptr_t slPtr, int32_t* outBase, int32_t* outFull, StatProbeVals* outVals) {
+	if (slPtr <= 0x10000 || (slPtr & 0x7) != 0) return false;
+	int32_t foundBase = -1;
+	int32_t foundFull = -1;
+	StatProbeVals bestVals {};
+	for (int32_t aOff = 0x00; aOff <= 0x120; aOff += 0x08) {
+		StatProbeVals v {};
+		if (!ScanStatArray(slPtr, aOff, &v)) continue;
+		const bool hasHpMp = (v.hp >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) &&
+			v.maxMp > 0 && v.maxMp < (1 << 25));
+		if (hasHpMp && foundBase < 0) {
+			foundBase = aOff;
+			bestVals = v;
+		} else if (foundBase >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) && v.maxMp > 0) {
+			foundFull = aOff;
+			if (v.maxHp > bestVals.maxHp) bestVals.maxHp = v.maxHp;
+			if (v.maxMp > bestVals.maxMp) bestVals.maxMp = v.maxMp;
+			if (v.maxSt > bestVals.maxSt) bestVals.maxSt = v.maxSt;
+			if (bestVals.st < 0 && v.st >= 0) bestVals.st = v.st;
+			break;
+		}
+	}
+	if (foundBase >= 0) {
+		*outBase = foundBase;
+		*outFull = foundFull;
+		*outVals = bestVals;
+		return true;
+	}
+	return false;
+}
+
 static void DiscoverStatListLayout(Unit* player) {
 	if (gStatProbed || !player) return;
-	gStatProbed = true;
-	const int32_t unitOffs[] = { 0x88, 0x80, 0x90, 0x78, 0x98, 0x70, 0xA0 };
-	for (int32_t uOff : unitOffs) {
+	++gStatProbeTries;
+	for (int32_t uOff = 0x40; uOff <= 0x140; uOff += 0x08) {
 		uintptr_t slPtr = 0;
 		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + uOff, &slPtr)) continue;
-		if (slPtr <= 0x10000 || (slPtr & 0x7) != 0) continue;
-
-		int32_t foundBase = -1;
-		int32_t foundFull = -1;
+		int32_t foundBase = -1, foundFull = -1;
 		StatProbeVals bestVals {};
-		for (int32_t aOff = 0x20; aOff <= 0xB0; aOff += 0x08) {
-			StatProbeVals v {};
-			if (!ScanStatArray(slPtr, aOff, &v)) continue;
-			const bool hasPools = (v.hp >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) &&
-				v.maxMp > 0 && v.maxMp < (1 << 25) &&
-				v.maxSt > 0 && v.maxSt < (1 << 25));
-			if (hasPools && foundBase < 0) {
-				foundBase = aOff;
-				bestVals = v;
-			} else if (foundBase >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) && v.maxMp > 0 && v.maxSt > 0) {
-				foundFull = aOff;
-				if (v.maxHp > bestVals.maxHp) bestVals.maxHp = v.maxHp;
-				if (v.maxMp > bestVals.maxMp) bestVals.maxMp = v.maxMp;
-				if (v.maxSt > bestVals.maxSt) bestVals.maxSt = v.maxSt;
-				break;
-			}
-		}
-		if (foundBase >= 0) {
+		if (TryStatListPtr(slPtr, &foundBase, &foundFull, &bestVals)) {
+			gStatProbed     = true;
 			gStatListOff    = uOff;
 			gBaseStatArrOff = foundBase;
 			gFullStatArrOff = foundFull;
@@ -361,7 +374,10 @@ static void DiscoverStatListLayout(Unit* player) {
 			return;
 		}
 	}
-	LogLine("[Castalia] Note: Unit::pStatListEx layout not matched; resource pool telemetry disabled.");
+	if (gStatProbeTries >= 5) {
+		gStatProbed = true;
+		LogLine("[Castalia] Note: Unit::pStatListEx layout not matched after %d tries; resource pool telemetry disabled.", gStatProbeTries);
+	}
 }
 
 static bool ReadPlayerPools(Unit* player, StatProbeVals* out) {

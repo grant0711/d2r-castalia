@@ -79,6 +79,35 @@ CREATE TABLE IF NOT EXISTS chronicles (
   summary           TEXT NOT NULL,
   screenshot_url    TEXT
 );
+
+CREATE TABLE IF NOT EXISTS telemetry_sessions (
+  id                TEXT PRIMARY KEY,
+  install_id        TEXT NOT NULL,
+  event_type        TEXT NOT NULL DEFAULT 'session_end',
+  mode              TEXT NOT NULL DEFAULT 'solo',
+  campaign_id       TEXT,
+  mod_version       TEXT NOT NULL DEFAULT '',
+  expedition_mode   INTEGER NOT NULL DEFAULT 0,
+  atmosphere_addon  INTEGER NOT NULL DEFAULT 0,
+  os_platform       TEXT NOT NULL DEFAULT '',
+  char_class        TEXT,
+  is_hardcore       INTEGER NOT NULL DEFAULT 0,
+  start_level       INTEGER,
+  end_level         INTEGER,
+  start_gold        INTEGER,
+  end_gold          INTEGER,
+  start_wp          TEXT,
+  end_wp            TEXT,
+  quest_position    TEXT,
+  quests_completed  INTEGER,
+  has_died          INTEGER NOT NULL DEFAULT 0,
+  session_deaths    INTEGER NOT NULL DEFAULT 0,
+  build_summary     TEXT,
+  session_seconds   INTEGER NOT NULL DEFAULT 0,
+  created_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_telem_install ON telemetry_sessions(install_id);
+CREATE INDEX IF NOT EXISTS idx_telem_created ON telemetry_sessions(created_at);
 """
 
 
@@ -571,6 +600,168 @@ class CampaignDB:
                 out.append(d)
             return out
 
+    # ── Anonymous Launcher Telemetry ──────────────────────────────────────────
+
+    def record_telemetry_session(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        install_id = str(body.get("install_id") or "").strip()[:64]
+        if not install_id:
+            raise ValueError("install_id is required")
+        ev_id = f"tel-{secrets.token_hex(6)}"
+        now = _now_iso()
+        mode = str(body.get("mode") or "solo").strip().lower()[:16]
+        if mode not in ("solo", "campaign"):
+            mode = "solo"
+        event_type = str(body.get("event_type") or "session_end").strip().lower()[:24]
+
+        def _opt_int(val: Any, lo: int = 0, hi: int = 10_000_000) -> Optional[int]:
+            if val is None or val == "":
+                return None
+            try:
+                return max(lo, min(hi, int(val)))
+            except Exception:
+                return None
+
+        with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO telemetry_sessions (
+                    id, install_id, event_type, mode, campaign_id, mod_version,
+                    expedition_mode, atmosphere_addon, os_platform,
+                    char_class, is_hardcore, start_level, end_level,
+                    start_gold, end_gold, start_wp, end_wp,
+                    quest_position, quests_completed, has_died, session_deaths,
+                    build_summary, session_seconds, created_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    ev_id,
+                    install_id,
+                    event_type,
+                    mode,
+                    (str(body.get("campaign_id") or "").strip()[:64] or None),
+                    str(body.get("mod_version") or "").strip()[:32],
+                    1 if body.get("expedition_mode") else 0,
+                    1 if body.get("atmosphere_addon") else 0,
+                    str(body.get("os_platform") or "").strip()[:32],
+                    (str(body.get("char_class") or "").strip().lower()[:16] or None),
+                    1 if body.get("is_hardcore") else 0,
+                    _opt_int(body.get("start_level"), 1, 99),
+                    _opt_int(body.get("end_level"), 1, 99),
+                    _opt_int(body.get("start_gold"), 0, 50_000_000),
+                    _opt_int(body.get("end_gold"), 0, 50_000_000),
+                    (str(body.get("start_wp") or "").strip()[:16] or None),
+                    (str(body.get("end_wp") or "").strip()[:16] or None),
+                    (str(body.get("quest_position") or "").strip()[:64] or None),
+                    _opt_int(body.get("quests_completed"), 0, 100),
+                    1 if body.get("has_died") else 0,
+                    _opt_int(body.get("session_deaths"), 0, 9999) or 0,
+                    (str(body.get("build_summary") or "").strip()[:120] or None),
+                    _opt_int(body.get("session_seconds"), 0, 86400 * 7) or 0,
+                    now,
+                ),
+            )
+            conn.commit()
+        return {"ok": True, "id": ev_id, "created_at": now}
+
+    def get_telemetry_summary(self, days: Optional[int] = None) -> Dict[str, Any]:
+        where = ""
+        params: list = []
+        if days is not None and days > 0:
+            cutoff = (
+                datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=int(days))
+            ).replace(microsecond=0).isoformat()
+            where = "WHERE created_at >= ?"
+            params = [cutoff]
+
+        with self._conn() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM telemetry_sessions {where} ORDER BY created_at DESC",
+                params,
+            ).fetchall()
+
+        unique_installs = {r["install_id"] for r in rows}
+        by_mode: Dict[str, int] = {}
+        by_class: Dict[str, int] = {}
+        by_quest: Dict[str, int] = {}
+        by_level_bucket: Dict[str, int] = {}
+        total_seconds = 0
+        total_deaths = 0
+        died_sessions = 0
+        expedition_sessions = 0
+        atmosphere_sessions = 0
+
+        for r in rows:
+            m = r["mode"] or "solo"
+            by_mode[m] = by_mode.get(m, 0) + 1
+            cls = r["char_class"] or "unknown"
+            by_class[cls] = by_class.get(cls, 0) + 1
+            qp = r["quest_position"] or "Start"
+            by_quest[qp] = by_quest.get(qp, 0) + 1
+            elvl = r["end_level"]
+            if elvl is not None:
+                if elvl <= 5:
+                    bkt = "1-5"
+                elif elvl <= 15:
+                    bkt = "6-15"
+                elif elvl <= 30:
+                    bkt = "16-30"
+                elif elvl <= 55:
+                    bkt = "31-55"
+                else:
+                    bkt = "56-99"
+                by_level_bucket[bkt] = by_level_bucket.get(bkt, 0) + 1
+            total_seconds += int(r["session_seconds"] or 0)
+            total_deaths += int(r["session_deaths"] or 0)
+            if r["has_died"] or (r["session_deaths"] or 0) > 0:
+                died_sessions += 1
+            if r["expedition_mode"]:
+                expedition_sessions += 1
+            if r["atmosphere_addon"]:
+                atmosphere_sessions += 1
+
+        recent = []
+        for r in rows[:50]:
+            recent.append({
+                "id": r["id"],
+                "install_tag": str(r["install_id"])[:8],
+                "mode": r["mode"],
+                "mod_version": r["mod_version"],
+                "expedition_mode": bool(r["expedition_mode"]),
+                "atmosphere_addon": bool(r["atmosphere_addon"]),
+                "char_class": r["char_class"],
+                "is_hardcore": bool(r["is_hardcore"]),
+                "start_level": r["start_level"],
+                "end_level": r["end_level"],
+                "start_gold": r["start_gold"],
+                "end_gold": r["end_gold"],
+                "start_wp": r["start_wp"],
+                "end_wp": r["end_wp"],
+                "quest_position": r["quest_position"],
+                "quests_completed": r["quests_completed"],
+                "has_died": bool(r["has_died"]),
+                "session_deaths": int(r["session_deaths"] or 0),
+                "build_summary": r["build_summary"],
+                "session_seconds": int(r["session_seconds"] or 0),
+                "created_at": r["created_at"],
+            })
+
+        n = len(rows)
+        return {
+            "unique_installs": len(unique_installs),
+            "total_sessions": n,
+            "total_play_seconds": total_seconds,
+            "avg_session_seconds": int(round(total_seconds / n)) if n else 0,
+            "total_recorded_deaths": total_deaths,
+            "sessions_with_death": died_sessions,
+            "expedition_sessions": expedition_sessions,
+            "atmosphere_sessions": atmosphere_sessions,
+            "by_mode": by_mode,
+            "by_class": by_class,
+            "by_level_bucket": by_level_bucket,
+            "by_quest_position": by_quest,
+            "recent_sessions": recent,
+        }
+
 
 def make_handler(db: CampaignDB):
     class Handler(BaseHTTPRequestHandler):
@@ -616,6 +807,12 @@ def make_handler(db: CampaignDB):
                     return self._send(201, db.create_campaign(self._read_json()))
                 if parts == ["api", "chronicles"] and method == "GET":
                     return self._send(200, db.list_chronicles())
+                if parts == ["api", "telemetry", "session"] and method == "POST":
+                    return self._send(201, db.record_telemetry_session(self._read_json()))
+                if parts == ["api", "telemetry", "summary"] and method == "GET":
+                    days_raw = qs.get("days", [None])[0]
+                    days_val = int(days_raw) if (days_raw and days_raw.isdigit()) else None
+                    return self._send(200, db.get_telemetry_summary(days=days_val))
                 if len(parts) >= 3 and parts[0] == "api" and parts[1] == "campaigns":
                     cid = parts[2]
                     if len(parts) == 3 and method == "GET":

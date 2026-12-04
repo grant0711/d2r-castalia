@@ -158,6 +158,58 @@ def _detect_horadric_cube(raw: bytearray, wp_code: str) -> bool:
     return bool(word & 0x0019)
 
 
+_QUEST_WORDS: List[Tuple[int, str]] = [
+    (1, "A1Q1 Den of Evil"),
+    (2, "A1Q2 Blood Raven"),
+    (4, "A1Q3 Cain"),
+    (5, "A1Q4 Countess"),
+    (3, "A1Q5 Malus"),
+    (6, "A1Q6 Andariel"),
+    (9, "A2Q1 Radament"),
+    (10, "A2Q2 Horadric Staff"),
+    (11, "A2Q3 Tainted Sun"),
+    (12, "A2Q4 Arcane Sanctuary"),
+    (13, "A2Q5 Summoner"),
+    (14, "A2Q6 Duriel"),
+    (20, "A3Q1 Golden Bird"),
+    (19, "A3Q2 Gidbinn"),
+    (18, "A3Q3 Khalim's Will"),
+    (17, "A3Q4 Lam Esen"),
+    (21, "A3Q5 Travincal"),
+    (22, "A3Q6 Mephisto"),
+    (25, "A4Q1 Izual"),
+    (27, "A4Q2 Hellforge"),
+    (26, "A4Q3 Diablo"),
+    (35, "A5Q1 Shenk"),
+    (36, "A5Q2 Barbarians"),
+    (37, "A5Q3 Anya"),
+    (38, "A5Q4 Nihlathak"),
+    (39, "A5Q5 Ancients"),
+    (40, "A5Q6 Baal"),
+]
+
+
+def _detect_quest_progress(raw: bytearray) -> Tuple[int, str]:
+    """Return (total_quests_completed, highest_quest_label) across Normal/NM/Hell."""
+    woo_idx = raw.find(b"Woo!")
+    if woo_idx < 0:
+        return 0, "Start"
+    total = 0
+    highest = "Start"
+    diff_labels = ("N", "NM", "H")
+    for diff_idx, d_lbl in enumerate(diff_labels):
+        block_base = woo_idx + 10 + (diff_idx * 96)
+        for word_idx, q_label in _QUEST_WORDS:
+            off = block_base + (word_idx * 2)
+            if off + 2 > len(raw):
+                continue
+            word = struct.unpack_from("<H", raw, off)[0]
+            if word & 0x0001:
+                total += 1
+                highest = f"{d_lbl} {q_label}"
+    return total, highest
+
+
 def parse_d2s_telemetry(d2s_path: str, d2r_game_dir: Optional[str] = None) -> Dict[str, object]:
     """
     Parse a D2R v105 .d2s save and return campaign telemetry:
@@ -195,6 +247,13 @@ def parse_d2s_telemetry(d2s_path: str, d2r_game_dir: Optional[str] = None) -> Di
         build_summary = "Unallocated"
 
     snap = extract_host_progress_snapshot(raw)
+    # D2R v105 header: status byte is at 0x14 (20), shifted -16 bytes from LoD's 0x24
+    status_byte = int(raw[20]) if len(raw) > 20 else 0
+    is_hardcore = bool(status_byte & 0x04)
+    has_died = bool(status_byte & 0x08)
+    inv_gold = int(info.get("inv_gold") or 0)
+    stash_gold = int(info.get("stash_gold") or 0)
+    quests_completed, quest_position = _detect_quest_progress(raw)
     return {
         "path": d2s_path,
         "char_name": str(info["name"]),
@@ -205,6 +264,13 @@ def parse_d2s_telemetry(d2s_path: str, d2r_game_dir: Optional[str] = None) -> Di
         "active_difficulty": str(info["active_difficulty"]),
         "active_act": int(info["active_act"]),
         "waypoints": str(info["waypoints"]),
+        "inv_gold": inv_gold,
+        "stash_gold": stash_gold,
+        "total_gold": inv_gold + stash_gold,
+        "is_hardcore": is_hardcore,
+        "has_died": has_died,
+        "quests_completed": quests_completed,
+        "quest_position": quest_position,
         "allocated_skills": int(info["allocated_skills"]),
         "skill_pts": int(info["skill_pts"]),
         "stat_pts": int(info["stat_pts"]),

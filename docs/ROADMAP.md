@@ -1,10 +1,10 @@
 # Castalia — Project Status & Next-Phase Roadmap
 
-Single source of truth for what is shipped in **`v1.0.6`** and the staged release roadmap (`v1.1` → `v1.5`) on `master`.
+Single source of truth for what is shipped in **`v1.0.9`** and the staged release roadmap (`v1.1` → `v1.5`) on `master`.
 
 ---
 
-## 1. Shipped & Live (`v1.0.6`)
+## 1. Shipped & Live (`v1.0.9`)
 
 ### Core Systems, Economy & Itemization
 - **Zero-White / Field-First Loot & Crafting:** 7 Gem/Skull families + 33 Semantic Runes + **7 Horadric Cube Recipes** (~394k rows; Runewords permanently disabled; zero player elemental/sunder pierce).
@@ -31,9 +31,10 @@ Single source of truth for what is shipped in **`v1.0.6`** and the staged releas
 
 ## 2. Staged Release Roadmap (`v1.1` → `v1.5`)
 
-### Quick Fixes (Fold into `v1.0.7` / `v1.1.0`)
-1. **Expedition Plugin Room-Seam Fix (`castalia_expedition.cpp`):** Scan adjacent rooms (`pRoomsNear`) alongside the player's current room so Summoning Stone portals cast near room boundaries are always caught on frame 1.
-2. **Host↔Joiner Trade-Window Stability Check:** Run a 1-variable Host↔Joiner trade-window stability verification.
+### Quick Fixes & Plugin Backlog (Fold into `v1.1.0`)
+1. **Skill Sequence & Decision Complexity Telemetry (`castalia.dll` + `core.py`):** Per-zone-visit tracking of cast skill sequences (`sk: {skillId: count}`, switch rate `sw%`, capped RLE `seq`, effective skills $2^H$) to distinguish tactical multi-skill mastery from 1-button mind-fog grinding, correlated with `HP/MP/Stam` bands + `zdeaths` + monster resistance matrix. Include Normal Attack (`skillId 0`), ignore periodic aura ticks (only count `dwMode` action casts), and capture intentional Paladin right-click aura swaps via `pRightSkill->wSkillId` with a `~0.5s` dwell debounce.
+2. **Expedition Mode Field-Gold Auto-Banking (`castalia.dll`):** Auto-deposit field gold pickups straight to personal stash up to cap (overflow to inventory) via `D2Game::AddPlayerStat` RVA so dying in no-TP Expedition Mode doesn't strand players at `0` gold in town unable to buy potions for a corpse run.
+3. **Host↔Joiner Trade-Window Stability Check:** Run a 1-variable Host↔Joiner trade-window stability verification.
 
 ### `v1.1.0` — Biomes, Curated Encounters & Expedition Pacing *(Top Priority — Next Up)*
 - **Balanced 6-Element 5-Act Diegetic Biome Matrix** + **Curated Deterministic Sawtooth `levels.txt`** (`NumMon = 2` Act breather openers ramping to `NumMon = 3–4` climax dungeons) + **Progressive Difficulty Density, Archetype Pack Sizes & Hard `<= 1.10×` Crowd Guardrail** ([`docs/plans/EXPEDITION_LEVELS_MATRIX.md`](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md)).

@@ -530,7 +530,7 @@ export default {
         const rating = String(body.rating || "").trim().toLowerCase().slice(0, 32);
         const validRatings = new Set(["", "too_easy", "challenging_rewarding", "too_brutal"]);
         if (!validRatings.has(rating)) return jsonResp({ error: "invalid rating" }, 400);
-        const note = String(body.note || "").trim().slice(0, 500);
+        const note = String(body.note || "").trim().slice(0, 2000);
         if (!rating && !note) return jsonResp({ error: "rating or note is required" }, 400);
         const row = await env.DB.prepare("SELECT install_id FROM telemetry_sessions WHERE id = ?").bind(evId).first();
         if (!row) return jsonResp({ error: "not_found" }, 404);

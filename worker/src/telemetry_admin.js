@@ -294,6 +294,29 @@ function fmtDur(sec){sec=Math.round(Number(sec)||0);const h=Math.floor(sec/3600)
 function wpDiff(wp){wp=String(wp||"").toLowerCase();if(wp.endsWith("nm"))return "nm";if(wp.endsWith("h"))return "h";return "n";}
 function median(arr){if(!arr.length)return 0;const a=[...arr].sort((x,y)=>x-y);const m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2;}
 function avg(arr){return arr.length?arr.reduce((a,b)=>a+b,0)/arr.length:0;}
+function isTransitVisit(pt){return Boolean(pt && pt.hp && pt.mp && pt.hp[0]===100 && pt.mp[0]===100 && !pt.zdeaths);}
+function computeSessionTimeSplit(s){
+  const tl = s.timeline || [];
+  let combatSec = 0, transitSec = 0, townSec = 0, combatVisits = 0, transitVisits = 0;
+  for(let i=0;i<tl.length;i++){
+    const pt = tl[i];
+    if(pt.hp && pt.zone && !TOWN_SET.has(pt.zone)){
+      const sec = Math.max(0, Number(pt.sec)||0);
+      if(isTransitVisit(pt)){ transitSec += sec; transitVisits++; }
+      else { combatSec += sec; combatVisits++; }
+    } else if(pt.zone && TOWN_SET.has(pt.zone) && i + 1 < tl.length){
+      const dt = Number(tl[i+1].t) - Number(pt.t);
+      if(dt > 0 && dt < 3600) townSec += dt;
+    }
+  }
+  const tracked = combatSec + transitSec + townSec;
+  return {
+    combatSec, transitSec, townSec, tracked, combatVisits, transitVisits,
+    combatPct: tracked ? Math.round(combatSec * 100 / tracked) : 0,
+    transitPct: tracked ? Math.round(transitSec * 100 / tracked) : 0,
+    townPct: tracked ? Math.round(townSec * 100 / tracked) : 0,
+  };
+}
 
 function setTab(t){
   CURRENT_TAB=t;
@@ -367,14 +390,36 @@ function renderAll(){
   const totDeaths = sessions.reduce((a,s)=>a+(s.session_deaths||0), 0);
   const dph = totSec > 60 ? (totDeaths / (totSec/3600)).toFixed(1) : "0.0";
   const fb = { easy:0, good:0, brutal:0 };
+  let aggCombat = 0, aggTransit = 0, aggTown = 0;
   sessions.forEach(s => {
     if(s.feedback_rating==="too_easy") fb.easy++;
     else if(s.feedback_rating==="challenging_rewarding") fb.good++;
     else if(s.feedback_rating==="too_brutal") fb.brutal++;
+    const sp = computeSessionTimeSplit(s);
+    aggCombat += sp.combatSec;
+    aggTransit += sp.transitSec;
+    aggTown += sp.townSec;
   });
+  const aggTracked = aggCombat + aggTransit + aggTown;
+  const pctC = aggTracked ? Math.round(aggCombat * 100 / aggTracked) : 0;
+  const pctTr = aggTracked ? Math.round(aggTransit * 100 / aggTracked) : 0;
+  const pctTw = aggTracked ? Math.max(0, 100 - pctC - pctTr) : 0;
   document.getElementById("kpis").innerHTML = \`
     <div class="kpi"><div class="lbl">Unique Players</div><div class="val">\${installs.size}</div><div class="sub">\${sessions.length} sessions</div></div>
     <div class="kpi"><div class="lbl">Total Playtime</div><div class="val">\${fmtDur(totSec)}</div><div class="sub">Avg \${fmtDur(sessions.length?totSec/sessions.length:0)}/sess</div></div>
+    <div class="kpi"><div class="lbl">Field vs Transit vs Town</div>
+      <div class="val" style="font-size:14px;margin-top:4px;">
+        <span style="color:var(--g)">\${pctC}% Combat</span> &middot;
+        <span style="color:var(--y)">\${pctTr}% Transit</span> &middot;
+        <span style="color:#9eb3c8">\${pctTw}% Town</span>
+      </div>
+      <div class="bar" style="width:100%;height:8px;margin-top:6px;">
+        <div style="background:var(--g);width:\${pctC}%"></div>
+        <div style="background:var(--y);width:\${pctTr}%"></div>
+        <div style="background:#5a7086;width:\${pctTw}%"></div>
+      </div>
+      <div class="sub" style="margin-top:4px;">\${fmtDur(aggCombat)} &middot; \${fmtDur(aggTransit)} &middot; \${fmtDur(aggTown)}</div>
+    </div>
     <div class="kpi"><div class="lbl">Deaths</div><div class="val">\${totDeaths}</div><div class="sub">\${dph} deaths / hr</div></div>
     <div class="kpi"><div class="lbl">Feedback Split</div><div class="val" style="font-size:15px;margin-top:6px;">
       <span style="color:var(--y)">\${fb.easy} Easy</span> &middot;
@@ -382,8 +427,8 @@ function renderAll(){
       <span style="color:var(--r)">\${fb.brutal} Brutal</span>
     </div><div class="sub">\${fb.easy+fb.good+fb.brutal} rated sessions</div></div>\`;
 
-  // 2. Zone Heatmap (per-install median aggregation)
-  const zoneBuckets = {}; // zoneName -> { byInstall: { tag -> [visits] } }
+  // 2. Zone Heatmap (per-install median aggregation; combat stats kept clean, transit tracked explicitly)
+  const zoneBuckets = {}; // zoneName -> { combatByInst: {}, transitVisits: 0, transitSec: 0, allInsts: Set }
   for(const s of sessions){
     for(const pt of (s.timeline || [])){
       if(!pt.zone || TOWN_SET.has(pt.zone) || !pt.hp) continue;
@@ -391,21 +436,28 @@ function renderAll(){
       const ptDiff = wpDiff(pt.wp || s.end_wp);
       if(clsFilter !== "all" && ptCls !== clsFilter) continue;
       if(diffFilter !== "all" && ptDiff !== diffFilter) continue;
-      if(!zoneBuckets[pt.zone]) zoneBuckets[pt.zone] = { byInstall: {} };
-      if(!zoneBuckets[pt.zone].byInstall[s.install_tag]) zoneBuckets[pt.zone].byInstall[s.install_tag] = [];
-      zoneBuckets[pt.zone].byInstall[s.install_tag].push(pt);
+      if(!zoneBuckets[pt.zone]) zoneBuckets[pt.zone] = { combatByInst: {}, transitVisits: 0, transitSec: 0, allInsts: new Set() };
+      zoneBuckets[pt.zone].allInsts.add(s.install_tag);
+      if(isTransitVisit(pt)){
+        zoneBuckets[pt.zone].transitVisits += 1;
+        zoneBuckets[pt.zone].transitSec += Math.max(0, Number(pt.sec)||0);
+      } else {
+        if(!zoneBuckets[pt.zone].combatByInst[s.install_tag]) zoneBuckets[pt.zone].combatByInst[s.install_tag] = [];
+        zoneBuckets[pt.zone].combatByInst[s.install_tag].push(pt);
+      }
     }
   }
   const zoneRows = Object.keys(zoneBuckets).map(zname => {
     const meta = ZONE_LOOKUP[zname] || { act: 9, name: zname, role: "Standard", idx: 999 };
-    const byInst = zoneBuckets[zname].byInstall;
+    const bkt = zoneBuckets[zname];
+    const byInst = bkt.combatByInst;
     const instTags = Object.keys(byInst);
-    let totalVisits = 0;
+    let combatVisits = 0;
     const perInstSec = [], perInstDeaths = [];
     const perInstHp = [[],[],[],[],[],[]], perInstMp = [[],[],[],[],[],[]], perInstSt = [[],[],[],[],[],[]];
     for(const tag of instTags){
       const vs = byInst[tag];
-      totalVisits += vs.length;
+      combatVisits += vs.length;
       perInstSec.push(avg(vs.map(v => Number(v.sec)||0)));
       perInstDeaths.push(avg(vs.map(v => Number(v.zdeaths)||0)));
       for(let i=0;i<6;i++){
@@ -414,12 +466,20 @@ function renderAll(){
         perInstSt[i].push(avg(vs.map(v => Number((v.st||[])[i])||0)));
       }
     }
-    const medSec = Math.round(median(perInstSec));
-    const medDeaths = median(perInstDeaths);
-    const medHp = perInstHp.map(a => Math.round(median(a)));
-    const medMp = perInstMp.map(a => Math.round(median(a)));
-    const medSt = perInstSt.map(a => Math.round(median(a)));
-    return { ...meta, players: instTags.length, visits: totalVisits, medSec, medDeaths, medHp, medMp, medSt };
+    const hasCombat = combatVisits > 0;
+    const medSec = hasCombat ? Math.round(median(perInstSec)) : 0;
+    const medDeaths = hasCombat ? median(perInstDeaths) : 0;
+    const medHp = hasCombat ? perInstHp.map(a => Math.round(median(a))) : null;
+    const medMp = hasCombat ? perInstMp.map(a => Math.round(median(a))) : null;
+    const medSt = hasCombat ? perInstSt.map(a => Math.round(median(a))) : null;
+    return {
+      ...meta,
+      players: bkt.allInsts.size,
+      combatVisits,
+      transitVisits: bkt.transitVisits,
+      transitSec: bkt.transitSec,
+      hasCombat, medSec, medDeaths, medHp, medMp, medSt
+    };
   }).sort((a,b) => a.act - b.act || a.idx - b.idx);
 
   let zHtml = \`<div class="card">
@@ -428,28 +488,35 @@ function renderAll(){
       <span><span class="dot b1"></span>50–74%</span>
       <span><span class="dot b2"></span>25–49%</span>
       <span><span class="dot b3"></span>&lt;25% (Critical)</span>
-      <span style="margin-left:auto;">Aggregated by per-player median (immune to 1-tester skew)</span>
+      <span style="margin-left:auto;">Combat bars exclude zero-combat Transit runs (tracked separately in Transit col)</span>
     </div>\`;
   if(!zoneRows.length){
-    zHtml += '<div class="empty">No field zone-visit resource telemetry matches the current filters yet. (Try unchecking <b>Hide -dev</b> to preview your own dev sessions!)</div>';
+    zHtml += '<div class="empty">No field zone-visit resource telemetry matches the current filters yet. (Try switching to <b>--dev Only</b> to preview your own dev sessions!)</div>';
   } else {
-    zHtml += '<table><thead><tr><th>Zone</th><th>Role</th><th>Players / Visits</th><th>Med Time</th><th>Deaths/Visit</th><th>Health</th><th>Mana</th><th>Stamina</th><th>Signal</th></tr></thead><tbody>';
+    zHtml += '<table><thead><tr><th>Zone</th><th>Role</th><th>Combat</th><th>Transit</th><th>Med Combat</th><th>Deaths/V</th><th>Health</th><th>Mana</th><th>Stamina</th><th>Signal</th></tr></thead><tbody>';
     let curAct = -1;
     for(const z of zoneRows){
       if(z.act !== curAct){
         curAct = z.act;
-        zHtml += \`<tr class="act-hdr"><td colspan="9">\${curAct <= 5 ? "Act " + curAct : "Other Zones"}</td></tr>\`;
+        zHtml += \`<tr class="act-hdr"><td colspan="10">\${curAct <= 5 ? "Act " + curAct : "Other Zones"}</td></tr>\`;
       }
+      const trCell = z.transitVisits
+        ? \`<span style="color:var(--y)">\${z.transitVisits}v</span> <span style="color:var(--muted)">(\${fmtDur(z.transitSec)})</span>\`
+        : '<span style="color:var(--muted)">—</span>';
+      const sigCell = z.hasCombat
+        ? diagnoseZone(z.role, z.medHp, z.medMp, z.medHp[5]||0, z.medDeaths)
+        : '<span class="pill" style="color:var(--y)">Transit Only</span>';
       zHtml += \`<tr>
         <td><b>\${esc(z.name)}</b></td>
         <td class="role">\${esc(z.role)}</td>
-        <td><b>\${z.players}</b>p / \${z.visits}v</td>
-        <td>\${fmtDur(z.medSec)}</td>
-        <td style="color:\${z.medDeaths>0?'var(--r)':'var(--muted)'}">\${z.medDeaths.toFixed(2)}</td>
-        <td>\${renderPoolBar(z.medHp, z.medSec)}</td>
-        <td>\${renderPoolBar(z.medMp, z.medSec)}</td>
-        <td>\${renderPoolBar(z.medSt, z.medSec)}</td>
-        <td>\${diagnoseZone(z.role, z.medHp, z.medMp, z.medHp[5]||0, z.medDeaths)}</td>
+        <td><b>\${z.players}</b>p / \${z.combatVisits}v</td>
+        <td>\${trCell}</td>
+        <td>\${z.hasCombat ? fmtDur(z.medSec) : "—"}</td>
+        <td style="color:\${z.medDeaths>0?'var(--r)':'var(--muted)'}">\${z.hasCombat ? z.medDeaths.toFixed(2) : "—"}</td>
+        <td>\${z.hasCombat ? renderPoolBar(z.medHp, z.medSec) : '<span style="color:var(--muted)">—</span>'}</td>
+        <td>\${z.hasCombat ? renderPoolBar(z.medMp, z.medSec) : '<span style="color:var(--muted)">—</span>'}</td>
+        <td>\${z.hasCombat ? renderPoolBar(z.medSt, z.medSec) : '<span style="color:var(--muted)">—</span>'}</td>
+        <td>\${sigCell}</td>
       </tr>\`;
     }
     zHtml += '</tbody></table>';
@@ -464,11 +531,13 @@ function renderAll(){
   } else {
     sessions.slice(0, 80).forEach((s, i) => {
       const zstats = (s.timeline||[]).filter(pt => pt.hp);
+      const sp = computeSessionTimeSplit(s);
       const tlRows = (s.timeline||[]).map(pt => {
         if(pt.hp){
+          const trTag = isTransitVisit(pt) ? ' <span class="pill" style="color:var(--y)">Transit</span>' : '';
           return \`<tr>
             <td>\${pt.t}s</td><td><b>\${esc(pt.cls||s.char_class||"")}</b></td>
-            <td><b>\${esc(pt.zone)}</b> (\${pt.sec}s)</td><td>\${esc(pt.wp||"")}</td>
+            <td><b>\${esc(pt.zone)}</b> (\${pt.sec}s)\${trTag}</td><td>\${esc(pt.wp||"")}</td>
             <td style="color:\${pt.zdeaths?'var(--r)':'var(--muted)'}">\${pt.zdeaths||0}</td>
             <td>\${renderPoolBar(pt.hp, pt.sec||1)}</td>
             <td>\${renderPoolBar(pt.mp, pt.sec||1)}</td>
@@ -481,6 +550,9 @@ function renderAll(){
           <td>\${pt.deaths||0}</td><td colspan="3" style="font-size:11px;">\${esc(pt.q||"")}</td>
         </tr>\`;
       }).join("");
+      const splitBadge = sp.tracked > 0
+        ? \`<span class="pill" title="Combat \${fmtDur(sp.combatSec)} | Transit \${fmtDur(sp.transitSec)} | Town \${fmtDur(sp.townSec)}"><span style="color:var(--g)">\${sp.combatPct}%</span> / <span style="color:var(--y)">\${sp.transitPct}%</span> / <span style="color:#9eb3c8">\${sp.townPct}%</span></span>\`
+        : "";
       sHtml += \`<div class="sess" id="sess-\${i}">
         <div class="sess-head" onclick="document.getElementById('sess-\${i}').classList.toggle('open')">
           <div>
@@ -492,6 +564,7 @@ function renderAll(){
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
             <span>\${fmtDur(s.session_seconds)}</span>
+            \${splitBadge}
             <span style="color:\${s.session_deaths?'var(--r)':'var(--muted)'}">\${s.session_deaths} deaths</span>
             <span>\${zstats.length} zones</span>
             \${feedbackPill(s.feedback_rating)}

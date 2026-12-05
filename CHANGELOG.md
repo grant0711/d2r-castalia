@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.10] - 2026-12-05
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Fix Assassin Shuriken bouncing VFX (strip TrackReleasePointDefinitionComponent so bounces travel enemy-to-enemy), restore in-game Co-Op Host/Join Guide overlay in unified castalia.dll, and queue offline post-session syncs so transient network glitches never void Pilgrimage runs.
+
 ## [v1.0.9] - 2026-12-05
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

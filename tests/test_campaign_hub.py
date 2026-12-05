@@ -646,6 +646,99 @@ class TestCampaignHub(unittest.TestCase):
         self.assertEqual(rec["feedback_rating"], "challenging_rewarding")
         self.assertIn("Den of Evil", rec["feedback_note"])
 
+    def test_pilgrimage_pending_sync_recovers_from_offline_exit_and_still_catches_tampering(self):
+        from castalia_hub.core import _sha256_file
+
+        pilg = self.hub.create_campaign({
+            "title": "Offline Glitch Pilgrimage",
+            "campaign_mode": "pilgrimage",
+            "castalia_version": "1.0.9",
+        })
+        cid = pilg["campaign"]["id"]
+        pdir = self.hub.profile_dir_for(cid)
+
+        # Session 1: initial character created and cleanly synced to server
+        char_v1 = generate_dropin_character(pdir, "GTank", "bar", 30, "a5n")
+        hash_v1 = _sha256_file(char_v1["path"])
+        self.hub.end_session(
+            cid,
+            current_level=30,
+            current_wp="a5n",
+            has_cube=True,
+            session_seconds=600,
+            host_char_name="GTank",
+            host_char_hash=hash_v1,
+        )
+        self.assertTrue(self.hub.verify_pilgrimage_integrity(cid)["ok"])
+
+        # Session 2: character progresses to level 32, but exit happens during a network outage
+        # so end_session fails and .pending_sync.json is recorded instead.
+        os.remove(char_v1["path"])
+        char_v2 = generate_dropin_character(pdir, "GTank", "bar", 32, "a5n")
+        hash_v2 = _sha256_file(char_v2["path"])
+        self.assertNotEqual(hash_v1, hash_v2)
+        self.hub._save_json(
+            self.hub._pending_sync_path(cid),
+            {
+                "char_name": "GTank",
+                "char_hash": hash_v2,
+                "telemetry_pending": False,
+                "telemetry_char": None,
+                "end_session_pending": True,
+                "end_session_kwargs": {
+                    "current_level": 32,
+                    "current_wp": "a5n",
+                    "has_cube": True,
+                    "session_seconds": 900,
+                    "host_char_name": "GTank",
+                    "host_char_hash": hash_v2,
+                    "pilgrimage_invalidated_reason": None,
+                },
+                "saved_at": "2026-12-05T15:10:45+00:00",
+            },
+        )
+
+        # Network is back! verify_pilgrimage_integrity must flush .pending_sync.json cleanly
+        # and pass WITHOUT invalidating Hall of Heroes.
+        chk = self.hub.verify_pilgrimage_integrity(cid)
+        self.assertTrue(chk["ok"], chk)
+        self.assertFalse(os.path.exists(self.hub._pending_sync_path(cid)))
+        camp_after = self.hub.get_campaign(cid)
+        self.assertEqual(camp_after["host_char_hash"], hash_v2)
+        self.assertEqual(camp_after["current_level"], 32)
+        self.assertIsNone(camp_after.get("pilgrimage_invalidated_reason"))
+
+        # Tamper resistance: if .d2s is modified *after* the offline exit, pending sync MUST NOT
+        # be flushed and verify_pilgrimage_integrity must flag the tampering!
+        os.remove(char_v2["path"])
+        char_v3 = generate_dropin_character(pdir, "GTank", "bar", 33, "a5n")
+        hash_v3 = _sha256_file(char_v3["path"])
+        self.hub._save_json(
+            self.hub._pending_sync_path(cid),
+            {
+                "char_name": "GTank",
+                "char_hash": hash_v3,
+                "telemetry_pending": False,
+                "telemetry_char": None,
+                "end_session_pending": True,
+                "end_session_kwargs": {
+                    "current_level": 33,
+                    "current_wp": "a5n",
+                    "host_char_name": "GTank",
+                    "host_char_hash": hash_v3,
+                },
+                "saved_at": "2026-12-05T15:12:00+00:00",
+            },
+        )
+        # Simulate offline tampering after exit
+        with open(char_v3["path"], "ab") as f:
+            f.write(b"\x00")
+        chk_tampered = self.hub.verify_pilgrimage_integrity(cid)
+        self.assertFalse(chk_tampered["ok"])
+        self.assertIn("modified outside of a campaign session", chk_tampered["reason"])
+        # Server must still have hash_v2 (never overwritten with tampered save)
+        self.assertEqual(self.hub.get_campaign(cid)["host_char_hash"], hash_v2)
+
 
 if __name__ == "__main__":
     unittest.main()

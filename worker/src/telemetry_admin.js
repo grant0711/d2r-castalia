@@ -1,0 +1,629 @@
+// Protected Castalia Telemetry Analytics & Admin Dashboard (Cloudflare Worker module)
+// Auth: TELEMETRY_ADMIN_KEY secret via `Authorization: Bearer <key>` or `HttpOnly; Secure; SameSite=Strict` cookie.
+
+const COOKIE_NAME = "castalia_admin_key";
+
+function timingSafeEqualStr(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
+  const enc = new TextEncoder();
+  const ba = enc.encode(sa);
+  const bb = enc.encode(sb);
+  const len = Math.max(ba.length, bb.length);
+  let diff = ba.length ^ bb.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (ba[i] || 0) ^ (bb[i] || 0);
+  }
+  return diff === 0 && ba.length > 0;
+}
+
+function getCookie(req, name) {
+  const hdr = req.headers.get("Cookie") || "";
+  for (const part of hdr.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return "";
+}
+
+export function isAdminAuthorized(req, env) {
+  const secret = String(env.TELEMETRY_ADMIN_KEY || "").trim();
+  if (!secret) return false;
+  const auth = req.headers.get("Authorization") || "";
+  if (auth.toLowerCase().startsWith("bearer ")) {
+    const tok = auth.slice(7).trim();
+    if (timingSafeEqualStr(tok, secret)) return true;
+  }
+  const cookieVal = getCookie(req, COOKIE_NAME);
+  if (cookieVal && timingSafeEqualStr(cookieVal, secret)) return true;
+  return false;
+}
+
+function adminJson(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+      ...extraHeaders,
+    },
+  });
+}
+
+function adminHtml(html, status = 200, extraHeaders = {}) {
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+      "X-Frame-Options": "DENY",
+      ...extraHeaders,
+    },
+  });
+}
+
+function renderLoginHtml(errorMsg = "") {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Castalia Telemetry — Sign In</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d0b09;color:#e6dcc8;font-family:system-ui,-apple-system,sans-serif;}
+  .box{width:340px;background:#161310;border:1px solid #4a3b26;border-radius:10px;padding:24px;box-shadow:0 12px 36px rgba(0,0,0,.6);}
+  h1{margin:0 0 6px;font-size:18px;color:#d9b36c;}
+  p{margin:0 0 16px;font-size:12.5px;color:#9b8e78;}
+  input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:6px;border:1px solid #3c3122;background:#0e0c0a;color:#f2ead8;font-size:14px;margin-bottom:12px;}
+  button{width:100%;padding:10px;border-radius:6px;border:1px solid #9c793b;background:#352713;color:#f3d28c;font-weight:700;cursor:pointer;font-size:14px;}
+  button:hover{background:#473419;}
+  .err{background:#2d1414;border:1px solid #7a2d2d;color:#f5a5a5;padding:8px 10px;border-radius:6px;font-size:12px;margin-bottom:12px;}
+</style>
+</head>
+<body>
+<form class="box" method="POST" action="/admin/telemetry/login">
+  <h1>Castalia Telemetry</h1>
+  <p>Private developer analytics dashboard.</p>
+  ${errorMsg ? `<div class="err">${errorMsg}</div>` : ""}
+  <input type="password" name="key" placeholder="Admin Key" autocomplete="current-password" required autofocus>
+  <button type="submit">Sign In</button>
+</form>
+</body>
+</html>`;
+}
+
+function renderDashboardHtml() {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Castalia Telemetry &amp; Balance Dashboard</title>
+<style>
+  :root{--bg:#0d0b09;--panel:#161310;--panel2:#1d1914;--border:#3a2f21;--gold:#d9b36c;--muted:#9a8e7a;--txt:#ebe3d2;--g:#4caf6e;--y:#d9a93c;--o:#e07b39;--r:#d94c4c;--b:#4a90d9;}
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,sans-serif;font-size:13px;line-height:1.45;}
+  header{display:flex;align-items:center;justify-content:space-between;padding:12px 20px;background:#13100d;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:10;}
+  h1{margin:0;font-size:16px;color:var(--gold);letter-spacing:.3px;}
+  .wrap{max-width:1380px;margin:0 auto;padding:16px 20px 48px;}
+  .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:10px 14px;margin-bottom:14px;}
+  .filters label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);}
+  select,button{background:#0e0c0a;color:var(--txt);border:1px solid var(--border);border-radius:5px;padding:5px 9px;font-size:12px;}
+  button{cursor:pointer;} button:hover{border-color:var(--gold);color:var(--gold);}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:16px;}
+  .kpi{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px;}
+  .kpi .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;}
+  .kpi .val{font-size:22px;font-weight:700;color:var(--gold);margin-top:2px;}
+  .kpi .sub{font-size:11px;color:var(--muted);margin-top:2px;}
+  .tabs{display:flex;gap:8px;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;}
+  .tab{padding:6px 14px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--muted);font-weight:600;cursor:pointer;}
+  .tab.active{background:#261e11;border-color:#7d6233;color:var(--gold);}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px;margin-bottom:14px;}
+  .card h2{margin:0 0 8px;font-size:14px;color:var(--gold);}
+  table{width:100%;border-collapse:collapse;font-size:12px;}
+  th{text-align:left;color:var(--muted);font-weight:600;padding:7px 8px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  td{padding:7px 8px;border-bottom:1px solid #241e16;vertical-align:middle;}
+  tr:hover td{background:#1b1712;}
+  .act-hdr td{background:#1e1810;color:var(--gold);font-weight:700;font-size:12px;letter-spacing:.4px;padding:7px 10px;border-top:1px solid #4a3b26;}
+  .bar{display:flex;width:110px;height:12px;border-radius:3px;overflow:hidden;background:#241e16;border:1px solid #332a1e;}
+  .b0{background:var(--g);} .b1{background:var(--y);} .b2{background:var(--o);} .b3{background:var(--r);}
+  .dips{font-size:10.5px;color:var(--muted);margin-top:2px;}
+  .pill{display:inline-block;padding:2px 7px;border-radius:10px;font-size:10.5px;font-weight:600;border:1px solid var(--border);background:#1b1712;white-space:nowrap;}
+  .p-ok{border-color:#2e6b44;color:#8ee0a9;background:#112318;}
+  .p-warn{border-color:#8a6432;color:#f3cf88;background:#281e10;}
+  .p-bad{border-color:#8a3232;color:#f59898;background:#2a1212;}
+  .p-blue{border-color:#2f5c8a;color:#93c5f7;background:#101c2a;}
+  .role{font-size:10.5px;color:var(--muted);}
+  .sess{border:1px solid var(--border);border-radius:7px;background:var(--panel2);margin-bottom:8px;overflow:hidden;}
+  .sess-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;flex-wrap:wrap;}
+  .sess-head:hover{background:#231e18;}
+  .sess-body{display:none;padding:10px 12px;border-top:1px solid var(--border);background:#13100d;}
+  .sess.open .sess-body{display:block;}
+  .note-box{background:#1c1711;border-left:3px solid var(--gold);padding:7px 10px;margin:6px 0 10px;font-size:12.5px;color:#f2e7d0;}
+  .legend{display:flex;gap:12px;font-size:11px;color:var(--muted);margin-bottom:8px;flex-wrap:wrap;}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle;}
+  .empty{color:var(--muted);padding:18px;text-align:center;}
+</style>
+</head>
+<body>
+<header>
+  <h1>&#128202; Castalia Telemetry &amp; Balance Dashboard</h1>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <span id="status-txt" style="font-size:11.5px;color:var(--muted);">Loading...</span>
+    <button onclick="loadData()">Refresh</button>
+    <form method="POST" action="/admin/telemetry/logout" style="margin:0;"><button type="submit">Sign Out</button></form>
+  </div>
+</header>
+<div class="wrap">
+  <div class="filters">
+    <label><input type="checkbox" id="f-hidedev" checked onchange="renderAll()"> Hide <code>-dev</code></label>
+    <label>Window:
+      <select id="f-days" onchange="loadData()">
+        <option value="7">Last 7 days</option>
+        <option value="30" selected>Last 30 days</option>
+        <option value="0">All time</option>
+      </select>
+    </label>
+    <label>Difficulty:
+      <select id="f-diff" onchange="renderAll()">
+        <option value="all">All</option>
+        <option value="n">Normal</option>
+        <option value="nm">Nightmare</option>
+        <option value="h">Hell</option>
+      </select>
+    </label>
+    <label>Class:
+      <select id="f-cls" onchange="renderAll()">
+        <option value="all">All</option>
+        <option value="sor">Sorceress</option>
+        <option value="pal">Paladin</option>
+        <option value="ass">Assassin</option>
+        <option value="bar">Barbarian</option>
+        <option value="ama">Amazon</option>
+        <option value="dru">Druid</option>
+        <option value="nec">Necromancer</option>
+      </select>
+    </label>
+    <label>Ruleset:
+      <select id="f-exp" onchange="renderAll()">
+        <option value="all">All</option>
+        <option value="1">Expedition</option>
+        <option value="0">Standard</option>
+      </select>
+    </label>
+    <label>Min Duration:
+      <select id="f-minsec" onchange="renderAll()">
+        <option value="0">All</option>
+        <option value="60">&ge; 1 min</option>
+        <option value="180">&ge; 3 min</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="tabs">
+    <button class="tab active" id="t-zones" onclick="setTab('zones')">Act &amp; Zone Heatmap</button>
+    <button class="tab" id="t-sessions" onclick="setTab('sessions')">Sessions &amp; Feedback</button>
+    <button class="tab" id="t-classes" onclick="setTab('classes')">Class Summary</button>
+  </div>
+
+  <div id="view-zones"></div>
+  <div id="view-sessions" style="display:none;"></div>
+  <div id="view-classes" style="display:none;"></div>
+</div>
+
+<script>
+let RAW_SESSIONS = [];
+let CURRENT_TAB = "zones";
+
+// Canonical Act 1-5 progression order + expected difficulty role (Breather / Standard / Climax / Optional)
+const ZONE_META = [
+  // Act 1
+  [1,"Blood Moor","Breather"],[1,"Den of Evil","Standard"],[1,"Cold Plains","Breather"],
+  [1,"Cave Level 1","Optional"],[1,"Cave Level 2","Optional"],[1,"Burial Grounds","Standard"],
+  [1,"Crypt","Optional"],[1,"Mausoleum","Optional"],[1,"Stony Field","Standard"],
+  [1,"Tristram","Climax"],[1,"Underground Passage Level 1","Standard"],[1,"Underground Passage Level 2","Optional"],
+  [1,"Dark Wood","Standard"],[1,"Black Marsh","Standard"],[1,"Hole Level 1","Optional"],[1,"Hole Level 2","Optional"],
+  [1,"Forgotten Tower","Standard"],[1,"Tower Cellar Level 1","Standard"],[1,"Tower Cellar Level 2","Standard"],
+  [1,"Tower Cellar Level 3","Standard"],[1,"Tower Cellar Level 4","Standard"],[1,"Tower Cellar Level 5","Climax"],
+  [1,"Tamoe Highland","Standard"],[1,"Pit Level 1","Optional"],[1,"Pit Level 2","Optional"],
+  [1,"Monastery Gate","Standard"],[1,"Outer Cloister","Standard"],[1,"Barracks","Standard"],
+  [1,"Jail Level 1","Standard"],[1,"Jail Level 2","Standard"],[1,"Jail Level 3","Standard"],
+  [1,"Inner Cloister","Breather"],[1,"Cathedral","Standard"],
+  [1,"Catacombs Level 1","Standard"],[1,"Catacombs Level 2","Standard"],[1,"Catacombs Level 3","Standard"],[1,"Catacombs Level 4","Climax"],
+  // Act 2
+  [2,"Sewers Level 1","Standard"],[2,"Sewers Level 2","Standard"],[2,"Sewers Level 3","Climax"],
+  [2,"Rocky Waste","Breather"],[2,"Stony Tomb Level 1","Optional"],[2,"Stony Tomb Level 2","Optional"],
+  [2,"Dry Hills","Standard"],[2,"Halls of the Dead Level 1","Standard"],[2,"Halls of the Dead Level 2","Standard"],[2,"Halls of the Dead Level 3","Climax"],
+  [2,"Far Oasis","Standard"],[2,"Maggot Lair Level 1","Standard"],[2,"Maggot Lair Level 2","Standard"],[2,"Maggot Lair Level 3","Climax"],
+  [2,"Lost City","Standard"],[2,"Ancient Tunnels","Optional"],[2,"Valley of Snakes","Standard"],
+  [2,"Claw Viper Temple Level 1","Standard"],[2,"Claw Viper Temple Level 2","Climax"],
+  [2,"Harem Level 1","Breather"],[2,"Harem Level 2","Standard"],[2,"Palace Cellar Level 1","Standard"],[2,"Palace Cellar Level 2","Standard"],[2,"Palace Cellar Level 3","Standard"],
+  [2,"Arcane Sanctuary","Standard"],[2,"Canyon of the Magi","Standard"],[2,"Tal Rasha's Tomb","Climax"],[2,"Tal Rasha's Chamber","Climax"],
+  // Act 3
+  [3,"Spider Forest","Breather"],[3,"Spider Cavern","Climax"],[3,"Arachnid Lair","Optional"],
+  [3,"Great Marsh","Standard"],[3,"Flayer Jungle","Standard"],[3,"Swampy Pit Level 1","Optional"],[3,"Swampy Pit Level 2","Optional"],[3,"Swampy Pit Level 3","Optional"],
+  [3,"Flayer Dungeon Level 1","Standard"],[3,"Flayer Dungeon Level 2","Standard"],[3,"Flayer Dungeon Level 3","Climax"],
+  [3,"Lower Kurast","Breather"],[3,"Kurast Bazaar","Standard"],[3,"Ruined Temple","Climax"],[3,"Disused Fane","Optional"],[3,"Forgotten Reliquary","Optional"],
+  [3,"Upper Kurast","Standard"],[3,"Forgotten Temple","Optional"],[3,"Ruined Fane","Optional"],[3,"Disused Reliquary","Optional"],
+  [3,"Kurast Causeway","Standard"],[3,"Travincal","Climax"],
+  [3,"Durance of Hate Level 1","Standard"],[3,"Durance of Hate Level 2","Standard"],[3,"Durance of Hate Level 3","Climax"],
+  // Act 4
+  [4,"Outer Steppes","Breather"],[4,"Plains of Despair","Standard"],[4,"City of the Damned","Standard"],
+  [4,"River of Flame","Standard"],[4,"Chaos Sanctuary","Climax"],
+  // Act 5
+  [5,"Bloody Foothills","Breather"],[5,"Frigid Highlands","Standard"],[5,"Abaddon","Optional"],
+  [5,"Arreat Plateau","Standard"],[5,"Pit of Acheron","Optional"],
+  [5,"Crystalline Passage","Standard"],[5,"Frozen River","Climax"],[5,"Glacial Trail","Standard"],[5,"Drifter Cavern","Optional"],
+  [5,"Frozen Tundra","Standard"],[5,"Infernal Pit","Optional"],
+  [5,"Ancients' Way","Standard"],[5,"Icy Cellar","Optional"],[5,"Arreat Summit","Climax"],
+  [5,"Nihlathak's Temple","Standard"],[5,"Halls of Anguish","Standard"],[5,"Halls of Pain","Standard"],[5,"Halls of Vaught","Climax"],
+  [5,"Worldstone Keep Level 1","Standard"],[5,"Worldstone Keep Level 2","Standard"],[5,"Worldstone Keep Level 3","Standard"],
+  [5,"Throne of Destruction","Climax"],[5,"The Worldstone Chamber","Climax"]
+];
+const ZONE_LOOKUP = {};
+ZONE_META.forEach(([act, name, role], idx) => { ZONE_LOOKUP[name] = { act, name, role, idx }; });
+const TOWN_SET = new Set(["Rogue Encampment","Lut Gholein","Kurast Docks","The Pandemonium Fortress","Harrogath"]);
+
+function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+function fmtDur(sec){sec=Math.round(Number(sec)||0);const h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=sec%60;return h>0?h+"h "+m+"m":(m>0?m+"m "+s+"s":s+"s");}
+function wpDiff(wp){wp=String(wp||"").toLowerCase();if(wp.endsWith("nm"))return "nm";if(wp.endsWith("h"))return "h";return "n";}
+function median(arr){if(!arr.length)return 0;const a=[...arr].sort((x,y)=>x-y);const m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2;}
+function avg(arr){return arr.length?arr.reduce((a,b)=>a+b,0)/arr.length:0;}
+
+function setTab(t){
+  CURRENT_TAB=t;
+  ["zones","sessions","classes"].forEach(k=>{
+    document.getElementById("t-"+k).classList.toggle("active",k===t);
+    document.getElementById("view-"+k).style.display=(k===t)?"block":"none";
+  });
+}
+
+function renderPoolBar(arr, sec){
+  if(!arr||arr.length<4) return '<span style="color:var(--muted)">—</span>';
+  const [b0,b1,b2,b3,d50=0,d25=0]=arr;
+  const mins = Math.max(sec/60, 0.25);
+  const r50 = (d50/mins).toFixed(1), r25 = (d25/mins).toFixed(1);
+  return \`<div class="bar" title="75-100%: \${b0}% | 50-74%: \${b1}% | 25-49%: \${b2}% | <25%: \${b3}%">
+    <div class="b0" style="width:\${b0}%"></div><div class="b1" style="width:\${b1}%"></div>
+    <div class="b2" style="width:\${b2}%"></div><div class="b3" style="width:\${b3}%"></div>
+  </div><div class="dips">&lt;50: \${r50}/m &middot; &lt;25: \${r25}/m</div>\`;
+}
+
+function feedbackPill(r){
+  if(r==="challenging_rewarding") return '<span class="pill p-ok">Challenging &amp; Rewarding</span>';
+  if(r==="too_brutal") return '<span class="pill p-bad">Too Brutal</span>';
+  if(r==="too_easy") return '<span class="pill p-warn">Too Easy</span>';
+  return '<span class="pill" style="color:var(--muted)">No Rating</span>';
+}
+
+function diagnoseZone(role, hp, mp, dpm25, zdeathsPerVisit){
+  const lowHp = (hp[2]||0) + (hp[3]||0);
+  const highHp = hp[0]||0;
+  const critMp = mp[3]||0;
+  if(highHp >= 85 && zdeathsPerVisit >= 0.25) return '<span class="pill p-warn">One-Shot Risk</span>';
+  if(role === "Breather" && (lowHp >= 25 || zdeathsPerVisit >= 0.25)) return '<span class="pill p-bad">Too Spiky (Breather)</span>';
+  if(zdeathsPerVisit >= 0.5) return '<span class="pill p-bad">High Lethality</span>';
+  if(critMp >= 40) return '<span class="pill p-blue">Mana Starved</span>';
+  if(role === "Climax" && highHp >= 90 && zdeathsPerVisit === 0) return '<span class="pill p-warn">Too Soft (Climax)</span>';
+  return '<span class="pill p-ok">On Target</span>';
+}
+
+function getFilteredSessions(){
+  const hideDev = document.getElementById("f-hidedev").checked;
+  const diff = document.getElementById("f-diff").value;
+  const cls = document.getElementById("f-cls").value;
+  const exp = document.getElementById("f-exp").value;
+  const minSec = Number(document.getElementById("f-minsec").value || 0);
+  return RAW_SESSIONS.filter(s => {
+    if(hideDev && String(s.mod_version||"").endsWith("-dev")) return false;
+    if(exp !== "all" && (s.expedition_mode ? "1" : "0") !== exp) return false;
+    if(s.session_seconds < minSec) return false;
+    if(cls !== "all"){
+      const hasCls = s.char_class === cls || (s.timeline||[]).some(pt => pt.cls === cls);
+      if(!hasCls) return false;
+    }
+    if(diff !== "all"){
+      const hasDiff = wpDiff(s.end_wp) === diff || (s.timeline||[]).some(pt => wpDiff(pt.wp) === diff);
+      if(!hasDiff) return false;
+    }
+    return true;
+  });
+}
+
+function renderAll(){
+  const sessions = getFilteredSessions();
+  const diffFilter = document.getElementById("f-diff").value;
+  const clsFilter = document.getElementById("f-cls").value;
+
+  // 1. KPIs
+  const installs = new Set(sessions.map(s => s.install_tag));
+  const totSec = sessions.reduce((a,s)=>a+(s.session_seconds||0), 0);
+  const totDeaths = sessions.reduce((a,s)=>a+(s.session_deaths||0), 0);
+  const dph = totSec > 60 ? (totDeaths / (totSec/3600)).toFixed(1) : "0.0";
+  const fb = { easy:0, good:0, brutal:0 };
+  sessions.forEach(s => {
+    if(s.feedback_rating==="too_easy") fb.easy++;
+    else if(s.feedback_rating==="challenging_rewarding") fb.good++;
+    else if(s.feedback_rating==="too_brutal") fb.brutal++;
+  });
+  document.getElementById("kpis").innerHTML = \`
+    <div class="kpi"><div class="lbl">Unique Players</div><div class="val">\${installs.size}</div><div class="sub">\${sessions.length} sessions</div></div>
+    <div class="kpi"><div class="lbl">Total Playtime</div><div class="val">\${fmtDur(totSec)}</div><div class="sub">Avg \${fmtDur(sessions.length?totSec/sessions.length:0)}/sess</div></div>
+    <div class="kpi"><div class="lbl">Deaths</div><div class="val">\${totDeaths}</div><div class="sub">\${dph} deaths / hr</div></div>
+    <div class="kpi"><div class="lbl">Feedback Split</div><div class="val" style="font-size:15px;margin-top:6px;">
+      <span style="color:var(--y)">\${fb.easy} Easy</span> &middot;
+      <span style="color:var(--g)">\${fb.good} Great</span> &middot;
+      <span style="color:var(--r)">\${fb.brutal} Brutal</span>
+    </div><div class="sub">\${fb.easy+fb.good+fb.brutal} rated sessions</div></div>\`;
+
+  // 2. Zone Heatmap (per-install median aggregation)
+  const zoneBuckets = {}; // zoneName -> { byInstall: { tag -> [visits] } }
+  for(const s of sessions){
+    for(const pt of (s.timeline || [])){
+      if(!pt.zone || TOWN_SET.has(pt.zone) || !pt.hp) continue;
+      const ptCls = pt.cls || s.char_class || "unknown";
+      const ptDiff = wpDiff(pt.wp || s.end_wp);
+      if(clsFilter !== "all" && ptCls !== clsFilter) continue;
+      if(diffFilter !== "all" && ptDiff !== diffFilter) continue;
+      if(!zoneBuckets[pt.zone]) zoneBuckets[pt.zone] = { byInstall: {} };
+      if(!zoneBuckets[pt.zone].byInstall[s.install_tag]) zoneBuckets[pt.zone].byInstall[s.install_tag] = [];
+      zoneBuckets[pt.zone].byInstall[s.install_tag].push(pt);
+    }
+  }
+  const zoneRows = Object.keys(zoneBuckets).map(zname => {
+    const meta = ZONE_LOOKUP[zname] || { act: 9, name: zname, role: "Standard", idx: 999 };
+    const byInst = zoneBuckets[zname].byInstall;
+    const instTags = Object.keys(byInst);
+    let totalVisits = 0;
+    const perInstSec = [], perInstDeaths = [];
+    const perInstHp = [[],[],[],[],[],[]], perInstMp = [[],[],[],[],[],[]], perInstSt = [[],[],[],[],[],[]];
+    for(const tag of instTags){
+      const vs = byInst[tag];
+      totalVisits += vs.length;
+      perInstSec.push(avg(vs.map(v => Number(v.sec)||0)));
+      perInstDeaths.push(avg(vs.map(v => Number(v.zdeaths)||0)));
+      for(let i=0;i<6;i++){
+        perInstHp[i].push(avg(vs.map(v => Number((v.hp||[])[i])||0)));
+        perInstMp[i].push(avg(vs.map(v => Number((v.mp||[])[i])||0)));
+        perInstSt[i].push(avg(vs.map(v => Number((v.st||[])[i])||0)));
+      }
+    }
+    const medSec = Math.round(median(perInstSec));
+    const medDeaths = median(perInstDeaths);
+    const medHp = perInstHp.map(a => Math.round(median(a)));
+    const medMp = perInstMp.map(a => Math.round(median(a)));
+    const medSt = perInstSt.map(a => Math.round(median(a)));
+    return { ...meta, players: instTags.length, visits: totalVisits, medSec, medDeaths, medHp, medMp, medSt };
+  }).sort((a,b) => a.act - b.act || a.idx - b.idx);
+
+  let zHtml = \`<div class="card">
+    <div class="legend">
+      <span><span class="dot b0"></span>75–100%</span>
+      <span><span class="dot b1"></span>50–74%</span>
+      <span><span class="dot b2"></span>25–49%</span>
+      <span><span class="dot b3"></span>&lt;25% (Critical)</span>
+      <span style="margin-left:auto;">Aggregated by per-player median (immune to 1-tester skew)</span>
+    </div>\`;
+  if(!zoneRows.length){
+    zHtml += '<div class="empty">No field zone-visit resource telemetry matches the current filters yet. (Try unchecking <b>Hide -dev</b> to preview your own dev sessions!)</div>';
+  } else {
+    zHtml += '<table><thead><tr><th>Zone</th><th>Role</th><th>Players / Visits</th><th>Med Time</th><th>Deaths/Visit</th><th>Health</th><th>Mana</th><th>Stamina</th><th>Signal</th></tr></thead><tbody>';
+    let curAct = -1;
+    for(const z of zoneRows){
+      if(z.act !== curAct){
+        curAct = z.act;
+        zHtml += \`<tr class="act-hdr"><td colspan="9">\${curAct <= 5 ? "Act " + curAct : "Other Zones"}</td></tr>\`;
+      }
+      zHtml += \`<tr>
+        <td><b>\${esc(z.name)}</b></td>
+        <td class="role">\${esc(z.role)}</td>
+        <td><b>\${z.players}</b>p / \${z.visits}v</td>
+        <td>\${fmtDur(z.medSec)}</td>
+        <td style="color:\${z.medDeaths>0?'var(--r)':'var(--muted)'}">\${z.medDeaths.toFixed(2)}</td>
+        <td>\${renderPoolBar(z.medHp, z.medSec)}</td>
+        <td>\${renderPoolBar(z.medMp, z.medSec)}</td>
+        <td>\${renderPoolBar(z.medSt, z.medSec)}</td>
+        <td>\${diagnoseZone(z.role, z.medHp, z.medMp, z.medHp[5]||0, z.medDeaths)}</td>
+      </tr>\`;
+    }
+    zHtml += '</tbody></table>';
+  }
+  zHtml += '</div>';
+  document.getElementById("view-zones").innerHTML = zHtml;
+
+  // 3. Sessions & Feedback Feed
+  let sHtml = '<div class="card"><h2>Recent Sessions &amp; Player Feedback (Click to Expand Timeline)</h2>';
+  if(!sessions.length){
+    sHtml += '<div class="empty">No sessions match current filters.</div>';
+  } else {
+    sessions.slice(0, 80).forEach((s, i) => {
+      const zstats = (s.timeline||[]).filter(pt => pt.hp);
+      const tlRows = (s.timeline||[]).map(pt => {
+        if(pt.hp){
+          return \`<tr>
+            <td>\${pt.t}s</td><td><b>\${esc(pt.cls||s.char_class||"")}</b></td>
+            <td><b>\${esc(pt.zone)}</b> (\${pt.sec}s)</td><td>\${esc(pt.wp||"")}</td>
+            <td style="color:\${pt.zdeaths?'var(--r)':'var(--muted)'}">\${pt.zdeaths||0}</td>
+            <td>\${renderPoolBar(pt.hp, pt.sec||1)}</td>
+            <td>\${renderPoolBar(pt.mp, pt.sec||1)}</td>
+            <td>\${renderPoolBar(pt.st, pt.sec||1)}</td>
+          </tr>\`;
+        }
+        return \`<tr style="color:var(--muted)">
+          <td>\${pt.t}s</td><td>\${esc(pt.cls||s.char_class||"")}</td>
+          <td>\${esc(pt.zone||"(lobby)")}</td><td>\${esc(pt.wp||"")} &middot; Lvl \${pt.lvl} &middot; \${pt.gold}g</td>
+          <td>\${pt.deaths||0}</td><td colspan="3" style="font-size:11px;">\${esc(pt.q||"")}</td>
+        </tr>\`;
+      }).join("");
+      sHtml += \`<div class="sess" id="sess-\${i}">
+        <div class="sess-head" onclick="document.getElementById('sess-\${i}').classList.toggle('open')">
+          <div>
+            <span class="pill" style="color:var(--gold)">#\${esc(s.install_tag)}</span>
+            <b>\${esc((s.char_class||"?").toUpperCase())}</b> Lvl \${s.start_level??"?"}&rarr;\${s.end_level??"?"}
+            <span class="pill">\${esc(s.mod_version||"?")}</span>
+            <span class="pill">\${s.expedition_mode?"Expedition":"Standard"}</span>
+            <span style="color:var(--muted);font-size:11.5px;margin-left:4px;">\${esc(s.build_summary||"")}</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span>\${fmtDur(s.session_seconds)}</span>
+            <span style="color:\${s.session_deaths?'var(--r)':'var(--muted)'}">\${s.session_deaths} deaths</span>
+            <span>\${zstats.length} zones</span>
+            \${feedbackPill(s.feedback_rating)}
+            <span style="color:var(--muted);font-size:11px;">\${esc((s.created_at||"").slice(0,16).replace("T"," "))}</span>
+          </div>
+        </div>
+        <div class="sess-body">
+          \${s.feedback_note ? \`<div class="note-box"><b>Player Note:</b> \${esc(s.feedback_note)}</div>\` : ""}
+          \${tlRows ? \`<table><thead><tr><th>t</th><th>Cls</th><th>Zone</th><th>State</th><th>Deaths</th><th>HP</th><th>MP</th><th>Stam</th></tr></thead><tbody>\${tlRows}</tbody></table>\` : '<div style="color:var(--muted)">No timeline checkpoints recorded.</div>'}
+        </div>
+      </div>\`;
+    });
+  }
+  sHtml += '</div>';
+  document.getElementById("view-sessions").innerHTML = sHtml;
+
+  // 4. Class Summary
+  const byCls = {};
+  for(const s of sessions){
+    const c = s.char_class || "unknown";
+    if(!byCls[c]) byCls[c] = { players:new Set(), sess:0, sec:0, deaths:0, maxLvl:0, easy:0, good:0, brutal:0 };
+    const b = byCls[c];
+    b.players.add(s.install_tag); b.sess++; b.sec += (s.session_seconds||0);
+    b.deaths += (s.session_deaths||0); b.maxLvl = Math.max(b.maxLvl, Number(s.end_level)||0);
+    if(s.feedback_rating==="too_easy") b.easy++;
+    else if(s.feedback_rating==="challenging_rewarding") b.good++;
+    else if(s.feedback_rating==="too_brutal") b.brutal++;
+  }
+  const cKeys = Object.keys(byCls).sort((a,b)=>byCls[b].sec - byCls[a].sec);
+  let cHtml = '<div class="card"><h2>Class Overview</h2>';
+  if(!cKeys.length){
+    cHtml += '<div class="empty">No class data for current filters.</div>';
+  } else {
+    cHtml += '<table><thead><tr><th>Class</th><th>Players</th><th>Sessions</th><th>Playtime</th><th>Max Lvl</th><th>Deaths / hr</th><th>Feedback (Easy / Great / Brutal)</th></tr></thead><tbody>';
+    for(const c of cKeys){
+      const b = byCls[c];
+      const cdph = b.sec > 60 ? (b.deaths / (b.sec/3600)).toFixed(1) : "0.0";
+      cHtml += \`<tr><td><b>\${esc(c.toUpperCase())}</b></td><td>\${b.players.size}</td><td>\${b.sess}</td><td>\${fmtDur(b.sec)}</td><td>\${b.maxLvl}</td><td>\${cdph}</td><td>\${b.easy} / \${b.good} / \${b.brutal}</td></tr>\`;
+    }
+    cHtml += '</tbody></table>';
+  }
+  cHtml += '</div>';
+  document.getElementById("view-classes").innerHTML = cHtml;
+}
+
+async function loadData(){
+  const days = document.getElementById("f-days").value;
+  document.getElementById("status-txt").textContent = "Loading...";
+  try{
+    const r = await fetch("/api/telemetry/analytics" + (days !== "0" ? ("?days=" + days) : ""));
+    if(r.status === 401){ location.reload(); return; }
+    const d = await r.json();
+    RAW_SESSIONS = d.sessions || [];
+    document.getElementById("status-txt").textContent = RAW_SESSIONS.length + " sessions loaded";
+    renderAll();
+  } catch(e){
+    document.getElementById("status-txt").textContent = "Error: " + e;
+  }
+}
+loadData();
+</script>
+</body>
+</html>`;
+}
+
+export async function handleTelemetryAdmin(req, env, url, parts) {
+  // POST /admin/telemetry/login
+  if (parts.length === 3 && parts[0] === "admin" && parts[1] === "telemetry" && parts[2] === "login" && req.method === "POST") {
+    const secret = String(env.TELEMETRY_ADMIN_KEY || "").trim();
+    const form = await req.formData().catch(() => null);
+    const key = form ? String(form.get("key") || "").trim() : "";
+    if (!secret || !timingSafeEqualStr(key, secret)) {
+      return adminHtml(renderLoginHtml("Invalid admin key."), 401);
+    }
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: "/admin/telemetry",
+        "Set-Cookie": `${COOKIE_NAME}=${encodeURIComponent(key)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  // POST /admin/telemetry/logout
+  if (parts.length === 3 && parts[0] === "admin" && parts[1] === "telemetry" && parts[2] === "logout" && req.method === "POST") {
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: "/admin/telemetry",
+        "Set-Cookie": `${COOKIE_NAME}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  // GET /admin/telemetry
+  if (parts.length === 2 && parts[0] === "admin" && parts[1] === "telemetry" && req.method === "GET") {
+    if (!isAdminAuthorized(req, env)) {
+      return adminHtml(renderLoginHtml(), 200);
+    }
+    return adminHtml(renderDashboardHtml(), 200);
+  }
+
+  // GET /api/telemetry/analytics (protected)
+  if (parts.length === 3 && parts[0] === "api" && parts[1] === "telemetry" && parts[2] === "analytics" && req.method === "GET") {
+    if (!isAdminAuthorized(req, env)) {
+      return adminJson({ error: "unauthorized" }, 401);
+    }
+    const daysParam = parseInt(url.searchParams.get("days") || "", 10);
+    let res;
+    if (!Number.isNaN(daysParam) && daysParam > 0) {
+      const cutoff = new Date(Date.now() - daysParam * 86400 * 1000).toISOString().replace(/\.\d+Z$/, "+00:00");
+      res = await env.DB.prepare("SELECT * FROM telemetry_sessions WHERE created_at >= ? ORDER BY created_at DESC LIMIT 500").bind(cutoff).all();
+    } else {
+      res = await env.DB.prepare("SELECT * FROM telemetry_sessions ORDER BY created_at DESC LIMIT 500").all();
+    }
+    const sessions = (res.results || []).map((r) => {
+      let tl = [];
+      if (r.timeline_json) {
+        try { tl = JSON.parse(r.timeline_json); } catch {}
+      }
+      return {
+        id: r.id,
+        install_tag: String(r.install_id || "").slice(0, 8),
+        mode: r.mode,
+        mod_version: r.mod_version,
+        expedition_mode: Boolean(r.expedition_mode),
+        atmosphere_addon: Boolean(r.atmosphere_addon),
+        char_class: r.char_class,
+        is_hardcore: Boolean(r.is_hardcore),
+        start_level: r.start_level,
+        end_level: r.end_level,
+        start_gold: r.start_gold,
+        end_gold: r.end_gold,
+        start_wp: r.start_wp,
+        end_wp: r.end_wp,
+        quest_position: r.quest_position,
+        quests_completed: r.quests_completed,
+        has_died: Boolean(r.has_died),
+        session_deaths: Number(r.session_deaths || 0),
+        build_summary: r.build_summary,
+        session_seconds: Number(r.session_seconds || 0),
+        timeline: tl,
+        feedback_rating: r.feedback_rating || null,
+        feedback_note: r.feedback_note || null,
+        created_at: r.created_at,
+      };
+    });
+    return adminJson({ sessions });
+  }
+
+  return null;
+}

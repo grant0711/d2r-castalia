@@ -3,6 +3,8 @@
  * Mirrors castalia_hub/local_server.py (docs/systems/LAUNCHER_SPEC.md).
  */
 
+import { handleTelemetryAdmin, isAdminAuthorized } from "./telemetry_admin.js";
+
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
@@ -155,6 +157,10 @@ export default {
     const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
 
     try {
+      // Protected admin telemetry dashboard & analytics (/admin/telemetry*, /api/telemetry/analytics)
+      const adminRes = await handleTelemetryAdmin(req, env, url, parts);
+      if (adminRes) return adminRes;
+
       // GET /api/campaigns
       if (parts.length === 2 && parts[0] === "api" && parts[1] === "campaigns" && req.method === "GET") {
         const ruleset = url.searchParams.get("ruleset");
@@ -535,6 +541,16 @@ export default {
       }
 
       if (parts.length === 3 && parts[0] === "api" && parts[1] === "telemetry" && parts[2] === "summary" && req.method === "GET") {
+        if (!isAdminAuthorized(req, env)) {
+          return new Response(JSON.stringify({ error: "unauthorized" }), {
+            status: 401,
+            headers: {
+              "Content-Type": "application/json",
+              "Cache-Control": "no-store",
+              "X-Robots-Tag": "noindex, nofollow",
+            },
+          });
+        }
         const daysParam = parseInt(url.searchParams.get("days") || "", 10);
         let res;
         if (!Number.isNaN(daysParam) && daysParam > 0) {

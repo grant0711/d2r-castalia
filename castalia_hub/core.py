@@ -2731,7 +2731,17 @@ class CastaliaHub:
         active_dll = os.path.join(plugins_dir, EXPEDITION_DLL_NAME)
         disabled_dll = os.path.join(disabled_dir, EXPEDITION_DLL_NAME)
 
-        if enabled:
+        if os.path.isfile(unified_dll):
+            # Clean up legacy split Castalia DLLs on upgrade so FrameHook is never double-installed
+            for legacy_dir in (plugins_dir, disabled_dir):
+                for legacy_name in ("castalia-autohost.dll", EXPEDITION_DLL_NAME):
+                    lp = os.path.join(legacy_dir, legacy_name)
+                    if os.path.isfile(lp):
+                        try:
+                            os.remove(lp)
+                        except OSError:
+                            pass
+        elif enabled:
             os.makedirs(plugins_dir, exist_ok=True)
             if not os.path.isfile(active_dll) and os.path.isfile(disabled_dll):
                 shutil.move(disabled_dll, active_dll)

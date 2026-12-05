@@ -535,6 +535,14 @@ function renderAll(){
       const tlRows = (s.timeline||[]).map(pt => {
         if(pt.hp){
           const trTag = isTransitVisit(pt) ? ' <span class="pill" style="color:var(--y)">Transit</span>' : '';
+          let skCell = '<span style="color:var(--muted)">—</span>';
+          if(pt.sk && Object.keys(pt.sk).length){
+            const pairs = Object.entries(pt.sk).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([k,v])=>\`\${esc(k)}:\${v}\`).join(", ");
+            const esVal = pt.es != null ? Number(pt.es).toFixed(2) : "?";
+            const swVal = pt.sw != null ? \`\${pt.sw}%\` : "?";
+            const esColor = Number(pt.es||0) >= 2.2 ? 'var(--g)' : (Number(pt.es||0) >= 1.5 ? 'var(--y)' : 'var(--r)');
+            skCell = \`<span style="color:\${esColor};font-weight:600">2<sup>H</sup>=\${esVal}</span> <span style="color:var(--muted)">sw=\${swVal}</span><div style="font-size:10.5px;color:var(--muted)">\${pairs}</div>\`;
+          }
           return \`<tr>
             <td>\${pt.t}s</td><td><b>\${esc(pt.cls||s.char_class||"")}</b></td>
             <td><b>\${esc(pt.zone)}</b> (\${pt.sec}s)\${trTag}</td><td>\${esc(pt.wp||"")}</td>
@@ -542,16 +550,23 @@ function renderAll(){
             <td>\${renderPoolBar(pt.hp, pt.sec||1)}</td>
             <td>\${renderPoolBar(pt.mp, pt.sec||1)}</td>
             <td>\${renderPoolBar(pt.st, pt.sec||1)}</td>
+            <td>\${skCell}</td>
           </tr>\`;
         }
         return \`<tr style="color:var(--muted)">
           <td>\${pt.t}s</td><td>\${esc(pt.cls||s.char_class||"")}</td>
           <td>\${esc(pt.zone||"(lobby)")}</td><td>\${esc(pt.wp||"")} &middot; Lvl \${pt.lvl} &middot; \${pt.gold}g</td>
-          <td>\${pt.deaths||0}</td><td colspan="3" style="font-size:11px;">\${esc(pt.q||"")}</td>
+          <td>\${pt.deaths||0}</td><td colspan="4" style="font-size:11px;">\${esc(pt.q||"")}</td>
         </tr>\`;
       }).join("");
       const splitBadge = sp.tracked > 0
         ? \`<span class="pill" title="Combat \${fmtDur(sp.combatSec)} | Transit \${fmtDur(sp.transitSec)} | Town \${fmtDur(sp.townSec)}"><span style="color:var(--g)">\${sp.combatPct}%</span> / <span style="color:var(--y)">\${sp.transitPct}%</span> / <span style="color:#9eb3c8">\${sp.townPct}%</span></span>\`
+        : "";
+      const skZones = zstats.filter(z => z.es != null);
+      const avgEs = skZones.length ? (skZones.reduce((a,z)=>a+Number(z.es||0),0)/skZones.length).toFixed(2) : null;
+      const avgSw = skZones.length ? Math.round(skZones.reduce((a,z)=>a+Number(z.sw||0),0)/skZones.length) : null;
+      const skBadge = avgEs !== null
+        ? \`<span class="pill" title="Avg Effective Skills (2^H) &amp; Skill Switch Rate across \${skZones.length} zones">2<sup>H</sup>=\${avgEs} &middot; sw=\${avgSw}%</span>\`
         : "";
       sHtml += \`<div class="sess" id="sess-\${i}">
         <div class="sess-head" onclick="document.getElementById('sess-\${i}').classList.toggle('open')">
@@ -565,6 +580,7 @@ function renderAll(){
           <div style="display:flex;gap:8px;align-items:center;">
             <span>\${fmtDur(s.session_seconds)}</span>
             \${splitBadge}
+            \${skBadge}
             <span style="color:\${s.session_deaths?'var(--r)':'var(--muted)'}">\${s.session_deaths} deaths</span>
             <span>\${zstats.length} zones</span>
             \${feedbackPill(s.feedback_rating)}
@@ -573,7 +589,7 @@ function renderAll(){
         </div>
         <div class="sess-body">
           \${s.feedback_note ? \`<div class="note-box"><b>Player Note:</b> \${esc(s.feedback_note)}</div>\` : ""}
-          \${tlRows ? \`<table><thead><tr><th>t</th><th>Cls</th><th>Zone</th><th>State</th><th>Deaths</th><th>HP</th><th>MP</th><th>Stam</th></tr></thead><tbody>\${tlRows}</tbody></table>\` : '<div style="color:var(--muted)">No timeline checkpoints recorded.</div>'}
+          \${tlRows ? \`<table><thead><tr><th>t</th><th>Cls</th><th>Zone</th><th>State</th><th>Deaths</th><th>HP</th><th>MP</th><th>Stam</th><th>Skills / Flow</th></tr></thead><tbody>\${tlRows}</tbody></table>\` : '<div style="color:var(--muted)">No timeline checkpoints recorded.</div>'}
         </div>
       </div>\`;
     });

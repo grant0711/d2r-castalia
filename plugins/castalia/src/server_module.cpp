@@ -14,6 +14,7 @@
 #include "castalia_modules.h"
 #include <D2RLPlugin/api.h>
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -101,6 +102,15 @@ static bool SafeReadPtr(const void* addr, uintptr_t* out) {
 static bool SafeReadU32(const void* addr, uint32_t* out) {
 	__try {
 		*out = *reinterpret_cast<const uint32_t*>(addr);
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static bool SafeReadU16(const void* addr, uint16_t* out) {
+	__try {
+		*out = *reinterpret_cast<const uint16_t*>(addr);
 		return true;
 	} __except (EXCEPTION_EXECUTE_HANDLER) {
 		return false;
@@ -239,12 +249,88 @@ struct PoolStats {
 	}
 };
 
+// ── Skill-ID & Sequence Telemetry (25 Hz per-zone-visit) ────────────────────
+static int32_t gInfoOff       = -1;
+static bool    gInfoProbed    = false;
+static int     gInfoProbeTries = 0;
+
+struct SkillCount {
+	uint16_t skillId = 0;
+	uint32_t count   = 0;
+};
+
+struct SkillRun {
+	uint16_t skillId = 0;
+	uint16_t count   = 0;
+};
+
+static bool IsActionMode(uint32_t mode) {
+	switch (mode) {
+		case 7:  // ATTACK1
+		case 8:  // ATTACK2
+		case 10: // CAST
+		case 11: // THROW
+		case 12: // KICK
+		case 13: // SKILL1
+		case 14: // SKILL2
+		case 15: // SKILL3
+		case 16: // SKILL4
+		case 18: // SEQUENCE
+			return true;
+		default:
+			return false;
+	}
+}
+
+static bool IsPaladinAuraSkill(uint16_t sid) {
+	// Paladin offensive/defensive aura skill IDs in vanilla/Castalia skills.txt
+	switch (sid) {
+		case 98:  // Might
+		case 99:  // Prayer
+		case 100: // Resist Fire
+		case 102: // Holy Fire
+		case 103: // Thorns
+		case 104: // Defiance
+		case 105: // Resist Cold
+		case 108: // Blessed Aim
+		case 109: // Cleansing
+		case 110: // Resist Lightning
+		case 113: // Concentration
+		case 114: // Holy Freeze
+		case 115: // Vigor
+		case 118: // Holy Shock
+		case 119: // Sanctuary
+		case 120: // Meditation
+		case 122: // Fanaticism
+		case 123: // Conviction
+		case 124: // Redemption
+		case 125: // Salvation
+			return true;
+		default:
+			return false;
+	}
+}
+
 struct ZoneVisit {
 	int32_t   lvl          = 0;
 	uint32_t  aliveSamples = 0; // 5 Hz -> sec = (aliveSamples + 2) / 5
 	uint32_t  deaths       = 0;
 	bool      wasAlive     = false;
 	PoolStats hp, mp, st;
+
+	// Skill sequence tracking (25 Hz)
+	std::vector<SkillCount> skillCounts;
+	std::vector<SkillRun>   skillSeq;
+	uint32_t totalCasts      = 0;
+	uint32_t skillSwitches   = 0;
+	int32_t  lastCastSkill   = -1;
+	bool     inActionMode    = false;
+	uint32_t actionHoldTicks = 0;
+	int32_t  lastActionSkill = -1;
+	// Paladin right-click aura swap debounce (~0.48s = 12 ticks)
+	int32_t  confirmedAura   = -1;
+	int32_t  pendingAura     = -1;
+	uint32_t pendingAuraTicks = 0;
 
 	void Reset(int32_t newLvl, bool startAlive) {
 		lvl = newLvl;
@@ -254,6 +340,41 @@ struct ZoneVisit {
 		hp.Reset();
 		mp.Reset();
 		st.Reset();
+		skillCounts.clear();
+		skillSeq.clear();
+		totalCasts = 0;
+		skillSwitches = 0;
+		lastCastSkill = -1;
+		inActionMode = false;
+		actionHoldTicks = 0;
+		lastActionSkill = -1;
+		confirmedAura = -1;
+		pendingAura = -1;
+		pendingAuraTicks = 0;
+	}
+
+	void RecordSkill(uint16_t sid) {
+		++totalCasts;
+		if (lastCastSkill >= 0 && lastCastSkill != static_cast<int32_t>(sid)) {
+			++skillSwitches;
+		}
+		lastCastSkill = static_cast<int32_t>(sid);
+		bool found = false;
+		for (auto& sc : skillCounts) {
+			if (sc.skillId == sid) {
+				++sc.count;
+				found = true;
+				break;
+			}
+		}
+		if (!found && skillCounts.size() < 32) {
+			skillCounts.push_back({ sid, 1 });
+		}
+		if (!skillSeq.empty() && skillSeq.back().skillId == sid) {
+			if (skillSeq.back().count < 999) ++skillSeq.back().count;
+		} else if (skillSeq.size() < 24) {
+			skillSeq.push_back({ sid, 1 });
+		}
 	}
 };
 
@@ -283,12 +404,177 @@ static void FlushZoneVisit() {
 	FormatPoolBand(gVisit.hp, gVisit.aliveSamples, hb);
 	FormatPoolBand(gVisit.mp, gVisit.aliveSamples, mb);
 	FormatPoolBand(gVisit.st, gVisit.aliveSamples, sb);
-	LogLine("[Castalia] zstat=%d sec=%u deaths=%u hp=%d,%d,%d,%d,%u,%u mp=%d,%d,%d,%d,%u,%u st=%d,%d,%d,%d,%u,%u",
+
+	char skBuf[256] = "";
+	if (gVisit.totalCasts > 0 && !gVisit.skillCounts.empty()) {
+		std::vector<SkillCount> sorted = gVisit.skillCounts;
+		std::sort(sorted.begin(), sorted.end(), [](const SkillCount& a, const SkillCount& b) {
+			return a.count > b.count;
+		});
+		const uint32_t swPct = (gVisit.totalCasts > 1)
+			? static_cast<uint32_t>((gVisit.skillSwitches * 100ULL) / (gVisit.totalCasts - 1))
+			: 0;
+		size_t pos = 0;
+		pos += static_cast<size_t>(std::snprintf(skBuf + pos, sizeof(skBuf) - pos, " sk="));
+		const size_t maxSk = sorted.size() < 8 ? sorted.size() : 8;
+		for (size_t i = 0; i < maxSk && pos + 16 < sizeof(skBuf); ++i) {
+			pos += static_cast<size_t>(std::snprintf(skBuf + pos, sizeof(skBuf) - pos, "%s%u:%u",
+				i == 0 ? "" : ",", sorted[i].skillId, sorted[i].count));
+		}
+		if (pos + 24 < sizeof(skBuf)) {
+			pos += static_cast<size_t>(std::snprintf(skBuf + pos, sizeof(skBuf) - pos, " sw=%u seq=", swPct));
+		}
+		for (size_t i = 0; i < gVisit.skillSeq.size() && pos + 14 < sizeof(skBuf); ++i) {
+			pos += static_cast<size_t>(std::snprintf(skBuf + pos, sizeof(skBuf) - pos, "%s%ux%u",
+				i == 0 ? "" : ",", gVisit.skillSeq[i].skillId, gVisit.skillSeq[i].count));
+		}
+	}
+
+	LogLine("[Castalia] zstat=%d sec=%u deaths=%u hp=%d,%d,%d,%d,%u,%u mp=%d,%d,%d,%d,%u,%u st=%d,%d,%d,%d,%u,%u%s",
 		gVisit.lvl, sec, gVisit.deaths,
 		hb[0], hb[1], hb[2], hb[3], gVisit.hp.dips50, gVisit.hp.dips25,
 		mb[0], mb[1], mb[2], mb[3], gVisit.mp.dips50, gVisit.mp.dips25,
-		sb[0], sb[1], sb[2], sb[3], gVisit.st.dips50, gVisit.st.dips25);
+		sb[0], sb[1], sb[2], sb[3], gVisit.st.dips50, gVisit.st.dips25,
+		skBuf);
 	gVisit.lvl = 0;
+}
+
+static bool ReadSkillNodeId(uintptr_t skillNodePtr, uint16_t* outId) {
+	if (skillNodePtr <= 0x10000 || (skillNodePtr & 0x7) != 0) return false;
+	uintptr_t txtPtr = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(skillNodePtr) + 0x00, &txtPtr)) return false;
+	if (txtPtr <= 0x10000 || (txtPtr & 0x3) != 0) return false;
+	uint16_t sid = 0xFFFF;
+	if (!SafeReadU16(reinterpret_cast<const uint8_t*>(txtPtr) + 0x00, &sid)) return false;
+	if (sid > 600) return false;
+	*outId = sid;
+	return true;
+}
+
+static void DiscoverSkillListLayout(Unit* player) {
+	if (gInfoProbed || !player) return;
+	++gInfoProbeTries;
+	for (int32_t uOff = 0x80; uOff <= 0x160; uOff += 0x08) {
+		if (uOff == gStatListOff) continue;
+		uintptr_t infoPtr = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + uOff, &infoPtr)) continue;
+		if (infoPtr <= 0x10000 || (infoPtr & 0x7) != 0) continue;
+
+		uintptr_t pFirst = 0, pLeft = 0, pRight = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x00, &pFirst)) continue;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x08, &pLeft)) continue;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x10, &pRight)) continue;
+		if (pFirst <= 0x10000 || (pFirst & 0x7) != 0) continue;
+		if (pLeft <= 0x10000 || (pLeft & 0x7) != 0) continue;
+		if (pRight <= 0x10000 || (pRight & 0x7) != 0) continue;
+
+		bool seenZero = false, seenLeft = false, seenRight = false;
+		int count = 0;
+		uintptr_t cur = pFirst;
+		bool valid = true;
+		while (cur > 0x10000 && count < 96) {
+			uint16_t sid = 0xFFFF;
+			if (!ReadSkillNodeId(cur, &sid)) {
+				valid = false;
+				break;
+			}
+			if (sid == 0) seenZero = true;
+			if (cur == pLeft) seenLeft = true;
+			if (cur == pRight) seenRight = true;
+			++count;
+			uintptr_t nxt = 0;
+			if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(cur) + 0x08, &nxt)) {
+				valid = false;
+				break;
+			}
+			if (nxt == cur) { valid = false; break; }
+			cur = nxt;
+		}
+		if (valid && count >= 2 && seenZero && seenLeft && seenRight) {
+			gInfoProbed = true;
+			gInfoOff = uOff;
+			uint16_t lId = 0, rId = 0;
+			ReadSkillNodeId(pLeft, &lId);
+			ReadSkillNodeId(pRight, &rId);
+			LogLine("[Castalia] Discovered Unit::pInfo=+0x%X (skills=%d left=%u right=%u)", uOff, count, lId, rId);
+			return;
+		}
+	}
+	if (gInfoProbeTries >= 5) {
+		gInfoProbed = true;
+		LogLine("[Castalia] Note: Unit::pInfo not matched after %d tries.", gInfoProbeTries);
+	}
+}
+
+static void SamplePlayerSkills25Hz(Game* game) {
+	if (!game || !gBase || gTrackedPlayerGuid == 0 || gInfoOff < 0) return;
+	if (gVisit.lvl <= 0 || IsTownLevel(gVisit.lvl) || !gVisit.wasAlive) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(game, 0, gTrackedPlayerGuid);
+	if (!player) return;
+
+	uint32_t dwMode = 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
+
+	uintptr_t infoPtr = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gInfoOff, &infoPtr) || infoPtr <= 0x10000) return;
+
+	// 1. Track active cast/attack skill transitions (25 Hz)
+	if (IsActionMode(dwMode)) {
+		uintptr_t pUsed = 0;
+		SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x18, &pUsed);
+		uint16_t usedId = 0xFFFF;
+		if (!ReadSkillNodeId(pUsed, &usedId)) {
+			// Fallback to left skill if pUsedSkill is null during transition
+			uintptr_t pLeft = 0;
+			SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x08, &pLeft);
+			ReadSkillNodeId(pLeft, &usedId);
+		}
+		if (usedId <= 600) {
+			if (!gVisit.inActionMode) {
+				gVisit.inActionMode = true;
+				gVisit.actionHoldTicks = 1;
+				gVisit.lastActionSkill = static_cast<int32_t>(usedId);
+				gVisit.RecordSkill(usedId);
+			} else {
+				++gVisit.actionHoldTicks;
+				if (static_cast<int32_t>(usedId) != gVisit.lastActionSkill) {
+					gVisit.lastActionSkill = static_cast<int32_t>(usedId);
+					gVisit.actionHoldTicks = 1;
+					gVisit.RecordSkill(usedId);
+				} else if (gVisit.actionHoldTicks >= 12) {
+					// Continuous held-button cast/attack cadence (~0.48s)
+					gVisit.actionHoldTicks = 0;
+					gVisit.RecordSkill(usedId);
+				}
+			}
+		}
+	} else {
+		gVisit.inActionMode = false;
+		gVisit.actionHoldTicks = 0;
+		gVisit.lastActionSkill = -1;
+	}
+
+	// 2. Track intentional Paladin right-click Aura swaps with ~0.48s (12-tick) dwell debounce
+	uintptr_t pRight = 0;
+	if (SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x10, &pRight)) {
+		uint16_t rightId = 0xFFFF;
+		if (ReadSkillNodeId(pRight, &rightId) && IsPaladinAuraSkill(rightId)) {
+			if (static_cast<int32_t>(rightId) == gVisit.pendingAura) {
+				if (gVisit.pendingAuraTicks < 100) ++gVisit.pendingAuraTicks;
+				if (gVisit.pendingAuraTicks == 12 && static_cast<int32_t>(rightId) != gVisit.confirmedAura) {
+					if (gVisit.confirmedAura >= 0) {
+						// Only record intentional swaps (not initial aura already active on zone entry)
+						gVisit.RecordSkill(rightId);
+					}
+					gVisit.confirmedAura = static_cast<int32_t>(rightId);
+				}
+			} else {
+				gVisit.pendingAura = static_cast<int32_t>(rightId);
+				gVisit.pendingAuraTicks = 1;
+			}
+		}
+	}
 }
 
 struct StatProbeVals {
@@ -562,6 +848,7 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 		if (gTrackedPlayerGuid == 0) gTrackedPlayerGuid = pGuid;
 		if (pGuid == gTrackedPlayerGuid && lvl > 0) {
 			if (!gStatProbed) DiscoverStatListLayout(player, pGuid);
+			if (!gInfoProbed) DiscoverSkillListLayout(player);
 			StatProbeVals pools {};
 			const bool hasPools = ReadPlayerPools(player, &pools);
 			if (lvl != gLastLoggedLvl) {
@@ -663,6 +950,7 @@ static void FrameHook(Game* game) {
 		LogLine("[Expedition] New server game=%p", game);
 	}
 	++gTickCount;
+	SamplePlayerSkills25Hz(game);
 	if ((gTickCount % 5) == 0) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &ProcessPlayerRoom, nullptr);

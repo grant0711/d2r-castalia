@@ -10,6 +10,7 @@ Implements:
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -25,7 +26,11 @@ import urllib.request
 import zipfile
 from typing import Any, Dict, List, Optional, Tuple
 
-from castalia_hub.d2s_telemetry import generate_dropin_character, parse_d2s_telemetry
+from castalia_hub.d2s_telemetry import (
+    _load_castalia_skill_names,
+    generate_dropin_character,
+    parse_d2s_telemetry,
+)
 from castalia_hub.tcp_guard import (
     RESERVED_HOST_PORT,
     RESERVED_PUBLIC_PORT,
@@ -2124,10 +2129,12 @@ class CastaliaHub:
         save_dir = self.config.get("d2r_save_dir") or ""
         game_dir = self.config.get("d2r_game_dir") or ""
         level_names = self._load_level_names(game_dir)
+        skill_names = _load_castalia_skill_names(game_dir)
         zone_re = re.compile(r"\[(?:Castalia|Expedition)\]\s+zone=(\d+)")
         zstat_re = re.compile(
             r"\[Castalia\]\s+zstat=(\d+)\s+sec=(\d+)\s+deaths=(\d+)\s+"
             r"hp=([\d,]+)\s+mp=([\d,]+)\s+st=([\d,]+)"
+            r"(?:\s+sk=([\d,:]+))?(?:\s+sw=(\d+))?(?:\s+seq=([\dx,]+))?"
         )
         plugin_log_path = os.path.join(game_dir, "mods", "castalia", "d2rloader", "logs", "castalia-expedition.log") if game_dir else ""
         initial_d2r_mt = os.path.getmtime(d2r_log_path) if os.path.isfile(d2r_log_path) else 0.0
@@ -2199,6 +2206,34 @@ class CastaliaHub:
                         }
                         if snap.get("cls"):
                             zentry["cls"] = snap["cls"]
+                        if sm.group(7):
+                            sk_map: Dict[str, int] = {}
+                            total_casts = 0
+                            for tok in sm.group(7).split(","):
+                                if ":" not in tok:
+                                    continue
+                                sid_s, cnt_s = tok.split(":", 1)
+                                try:
+                                    sid_i = int(sid_s)
+                                    cnt_i = int(cnt_s)
+                                except ValueError:
+                                    continue
+                                if cnt_i <= 0:
+                                    continue
+                                sname = "Attack" if sid_i == 0 else skill_names.get(sid_i, f"Skill#{sid_i}")
+                                sk_map[sname] = sk_map.get(sname, 0) + cnt_i
+                                total_casts += cnt_i
+                            if sk_map and total_casts > 0:
+                                zentry["sk"] = sk_map
+                                h_bits = 0.0
+                                for c_i in sk_map.values():
+                                    p_i = c_i / total_casts
+                                    h_bits -= p_i * math.log2(p_i)
+                                zentry["es"] = round(2.0 ** h_bits, 2)
+                        if sm.group(8) is not None:
+                            zentry["sw"] = int(sm.group(8))
+                        if sm.group(9):
+                            zentry["seq"] = sm.group(9)[:160]
                         out_timeline.append(zentry)
             except Exception:
                 pass

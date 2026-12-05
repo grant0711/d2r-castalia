@@ -3042,6 +3042,71 @@ class CastaliaHub:
             return bool(telem.get("nm_baal_cleared"))
         return bool(telem.get("hell_baal_cleared"))
 
+    def _pending_sync_path(self, campaign_id: str) -> str:
+        return os.path.join(self.profile_dir_for(campaign_id), ".pending_sync.json")
+
+    def flush_pending_sync(self, campaign_id: str) -> Dict[str, Any]:
+        """
+        Replay any post-session telemetry or end-session rollover that failed due to
+        a transient network outage at D2R exit, *only* if the local .d2s SHA-256 still
+        matches the exact hash recorded when D2R exited (preserving tamper detection).
+        """
+        path = self._pending_sync_path(campaign_id)
+        if not os.path.isfile(path):
+            return {"flushed": False}
+        pending = self._load_json(path, {})
+        if not isinstance(pending, dict) or not pending:
+            try:
+                os.remove(path)
+            except Exception:
+                pass
+            return {"flushed": False}
+
+        pdir = self.profile_dir_for(campaign_id)
+        rec_name = str(pending.get("char_name") or "").strip()
+        rec_hash = str(pending.get("char_hash") or "").strip()
+        if rec_name and rec_hash:
+            target_low = f"{rec_name.lower()}.d2s"
+            d2s_path = next(
+                (os.path.join(pdir, fn) for fn in os.listdir(pdir) if fn.lower() == target_low),
+                None,
+            )
+            if not d2s_path or _sha256_file(d2s_path) != rec_hash:
+                # Local .d2s was altered *after* the offline exit — drop pending sync so
+                # verify_pilgrimage_integrity flags the mismatch honestly.
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+                return {"flushed": False, "tampered": True}
+
+        flushed_any = False
+        still_pending = False
+        if pending.get("telemetry_pending") and isinstance(pending.get("telemetry_char"), dict):
+            try:
+                self.send_telemetry(campaign_id, pending["telemetry_char"])
+                pending["telemetry_pending"] = False
+                flushed_any = True
+            except Exception:
+                still_pending = True
+
+        if pending.get("end_session_pending") and isinstance(pending.get("end_session_kwargs"), dict):
+            try:
+                self.end_session(campaign_id, **pending["end_session_kwargs"])
+                pending["end_session_pending"] = False
+                flushed_any = True
+            except Exception:
+                still_pending = True
+
+        if not still_pending:
+            try:
+                os.remove(path)
+            except Exception:
+                pass
+        elif flushed_any:
+            self._save_json(path, pending)
+        return {"flushed": flushed_any, "still_pending": still_pending}
+
     def verify_pilgrimage_integrity(
         self,
         campaign_id: str,
@@ -3050,11 +3115,18 @@ class CastaliaHub:
     ) -> Dict[str, Any]:
         """
         Pre-launch Pilgrimage integrity verification for both Host and Joiners:
+          - First flushes any pending offline post-session sync (if .d2s still matches exit hash).
           - Host: checks locked `host_char_name` & `.d2s` SHA-256 continuity (crash recovery exempt).
           - Joiner: requires Host to be LIVE (`waiting_for_live`) and checks RSVP `.d2s` SHA-256 continuity
             before launch (`blocked=True` so a tampered Joiner cannot taint the party's Pilgrimage run).
         """
-        camp = campaign or self.get_campaign(campaign_id)
+        flush_res = self.flush_pending_sync(campaign_id)
+        if flush_res.get("flushed"):
+            camp = self.get_campaign(campaign_id)
+            if isinstance(campaign, dict):
+                campaign.update(camp)
+        else:
+            camp = campaign or self.get_campaign(campaign_id)
         if str(camp.get("campaign_mode") or "open").lower() != "pilgrimage":
             return {"ok": True, "skipped": True}
 
@@ -3433,10 +3505,14 @@ class CastaliaHub:
                 except Exception:
                     char_hash = None
             result["post_session_char"] = latest_char
+            telemetry_failed = False
+            end_session_failed = False
+            end_session_kwargs: Optional[Dict[str, Any]] = None
             try:
                 self.send_telemetry(target, latest_char)
             except Exception as e:
                 result["telemetry_error"] = str(e)
+                telemetry_failed = True
             if is_host and latest_char.get("char_level"):
                 inval_reason = None
                 locked_name = str(campaign.get("host_char_name") or "").strip()
@@ -3444,26 +3520,77 @@ class CastaliaHub:
                     swapped = next((n for n in hosted_char_names if n.lower() != locked_name.lower()), None)
                     if swapped:
                         inval_reason = f"Host launched a game with '{swapped}' instead of locked Pilgrimage character '{locked_name}'."
+                end_session_kwargs = {
+                    "current_level": int(latest_char["char_level"]),
+                    "current_wp": str(latest_char["char_wp"]),
+                    "has_cube": bool(latest_char.get("has_cube", False)),
+                    "host_progress_b64": latest_char.get("host_progress_b64"),
+                    "session_seconds": session_seconds,
+                    "host_char_name": str(latest_char.get("char_name") or "") or None,
+                    "host_char_hash": char_hash,
+                    "pilgrimage_invalidated_reason": inval_reason,
+                }
                 try:
-                    rolled = self.end_session(
-                        target,
-                        current_level=int(latest_char["char_level"]),
-                        current_wp=str(latest_char["char_wp"]),
-                        has_cube=bool(latest_char.get("has_cube", False)),
-                        host_progress_b64=latest_char.get("host_progress_b64"),
-                        session_seconds=session_seconds,
-                        host_char_name=str(latest_char.get("char_name") or "") or None,
-                        host_char_hash=char_hash,
-                        pilgrimage_invalidated_reason=inval_reason,
-                    )
+                    rolled = self.end_session(target, **end_session_kwargs)
                     result["host_rollover"] = rolled
                 except Exception as e:
                     result["rollover_error"] = str(e)
+                    end_session_failed = True
                 if self.pilgrimage_victory_met(latest_char, campaign.get("pilgrimage_scope")) and not inval_reason and not campaign.get("pilgrimage_invalidated_reason"):
                     result["hell_baal_victory_prompt"] = True
+            if telemetry_failed or end_session_failed:
+                telemetry_snapshot = None
+                if telemetry_failed:
+                    telemetry_snapshot = {
+                        "char_name": latest_char.get("char_name"),
+                        "char_class": latest_char.get("char_class"),
+                        "char_level": latest_char.get("char_level"),
+                        "char_wp": latest_char.get("char_wp"),
+                        "build_summary": latest_char.get("build_summary"),
+                        "char_hash": char_hash,
+                    }
+                try:
+                    self._save_json(
+                        self._pending_sync_path(target),
+                        {
+                            "char_name": str(latest_char.get("char_name") or ""),
+                            "char_hash": char_hash or "",
+                            "telemetry_pending": telemetry_failed,
+                            "telemetry_char": telemetry_snapshot,
+                            "end_session_pending": end_session_failed,
+                            "end_session_kwargs": end_session_kwargs if end_session_failed else None,
+                            "saved_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                        },
+                    )
+                    result["pending_sync_saved"] = True
+                except Exception:
+                    pass
+            else:
+                try:
+                    ps_path = self._pending_sync_path(target)
+                    if os.path.isfile(ps_path):
+                        os.remove(ps_path)
+                except Exception:
+                    pass
         elif campaign and is_host:
             try:
                 result["host_rollover"] = self.end_session(target, session_seconds=session_seconds)
             except Exception as e:
                 result["rollover_error"] = str(e)
+                try:
+                    self._save_json(
+                        self._pending_sync_path(target),
+                        {
+                            "char_name": "",
+                            "char_hash": "",
+                            "telemetry_pending": False,
+                            "telemetry_char": None,
+                            "end_session_pending": True,
+                            "end_session_kwargs": {"session_seconds": session_seconds},
+                            "saved_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                        },
+                    )
+                    result["pending_sync_saved"] = True
+                except Exception:
+                    pass
         return result

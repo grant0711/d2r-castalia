@@ -328,8 +328,9 @@ struct ZoneVisit {
 	uint32_t actionHoldTicks = 0;
 	int32_t  lastActionSkill = -1;
 	// Paladin right-click aura swap debounce (~0.48s = 12 ticks)
-	int32_t  confirmedAura   = -1;
-	int32_t  pendingAura     = -1;
+	bool     auraInitialized  = false;
+	int32_t  confirmedAura    = 0; // 0 = no aura active on right-click
+	int32_t  pendingAura      = 0;
 	uint32_t pendingAuraTicks = 0;
 
 	void Reset(int32_t newLvl, bool startAlive) {
@@ -348,8 +349,9 @@ struct ZoneVisit {
 		inActionMode = false;
 		actionHoldTicks = 0;
 		lastActionSkill = -1;
-		confirmedAura = -1;
-		pendingAura = -1;
+		auraInitialized = false;
+		confirmedAura = 0;
+		pendingAura = 0;
 		pendingAuraTicks = 0;
 	}
 
@@ -542,8 +544,8 @@ static void SamplePlayerSkills25Hz(Game* game) {
 					gVisit.lastActionSkill = static_cast<int32_t>(usedId);
 					gVisit.actionHoldTicks = 1;
 					gVisit.RecordSkill(usedId);
-				} else if (gVisit.actionHoldTicks >= 12) {
-					// Continuous held-button cast/attack cadence (~0.48s)
+				} else if (gVisit.actionHoldTicks >= 20) {
+					// Continuous held-button cast/attack cadence (~0.80s, avoids double-counting 15f casts)
 					gVisit.actionHoldTicks = 0;
 					gVisit.RecordSkill(usedId);
 				}
@@ -559,20 +561,25 @@ static void SamplePlayerSkills25Hz(Game* game) {
 	uintptr_t pRight = 0;
 	if (SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x10, &pRight)) {
 		uint16_t rightId = 0xFFFF;
-		if (ReadSkillNodeId(pRight, &rightId) && IsPaladinAuraSkill(rightId)) {
-			if (static_cast<int32_t>(rightId) == gVisit.pendingAura) {
-				if (gVisit.pendingAuraTicks < 100) ++gVisit.pendingAuraTicks;
-				if (gVisit.pendingAuraTicks == 12 && static_cast<int32_t>(rightId) != gVisit.confirmedAura) {
-					if (gVisit.confirmedAura >= 0) {
-						// Only record intentional swaps (not initial aura already active on zone entry)
-						gVisit.RecordSkill(rightId);
-					}
-					gVisit.confirmedAura = static_cast<int32_t>(rightId);
+		const int32_t curAura = (ReadSkillNodeId(pRight, &rightId) && IsPaladinAuraSkill(rightId))
+			? static_cast<int32_t>(rightId)
+			: 0;
+		if (!gVisit.auraInitialized) {
+			gVisit.auraInitialized = true;
+			gVisit.confirmedAura = curAura;
+			gVisit.pendingAura = curAura;
+			gVisit.pendingAuraTicks = 12;
+		} else if (curAura == gVisit.pendingAura) {
+			if (gVisit.pendingAuraTicks < 100) ++gVisit.pendingAuraTicks;
+			if (gVisit.pendingAuraTicks == 12 && curAura != gVisit.confirmedAura) {
+				if (curAura > 0) {
+					gVisit.RecordSkill(static_cast<uint16_t>(curAura));
 				}
-			} else {
-				gVisit.pendingAura = static_cast<int32_t>(rightId);
-				gVisit.pendingAuraTicks = 1;
+				gVisit.confirmedAura = curAura;
 			}
+		} else {
+			gVisit.pendingAura = curAura;
+			gVisit.pendingAuraTicks = 1;
 		}
 	}
 }

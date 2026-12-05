@@ -184,23 +184,11 @@ jobs:
                   "inline": False,
               })
 
-          if launcher_changed and has_exe:
-              preserve_note = (
-                  "settings are preserved; pre-update saves are automatically archived on first launch"
-                  if compat == "breaking"
-                  else "saves & settings are preserved"
-              )
-              fields.append({
-                  "name": "⬇️ Launcher Update Included (Windows)",
-                  "value": f"[Download CastaliaLauncher-Setup.exe]({exe_url}) — run over your existing install ({preserve_note}).",
-                  "inline": False,
-              })
-          else:
-              fields.append({
-                  "name": "🔄 How to Update",
-                  "value": "No new launcher installer needed! Just open your Castalia Launcher and play — it automatically downloads & verifies this mod update.",
-                  "inline": False,
-              })
+          fields.append({
+              "name": "🔄 How to Update",
+              "value": "Just open your Castalia Launcher — it updates both the launcher and mod files automatically in place.",
+              "inline": False,
+          })
 
           fields.append({"name": "Release Notes & Files", "value": release_url, "inline": True})
           fields.append({"name": "Compendium & Skill Calc", "value": "https://grant0711.github.io/d2r-castalia/", "inline": True})

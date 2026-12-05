@@ -2137,6 +2137,15 @@ class CastaliaHub:
         plugin_log_offset = os.path.getsize(plugin_log_path) if (plugin_log_path and os.path.isfile(plugin_log_path)) else 0
         plugin_log_reset_for_session = not (plugin_log_path and os.path.isfile(plugin_log_path))
         last_mtime = 0.0
+        if save_dir and os.path.isdir(save_dir):
+            try:
+                for fn in os.listdir(save_dir):
+                    if fn.lower().endswith(".d2s"):
+                        mt = os.path.getmtime(os.path.join(save_dir, fn))
+                        if mt > last_mtime:
+                            last_mtime = mt
+            except Exception:
+                pass
         active_char_name = ""
         current_zone = ""
         running_deaths = 0
@@ -2173,8 +2182,8 @@ class CastaliaHub:
                         zid = int(sm.group(1))
                         zsec = int(sm.group(2))
                         zdeaths = int(sm.group(3))
-                        snap = last_snap or {"lvl": 1, "wp": "a1n", "q": "Start", "gold": 0}
-                        out_timeline.append({
+                        snap = last_snap or {"cls": "", "lvl": 1, "wp": "a1n", "q": "Start", "gold": 0}
+                        zentry: Dict[str, Any] = {
                             "t": cur_elapsed,
                             "zone": level_names.get(zid, f"Zone#{zid}"),
                             "sec": zsec,
@@ -2187,7 +2196,10 @@ class CastaliaHub:
                             "hp": _parse_pool(sm.group(4)),
                             "mp": _parse_pool(sm.group(5)),
                             "st": _parse_pool(sm.group(6)),
-                        })
+                        }
+                        if snap.get("cls"):
+                            zentry["cls"] = snap["cls"]
+                        out_timeline.append(zentry)
             except Exception:
                 pass
 
@@ -2211,6 +2223,7 @@ class CastaliaHub:
                         telem = parse_d2s_telemetry(best_p, d2r_game_dir=game_dir)
                         active_char_name = str(telem.get("char_name") or "").strip()
                         last_snap = {
+                            "cls": str(telem.get("char_class") or "").strip().lower(),
                             "lvl": int(telem.get("char_level") or 1),
                             "wp": str(telem.get("char_wp") or "a1n"),
                             "q": str(telem.get("quest_position") or "Start"),
@@ -2246,7 +2259,7 @@ class CastaliaHub:
             _drain_plugin_log(elapsed)
             # 3. Append delta snapshot only when something actually changed
             if last_snap:
-                cur_state = (last_snap["lvl"], last_snap["wp"], last_snap["q"], last_snap["gold"], running_deaths, current_zone)
+                cur_state = (last_snap.get("cls", ""), last_snap["lvl"], last_snap["wp"], last_snap["q"], last_snap["gold"], running_deaths, current_zone)
                 if cur_state != last_state:
                     last_state = cur_state
                     entry: Dict[str, Any] = {
@@ -2257,6 +2270,8 @@ class CastaliaHub:
                         "gold": last_snap["gold"],
                         "deaths": running_deaths,
                     }
+                    if last_snap.get("cls"):
+                        entry["cls"] = last_snap["cls"]
                     if current_zone:
                         entry["zone"] = current_zone
                     out_timeline.append(entry)

@@ -452,6 +452,73 @@ def _build_chargeboltsentry_hd() -> str:
             json.dump(u_sm, f, indent=2)
             f.write("\n")
         out_files.extend([dst_def, dst_sm])
+
+    # Custom Shuriken HD missile: uses Blade Fury's sawblade visual (bladefury_missile_2.particles)
+    # WITHOUT TrackReleasePointDefinitionComponent (which pulls every Chain Lightning bounce VFX
+    # back to the Assassin's hand over 0.2s, making bounces look like rapid-fire casts from the player).
+    shuriken_dst = os.path.join(MOD_ROOT, "data/hd/missiles/castalia_shuriken.json")
+    os.makedirs(os.path.dirname(shuriken_dst), exist_ok=True)
+    shuriken_def = {
+        "dependencies": {
+            "particles": [{"path": "data/hd/vfx/particles/missiles/expansion_bladefury/bladefury_missile_2.particles"}],
+            "models": [{"path": "data/hd/missiles/expansion_bladefury/expansion_bladefury.model"}],
+            "skeletons": [],
+            "animations": [],
+            "textures": [{"path": "data/hd/vfx/textures/mask/T_FX_trailgradient_fromleft_mask_01.texture"}],
+            "physics": [],
+            "json": [],
+            "variantdata": [],
+            "objecteffects": [],
+            "other": [],
+        },
+        "type": "UnitDefinition",
+        "name": "castalia_shuriken",
+        "entities": [
+            {
+                "type": "Entity",
+                "name": "entity_root",
+                "id": 193428482,
+                "components": [
+                    {
+                        "type": "UnitRootComponent",
+                        "name": "component_root",
+                        "state_machine_filename": "",
+                        "doNotInheritRotation": False,
+                        "rotationOverride": {"x": 0.0, "y": 0.3826834, "z": 0.0, "w": 0.9238795},
+                        "doNotUseHDHeight": False,
+                        "hideAllMeshWhenInOpenedMode": False,
+                        "onCreateEventName": "",
+                        "animations": [],
+                    }
+                ],
+            },
+            {
+                "type": "Entity",
+                "name": "entity_vfx1",
+                "id": 1065529786,
+                "components": [
+                    {
+                        "type": "TransformDefinitionComponent",
+                        "name": "component_transform1",
+                        "position": {"x": 0.0, "y": 2.5, "z": 0.0},
+                        "orientation": {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0},
+                        "scale": {"x": 1.0, "y": 1.0, "z": 1.0},
+                        "inheritOnlyPosition": False,
+                    },
+                    {
+                        "type": "VfxDefinitionComponent",
+                        "name": "entity_vfx1_VfxDefinition",
+                        "filename": "data/hd/vfx/particles/missiles/expansion_bladefury/bladefury_missile_2.particles",
+                        "hardKillOnDestroy": False,
+                    },
+                ],
+            },
+        ],
+    }
+    with open(shuriken_dst, "w", encoding="utf-8") as f:
+        json.dump(shuriken_def, f, indent=2)
+        f.write("\n")
+    out_files.append(shuriken_dst)
     return ", ".join(out_files)
 
 

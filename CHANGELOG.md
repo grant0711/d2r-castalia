@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.11] - 2026-12-05
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Switch Assassin Shuriken to IAS-scaled S2 animation (scales with claws & Burst of Speed, 9f cap), tune Shuriken velocity (16->24), bounces (5->8 at Lv 20), and search radius scaling (15->20), and tune Paladin Blessed Hammer velocity (14->22), bounces (3->6 by Lv 25), and search radius (14).
+
 ## [v1.0.10] - 2026-12-05
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

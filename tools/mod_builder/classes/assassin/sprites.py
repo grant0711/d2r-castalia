@@ -452,6 +452,23 @@ def _build_chargeboltsentry_hd() -> str:
             json.dump(u_sm, f, indent=2)
             f.write("\n")
         out_files.extend([dst_def, dst_sm])
+
+    # Scale Shuriken HD missile (expansion_throwing_star_missile.json) to 1.7x so the heavy bouncing star has presence
+    ts_src = os.path.join(VANILLA_ROOT, "data/hd/missiles/expansion_throwing_star_missile.json")
+    ts_dst = os.path.join(MOD_ROOT, "data/hd/missiles/expansion_throwing_star_missile.json")
+    if os.path.isfile(ts_src):
+        with open(ts_src, "r", encoding="utf-8") as f:
+            ts_def = json.load(f)
+        for ent in ts_def.get("entities", []):
+            for comp in ent.get("components", []):
+                if comp.get("type") == "TransformDefinitionComponent":
+                    comp["scale"] = {"x": 1.7, "y": 1.7, "z": 1.7}
+        os.makedirs(os.path.dirname(ts_dst), exist_ok=True)
+        with open(ts_dst, "w", encoding="utf-8") as f:
+            json.dump(ts_def, f, indent=2)
+            f.write("\n")
+        out_files.append(ts_dst)
+
     return ", ".join(out_files)
 
 

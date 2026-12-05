@@ -15,10 +15,14 @@
 #include <D2RLPlugin/api.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -380,7 +384,11 @@ struct ZoneVisit {
 	}
 };
 
-static ZoneVisit gVisit {};
+static ZoneVisit              gVisit {};
+static std::mutex             gVisitMutex;
+static std::atomic<uint64_t>  gLastFrameTickMs { 0 };
+static std::atomic<bool>      gWatchdogRunning { false };
+static std::thread            gWatchdogThread;
 
 static void FormatPoolBand(const PoolStats& ps, uint32_t total, int out[4]) {
 	if (total == 0) {
@@ -398,7 +406,7 @@ static void FormatPoolBand(const PoolStats& ps, uint32_t total, int out[4]) {
 	if (out[maxIdx] < 0) out[maxIdx] = 0;
 }
 
-static void FlushZoneVisit() {
+static void FlushZoneVisitLocked() {
 	if (gVisit.lvl <= 0 || IsTownLevel(gVisit.lvl)) return;
 	if (gVisit.aliveSamples < 15 && gVisit.deaths == 0) return; // skip <3s doorway passes unless a death happened
 	const uint32_t sec = (gVisit.aliveSamples + 2) / 5;
@@ -439,6 +447,27 @@ static void FlushZoneVisit() {
 		sb[0], sb[1], sb[2], sb[3], gVisit.st.dips50, gVisit.st.dips25,
 		skBuf);
 	gVisit.lvl = 0;
+}
+
+static void FlushZoneVisit() {
+	std::lock_guard<std::mutex> lk(gVisitMutex);
+	FlushZoneVisitLocked();
+}
+
+static void IdleFlushWatchdog() {
+	while (gWatchdogRunning.load(std::memory_order_relaxed)) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+		if (!gWatchdogRunning.load(std::memory_order_relaxed)) break;
+		const uint64_t lastMs = gLastFrameTickMs.load(std::memory_order_relaxed);
+		if (lastMs == 0) continue;
+		const uint64_t nowMs = GetTickCount64();
+		if (nowMs >= lastMs && (nowMs - lastMs) >= 1500) {
+			std::lock_guard<std::mutex> lk(gVisitMutex);
+			if (gVisit.lvl > 0) {
+				FlushZoneVisitLocked();
+			}
+		}
+	}
 }
 
 static bool ReadSkillNodeId(uintptr_t skillNodePtr, uint16_t* outId) {
@@ -510,6 +539,7 @@ static void DiscoverSkillListLayout(Unit* player) {
 
 static void SamplePlayerSkills25Hz(Game* game) {
 	if (!game || !gBase || gTrackedPlayerGuid == 0 || gInfoOff < 0) return;
+	std::lock_guard<std::mutex> lk(gVisitMutex);
 	if (gVisit.lvl <= 0 || IsTownLevel(gVisit.lvl) || !gVisit.wasAlive) return;
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
 	Unit* player = findUnit(game, 0, gTrackedPlayerGuid);
@@ -858,24 +888,27 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 			if (!gInfoProbed) DiscoverSkillListLayout(player);
 			StatProbeVals pools {};
 			const bool hasPools = ReadPlayerPools(player, &pools);
-			if (lvl != gLastLoggedLvl) {
-				FlushZoneVisit();
-				gLastLoggedLvl = lvl;
-				gVisit.Reset(lvl, !hasPools || pools.hp > 0);
-				LogLine("[Castalia] zone=%d", lvl);
-			}
-			if (hasPools && !IsTownLevel(lvl)) {
-				if (pools.hp <= 0) {
-					if (gVisit.wasAlive) {
-						++gVisit.deaths;
-						gVisit.wasAlive = false;
+			{
+				std::lock_guard<std::mutex> lk(gVisitMutex);
+				if (lvl != gLastLoggedLvl) {
+					FlushZoneVisitLocked();
+					gLastLoggedLvl = lvl;
+					gVisit.Reset(lvl, !hasPools || pools.hp > 0);
+					LogLine("[Castalia] zone=%d", lvl);
+				}
+				if (hasPools && !IsTownLevel(lvl)) {
+					if (pools.hp <= 0) {
+						if (gVisit.wasAlive) {
+							++gVisit.deaths;
+							gVisit.wasAlive = false;
+						}
+					} else {
+						gVisit.wasAlive = true;
+						++gVisit.aliveSamples;
+						gVisit.hp.Sample(ComputePct(pools.hp, pools.maxHp));
+						gVisit.mp.Sample(ComputePct(pools.mp, pools.maxMp));
+						gVisit.st.Sample(ComputePct(pools.st, pools.maxSt));
 					}
-				} else {
-					gVisit.wasAlive = true;
-					++gVisit.aliveSamples;
-					gVisit.hp.Sample(ComputePct(pools.hp, pools.maxHp));
-					gVisit.mp.Sample(ComputePct(pools.mp, pools.maxMp));
-					gVisit.st.Sample(ComputePct(pools.st, pools.maxSt));
 				}
 			}
 		}
@@ -945,13 +978,17 @@ static void ExpireTimedPortals(Game* game) {
 static void FrameHook(Game* game) {
 	if (gOrigFrame) gOrigFrame(game);
 	if (!game || !gBase) return;
+	gLastFrameTickMs.store(GetTickCount64(), std::memory_order_relaxed);
 	if (game != gLastGame) {
-		FlushZoneVisit();
+		{
+			std::lock_guard<std::mutex> lk(gVisitMutex);
+			FlushZoneVisitLocked();
+			gVisit.Reset(0, false);
+		}
 		gLastGame = game;
 		gTickCount = 0;
 		gTrackedPlayerGuid = 0;
 		gLastLoggedLvl = -1;
-		gVisit.Reset(0, false);
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
 		LogLine("[Expedition] New server game=%p", game);
@@ -988,11 +1025,15 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		LogLine("ERROR: ApiInstallInlineHook(Frame 0x406550) failed!");
 		return true;
 	}
+	gWatchdogRunning.store(true, std::memory_order_relaxed);
+	gWatchdogThread = std::thread(IdleFlushWatchdog);
 	LogLine("[Castalia] Server module active (zone telemetry=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
 	return true;
 }
 
 static void ShutdownPlugin() {
+	gWatchdogRunning.store(false, std::memory_order_relaxed);
+	if (gWatchdogThread.joinable()) gWatchdogThread.join();
 	FlushZoneVisit();
 	gTimedPortals.clear();
 	gIgnoredQuestPortals.clear();

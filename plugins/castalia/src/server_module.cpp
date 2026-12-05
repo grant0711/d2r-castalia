@@ -332,8 +332,7 @@ struct ZoneVisit {
 	uint32_t actionHoldTicks = 0;
 	int32_t  lastActionSkill = -1;
 	// Paladin right-click aura swap debounce (~0.48s = 12 ticks)
-	bool     auraInitialized  = false;
-	int32_t  confirmedAura    = 0; // 0 = no aura active on right-click
+	int32_t  confirmedAura    = 0; // 0 = no aura recorded yet in this zone
 	int32_t  pendingAura      = 0;
 	uint32_t pendingAuraTicks = 0;
 
@@ -353,7 +352,6 @@ struct ZoneVisit {
 		inActionMode = false;
 		actionHoldTicks = 0;
 		lastActionSkill = -1;
-		auraInitialized = false;
 		confirmedAura = 0;
 		pendingAura = 0;
 		pendingAuraTicks = 0;
@@ -587,19 +585,14 @@ static void SamplePlayerSkills25Hz(Game* game) {
 		gVisit.lastActionSkill = -1;
 	}
 
-	// 2. Track intentional Paladin right-click Aura swaps with ~0.48s (12-tick) dwell debounce
+	// 2. Track active Paladin right-click Aura (including initial aura on zone entry) with ~0.48s dwell debounce
 	uintptr_t pRight = 0;
 	if (SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x10, &pRight)) {
 		uint16_t rightId = 0xFFFF;
 		const int32_t curAura = (ReadSkillNodeId(pRight, &rightId) && IsPaladinAuraSkill(rightId))
 			? static_cast<int32_t>(rightId)
 			: 0;
-		if (!gVisit.auraInitialized) {
-			gVisit.auraInitialized = true;
-			gVisit.confirmedAura = curAura;
-			gVisit.pendingAura = curAura;
-			gVisit.pendingAuraTicks = 12;
-		} else if (curAura == gVisit.pendingAura) {
+		if (curAura == gVisit.pendingAura) {
 			if (gVisit.pendingAuraTicks < 100) ++gVisit.pendingAuraTicks;
 			if (gVisit.pendingAuraTicks == 12 && curAura != gVisit.confirmedAura) {
 				if (curAura > 0) {

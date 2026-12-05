@@ -169,7 +169,7 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 
 	std::ostringstream ss;
 	ss << R"json({
-	"type": "Panel", "name": "castalia-autohost/HostGuidePanel",
+	"type": "Panel", "name": "castalia/HostGuidePanel",
 	"fields": {
 		"anchor": { "x": 1.0, "y": 0.5 },
 		"priority": 999999
@@ -196,7 +196,7 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 						"rect": { "x": 1030, "y": 28 },
 						"filename": "PANEL\\closebtn_4x",
 						"hoveredFrame": 3,
-						"onClickMessage": "PanelManager:ClosePanel:castalia-autohost/HostGuidePanel"
+						"onClickMessage": "PanelManager:ClosePanel:castalia/HostGuidePanel"
 					}
 				},
 				{
@@ -358,20 +358,26 @@ bool AutoHost_Load(const D2RL::PluginContext* context) noexcept {
 		gGuideJson = BuildGuidePanelJson(gIntent);
 		const D2RL::Resources::ResourceRegistration res {
 			.structSize = D2RL::Resources::ResourceRegistrationSize,
-			.path       = "data/global/ui/layouts/castalia-autohost/HostGuidePanelhd.json",
+			.path       = "data/global/ui/layouts/castalia/HostGuidePanelhd.json",
 			.bytes      = gGuideJson.data(),
 			.byteCount  = gGuideJson.size(),
 		};
-		if (gResources->registerResource(context, &res, &gGuideResource) == D2RL::Resources::Result::Success) {
+		const auto resResult = gResources->registerResource(context, &res, &gGuideResource);
+		if (resResult == D2RL::Resources::Result::Success) {
 			const D2RL::Panels::PanelRegistration reg {
 				.structSize = D2RL::Panels::PanelRegistrationSize,
 				.flags      = D2RL::Panels::PanelFlags::CloseOnEscape,
 				.localId    = "HostGuidePanel",
 			};
-			if (gPanels->registerPanel(context, &reg, &gGuidePanel) == D2RL::Panels::Result::Success) {
+			const auto panelResult = gPanels->registerPanel(context, &reg, &gGuidePanel);
+			if (panelResult == D2RL::Panels::Result::Success) {
 				context->RegisterConsoleCommand("castalia_guide", CmdToggleGuide, "Toggle the in-game Castalia Host/Join Guide panel.");
 				context->LogInfo("[castalia-autohost] Registered in-game HostGuidePanel.");
+			} else {
+				D2RL::LogInfoF(context, "[castalia-autohost] ERROR: registerPanel failed -> %u", static_cast<unsigned>(panelResult));
 			}
+		} else {
+			D2RL::LogInfoF(context, "[castalia-autohost] ERROR: registerResource failed -> %u", static_cast<unsigned>(resResult));
 		}
 	}
 

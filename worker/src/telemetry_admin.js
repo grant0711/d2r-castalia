@@ -113,6 +113,10 @@ function renderDashboardHtml() {
   .wrap{max-width:1380px;margin:0 auto;padding:16px 20px 48px;}
   .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:10px 14px;margin-bottom:14px;}
   .filters label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);}
+  .seg-toggle{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:#0e0c0a;}
+  .seg-toggle button{border:none;border-radius:0;padding:5px 11px;font-size:12px;font-weight:600;background:transparent;color:var(--muted);cursor:pointer;}
+  .seg-toggle button.active{background:#3a2c16;color:var(--gold);}
+  .seg-toggle button.active.dev-mode{background:#2d2236;color:#d6b4ff;}
   select,button{background:#0e0c0a;color:var(--txt);border:1px solid var(--border);border-radius:5px;padding:5px 9px;font-size:12px;}
   button{cursor:pointer;} button:hover{border-color:var(--gold);color:var(--gold);}
   .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:16px;}
@@ -161,7 +165,10 @@ function renderDashboardHtml() {
 </header>
 <div class="wrap">
   <div class="filters">
-    <label><input type="checkbox" id="f-hidedev" checked onchange="renderAll()"> Hide <code>-dev</code></label>
+    <div class="seg-toggle" role="group" aria-label="Build channel">
+      <button type="button" id="seg-release" class="active" onclick="setChannel('release')">Release Only</button>
+      <button type="button" id="seg-dev" onclick="setChannel('dev')">--dev Only</button>
+    </div>
     <label>Window:
       <select id="f-days" onchange="loadData()">
         <option value="7">Last 7 days</option>
@@ -221,6 +228,17 @@ function renderDashboardHtml() {
 <script>
 let RAW_SESSIONS = [];
 let CURRENT_TAB = "zones";
+let BUILD_CHANNEL = "release"; // "release" | "dev"
+
+function setChannel(ch){
+  BUILD_CHANNEL = ch;
+  const bRel = document.getElementById("seg-release");
+  const bDev = document.getElementById("seg-dev");
+  bRel.classList.toggle("active", ch === "release");
+  bDev.classList.toggle("active", ch === "dev");
+  bDev.classList.toggle("dev-mode", ch === "dev");
+  renderAll();
+}
 
 // Canonical Act 1-5 progression order + expected difficulty role (Breather / Standard / Climax / Optional)
 const ZONE_META = [
@@ -316,13 +334,14 @@ function diagnoseZone(role, hp, mp, dpm25, zdeathsPerVisit){
 }
 
 function getFilteredSessions(){
-  const hideDev = document.getElementById("f-hidedev").checked;
   const diff = document.getElementById("f-diff").value;
   const cls = document.getElementById("f-cls").value;
   const exp = document.getElementById("f-exp").value;
   const minSec = Number(document.getElementById("f-minsec").value || 0);
   return RAW_SESSIONS.filter(s => {
-    if(hideDev && String(s.mod_version||"").endsWith("-dev")) return false;
+    const isDev = String(s.mod_version||"").endsWith("-dev");
+    if(BUILD_CHANNEL === "release" && isDev) return false;
+    if(BUILD_CHANNEL === "dev" && !isDev) return false;
     if(exp !== "all" && (s.expedition_mode ? "1" : "0") !== exp) return false;
     if(s.session_seconds < minSec) return false;
     if(cls !== "all"){

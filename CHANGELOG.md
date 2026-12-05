@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.9] - 2026-12-05
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Assassin Shuriken client missile visibility fix (anim=SC), heavy Blade Sentinel sawblade visual (expansion_bladefury_c), +50% flat damage & heavier velocity; unified castalia.dll with off-screen pRoomsNear Expedition WP/Summoning Stone fix and per-zone HP/MP/Stam telemetry; Launcher UX overhaul defaulting to Solo, Co-Op tab with public-lobby clarity, auto-start playit, live Host reachability check, and post-session feedback banner.
+
 ## [v1.0.8] - 2026-12-03
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

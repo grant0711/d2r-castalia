@@ -36,7 +36,7 @@
             "VelLev": "1",
             "MaxVel": "28",
             "Accel": "0",
-            "Range": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? 1 : ((18 + (((stat('skill_decrepify'.accr) + (((stat('target0'.accr) / 1000) == 2) ? 1 : 0)) > 0) ? 18 : 0)) * (100 + stat('lifetap_level'.accr)) * 3 / 400)",
+            "Range": "((stat('skill_handofathena'.accr) + stat('skill_frenzy'.accr)) > 0) ? 1 : ((36 + (((stat('skill_decrepify'.accr) + (((stat('target0'.accr) / 1000) == 2) ? 1 : 0)) > 0) ? 18 : 0)) * (100 + stat('lifetap_level'.accr)) * 3 / 400)",
             "Light": "8",
             "Red": "128",
             "Green": "160",

@@ -1,0 +1,724 @@
+// Castalia Expedition Mode Server Plugin (D2RLoader PluginSDK ABI 4, MIT)
+// Prototype v0.5.0:
+//   - Feature 1: Erases field Waypoint stones on non-Town levels (keeps 5 Town WPs intact).
+//   - Feature 2: One-way 25-second Totem of Resurrection portals:
+//       * Keeps the Field-side Object 59 portal alive as the destination anchor for Town -> Field,
+//         but zeroes its ObjectData destination level (blocking Field -> Town escape!).
+//       * Leaves the Town-side Object 59 portal fully functional for Town -> Field entry.
+//       * Vanishes BOTH Field and Town portals automatically after 15 seconds (375 frames).
+
+#define NOMINMAX
+#define _CRT_SECURE_NO_WARNINGS
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include "castalia_modules.h"
+#include <D2RLPlugin/api.h>
+
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace {
+
+// Verified D2R 3.4.95032 server RVAs
+static constexpr uint32_t kRvaFrame       = 0x406550;
+static constexpr uint32_t kRvaIterPlayers = 0x490d00;
+static constexpr uint32_t kRvaUnitRoom    = 0x34b440;
+static constexpr uint32_t kRvaRoomLevel   = 0x2efc10;
+static constexpr uint32_t kRvaFindUnit    = 0x48fe80;
+static constexpr uint32_t kRvaDetachUnit  = 0x4a5800;
+static constexpr uint32_t kRvaRoomForget  = 0x2ef4d0;
+static constexpr uint32_t kRvaRemoveUnit  = 0x48faa0;
+
+static constexpr int32_t  kRoomUnitFirstOff     = 0xa8;
+static constexpr int32_t  kUnitRoomNextOff      = 0x160;
+static constexpr uint32_t kPortalDurationFrames = 15 * 25; // 15 seconds @ 25 FPS
+
+static constexpr uint8_t kFrameEntry[16] = {
+	0x48, 0x89, 0x74, 0x24, 0x20, 0x55, 0x57, 0x41,
+	0x57, 0x48, 0x8d, 0x6c, 0x24, 0xb9, 0x48, 0x81
+};
+
+struct Game;
+struct Unit;
+struct Room;
+
+using FrameFn       = void (*)(Game* game);
+using IterCbFn      = void (*)(Game* game, Unit* player, void* ctx);
+using IterPlayersFn = void (*)(Game* game, IterCbFn cb, void* ctx);
+using UnitRoomFn    = Room* (*)(Unit* unit);
+using RoomLevelFn   = int32_t (*)(Room* room);
+using FindUnitFn    = Unit* (*)(Game* game, uint32_t type, uint32_t id);
+using DetachUnitFn  = void (*)(Game* game, Unit* unit, int32_t a, int32_t b, int32_t c, int32_t d);
+using RoomForgetFn  = void (*)(Room* room, uint32_t type, uint32_t id);
+using RemoveUnitFn  = void (*)(Game* game, Unit* unit);
+
+struct TimedPortal {
+	uint32_t fieldGuid;
+	uint32_t townGuid;
+	uint32_t expiresTick;
+};
+
+static const D2RL::PluginContext* gCtx        = nullptr;
+static uintptr_t                  gBase       = 0;
+static FILE*                      gLogFile    = nullptr;
+static FrameFn                    gOrigFrame  = nullptr;
+static Game*                      gLastGame   = nullptr;
+static bool                       gExpeditionEnabled = false;
+static uint32_t                   gTickCount  = 0;
+static uint32_t                   gTrackedPlayerGuid = 0;
+static int32_t                    gLastLoggedLvl = -1;
+static std::vector<TimedPortal>   gTimedPortals;
+static std::vector<uint32_t>      gIgnoredQuestPortals;
+
+static void LogLine(const char* fmt, ...) {
+	char buf[512];
+	va_list ap;
+	va_start(ap, fmt);
+	std::vsnprintf(buf, sizeof(buf), fmt, ap);
+	va_end(ap);
+	if (gCtx) {
+		gCtx->LogInfo(buf);
+	}
+	if (gLogFile) {
+		std::fputs(buf, gLogFile);
+		std::fputc('\n', gLogFile);
+		std::fflush(gLogFile);
+	}
+}
+
+static bool SafeReadPtr(const void* addr, uintptr_t* out) {
+	__try {
+		*out = *reinterpret_cast<const uintptr_t*>(addr);
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static bool SafeReadU32(const void* addr, uint32_t* out) {
+	__try {
+		*out = *reinterpret_cast<const uint32_t*>(addr);
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static bool SafeReadU8(const void* addr, uint8_t* out) {
+	__try {
+		*out = *reinterpret_cast<const uint8_t*>(addr);
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static bool SafeWriteU32(void* addr, uint32_t val) {
+	__try {
+		*reinterpret_cast<uint32_t*>(addr) = val;
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static bool IsTownLevel(int32_t lvl) {
+	return lvl == 1 || lvl == 40 || lvl == 75 || lvl == 103 || lvl == 109;
+}
+
+static bool IsWaypointClass(uint32_t cls) {
+	switch (cls) {
+		case 119: case 145: case 156: case 157: case 237: case 238:
+		case 288: case 323: case 324: case 398: case 402: case 429:
+		case 494: case 496: case 511: case 539:
+			return true;
+		default:
+			return false;
+	}
+}
+
+static void VanishObject(Game* game, Unit* unit, uint32_t guid) {
+	if (!game || !unit || !gBase) return;
+	auto unitRoom   = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+	auto detachUnit = reinterpret_cast<DetachUnitFn>(gBase + kRvaDetachUnit);
+	auto roomForget = reinterpret_cast<RoomForgetFn>(gBase + kRvaRoomForget);
+	auto removeUnit = reinterpret_cast<RemoveUnitFn>(gBase + kRvaRemoveUnit);
+	Room* room = unitRoom(unit);
+	if (!room) return;
+	detachUnit(game, unit, -1, 1, 0, 0);
+	roomForget(room, 2, guid); // 2 == UNIT_OBJECT
+	removeUnit(game, unit);
+}
+
+static bool IsPortalTracked(uint32_t guid) {
+	for (const auto& tp : gTimedPortals) {
+		if (tp.fieldGuid == guid || tp.townGuid == guid) return true;
+	}
+	for (uint32_t ig : gIgnoredQuestPortals) {
+		if (ig == guid) return true;
+	}
+	return false;
+}
+
+static uint32_t FindTwinTownPortal(Game* game, uint32_t fieldGuid) {
+	auto findUnit  = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+	const int32_t deltas[4] = { -1, 1, -2, 2 };
+	for (int32_t d : deltas) {
+		if (d < 0 && fieldGuid <= static_cast<uint32_t>(-d)) continue;
+		const uint32_t candGuid = static_cast<uint32_t>(static_cast<int32_t>(fieldGuid) + d);
+		Unit* cand = findUnit(game, 2, candGuid);
+		if (!cand) continue;
+		uint32_t cType = 0xFFFFFFFF, cClass = 0xFFFFFFFF;
+		SafeReadU32(reinterpret_cast<const uint8_t*>(cand) + 0x00, &cType);
+		SafeReadU32(reinterpret_cast<const uint8_t*>(cand) + 0x04, &cClass);
+		if (cType == 2 && cClass == 59) {
+			Room* r = unitRoom(cand);
+			int32_t lvl = r ? roomLevel(r) : -1;
+			if (IsTownLevel(lvl)) return candGuid;
+		}
+	}
+	return 0;
+}
+
+// Disable Field -> Town travel on a Field-side Object 59 portal WITHOUT touching destLvl
+// (avoids NULL level crashes across all 5 Acts!): set dwMode = 1 (Selectable1 = 0 in objects.txt)
+// so the field portal is non-clickable while staying alive as the Town -> Field anchor!
+static void MakeFieldPortalOneWay(Unit* fieldPortal, uint32_t guid, int32_t lvl) {
+	uint32_t curMode = 0;
+	SafeReadU32(reinterpret_cast<const uint8_t*>(fieldPortal) + 0x0C, &curMode);
+	if (curMode != 1) {
+		SafeWriteU32(reinterpret_cast<uint8_t*>(fieldPortal) + 0x0C, 1);
+		LogLine("[Expedition] Set field portal guid=%u (lvl=%d) dwMode %u -> 1 (non-clickable one-way anchor)",
+			guid, lvl, curMode);
+	}
+}
+
+static int32_t gNearPtrOff  = -1;
+static int32_t gNearCntOff  = -1;
+static bool    gNearProbed  = false;
+
+// ── Resource Pool Telemetry (5 Hz per-zone-visit bands + dips) ──────────────
+static int32_t gStatListOff    = -1;
+static int32_t gBaseStatArrOff = -1;
+static int32_t gFullStatArrOff = -1;
+static int32_t gStatStride     = 16;
+static int32_t gStatIdOff      = 4;
+static int32_t gStatValOff     = 8;
+static int32_t gStatIdShift    = 0;
+static bool    gStatProbed     = false;
+
+struct PoolStats {
+	uint32_t band[4] = { 0, 0, 0, 0 }; // [75..100, 50..74, 25..49, 0..24]
+	uint32_t dips50  = 0;
+	uint32_t dips25  = 0;
+	bool     armed50 = true;
+	bool     armed25 = true;
+
+	void Reset() {
+		band[0] = band[1] = band[2] = band[3] = 0;
+		dips50 = dips25 = 0;
+		armed50 = armed25 = true;
+	}
+
+	void Sample(int pct) {
+		if (pct >= 75)      ++band[0];
+		else if (pct >= 50) ++band[1];
+		else if (pct >= 25) ++band[2];
+		else                ++band[3];
+
+		if (armed50 && pct < 50)        { ++dips50; armed50 = false; }
+		else if (!armed50 && pct >= 55) { armed50 = true; }
+
+		if (armed25 && pct < 25)        { ++dips25; armed25 = false; }
+		else if (!armed25 && pct >= 30) { armed25 = true; }
+	}
+};
+
+struct ZoneVisit {
+	int32_t   lvl          = 0;
+	uint32_t  aliveSamples = 0; // 5 Hz -> sec = (aliveSamples + 2) / 5
+	uint32_t  deaths       = 0;
+	bool      wasAlive     = false;
+	PoolStats hp, mp, st;
+
+	void Reset(int32_t newLvl, bool startAlive) {
+		lvl = newLvl;
+		aliveSamples = 0;
+		deaths = 0;
+		wasAlive = startAlive;
+		hp.Reset();
+		mp.Reset();
+		st.Reset();
+	}
+};
+
+static ZoneVisit gVisit {};
+
+static void FormatPoolBand(const PoolStats& ps, uint32_t total, int out[4]) {
+	if (total == 0) {
+		out[0] = out[1] = out[2] = out[3] = 0;
+		return;
+	}
+	int sum = 0;
+	int maxIdx = 0;
+	for (int i = 0; i < 4; ++i) {
+		out[i] = static_cast<int>((ps.band[i] * 100ULL + total / 2) / total);
+		sum += out[i];
+		if (ps.band[i] > ps.band[maxIdx]) maxIdx = i;
+	}
+	if (sum != 100) out[maxIdx] += (100 - sum);
+	if (out[maxIdx] < 0) out[maxIdx] = 0;
+}
+
+static void FlushZoneVisit() {
+	if (gVisit.lvl <= 0 || IsTownLevel(gVisit.lvl)) return;
+	if (gVisit.aliveSamples < 15 && gVisit.deaths == 0) return; // skip <3s doorway passes unless a death happened
+	const uint32_t sec = (gVisit.aliveSamples + 2) / 5;
+	int hb[4], mb[4], sb[4];
+	FormatPoolBand(gVisit.hp, gVisit.aliveSamples, hb);
+	FormatPoolBand(gVisit.mp, gVisit.aliveSamples, mb);
+	FormatPoolBand(gVisit.st, gVisit.aliveSamples, sb);
+	LogLine("[Castalia] zstat=%d sec=%u deaths=%u hp=%d,%d,%d,%d,%u,%u mp=%d,%d,%d,%d,%u,%u st=%d,%d,%d,%d,%u,%u",
+		gVisit.lvl, sec, gVisit.deaths,
+		hb[0], hb[1], hb[2], hb[3], gVisit.hp.dips50, gVisit.hp.dips25,
+		mb[0], mb[1], mb[2], mb[3], gVisit.mp.dips50, gVisit.mp.dips25,
+		sb[0], sb[1], sb[2], sb[3], gVisit.st.dips50, gVisit.st.dips25);
+	gVisit.lvl = 0;
+}
+
+struct StatProbeVals {
+	int32_t hp = -1, maxHp = -1;
+	int32_t mp = -1, maxMp = -1;
+	int32_t st = -1, maxSt = -1;
+};
+
+static bool ScanStatArrayEx(uintptr_t statListPtr, int32_t arrOff, int32_t stride, int32_t idOff, int32_t valOff, int32_t idShift, StatProbeVals* out) {
+	uintptr_t arrPtr = 0;
+	uint32_t countWord = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(statListPtr) + arrOff, &arrPtr)) return false;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(statListPtr) + arrOff + 8, &countWord)) return false;
+	const uint16_t count = static_cast<uint16_t>(countWord & 0xFFFF);
+	if (arrPtr <= 0x10000 || (arrPtr & 0x3) != 0 || count < 3 || count > 512) return false;
+
+	for (uint16_t i = 0; i < count; ++i) {
+		uint32_t head = 0, valU = 0;
+		const uint8_t* elem = reinterpret_cast<const uint8_t*>(arrPtr) + static_cast<size_t>(i) * static_cast<size_t>(stride);
+		if (!SafeReadU32(elem + idOff, &head) || !SafeReadU32(elem + valOff, &valU)) return false;
+		const uint16_t statId = static_cast<uint16_t>((head >> idShift) & 0xFFFF);
+		const int32_t val = static_cast<int32_t>(valU);
+		switch (statId) {
+			case 6:  out->hp    = val; break;
+			case 7:  out->maxHp = val; break;
+			case 8:  out->mp    = val; break;
+			case 9:  out->maxMp = val; break;
+			case 10: out->st    = val; break;
+			case 11: out->maxSt = val; break;
+			default: break;
+		}
+	}
+	return true;
+}
+
+static int gStatProbeTries = 0;
+
+static bool TryStatListPtr(uintptr_t slPtr, int32_t* outBase, int32_t* outFull, int32_t* outStride, int32_t* outIdOff, int32_t* outValOff, int32_t* outShift, StatProbeVals* outVals) {
+	if (slPtr <= 0x10000 || (slPtr & 0x7) != 0) return false;
+	struct LayoutCand { int32_t stride; int32_t idOff; int32_t valOff; int32_t shift; };
+	const LayoutCand cands[] = {
+		{ 16, 4,  8,  0 },
+		{ 16, 0,  8, 16 },
+		{ 16, 0,  8,  0 },
+		{ 24, 4,  8,  0 },
+		{ 24, 0,  8, 16 },
+		{ 24, 0, 16, 16 },
+		{  8, 0,  4, 16 },
+		{  8, 0,  4,  0 },
+	};
+	for (const auto& c : cands) {
+		int32_t foundBase = -1;
+		int32_t foundFull = -1;
+		StatProbeVals bestVals {};
+		for (int32_t aOff = 0x18; aOff <= 0x140; aOff += 0x08) {
+			StatProbeVals v {};
+			if (!ScanStatArrayEx(slPtr, aOff, c.stride, c.idOff, c.valOff, c.shift, &v)) continue;
+			const bool hasHpMp = (v.hp >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) &&
+				v.maxMp > 0 && v.maxMp < (1 << 25));
+			if (hasHpMp && foundBase < 0) {
+				foundBase = aOff;
+				bestVals = v;
+			} else if (foundBase >= 0 && v.maxHp > 0 && v.maxHp < (1 << 25) && v.maxMp > 0) {
+				foundFull = aOff;
+				if (v.maxHp > bestVals.maxHp) bestVals.maxHp = v.maxHp;
+				if (v.maxMp > bestVals.maxMp) bestVals.maxMp = v.maxMp;
+				if (v.maxSt > bestVals.maxSt) bestVals.maxSt = v.maxSt;
+				if (bestVals.st < 0 && v.st >= 0) bestVals.st = v.st;
+				break;
+			}
+		}
+		if (foundBase >= 0) {
+			*outBase   = foundBase;
+			*outFull   = foundFull;
+			*outStride = c.stride;
+			*outIdOff  = c.idOff;
+			*outValOff = c.valOff;
+			*outShift  = c.shift;
+			*outVals   = bestVals;
+			return true;
+		}
+	}
+	return false;
+}
+
+static void DiscoverStatListLayout(Unit* player, uint32_t pGuid) {
+	if (gStatProbed || !player) return;
+	++gStatProbeTries;
+	int32_t ownerMatchOff = -1;
+	uintptr_t ownerMatchPtr = 0;
+	for (int32_t uOff = 0x40; uOff <= 0x180; uOff += 0x08) {
+		uintptr_t slPtr = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + uOff, &slPtr)) continue;
+		if (slPtr <= 0x10000 || (slPtr & 0x7) != 0) continue;
+		uint32_t oType = 0xFFFFFFFF, oGuid = 0xFFFFFFFF;
+		if (SafeReadU32(reinterpret_cast<const uint8_t*>(slPtr) + 0x08, &oType) &&
+			SafeReadU32(reinterpret_cast<const uint8_t*>(slPtr) + 0x0C, &oGuid) &&
+			oType == 0 && oGuid == pGuid) {
+			ownerMatchOff = uOff;
+			ownerMatchPtr = slPtr;
+		}
+		int32_t foundBase = -1, foundFull = -1, foundStride = 16, foundIdOff = 4, foundValOff = 8, foundShift = 0;
+		StatProbeVals bestVals {};
+		if (TryStatListPtr(slPtr, &foundBase, &foundFull, &foundStride, &foundIdOff, &foundValOff, &foundShift, &bestVals)) {
+			gStatProbed     = true;
+			gStatListOff    = uOff;
+			gBaseStatArrOff = foundBase;
+			gFullStatArrOff = foundFull;
+			gStatStride     = foundStride;
+			gStatIdOff      = foundIdOff;
+			gStatValOff     = foundValOff;
+			gStatIdShift    = foundShift;
+			LogLine("[Castalia] Discovered Unit::pStatListEx=+0x%X, baseArr=+0x%X, fullArr=+0x%X, stride=%d, idOff=+%d, valOff=+%d, shift=%d (hp=%d/%d mp=%d/%d st=%d/%d)",
+				uOff, foundBase, foundFull, foundStride, foundIdOff, foundValOff, foundShift,
+				bestVals.hp >> 8, bestVals.maxHp >> 8,
+				bestVals.mp >> 8, bestVals.maxMp >> 8,
+				bestVals.st >> 8, bestVals.maxSt >> 8);
+			return;
+		}
+	}
+	if (gStatProbeTries >= 5) {
+		gStatProbed = true;
+		LogLine("[Castalia] Note: Unit::pStatListEx not matched after %d tries (ownerMatch=+0x%X).", gStatProbeTries, ownerMatchOff);
+		if (ownerMatchPtr > 0x10000) {
+			uintptr_t p = 0;
+			if (SafeReadPtr(reinterpret_cast<const uint8_t*>(ownerMatchPtr) + 0x30, &p) && p > 0x10000) {
+				for (int row = 0; row < 6; ++row) {
+					uint32_t d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+					SafeReadU32(reinterpret_cast<const uint8_t*>(p) + row * 16 + 0, &d0);
+					SafeReadU32(reinterpret_cast<const uint8_t*>(p) + row * 16 + 4, &d1);
+					SafeReadU32(reinterpret_cast<const uint8_t*>(p) + row * 16 + 8, &d2);
+					SafeReadU32(reinterpret_cast<const uint8_t*>(p) + row * 16 + 12, &d3);
+					LogLine("[Castalia]   BaseStat+0x%02X: %08X %08X %08X %08X", row * 16, d0, d1, d2, d3);
+				}
+			}
+		}
+	}
+}
+
+static bool ReadPlayerPools(Unit* player, StatProbeVals* out) {
+	if (gStatListOff < 0 || gBaseStatArrOff < 0 || !player) return false;
+	uintptr_t slPtr = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gStatListOff, &slPtr) || slPtr <= 0x10000) return false;
+	StatProbeVals base {};
+	if (!ScanStatArrayEx(slPtr, gBaseStatArrOff, gStatStride, gStatIdOff, gStatValOff, gStatIdShift, &base)) return false;
+	*out = base;
+	if (gFullStatArrOff >= 0) {
+		StatProbeVals full {};
+		if (ScanStatArrayEx(slPtr, gFullStatArrOff, gStatStride, gStatIdOff, gStatValOff, gStatIdShift, &full)) {
+			if (full.maxHp > out->maxHp) out->maxHp = full.maxHp;
+			if (full.maxMp > out->maxMp) out->maxMp = full.maxMp;
+			if (full.maxSt > out->maxSt) out->maxSt = full.maxSt;
+			if (out->hp < 0 && full.hp >= 0) out->hp = full.hp;
+			if (out->mp < 0 && full.mp >= 0) out->mp = full.mp;
+			if (out->st < 0 && full.st >= 0) out->st = full.st;
+		}
+	}
+	return out->maxHp > 0;
+}
+
+static int ComputePct(int32_t cur, int32_t mx) {
+	if (mx <= 0 || cur <= 0) return 0;
+	if (cur >= mx) return 100;
+	return static_cast<int>((static_cast<int64_t>(cur) * 100LL) / static_cast<int64_t>(mx));
+}
+
+static bool IsValidRoomPtr(uintptr_t ptr, RoomLevelFn roomLevel) {
+	if (ptr <= 0x10000 || (ptr & 0x7) != 0) return false;
+	uintptr_t probe = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(ptr) + kRoomUnitFirstOff, &probe)) return false;
+	const int32_t lvl = roomLevel(reinterpret_cast<Room*>(ptr));
+	return lvl > 0 && lvl < 256;
+}
+
+static void DiscoverRoomsNearLayout(Room* room, RoomLevelFn roomLevel) {
+	if (gNearProbed || !room) return;
+	gNearProbed = true;
+	const uintptr_t selfPtr = reinterpret_cast<uintptr_t>(room);
+	for (int32_t ptrOff = 0x00; ptrOff <= 0x40; ptrOff += 0x08) {
+		uintptr_t arr = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(room) + ptrOff, &arr)) continue;
+		if (arr <= 0x10000 || (arr & 0x7) != 0) continue;
+		bool foundSelf = false;
+		int validRun = 0;
+		for (int i = 0; i < 16; ++i) {
+			uintptr_t elem = 0;
+			if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(arr) + i * sizeof(uintptr_t), &elem)) break;
+			if (!IsValidRoomPtr(elem, roomLevel)) break;
+			if (elem == selfPtr) foundSelf = true;
+			++validRun;
+		}
+		if (!foundSelf || validRun < 2) continue;
+		// Find matching count field (uint32_t == validRun) on Room1
+		for (int32_t cntOff = 0x08; cntOff <= 0xC0; cntOff += 0x04) {
+			if (cntOff == ptrOff || cntOff == ptrOff + 4) continue;
+			uint32_t cnt = 0;
+			if (!SafeReadU32(reinterpret_cast<const uint8_t*>(room) + cntOff, &cnt)) continue;
+			if (cnt == static_cast<uint32_t>(validRun)) {
+				gNearPtrOff = ptrOff;
+				gNearCntOff = cntOff;
+				LogLine("[Expedition] Discovered Room1::pRoomsNear=+0x%X, dwRoomsNear=+0x%X (initial count=%u)",
+					ptrOff, cntOff, cnt);
+				return;
+			}
+		}
+	}
+	LogLine("[Expedition] Note: Room1::pRoomsNear layout not matched; falling back to single-room scan.");
+}
+
+static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) {
+	if (!targetRoom) return;
+	const int32_t lvl = roomLevel(targetRoom);
+	if (lvl <= 0) return;
+	const bool inTown = IsTownLevel(lvl);
+	if (inTown) return;
+
+	struct Target { Unit* unit; uint32_t cls; uint32_t guid; };
+	Target wpTargets[16];
+	int wpCount = 0;
+
+	uintptr_t cur = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(targetRoom) + kRoomUnitFirstOff, &cur)) return;
+	int guard = 0;
+	while (cur > 0x10000 && guard++ < 256) {
+		uint32_t uType = 0xFFFFFFFF, uClass = 0xFFFFFFFF, uGuid = 0xFFFFFFFF;
+		SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x00, &uType);
+		SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x04, &uClass);
+		SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x08, &uGuid);
+		if (uType == 2) {
+			if (IsWaypointClass(uClass)) {
+				if (wpCount < 16) {
+					wpTargets[wpCount++] = { reinterpret_cast<Unit*>(cur), uClass, uGuid };
+				}
+			} else if (uClass == 59 && !IsPortalTracked(uGuid)) {
+				const uint32_t townGuid = FindTwinTownPortal(game, uGuid);
+				if (townGuid == 0) {
+					// One-sided quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
+					// has no Town twin -> leave clickable and never vanish!
+					gIgnoredQuestPortals.push_back(uGuid);
+					LogLine("[Expedition] Ignoring one-sided quest portal guid=%u (lvl=%d, town=0)",
+						uGuid, lvl);
+				} else {
+					MakeFieldPortalOneWay(reinterpret_cast<Unit*>(cur), uGuid, lvl);
+					gTimedPortals.push_back({ uGuid, townGuid, gTickCount + kPortalDurationFrames });
+					LogLine("[Expedition] Tracked Summoning Stone portal pair field=%u town=%u (expires in 15s at tick %u)",
+						uGuid, townGuid, gTickCount + kPortalDurationFrames);
+				}
+			}
+		}
+		uintptr_t nxt = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(cur) + kUnitRoomNextOff, &nxt)) break;
+		cur = nxt;
+	}
+
+	for (int i = 0; i < wpCount; ++i) {
+		LogLine("[Expedition] Erasing Field Waypoint stone (level=%d classId=%u guid=%u)",
+			lvl, wpTargets[i].cls, wpTargets[i].guid);
+		VanishObject(game, wpTargets[i].unit, wpTargets[i].guid);
+	}
+}
+
+static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
+	if (!player || !gBase) return;
+	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+	Room* room = unitRoom(player);
+	if (!room) return;
+	const int32_t lvl = roomLevel(room);
+	uint32_t pGuid = 0;
+	if (SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &pGuid) && pGuid != 0) {
+		if (gTrackedPlayerGuid == 0) gTrackedPlayerGuid = pGuid;
+		if (pGuid == gTrackedPlayerGuid && lvl > 0) {
+			if (!gStatProbed) DiscoverStatListLayout(player, pGuid);
+			StatProbeVals pools {};
+			const bool hasPools = ReadPlayerPools(player, &pools);
+			if (lvl != gLastLoggedLvl) {
+				FlushZoneVisit();
+				gLastLoggedLvl = lvl;
+				gVisit.Reset(lvl, !hasPools || pools.hp > 0);
+				LogLine("[Castalia] zone=%d", lvl);
+			}
+			if (hasPools && !IsTownLevel(lvl)) {
+				if (pools.hp <= 0) {
+					if (gVisit.wasAlive) {
+						++gVisit.deaths;
+						gVisit.wasAlive = false;
+					}
+				} else {
+					gVisit.wasAlive = true;
+					++gVisit.aliveSamples;
+					gVisit.hp.Sample(ComputePct(pools.hp, pools.maxHp));
+					gVisit.mp.Sample(ComputePct(pools.mp, pools.maxMp));
+					gVisit.st.Sample(ComputePct(pools.st, pools.maxSt));
+				}
+			}
+		}
+	}
+	if (!gExpeditionEnabled) return;
+
+	if (!gNearProbed) {
+		DiscoverRoomsNearLayout(room, roomLevel);
+	}
+
+	ScanSingleRoom(game, room, roomLevel);
+
+	if (gNearPtrOff >= 0 && gNearCntOff >= 0) {
+		uintptr_t arr = 0;
+		uint32_t cnt = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(room) + gNearPtrOff, &arr) &&
+			SafeReadU32(reinterpret_cast<const uint8_t*>(room) + gNearCntOff, &cnt) &&
+			arr > 0x10000 && cnt > 0 && cnt <= 25) {
+			for (uint32_t i = 0; i < cnt; ++i) {
+				uintptr_t nearPtr = 0;
+				if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(arr) + i * sizeof(uintptr_t), &nearPtr)) break;
+				Room* nearRoom = reinterpret_cast<Room*>(nearPtr);
+				if (!nearRoom || nearRoom == room) continue;
+				if (IsValidRoomPtr(nearPtr, roomLevel)) {
+					ScanSingleRoom(game, nearRoom, roomLevel);
+				}
+			}
+		}
+	}
+}
+
+static void ExpireTimedPortals(Game* game) {
+	if (gTimedPortals.empty()) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	for (size_t i = 0; i < gTimedPortals.size(); ) {
+		if (gTickCount >= gTimedPortals[i].expiresTick) {
+			const uint32_t guids[2] = { gTimedPortals[i].townGuid, gTimedPortals[i].fieldGuid };
+			for (uint32_t guid : guids) {
+				if (guid == 0) continue;
+				Unit* u = findUnit(game, 2, guid);
+				if (u) {
+					uint32_t uType = 0xFFFFFFFF, uClass = 0xFFFFFFFF;
+					SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x00, &uType);
+					SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x04, &uClass);
+					if (uType == 2 && uClass == 59) {
+						LogLine("[Expedition] 15s expired -> vanishing Totem portal guid=%u", guid);
+						VanishObject(game, u, guid);
+					}
+				}
+			}
+			gTimedPortals.erase(gTimedPortals.begin() + static_cast<ptrdiff_t>(i));
+		} else {
+			// Keep field portal at dwMode=1 (non-clickable) in case opening animation transitions it to 2
+			if (gTimedPortals[i].fieldGuid != 0) {
+				Unit* fu = findUnit(game, 2, gTimedPortals[i].fieldGuid);
+				if (fu) {
+					uint32_t m = 0;
+					SafeReadU32(reinterpret_cast<const uint8_t*>(fu) + 0x0C, &m);
+					if (m == 2) SafeWriteU32(reinterpret_cast<uint8_t*>(fu) + 0x0C, 1);
+				}
+			}
+			++i;
+		}
+	}
+}
+
+static void FrameHook(Game* game) {
+	if (gOrigFrame) gOrigFrame(game);
+	if (!game || !gBase) return;
+	if (game != gLastGame) {
+		FlushZoneVisit();
+		gLastGame = game;
+		gTickCount = 0;
+		gTrackedPlayerGuid = 0;
+		gLastLoggedLvl = -1;
+		gVisit.Reset(0, false);
+		gTimedPortals.clear();
+		gIgnoredQuestPortals.clear();
+		LogLine("[Expedition] New server game=%p", game);
+	}
+	++gTickCount;
+	if ((gTickCount % 5) == 0) {
+		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
+		iterPlayers(game, &ProcessPlayerRoom, nullptr);
+		if (gExpeditionEnabled) ExpireTimedPortals(game);
+	}
+}
+
+static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
+	gExpeditionEnabled = expeditionEnabled;
+	gCtx = ctx;
+	gBase = ctx->exeBase ? static_cast<uintptr_t>(ctx->exeBase) : reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+
+	gLogFile = std::fopen("mods/castalia/d2rloader/logs/castalia-expedition.log", "w");
+	if (!gLogFile) {
+		gLogFile = std::fopen("castalia-expedition.log", "w");
+	}
+	LogLine("castalia-expedition v0.5.2 init: D2R base=0x%llx", (unsigned long long)gBase);
+
+	const D2RL::PluginApi* api = gCtx->GetApi();
+	D2RL::InlineHookRegistration hook = D2RL::MakeInlineHook(
+		kRvaFrame,
+		kFrameEntry,
+		sizeof(kFrameEntry),
+		reinterpret_cast<void*>(&FrameHook),
+		reinterpret_cast<void**>(&gOrigFrame)
+	);
+	if (!api || !D2RL::ApiInstallInlineHook(api) || !D2RL::ApiInstallInlineHook(api)(gCtx, &hook) || !gOrigFrame) {
+		LogLine("ERROR: ApiInstallInlineHook(Frame 0x406550) failed!");
+		return true;
+	}
+	LogLine("[Castalia] Server module active (zone telemetry=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
+	return true;
+}
+
+static void ShutdownPlugin() {
+	FlushZoneVisit();
+	gTimedPortals.clear();
+	gIgnoredQuestPortals.clear();
+	if (gLogFile) {
+		LogLine("castalia-expedition shutdown.");
+		std::fclose(gLogFile);
+		gLogFile = nullptr;
+	}
+}
+
+} // namespace
+
+namespace castalia {
+
+bool Server_Load(const D2RL::PluginContext* context, bool expeditionEnabled) noexcept {
+	if (context == nullptr) return false;
+	return InitPlugin(context, expeditionEnabled);
+}
+
+void Server_Unload() noexcept {
+	ShutdownPlugin();
+}
+
+} // namespace castalia

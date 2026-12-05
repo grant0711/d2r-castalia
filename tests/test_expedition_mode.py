@@ -147,16 +147,19 @@ class TestExpeditionMode(unittest.TestCase):
             self.assertFalse(hub.get_solo_expedition_enabled())
             active_dll = os.path.join(gdir, "mods", "castalia", "d2rloader", "plugins", EXPEDITION_DLL_NAME)
 
-            # Expedition campaign forces castalia-expedition.dll ON, then restores OFF on exit
+            # Expedition campaign sets castalia_plugin.json expedition_mode=true (and legacy DLL fallback), then restores false on exit
+            plugin_cfg = os.path.join(gdir, "mods", "castalia", "d2rloader", "config", "castalia_plugin.json")
             snap = hub.apply_launch_rules(
                 {"campaign_mode": "pilgrimage", "expedition_mode": 1},
                 is_host=False,
                 persist_to_active_profile=False,
             )
             self.assertTrue(os.path.isfile(active_dll))
+            self.assertEqual(hub._load_json(plugin_cfg, {}).get("expedition_mode"), True)
             hub.restore_launch_rules(snap)
             self.assertFalse(os.path.isfile(active_dll))
             self.assertTrue(os.path.isfile(os.path.join(disabled_dir, EXPEDITION_DLL_NAME)))
+            self.assertEqual(hub._load_json(plugin_cfg, {}).get("expedition_mode"), False)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

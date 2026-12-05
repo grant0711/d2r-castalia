@@ -457,6 +457,167 @@ export default {
         }
       }
 
+      // ── Anonymous Launcher Telemetry ────────────────────────────────────────
+      if (parts.length === 3 && parts[0] === "api" && parts[1] === "telemetry" && parts[2] === "session" && req.method === "POST") {
+        const body = await req.json();
+        const installId = String(body.install_id || "").trim().slice(0, 64);
+        if (!installId) return jsonResp({ error: "install_id is required" }, 400);
+        const evId = `tel-${randHex(6)}`;
+        const mode = String(body.mode || "solo").trim().toLowerCase() === "campaign" ? "campaign" : "solo";
+        const eventType = String(body.event_type || "session_end").trim().toLowerCase().slice(0, 24);
+        const optInt = (v, lo = 0, hi = 50000000) => {
+          if (v === undefined || v === null || v === "") return null;
+          const n = parseInt(v, 10);
+          return Number.isNaN(n) ? null : Math.max(lo, Math.min(hi, n));
+        };
+        let timelineJson = null;
+        if (Array.isArray(body.timeline) && body.timeline.length > 0) {
+          try {
+            const s = JSON.stringify(body.timeline.slice(0, 250));
+            if (s.length <= 32768) timelineJson = s;
+          } catch {}
+        }
+        await env.DB.prepare(
+          `INSERT INTO telemetry_sessions (
+            id, install_id, event_type, mode, campaign_id, mod_version,
+            expedition_mode, atmosphere_addon, os_platform,
+            char_class, is_hardcore, start_level, end_level,
+            start_gold, end_gold, start_wp, end_wp,
+            quest_position, quests_completed, has_died, session_deaths,
+            build_summary, session_seconds, timeline_json, created_at
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        ).bind(
+          evId,
+          installId,
+          eventType,
+          mode,
+          body.campaign_id ? String(body.campaign_id).trim().slice(0, 64) : null,
+          String(body.mod_version || "").trim().slice(0, 32),
+          body.expedition_mode ? 1 : 0,
+          body.atmosphere_addon ? 1 : 0,
+          String(body.os_platform || "").trim().slice(0, 32),
+          body.char_class ? String(body.char_class).trim().toLowerCase().slice(0, 16) : null,
+          body.is_hardcore ? 1 : 0,
+          optInt(body.start_level, 1, 99),
+          optInt(body.end_level, 1, 99),
+          optInt(body.start_gold, 0, 50000000),
+          optInt(body.end_gold, 0, 50000000),
+          body.start_wp ? String(body.start_wp).trim().slice(0, 16) : null,
+          body.end_wp ? String(body.end_wp).trim().slice(0, 16) : null,
+          body.quest_position ? String(body.quest_position).trim().slice(0, 64) : null,
+          optInt(body.quests_completed, 0, 100),
+          body.has_died ? 1 : 0,
+          optInt(body.session_deaths, 0, 9999) || 0,
+          body.build_summary ? String(body.build_summary).trim().slice(0, 120) : null,
+          optInt(body.session_seconds, 0, 86400 * 7) || 0,
+          timelineJson,
+          now
+        ).run();
+        return jsonResp({ ok: true, id: evId, created_at: now }, 201);
+      }
+
+      if (parts.length === 5 && parts[0] === "api" && parts[1] === "telemetry" && parts[2] === "session" && parts[4] === "feedback" && req.method === "PATCH") {
+        const evId = parts[3];
+        const body = await req.json();
+        const installId = String(body.install_id || "").trim().slice(0, 64);
+        if (!installId) return jsonResp({ error: "install_id is required" }, 400);
+        const rating = String(body.rating || "").trim().toLowerCase().slice(0, 32);
+        const validRatings = new Set(["", "too_easy", "challenging_rewarding", "too_brutal"]);
+        if (!validRatings.has(rating)) return jsonResp({ error: "invalid rating" }, 400);
+        const note = String(body.note || "").trim().slice(0, 500);
+        if (!rating && !note) return jsonResp({ error: "rating or note is required" }, 400);
+        const row = await env.DB.prepare("SELECT install_id FROM telemetry_sessions WHERE id = ?").bind(evId).first();
+        if (!row) return jsonResp({ error: "not_found" }, 404);
+        if (row.install_id !== installId) return jsonResp({ error: "install_id mismatch" }, 403);
+        await env.DB.prepare("UPDATE telemetry_sessions SET feedback_rating = ?, feedback_note = ? WHERE id = ?")
+          .bind(rating || null, note || null, evId).run();
+        return jsonResp({ ok: true, id: evId, feedback_rating: rating || null, feedback_note: note || null });
+      }
+
+      if (parts.length === 3 && parts[0] === "api" && parts[1] === "telemetry" && parts[2] === "summary" && req.method === "GET") {
+        const daysParam = parseInt(url.searchParams.get("days") || "", 10);
+        let res;
+        if (!Number.isNaN(daysParam) && daysParam > 0) {
+          const cutoff = new Date(Date.now() - daysParam * 86400 * 1000).toISOString().replace(/\.\d+Z$/, "+00:00");
+          res = await env.DB.prepare("SELECT * FROM telemetry_sessions WHERE created_at >= ? ORDER BY created_at DESC").bind(cutoff).all();
+        } else {
+          res = await env.DB.prepare("SELECT * FROM telemetry_sessions ORDER BY created_at DESC").all();
+        }
+        const rows = res.results || [];
+        const uniqueInstalls = new Set();
+        const byMode = {}, byClass = {}, byLevelBucket = {}, byQuest = {}, byFeedback = {};
+        let totalSeconds = 0, totalDeaths = 0, diedSessions = 0, expSessions = 0, atmSessions = 0;
+        for (const r of rows) {
+          uniqueInstalls.add(r.install_id);
+          const m = r.mode || "solo";
+          byMode[m] = (byMode[m] || 0) + 1;
+          const cls = r.char_class || "unknown";
+          byClass[cls] = (byClass[cls] || 0) + 1;
+          const qp = r.quest_position || "Start";
+          byQuest[qp] = (byQuest[qp] || 0) + 1;
+          if (r.end_level !== null && r.end_level !== undefined) {
+            const el = Number(r.end_level);
+            const bkt = el <= 5 ? "1-5" : el <= 15 ? "6-15" : el <= 30 ? "16-30" : el <= 55 ? "31-55" : "56-99";
+            byLevelBucket[bkt] = (byLevelBucket[bkt] || 0) + 1;
+          }
+          totalSeconds += Number(r.session_seconds || 0);
+          totalDeaths += Number(r.session_deaths || 0);
+          if (r.has_died || Number(r.session_deaths || 0) > 0) diedSessions += 1;
+          if (r.expedition_mode) expSessions += 1;
+          if (r.atmosphere_addon) atmSessions += 1;
+          if (r.feedback_rating) byFeedback[r.feedback_rating] = (byFeedback[r.feedback_rating] || 0) + 1;
+        }
+        const recent = rows.slice(0, 50).map((r) => {
+          let tl = [];
+          if (r.timeline_json) {
+            try { tl = JSON.parse(r.timeline_json); } catch {}
+          }
+          return {
+            id: r.id,
+            install_tag: String(r.install_id || "").slice(0, 8),
+            mode: r.mode,
+            mod_version: r.mod_version,
+            expedition_mode: Boolean(r.expedition_mode),
+            atmosphere_addon: Boolean(r.atmosphere_addon),
+            char_class: r.char_class,
+            is_hardcore: Boolean(r.is_hardcore),
+            start_level: r.start_level,
+            end_level: r.end_level,
+            start_gold: r.start_gold,
+            end_gold: r.end_gold,
+            start_wp: r.start_wp,
+            end_wp: r.end_wp,
+            quest_position: r.quest_position,
+            quests_completed: r.quests_completed,
+            has_died: Boolean(r.has_died),
+            session_deaths: Number(r.session_deaths || 0),
+            build_summary: r.build_summary,
+            session_seconds: Number(r.session_seconds || 0),
+            timeline: tl,
+            feedback_rating: r.feedback_rating || null,
+            feedback_note: r.feedback_note || null,
+            created_at: r.created_at,
+          };
+        });
+        const n = rows.length;
+        return jsonResp({
+          unique_installs: uniqueInstalls.size,
+          total_sessions: n,
+          total_play_seconds: totalSeconds,
+          avg_session_seconds: n ? Math.round(totalSeconds / n) : 0,
+          total_recorded_deaths: totalDeaths,
+          sessions_with_death: diedSessions,
+          expedition_sessions: expSessions,
+          atmosphere_sessions: atmSessions,
+          by_mode: byMode,
+          by_class: byClass,
+          by_level_bucket: byLevelBucket,
+          by_quest_position: byQuest,
+          by_feedback_rating: byFeedback,
+          recent_sessions: recent,
+        });
+      }
+
       return jsonResp({ error: "not_found" }, 404);
     } catch (e) {
       return jsonResp({ error: String(e) }, 400);

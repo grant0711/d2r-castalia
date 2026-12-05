@@ -473,21 +473,6 @@ def _build_animdata() -> str:
                 new_recs.append(r)
             buckets[b_idx] = new_recs
 
-        # 2. Modify AIS1* (State_Skill1 / S1, used exclusively by Shuriken) to 8 frames at speed=292 (~6.7-7 frames per throw,
-        #    ~90% as fast as Blade Fury's 6-frame throw rate) with event=1 at frame 3.
-        for wcls in ("1HS", "1HT", "2HS", "2HT", "BOW", "HT1", "HT2", "HTH", "STF", "XBW"):
-            target_name = f"AIS1{wcls}"
-            b_idx = sum(ord(c) for c in target_name) & 0xFF
-            name_bytes = target_name.encode("ascii").ljust(8, b"\x00")
-            new_recs = []
-            for r in buckets[b_idx]:
-                if r[:8] == name_bytes:
-                    ev_bytes = bytearray(144)
-                    ev_bytes[3] = 1
-                    r = struct.pack("<8sII", name_bytes, 8, 292) + bytes(ev_bytes)
-                new_recs.append(r)
-            buckets[b_idx] = new_recs
-
         # Sorceress experiments: per-prefix playback speed overrides (e.g. a slower stance cast animation)
         from mod_builder.classes.sorceress import engine as _sorc_engine
 

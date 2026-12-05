@@ -563,6 +563,89 @@ class TestCampaignHub(unittest.TestCase):
         self.assertEqual(self.hub._load_json(self.hub.active_profile_path, {}).get("stash_source"), f"campaign-{cid_pilg}")
         self.hub.sync_back_active_profile()
 
+    def test_anonymous_session_telemetry_and_summary(self):
+        # 1. Verify .d2s parser exposes gold, quest progress, hardcore, and has_died
+        pdir = os.path.join(self.tmp, "telem_chars")
+        pre = generate_dropin_character(pdir, "TelSorc", "sor", 1, "a1n")
+        self.assertEqual(pre["total_gold"], 3500)
+        self.assertIn("quest_position", pre)
+        self.assertIsInstance(pre["quests_completed"], int)
+        self.assertFalse(pre["has_died"])
+
+        post = generate_dropin_character(pdir, "TelSorcEnd", "sor", 4, "a1n")
+        post["has_died"] = True
+        post["quest_position"] = "N A1Q1 Den of Evil"
+        post["quests_completed"] = 1
+
+        # 2. Submit Solo session with incremental timeline & 2 deaths
+        sample_tl = [
+            {"t": 30, "lvl": 1, "wp": "a1n", "q": "Start", "gold": 3500, "deaths": 0},
+            {"t": 210, "lvl": 3, "wp": "a1n", "q": "Start", "gold": 2100, "deaths": 1},
+            {"t": 540, "lvl": 4, "wp": "a1n", "q": "N A1Q1 Den of Evil", "gold": 2800, "deaths": 2},
+        ]
+        r1 = self.hub.report_anonymous_session(
+            mode="solo",
+            session_seconds=540,
+            pre_char=pre,
+            post_char=post,
+            session_deaths=2,
+            expedition_mode=True,
+            atmosphere_addon=True,
+            mod_version="1.0.8",
+            timeline=sample_tl,
+        )
+        self.assertTrue(r1 and r1.get("ok"))
+        # Pending feedback should be queued and attachable to the exact session
+        pf = self.hub.get_pending_feedback()
+        self.assertIsNotNone(pf)
+        self.assertEqual(pf["id"], r1["id"])
+        fb_res = self.hub.submit_session_feedback(
+            r1["id"],
+            rating="challenging_rewarding",
+            note="Den of Evil felt tense at lvl 3!",
+        )
+        self.assertTrue(fb_res.get("ok"))
+        self.assertIsNone(self.hub.get_pending_feedback())
+
+        # Opt-out must skip submission cleanly AND toggle d2rloader.toml chat_messages = false/true
+        toml_path = os.path.join(self.hub.config["d2r_game_dir"], "d2rloader", "config", "d2rloader.toml")
+        os.makedirs(os.path.dirname(toml_path), exist_ok=True)
+        with open(toml_path, "w", encoding="utf-8") as tf:
+            tf.write("[d2rloader.developer.logs]\nenabled = true\nchat_messages = true\n")
+        self.hub.update_config({"telemetry_enabled": False})
+        with open(toml_path, "r", encoding="utf-8") as tf:
+            self.assertIn("chat_messages = false", tf.read())
+        self.assertIsNone(
+            self.hub.report_anonymous_session(mode="solo", session_seconds=60, post_char=post)
+        )
+        self.hub.update_config({"telemetry_enabled": True})
+        with open(toml_path, "r", encoding="utf-8") as tf:
+            self.assertIn("chat_messages = true", tf.read())
+
+        # 3. Verify Hub summary endpoint aggregates metrics cleanly with zero PII
+        summary = self.hub.get_telemetry_summary(days=7)
+        self.assertEqual(summary["unique_installs"], 1)
+        self.assertEqual(summary["total_sessions"], 1)
+        self.assertEqual(summary["total_play_seconds"], 540)
+        self.assertEqual(summary["total_recorded_deaths"], 2)
+        self.assertEqual(summary["sessions_with_death"], 1)
+        self.assertEqual(summary["expedition_sessions"], 1)
+        self.assertEqual(summary["by_mode"].get("solo"), 1)
+        self.assertEqual(summary["by_class"].get("sor"), 1)
+        self.assertEqual(summary["by_level_bucket"].get("1-5"), 1)
+        self.assertEqual(summary["by_quest_position"].get("N A1Q1 Den of Evil"), 1)
+        self.assertEqual(summary["by_feedback_rating"].get("challenging_rewarding"), 1)
+        rec = summary["recent_sessions"][0]
+        self.assertNotIn("char_name", rec)
+        self.assertEqual(rec["start_level"], 1)
+        self.assertEqual(rec["end_level"], 4)
+        self.assertEqual(rec["start_gold"], 3500)
+        self.assertEqual(rec["session_deaths"], 2)
+        self.assertEqual(len(rec["timeline"]), 3)
+        self.assertEqual(rec["timeline"][1]["deaths"], 1)
+        self.assertEqual(rec["feedback_rating"], "challenging_rewarding")
+        self.assertIn("Den of Evil", rec["feedback_note"])
+
 
 if __name__ == "__main__":
     unittest.main()

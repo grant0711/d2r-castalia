@@ -129,12 +129,13 @@
 </div>
 
 <div id="schema-notice" style="display:none;background:#2a1712;border-bottom:1px solid #8a4b38;padding:10px 18px;font-size:12px;color:#f3d7c6;"></div>
+<div id="feedback-banner" style="display:none;background:#1a1e26;border-bottom:1px solid #3c4d6b;padding:10px 18px;font-size:12px;color:#dbe6f5;"></div>
 
 <div class="shell">
   <div class="sidebar">
     <div>
-      <button class="nav-btn active" id="nav-campaigns" onclick="showTab('campaigns')">Campaigns</button>
-      <button class="nav-btn" id="nav-solo" onclick="showTab('solo')">Solo Play</button>
+      <button class="nav-btn active" id="nav-solo" onclick="showTab('solo')">Solo</button>
+      <button class="nav-btn" id="nav-campaigns" onclick="showTab('campaigns')">Co-Op</button>
       <button class="nav-btn" id="nav-hoh" onclick="showTab('hoh')">Hall of Heroes</button>
       <button class="nav-btn" id="nav-settings" onclick="showTab('settings')">Settings</button>
     </div>
@@ -143,17 +144,18 @@
   <div class="main" id="main"></div>
 </div>
 
-<!-- CREATE CAMPAIGN MODAL -->
+<!-- HOST CO-OP MODAL -->
 <div class="modal-backdrop" id="modal-create">
   <div class="modal">
-    <div class="space-between"><h3>Create New Campaign</h3><button class="btn ghost" onclick="closeModal('modal-create')">X</button></div>
-    <label>Title *</label>
+    <div class="space-between"><h3>Host Public Co-Op Party</h3><button class="btn ghost" onclick="closeModal('modal-create')">X</button></div>
+    <div style="font-size:11.5px;color:var(--muted);margin:-2px 0 8px;">Listed publicly in <b>Co-Op</b> &amp; Discord so other players can RSVP and join. For private play, use the <b>Solo</b> tab.</div>
+    <label>Party Title *</label>
     <input id="c-title" required style="width:100%" placeholder="Thursday Night Push — Normal to Hell">
     <div class="row" style="margin-top:6px;">
       <div style="flex:2">
-        <label>Campaign Style (locked at creation)</label>
+        <label>Co-Op Mode (locked at creation)</label>
         <select id="c-style" style="width:100%" onchange="onCreateModeChange()">
-          <option value="open:full" selected>&#9876; Open Party (Casual &middot; Imports &amp; Custom Start)</option>
+          <option value="open:full" selected>&#9876; Open Party (Drop-in &middot; Uses Solo Characters)</option>
           <option value="pilgrimage:full">&#127942; Full Pilgrimage (Lvl 1 &rarr; Hell Baal &middot; Hall of Heroes)</option>
           <option value="pilgrimage:normal">&#129353; Normal Pilgrimage (Lvl 1 &rarr; Norm Baal)</option>
           <option value="pilgrimage:nightmare">&#129352; Nightmare Pilgrimage (Lvl 44 &rarr; NM Baal)</option>
@@ -177,16 +179,17 @@
       <div id="c-preview" style="font-size:11.5px;color:var(--gold);margin-top:5px;"></div>
     </div>
     <div id="c-oath-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--gold-dim);border-radius:6px;background:#17130d;">
-      <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">Campaign Rules (Locked at Creation)</div>
+      <div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px;">World Ruleset (Locked at Creation)</div>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;">
         <input type="checkbox" id="c-expedition" style="width:auto;" onchange="onCreateModeChange()">
         <span><b>EXPEDITION MODE</b></span>
         <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box">Removes all field Waypoints (towns only). Players start with a 7-charge <b>Summoning Stone</b> that opens a one-way 15-second portal to regroup fallen allies.</span></span>
       </label>
     </div>
+    <div id="c-host-check" style="display:none;margin-top:10px;padding:8px 10px;border-radius:6px;font-size:12px;"></div>
     <div class="row" style="justify-content:flex-end; margin-top:14px;">
       <button class="btn ghost" onclick="closeModal('modal-create')">Cancel</button>
-      <button class="btn primary" id="c-submit-btn" onclick="submitCreateCampaign()">Create Campaign</button>
+      <button class="btn primary" id="c-submit-btn" onclick="submitCreateCampaign()">Host Co-Op Party</button>
     </div>
   </div>
 </div>
@@ -257,7 +260,7 @@
 
 <script>
 const SESSION_TOKEN = document.querySelector('meta[name="castalia-token"]')?.getAttribute("content") || "";
-let STATE = { config: {}, env: {}, versions: [], currentTab: "campaigns", activeCampaign: null, activeChars: [] };
+let STATE = { config: {}, env: {}, versions: [], currentTab: "solo", activeCampaign: null, activeChars: [] };
 
 function esc(v) {
   return String(v == null ? "" : v)
@@ -332,6 +335,7 @@ async function refreshState() {
   STATE.soloExpedition = Boolean(s.solo_expedition);
   STATE.env = s.env;
   STATE.launcherUpdate = s.launcher_update || {};
+  STATE.pendingFeedback = s.pending_feedback || null;
   STATE.versions = await api("/local/versions");
   const e = STATE.env;
   const lu = STATE.launcherUpdate;
@@ -345,6 +349,7 @@ async function refreshState() {
     (needsUpdate ? `<button class="btn primary" style="width:100%;margin-top:8px;font-size:11px;" onclick="installModVersion('${esc(latestRel.version)}')">&#11015; Update Mod to v${esc(latestRel.version)}</button>` : "") +
     `<button class="btn" style="width:100%;margin-top:8px;font-size:11px;opacity:0.8;" onclick="quitLauncher()">Quit Launcher</button>`;
   renderSchemaNotice();
+  renderFeedbackBanner();
 }
 
 async function updateLauncherApp(ver) {
@@ -387,7 +392,15 @@ async function quitLauncher() {
 
 // Keepalive heartbeat so background pythonw.exe exits cleanly ~15s after the window closes (once any D2R session finishes)
 setInterval(() => {
-  api("/local/heartbeat", { method: "POST", body: {} }).catch(() => {});
+  api("/local/heartbeat", { method: "POST", body: {} }).then((res) => {
+    if (res && res.pending_feedback) {
+      const curId = STATE.pendingFeedback ? STATE.pendingFeedback.id : null;
+      if (res.pending_feedback.id !== curId) {
+        STATE.pendingFeedback = res.pending_feedback;
+        renderFeedbackBanner();
+      }
+    }
+  }).catch(() => {});
 }, 5000);
 
 async function installModVersion(ver) {
@@ -425,6 +438,77 @@ async function dismissSchemaNotice() {
   renderSchemaNotice();
 }
 
+let _fbSelectedRating = "";
+function renderFeedbackBanner() {
+  const el = document.getElementById("feedback-banner");
+  const fb = STATE.pendingFeedback;
+  if (!el || !fb) {
+    if (el) el.style.display = "none";
+    return;
+  }
+  const mins = Math.max(1, Math.round((fb.session_seconds || 0) / 60));
+  const lvlTxt = fb.end_level ? `Lvl ${esc(fb.end_level)}` : "";
+  const clsTxt = fb.char_class ? esc(fb.char_class.toUpperCase()) : "";
+  const tag = [clsTxt, lvlTxt, `${mins}m`].filter(Boolean).join(" · ");
+  el.style.display = "flex";
+  el.style.flexWrap = "wrap";
+  el.style.alignItems = "center";
+  el.style.justifyContent = "space-between";
+  el.style.gap = "10px";
+  const btnStyle = (r) => _fbSelectedRating === r
+    ? "background:#3b5998;border-color:#7aa7ff;color:#fff;"
+    : "";
+  el.innerHTML =
+    `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">` +
+      `<b>How did that session feel?</b> <span style="color:var(--muted);">(${tag})</span>` +
+      `<button class="btn" style="padding:3px 9px;font-size:11px;${btnStyle('too_easy')}" onclick="selectFeedbackRating('too_easy')">Too Easy</button>` +
+      `<button class="btn" style="padding:3px 9px;font-size:11px;${btnStyle('challenging_rewarding')}" onclick="selectFeedbackRating('challenging_rewarding')">Challenging &amp; Rewarding</button>` +
+      `<button class="btn" style="padding:3px 9px;font-size:11px;${btnStyle('too_brutal')}" onclick="selectFeedbackRating('too_brutal')">Too Brutal</button>` +
+    `</div>` +
+    `<div style="display:flex;align-items:center;gap:6px;flex:1;min-width:220px;max-width:460px;">` +
+      `<input id="fb-note" style="flex:1;padding:4px 8px;font-size:12px;" maxlength="500" placeholder="Optional note (e.g. which zone/boss felt off?)" />` +
+      `<button class="btn primary" style="padding:4px 10px;font-size:11px;" onclick="submitSessionFeedback()">Send</button>` +
+      `<button class="btn ghost" style="padding:4px 8px;font-size:11px;" onclick="dismissSessionFeedback()">Dismiss</button>` +
+    `</div>`;
+}
+
+function selectFeedbackRating(rating) {
+  _fbSelectedRating = rating;
+  const noteVal = document.getElementById("fb-note") ? document.getElementById("fb-note").value : "";
+  renderFeedbackBanner();
+  const inp = document.getElementById("fb-note");
+  if (inp) inp.value = noteVal;
+}
+
+async function submitSessionFeedback() {
+  const fb = STATE.pendingFeedback;
+  if (!fb) return;
+  const note = (document.getElementById("fb-note")?.value || "").trim();
+  if (!_fbSelectedRating && !note) {
+    toast("Pick a rating or enter a quick note first.");
+    return;
+  }
+  try {
+    await api("/local/telemetry-feedback", {
+      method: "POST",
+      body: { session_id: fb.id, rating: _fbSelectedRating, note },
+    });
+    _fbSelectedRating = "";
+    STATE.pendingFeedback = null;
+    renderFeedbackBanner();
+    toast("Thanks — feedback attached to your session!");
+  } catch (e) {
+    toast("Could not send feedback: " + e.message);
+  }
+}
+
+async function dismissSessionFeedback() {
+  try { await api("/local/telemetry-feedback", { method: "POST", body: { dismiss: true } }); } catch {}
+  _fbSelectedRating = "";
+  STATE.pendingFeedback = null;
+  renderFeedbackBanner();
+}
+
 function showTab(tab) {
   STATE.currentTab = tab;
   STATE.activeCampaign = null;
@@ -440,11 +524,14 @@ function showTab(tab) {
 async function renderCampaigns() {
   const main = document.getElementById("main");
   main.innerHTML = `<div class="space-between" style="margin-bottom:12px;">
-    <h2>Active Campaigns</h2>
+    <div>
+      <h2 style="margin-bottom:2px;">Co-Op</h2>
+      <div style="font-size:12px;color:var(--muted);">Public multiplayer parties listed on the Castalia Hub &amp; Discord.</div>
+    </div>
     <div class="row">
       <label style="margin:0;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="f-open" onchange="loadCampaignList()"> Open Seats Only</label>
       <button class="btn ghost" onclick="loadCampaignList()">Refresh</button>
-      <button class="btn primary" onclick="openCreateModal()">+ Create Campaign</button>
+      <button class="btn primary" onclick="openCreateModal()">+ Host Co-Op</button>
     </div>
   </div><div id="camp-list">Loading...</div>`;
   await loadCampaignList();
@@ -456,7 +543,7 @@ async function loadCampaignList() {
   try {
     const camps = await api(`/local/campaigns?open_seats=${open}`);
     if (!camps.length) {
-      listEl.innerHTML = `<div class="card">No active campaigns yet. Click <b>+ Create Campaign</b> to host the first one!</div>`;
+      listEl.innerHTML = `<div class="card">No public co-op parties right now. Click <b>+ Host Co-Op</b> to start a multiplayer party &mdash; or use the <b>Solo</b> tab for private offline play.</div>`;
       return;
     }
     listEl.innerHTML = camps.map(c => `
@@ -620,19 +707,22 @@ async function renderSolo() {
     || `<tr><td colspan="5" style="color:var(--muted);">No ${STATE.soloExpedition ? "Expedition " : ""}solo characters yet.</td></tr>`;
   main.innerHTML = `
     <div class="space-between" style="margin-bottom:12px;">
-      <h2>Solo Play</h2>
+      <div>
+        <h2 style="margin-bottom:2px;">Solo</h2>
+        <div style="font-size:12px;color:var(--muted);">Private offline play &middot; separate saves for Standard &amp; Expedition.</div>
+      </div>
       <div class="row">
         <button class="btn primary" onclick="openDropInModal(false, true)">+ New Character</button>
-        <button class="btn launch" onclick="launchTarget('solo')">&#9654; Play</button>
+        <button class="btn launch" onclick="launchTarget('solo')">&#9654; Play Solo</button>
       </div>
     </div>
     <div class="card">
-      <div style="display:flex;justify-content:flex-start;margin-bottom:8px;">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;margin:0;">
           <input type="checkbox" style="width:auto;" ${STATE.soloExpedition ? "checked" : ""} onchange="toggleSoloExpedition(this.checked)">
-          <span><b>EXPEDITION MODE</b></span>
-          <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box">Removes all field Waypoints (towns only). Players start with a 7-charge <b>Summoning Stone</b> that opens a one-way 15-second portal to regroup fallen allies.</span></span>
+          <span><b>&#129517; Expedition Mode</b></span>
         </label>
+        <span style="font-size:11.5px;color:var(--muted);">${STATE.soloExpedition ? "No field Waypoints &middot; 15s one-way Summoning Stone" : "Classic Town Portals &amp; Waypoints"}</span>
       </div>
       <table><thead><tr><th>Name</th><th>Class &amp; Level</th><th>Act / WP</th><th>Build</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     </div>`;
@@ -698,16 +788,6 @@ async function renderSettings() {
     <h2 style="margin-bottom:12px;">Settings &amp; Environment</h2>
     <div class="card">
       <label>Display Name</label><input id="s-name" style="width:100%" value="${esc(c.display_name || '')}">
-      <label>Campaign Hub API URL</label><input id="s-api" style="width:100%" value="${esc(c.api_url || '')}">
-      <label style="display:flex;align-items:center;gap:6px;">
-        <span>Host Tunnel / Public Address (<a href="https://playit.gg" target="_blank" rel="noopener">playit.gg &#8599;</a>)</span>
-        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box" style="width:330px;"><b>Only needed if you HOST campaigns:</b><br>&bull; <b>Router port-forward (free):</b> forward TCP port <b>4000</b> and enter <code>&lt;your-ip&gt;:4000</code>.<br>&bull; <b>playit.gg (no router config):</b> run the playit agent with a <b>Custom TCP</b> tunnel to <code>127.0.0.1:4000</code> and paste the assigned <code>host:port</code>.<br>Castalia automatically runs its built-in TCP Guard on port <b>4000 &rarr; 4001</b> whenever you host.</span></span>
-      </label>
-      <div class="row" style="gap:6px;">
-        <input id="s-hostaddr" style="flex:1" placeholder="209.25.140.16:11887 (optional)" value="${esc(c.host_connect_address || '')}">
-        <button class="btn" onclick="testHostAddr()">Test Connection</button>
-      </div>
-      <div id="s-host-status" style="font-size:12px;margin-top:4px;color:var(--muted);"></div>
       <label>Diablo II: Resurrected Install Dir</label>
       <div class="row" style="gap:6px;">
         <input id="s-gdir" style="flex:1" value="${esc(c.d2r_game_dir || '')}">
@@ -718,6 +798,15 @@ async function renderSettings() {
         <input id="s-sdir" style="flex:1" value="${esc(c.d2r_save_dir || '')}">
         <button class="btn" onclick="browseDir('s-sdir', 'Select D2R Castalia Saves Folder')">Browse...</button>
       </div>
+      <label style="display:flex;align-items:center;gap:6px;">
+        <span>Co-Op Host Address (<a href="https://playit.gg" target="_blank" rel="noopener">playit.gg &#8599;</a>)</span>
+        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box" style="width:300px;"><b>Only needed if you host Co-Op games:</b><br>Run the free <b>playit.gg</b> app, create a <b>Custom TCP</b> tunnel to port <b>4000</b>, and paste the address it gives you here.<br><span style="color:var(--muted);">(Or forward TCP port 4000 on your router.)</span></span></span>
+      </label>
+      <div class="row" style="gap:6px;">
+        <input id="s-hostaddr" style="flex:1" placeholder="Optional — only for hosting Co-Op" value="${esc(c.host_connect_address || '')}">
+        <button class="btn" onclick="testHostAddr()">Test Connection</button>
+      </div>
+      <div id="s-host-status" style="font-size:12px;margin-top:4px;color:var(--muted);"></div>
       <div style="margin-top:10px;"><button class="btn primary" onclick="saveSettings()">Save Settings</button></div>
     </div>
     <div class="card">
@@ -728,6 +817,16 @@ async function renderSettings() {
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
         <input type="checkbox" id="a-enabled" style="width:auto;" onchange="saveAtmosphereSettings()" ${(STATE.atmosphere && STATE.atmosphere.enabled !== false) ? "checked" : ""}>
         <span><b>Enable Castalia Atmosphere Addon</b></span>
+      </label>
+    </div>
+    <div class="card">
+      <h3>&#128202; Anonymous Gameplay Telemetry</h3>
+      <div style="font-size:12px;color:var(--muted);margin:4px 0 10px 0;">
+        Castalia is built by a single dev &mdash; anonymous gameplay data is critical to tuning a challenging, rewarding experience. <b>We never collect IP addresses, character names, or in-game chat text.</b>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+        <input type="checkbox" id="s-telemetry" style="width:auto;" onchange="saveTelemetrySettings()" ${(c.telemetry_enabled !== false) ? "checked" : ""}>
+        <span><b>Enable Anonymous Gameplay Telemetry</b></span>
       </label>
     </div>
     <div class="card">
@@ -926,6 +1025,45 @@ function openCreateModal() {
   if (expEl) expEl.checked = false;
   onCreateModeChange();
   openModal("modal-create");
+  _checkHostTunnelInCreateModal();
+}
+
+async function _checkHostTunnelInCreateModal() {
+  const box = document.getElementById("c-host-check");
+  if (!box) return;
+  const addr = ((STATE.config && STATE.config.host_connect_address) || "").trim();
+  const settingsBtn = `<button type="button" class="btn ghost" style="padding:2px 8px;font-size:11px;margin-left:8px;" onclick="closeModal('modal-create');showTab('settings');">Open Settings</button>`;
+  box.style.display = "block";
+  if (!addr) {
+    box.style.background = "#2a1f12";
+    box.style.border = "1px solid #8a6432";
+    box.style.color = "#f3d9a4";
+    box.innerHTML = `&#9888; <b>No Co-Op Host Address configured.</b> Friends won't be able to connect until you add a free <a href="https://playit.gg" target="_blank" rel="noopener">playit.gg</a> tunnel (or port-forward TCP 4000) in Settings.${settingsBtn}`;
+    return;
+  }
+  box.style.background = "#181c22";
+  box.style.border = "1px solid var(--border)";
+  box.style.color = "var(--muted)";
+  box.innerHTML = `Checking Co-Op Host Address (<code>${esc(addr)}</code>)...`;
+  try {
+    const res = await api("/local/test-host", { method: "POST", body: { address: addr } });
+    if (res && res.reachable) {
+      box.style.background = "#122419";
+      box.style.border = "1px solid #2e6b44";
+      box.style.color = "#9be5b3";
+      box.innerHTML = `&#10003; Co-Op Host Address reachable (<code>${esc(addr)}</code>, ${Number(res.latency_ms) || 0} ms) &mdash; ready to host!`;
+    } else {
+      box.style.background = "#2a1f12";
+      box.style.border = "1px solid #8a6432";
+      box.style.color = "#f3d9a4";
+      box.innerHTML = `&#9888; <b>Could not reach <code>${esc(addr)}</code>.</b> Make sure your <b>playit.gg</b> app (Custom TCP &rarr; port 4000) or router port forwarding is running before going live.${settingsBtn}`;
+    }
+  } catch {
+    box.style.background = "#2a1f12";
+    box.style.border = "1px solid #8a6432";
+    box.style.color = "#f3d9a4";
+    box.innerHTML = `&#9888; Could not verify Co-Op Host Address.${settingsBtn}`;
+  }
 }
 
 function _parseCreateStyle() {
@@ -1185,8 +1323,15 @@ async function submitScheduleUpdate() {
 
 async function promptDelete(cid, title) { if (confirm(`Permanently delete campaign "${title}"? (Local character saves in your profile folder are kept.)`)) { await api("/local/delete", { method: "POST", body: { campaign_id: cid } }); toast("Campaign deleted."); showTab("campaigns"); } }
 async function saveSettings() {
-  await api("/local/config", { method: "POST", body: { display_name: document.getElementById("s-name").value, api_url: document.getElementById("s-api").value, host_connect_address: document.getElementById("s-hostaddr").value, d2r_game_dir: document.getElementById("s-gdir").value, d2r_save_dir: document.getElementById("s-sdir").value } });
+  const telEl = document.getElementById("s-telemetry");
+  await api("/local/config", { method: "POST", body: { display_name: document.getElementById("s-name").value, host_connect_address: document.getElementById("s-hostaddr").value, d2r_game_dir: document.getElementById("s-gdir").value, d2r_save_dir: document.getElementById("s-sdir").value, telemetry_enabled: telEl ? telEl.checked : true } });
   await refreshState(); toast("Settings saved!"); renderSettings();
+}
+async function saveTelemetrySettings() {
+  const enabled = document.getElementById("s-telemetry").checked;
+  await api("/local/config", { method: "POST", body: { telemetry_enabled: enabled } });
+  await refreshState();
+  toast(enabled ? "Anonymous telemetry enabled." : "Anonymous telemetry & chat logging disabled.");
 }
 async function browseDir(inputId, title) {
   const el = document.getElementById(inputId);
@@ -1302,7 +1447,7 @@ async function restoreBackupIdx(idx) {
   loadSaveBackups();
 }
 
-(async () => { await refreshState(); showTab("campaigns"); })();
+(async () => { await refreshState(); showTab("solo"); })();
 </script>
 </body>
 </html>

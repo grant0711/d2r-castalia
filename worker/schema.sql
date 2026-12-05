@@ -60,3 +60,35 @@ CREATE TABLE IF NOT EXISTS chronicles (
   summary           TEXT NOT NULL,
   screenshot_url    TEXT
 );
+
+CREATE TABLE IF NOT EXISTS telemetry_sessions (
+  id                TEXT PRIMARY KEY,
+  install_id        TEXT NOT NULL,
+  event_type        TEXT NOT NULL DEFAULT 'session_end',
+  mode              TEXT NOT NULL DEFAULT 'solo',
+  campaign_id       TEXT,
+  mod_version       TEXT NOT NULL DEFAULT '',
+  expedition_mode   INTEGER NOT NULL DEFAULT 0,
+  atmosphere_addon  INTEGER NOT NULL DEFAULT 0,
+  os_platform       TEXT NOT NULL DEFAULT '',
+  char_class        TEXT,
+  is_hardcore       INTEGER NOT NULL DEFAULT 0,
+  start_level       INTEGER,
+  end_level         INTEGER,
+  start_gold        INTEGER,
+  end_gold          INTEGER,
+  start_wp          TEXT,
+  end_wp            TEXT,
+  quest_position    TEXT,
+  quests_completed  INTEGER,
+  has_died          INTEGER NOT NULL DEFAULT 0,
+  session_deaths    INTEGER NOT NULL DEFAULT 0,
+  build_summary     TEXT,
+  session_seconds   INTEGER NOT NULL DEFAULT 0,
+  timeline_json     TEXT,
+  feedback_rating   TEXT,
+  feedback_note     TEXT,
+  created_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_telem_install ON telemetry_sessions(install_id);
+CREATE INDEX IF NOT EXISTS idx_telem_created ON telemetry_sessions(created_at);

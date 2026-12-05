@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -134,13 +135,16 @@ class CastaliaHub:
             self.config["d2r_save_dir"] = d2r_save_dir
 
         self.config.setdefault("api_url", DEFAULT_API_URL)
-        self.config.setdefault("display_name", os.environ.get("USER") or "Wanderer")
+        self.config.setdefault("display_name", os.environ.get("USER") or os.environ.get("USERNAME") or "Wanderer")
         self.config.setdefault("d2r_game_dir", self._auto_detect_d2r_game_dir())
         self.config.setdefault("d2r_save_dir", self._auto_detect_d2r_save_dir())
+        self.config.setdefault("install_id", secrets.token_hex(16))
+        self.config.setdefault("telemetry_enabled", True)
         self._save_json(self.config_path, self.config)
         self._sync_mod_excel_env()
         self._active_sessions = 0
         self._active_sessions_lock = threading.Lock()
+        self._pending_feedback: Optional[Dict[str, Any]] = None
 
     def _sync_mod_excel_env(self) -> None:
         gdir = (self.config.get("d2r_game_dir") or "").strip()
@@ -183,6 +187,15 @@ class CastaliaHub:
         for k in ("api_url", "display_name", "d2r_game_dir", "d2r_save_dir", "host_connect_address"):
             if k in updates and updates[k] is not None:
                 self.config[k] = str(updates[k]).strip()
+        if "telemetry_enabled" in updates and updates["telemetry_enabled"] is not None:
+            enabled = bool(updates["telemetry_enabled"])
+            self.config["telemetry_enabled"] = enabled
+            try:
+                self._apply_d2rloader_toml_overrides(
+                    {"d2rloader.developer.logs": {"chat_messages": enabled}}
+                )
+            except Exception:
+                pass
         self._save_json(self.config_path, self.config)
         self._sync_mod_excel_env()
         return self.get_config()
@@ -1234,6 +1247,8 @@ class CastaliaHub:
                 "address": "",
                 "message": "No Host Connect Address configured yet (set your playit.gg IP:port in Settings).",
             }
+        if self.ensure_playit_running():
+            time.sleep(1.5)
         host, port = self.parse_host_port(raw_addr)
         t0 = time.monotonic()
         try:
@@ -1682,6 +1697,85 @@ class CastaliaHub:
             self._save_json(self.tokens_path, tokens)
         return res
 
+    def ensure_playit_running(self) -> bool:
+        """
+        Ensure the local playit.gg agent is running in the background if installed.
+        Returns True if we just started it (so callers can give it ~1.5s to connect),
+        False if it was already running or not installed.
+        """
+        addr = (self.config.get("host_connect_address") or "").strip().lower()
+        if not addr or addr.startswith(("127.", "localhost", "example.")):
+            return False
+        try:
+            if os.name == "nt":
+                chk = subprocess.run(
+                    ["tasklist", "/FI", "IMAGENAME eq playit.exe", "/NH"],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                if "playit.exe" in (chk.stdout or "").lower():
+                    return False
+                cands = [
+                    shutil.which("playit") or "",
+                    r"C:\Program Files\playit_gg\bin\playit.exe",
+                    os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "playit_gg", "playit.exe"),
+                ]
+                exe = next((p for p in cands if p and os.path.isfile(p)), "")
+                if not exe:
+                    return False
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+                subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+                return True
+            else:
+                # 1. Prefer systemd user service if installed
+                has_svc = subprocess.run(
+                    ["systemctl", "--user", "cat", "castalia-playit.service"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3,
+                )
+                if has_svc.returncode == 0:
+                    active = subprocess.run(
+                        ["systemctl", "--user", "is-active", "--quiet", "castalia-playit.service"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=3,
+                    )
+                    if active.returncode == 0:
+                        return False
+                    subprocess.run(
+                        ["systemctl", "--user", "reset-failed", "castalia-playit.service"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=3,
+                    )
+                    subprocess.run(
+                        ["systemctl", "--user", "start", "castalia-playit.service"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=8,
+                    )
+                    return True
+                # 2. Fallback: launch local playit binary directly if present
+                pg = subprocess.run(["pgrep", "-x", "playit"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+                if pg.returncode == 0:
+                    return False
+                exe = shutil.which("playit") or os.path.expanduser("~/.local/bin/playit")
+                if not (exe and os.path.isfile(exe)):
+                    return False
+                cmd = [exe]
+                secret_path = os.path.join(self.data_dir, "playit.toml")
+                if os.path.isfile(secret_path):
+                    cmd += ["--secret_path", secret_path]
+                log_path = os.path.join(self.data_dir, "playit.log")
+                lf = open(log_path, "ab")
+                subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
+                return True
+        except Exception:
+            return False
+
     @staticmethod
     def _refresh_playit_tunnel_if_stale(max_age_seconds: int = 1800) -> None:
         """
@@ -1889,6 +1983,305 @@ class CastaliaHub:
 
     def list_chronicles(self) -> List[Dict[str, Any]]:
         return self._api("GET", "/api/chronicles")
+
+    def report_anonymous_session(
+        self,
+        *,
+        mode: str,
+        session_seconds: int,
+        pre_char: Optional[Dict[str, Any]] = None,
+        post_char: Optional[Dict[str, Any]] = None,
+        session_deaths: int = 0,
+        campaign_id: Optional[str] = None,
+        expedition_mode: bool = False,
+        atmosphere_addon: bool = False,
+        mod_version: str = "",
+        timeline: Optional[List[Dict[str, Any]]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Send an anonymous session summary (no IP, no character name) if telemetry_enabled is True."""
+        if not self.config.get("telemetry_enabled", True):
+            return None
+        install_id = str(self.config.get("install_id") or "").strip()
+        if not install_id:
+            install_id = secrets.token_hex(16)
+            self.config["install_id"] = install_id
+            self._save_json(self.config_path, self.config)
+        payload: Dict[str, Any] = {
+            "install_id": install_id,
+            "event_type": "session_end",
+            "mode": "campaign" if mode == "campaign" else "solo",
+            "campaign_id": campaign_id,
+            "mod_version": str(mod_version or ""),
+            "expedition_mode": bool(expedition_mode),
+            "atmosphere_addon": bool(atmosphere_addon),
+            "os_platform": sys.platform,
+            "session_seconds": max(0, int(session_seconds)),
+            "session_deaths": max(0, int(session_deaths)),
+        }
+        if timeline:
+            payload["timeline"] = list(timeline)[:250]
+        if post_char:
+            payload.update({
+                "char_class": post_char.get("char_class"),
+                "is_hardcore": bool(post_char.get("is_hardcore", False)),
+                "start_level": int(pre_char["char_level"]) if (pre_char and pre_char.get("char_level") is not None) else 1,
+                "end_level": int(post_char["char_level"]) if post_char.get("char_level") is not None else None,
+                "start_gold": int(pre_char["total_gold"]) if (pre_char and pre_char.get("total_gold") is not None) else 0,
+                "end_gold": int(post_char["total_gold"]) if post_char.get("total_gold") is not None else None,
+                "start_wp": str(pre_char.get("char_wp") or "a1n") if pre_char else "a1n",
+                "end_wp": str(post_char.get("char_wp") or ""),
+                "quest_position": str(post_char.get("quest_position") or "Start"),
+                "quests_completed": int(post_char.get("quests_completed") or 0),
+                "has_died": bool(post_char.get("has_died", False)),
+                "build_summary": str(post_char.get("build_summary") or ""),
+            })
+        try:
+            res = self._api("POST", "/api/telemetry/session", body=payload)
+            min_sec = int(os.environ.get("CASTALIA_FEEDBACK_MIN_SECONDS", "60") or "60")
+            if res and res.get("ok") and res.get("id") and session_seconds >= min_sec:
+                self._pending_feedback = {
+                    "id": str(res["id"]),
+                    "mode": payload["mode"],
+                    "char_class": payload.get("char_class") or "",
+                    "end_level": payload.get("end_level"),
+                    "session_seconds": payload["session_seconds"],
+                    "session_deaths": payload["session_deaths"],
+                }
+            return res
+        except Exception:
+            return None
+
+    def get_pending_feedback(self) -> Optional[Dict[str, Any]]:
+        if not self.config.get("telemetry_enabled", True):
+            return None
+        return dict(self._pending_feedback) if self._pending_feedback else None
+
+    def dismiss_session_feedback(self) -> Dict[str, Any]:
+        self._pending_feedback = None
+        return {"ok": True}
+
+    def submit_session_feedback(
+        self,
+        session_id: str,
+        rating: str = "",
+        note: str = "",
+    ) -> Dict[str, Any]:
+        install_id = str(self.config.get("install_id") or "").strip()
+        if not install_id:
+            raise ValueError("install_id missing")
+        res = self._api(
+            "PATCH",
+            f"/api/telemetry/session/{session_id}/feedback",
+            body={
+                "install_id": install_id,
+                "rating": str(rating or "").strip().lower(),
+                "note": str(note or "").strip()[:500],
+            },
+        )
+        self._pending_feedback = None
+        return res
+
+    @staticmethod
+    def _load_level_names(d2r_game_dir: str) -> Dict[int, str]:
+        candidates = [
+            os.path.join(d2r_game_dir or "", "mods", "castalia", "castalia.mpq", "data", "global", "excel", "levels.txt"),
+            os.path.join(REPO_ROOT, "vanilla-reference", "data", "global", "excel", "levels.txt"),
+        ]
+        lvl_path = next((p for p in candidates if p and os.path.isfile(p)), "")
+        if not lvl_path:
+            return {}
+        names: Dict[int, str] = {}
+        try:
+            with open(lvl_path, "r", encoding="utf-8", errors="ignore") as f:
+                lines = f.read().splitlines()
+            if not lines:
+                return {}
+            hdr = lines[0].split("\t")
+            i_id = hdr.index("Id")
+            i_nm = hdr.index("LevelName")
+            for ln in lines[1:]:
+                cols = ln.split("\t")
+                if len(cols) > max(i_id, i_nm) and cols[i_id].isdigit() and cols[i_nm]:
+                    names[int(cols[i_id])] = cols[i_nm].strip()
+        except Exception:
+            pass
+        return names
+
+    def _collect_session_timeline(
+        self,
+        stop_event: threading.Event,
+        session_t0: float,
+        d2r_log_path: str,
+        initial_log_offset: int,
+        out_timeline: List[Dict[str, Any]],
+        poll_interval: float = 4.0,
+    ) -> None:
+        """
+        Lightweight in-session poller that captures incremental .d2s autosave snapshots (~30s),
+        live zone transitions (`[Expedition] zone=<id>`), and local-player death counts in memory
+        (buffered locally, sent once on session exit).
+        """
+        save_dir = self.config.get("d2r_save_dir") or ""
+        game_dir = self.config.get("d2r_game_dir") or ""
+        level_names = self._load_level_names(game_dir)
+        zone_re = re.compile(r"\[(?:Castalia|Expedition)\]\s+zone=(\d+)")
+        zstat_re = re.compile(
+            r"\[Castalia\]\s+zstat=(\d+)\s+sec=(\d+)\s+deaths=(\d+)\s+"
+            r"hp=([\d,]+)\s+mp=([\d,]+)\s+st=([\d,]+)"
+        )
+        plugin_log_path = os.path.join(game_dir, "mods", "castalia", "d2rloader", "logs", "castalia-expedition.log") if game_dir else ""
+        initial_d2r_mt = os.path.getmtime(d2r_log_path) if os.path.isfile(d2r_log_path) else 0.0
+        log_offset = initial_log_offset
+        log_reset_for_session = not os.path.isfile(d2r_log_path)
+        initial_plugin_mt = os.path.getmtime(plugin_log_path) if (plugin_log_path and os.path.isfile(plugin_log_path)) else 0.0
+        plugin_log_offset = os.path.getsize(plugin_log_path) if (plugin_log_path and os.path.isfile(plugin_log_path)) else 0
+        plugin_log_reset_for_session = not (plugin_log_path and os.path.isfile(plugin_log_path))
+        last_mtime = 0.0
+        if save_dir and os.path.isdir(save_dir):
+            try:
+                for fn in os.listdir(save_dir):
+                    if fn.lower().endswith(".d2s"):
+                        mt = os.path.getmtime(os.path.join(save_dir, fn))
+                        if mt > last_mtime:
+                            last_mtime = mt
+            except Exception:
+                pass
+        active_char_name = ""
+        current_zone = ""
+        running_deaths = 0
+        last_state: Optional[Tuple[Any, ...]] = None
+        last_snap: Optional[Dict[str, Any]] = None
+
+        def _parse_pool(csv_str: str) -> List[int]:
+            return [int(x) for x in csv_str.split(",") if x.strip()][:6]
+
+        def _drain_plugin_log(cur_elapsed: int) -> None:
+            nonlocal plugin_log_offset, plugin_log_reset_for_session, current_zone, running_deaths
+            if not (plugin_log_path and os.path.isfile(plugin_log_path)):
+                return
+            try:
+                cur_sz = os.path.getsize(plugin_log_path)
+                cur_mt = os.path.getmtime(plugin_log_path)
+                if (not plugin_log_reset_for_session and cur_mt > initial_plugin_mt) or cur_sz < plugin_log_offset:
+                    plugin_log_offset = 0
+                    plugin_log_reset_for_session = True
+                if cur_sz <= plugin_log_offset:
+                    return
+                with open(plugin_log_path, "r", encoding="utf-8", errors="ignore") as pf:
+                    pf.seek(plugin_log_offset)
+                    pchunk = pf.read()
+                    plugin_log_offset = pf.tell()
+                for ln in pchunk.splitlines():
+                    zm = zone_re.search(ln)
+                    if zm:
+                        zid = int(zm.group(1))
+                        current_zone = level_names.get(zid, f"Zone#{zid}")
+                        continue
+                    sm = zstat_re.search(ln)
+                    if sm and len(out_timeline) < 250:
+                        zid = int(sm.group(1))
+                        zsec = int(sm.group(2))
+                        zdeaths = int(sm.group(3))
+                        snap = last_snap or {"cls": "", "lvl": 1, "wp": "a1n", "q": "Start", "gold": 0}
+                        zentry: Dict[str, Any] = {
+                            "t": cur_elapsed,
+                            "zone": level_names.get(zid, f"Zone#{zid}"),
+                            "sec": zsec,
+                            "lvl": snap["lvl"],
+                            "wp": snap["wp"],
+                            "q": snap["q"],
+                            "gold": snap["gold"],
+                            "deaths": max(running_deaths, zdeaths),
+                            "zdeaths": zdeaths,
+                            "hp": _parse_pool(sm.group(4)),
+                            "mp": _parse_pool(sm.group(5)),
+                            "st": _parse_pool(sm.group(6)),
+                        }
+                        if snap.get("cls"):
+                            zentry["cls"] = snap["cls"]
+                        out_timeline.append(zentry)
+            except Exception:
+                pass
+
+        while not stop_event.wait(poll_interval):
+            if len(out_timeline) >= 250:
+                continue
+            elapsed = max(0, int(round(time.monotonic() - session_t0)))
+            # 1. Inspect most recently updated .d2s in live save dir if mtime changed
+            if save_dir and os.path.isdir(save_dir):
+                try:
+                    best_p, best_mt = None, last_mtime
+                    for fn in os.listdir(save_dir):
+                        if fn.lower().endswith(".d2s"):
+                            fp = os.path.join(save_dir, fn)
+                            mt = os.path.getmtime(fp)
+                            if mt > best_mt:
+                                best_mt = mt
+                                best_p = fp
+                    if best_p:
+                        last_mtime = best_mt
+                        telem = parse_d2s_telemetry(best_p, d2r_game_dir=game_dir)
+                        active_char_name = str(telem.get("char_name") or "").strip()
+                        last_snap = {
+                            "cls": str(telem.get("char_class") or "").strip().lower(),
+                            "lvl": int(telem.get("char_level") or 1),
+                            "wp": str(telem.get("char_wp") or "a1n"),
+                            "q": str(telem.get("quest_position") or "Start"),
+                            "gold": int(telem.get("total_gold") or 0),
+                        }
+                except Exception:
+                    pass
+            # 2a. Read new d2rloader.log lines for zone=<LevelId> transitions & local player deaths
+            #     (never stores, prints, or transmits chat text)
+            if os.path.isfile(d2r_log_path):
+                try:
+                    cur_sz = os.path.getsize(d2r_log_path)
+                    cur_mt = os.path.getmtime(d2r_log_path)
+                    if (not log_reset_for_session and cur_mt > initial_d2r_mt) or cur_sz < log_offset:
+                        log_offset = 0
+                        log_reset_for_session = True
+                    if cur_sz > log_offset:
+                        with open(d2r_log_path, "r", encoding="utf-8", errors="ignore") as lf:
+                            lf.seek(log_offset)
+                            chunk = lf.read()
+                            log_offset = lf.tell()
+                        death_re = re.compile(rf"\b{re.escape(active_char_name)}\s+was slain by\b", re.IGNORECASE) if active_char_name else None
+                        for ln in chunk.splitlines():
+                            zm = zone_re.search(ln)
+                            if zm:
+                                zid = int(zm.group(1))
+                                current_zone = level_names.get(zid, f"Zone#{zid}")
+                            if death_re and death_re.search(ln):
+                                running_deaths += 1
+                except Exception:
+                    pass
+            # 2b. Read new castalia.dll server log lines for live zone transitions & per-zone-visit resource stats
+            _drain_plugin_log(elapsed)
+            # 3. Append delta snapshot only when something actually changed
+            if last_snap:
+                cur_state = (last_snap.get("cls", ""), last_snap["lvl"], last_snap["wp"], last_snap["q"], last_snap["gold"], running_deaths, current_zone)
+                if cur_state != last_state:
+                    last_state = cur_state
+                    entry: Dict[str, Any] = {
+                        "t": elapsed,
+                        "lvl": last_snap["lvl"],
+                        "wp": last_snap["wp"],
+                        "q": last_snap["q"],
+                        "gold": last_snap["gold"],
+                        "deaths": running_deaths,
+                    }
+                    if last_snap.get("cls"):
+                        entry["cls"] = last_snap["cls"]
+                    if current_zone:
+                        entry["zone"] = current_zone
+                    out_timeline.append(entry)
+
+        # Final drain on game exit so the last zone visit flushed by Server_Unload() is captured
+        _drain_plugin_log(max(0, int(round(time.monotonic() - session_t0))))
+
+    def get_telemetry_summary(self, days: Optional[int] = None) -> Dict[str, Any]:
+        suffix = f"?days={int(days)}" if (days is not None and int(days) > 0) else ""
+        return self._api("GET", f"/api/telemetry/summary{suffix}")
 
     # ── Clipboard & Launch Handoff ───────────────────────────────────────────
 
@@ -2332,7 +2725,9 @@ class CastaliaHub:
     def apply_expedition_mode_addon(self, enabled: bool) -> Dict[str, Any]:
         """
         Toggle Expedition Mode cleanly on disk:
-          - Moves castalia-expedition.dll between plugins/ and plugins_disabled/
+          - Writes mods/castalia/d2rloader/config/castalia_plugin.json (`{"expedition_mode": true/false}`)
+            for unified `castalia.dll` (so zone telemetry & Auto-Host stay always-on in Standard Mode)
+          - Legacy fallback: moves `castalia-expedition.dll` if present on older installs
           - Applies or reverts Expedition `.txt` tables in castalia.mpq/data/global/excel/
         """
         gdir = self.config.get("d2r_game_dir") or ""
@@ -2340,12 +2735,28 @@ class CastaliaHub:
             return {"expedition_applied": False, "dll_installed": False}
 
         mod_dir = os.path.join(gdir, "mods", "castalia")
+        cfg_dir = os.path.join(mod_dir, "d2rloader", "config")
+        os.makedirs(cfg_dir, exist_ok=True)
+        plugin_cfg_path = os.path.join(cfg_dir, "castalia_plugin.json")
+        self._save_json(plugin_cfg_path, {"expedition_mode": bool(enabled)})
+
         plugins_dir = os.path.join(mod_dir, "d2rloader", "plugins")
         disabled_dir = os.path.join(mod_dir, "d2rloader", "plugins_disabled")
+        unified_dll = os.path.join(plugins_dir, "castalia.dll")
         active_dll = os.path.join(plugins_dir, EXPEDITION_DLL_NAME)
         disabled_dll = os.path.join(disabled_dir, EXPEDITION_DLL_NAME)
 
-        if enabled:
+        if os.path.isfile(unified_dll):
+            # Clean up legacy split Castalia DLLs on upgrade so FrameHook is never double-installed
+            for legacy_dir in (plugins_dir, disabled_dir):
+                for legacy_name in ("castalia-autohost.dll", EXPEDITION_DLL_NAME):
+                    lp = os.path.join(legacy_dir, legacy_name)
+                    if os.path.isfile(lp):
+                        try:
+                            os.remove(lp)
+                        except OSError:
+                            pass
+        elif enabled:
             os.makedirs(plugins_dir, exist_ok=True)
             if not os.path.isfile(active_dll) and os.path.isfile(disabled_dll):
                 shutil.move(disabled_dll, active_dll)
@@ -2365,7 +2776,7 @@ class CastaliaHub:
         return {
             "expedition_applied": True,
             "expedition_enabled": bool(enabled),
-            "dll_installed": os.path.isfile(active_dll),
+            "dll_installed": os.path.isfile(unified_dll) or os.path.isfile(active_dll),
         }
 
     def get_atmosphere_config(self) -> Dict[str, Any]:
@@ -2845,6 +3256,7 @@ class CastaliaHub:
 
         tcp_guard: Optional[TcpGuardThread] = None
         if campaign and is_host and not dry_run:
+            self.ensure_playit_running()
             tcp_guard = TcpGuardThread(
                 listen_host="0.0.0.0",
                 listen_port=RESERVED_PUBLIC_PORT,
@@ -2909,7 +3321,29 @@ class CastaliaHub:
                 )
                 tail_thread.start()
 
+            try:
+                self._apply_d2rloader_toml_overrides(
+                    {"d2rloader.developer.logs": {"chat_messages": bool(self.config.get("telemetry_enabled", True))}}
+                )
+            except Exception:
+                pass
+            pre_chars = {
+                str(c.get("char_name") or ""): c
+                for c in self.list_profile_chars(target)
+                if c.get("char_name")
+            }
+            d2r_log_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "logs", "d2rloader.log")
+            d2r_log_offset = os.path.getsize(d2r_log_path) if os.path.isfile(d2r_log_path) else 0
             session_t0 = time.monotonic()
+            session_timeline: List[Dict[str, Any]] = []
+            timeline_thread = None
+            if self.config.get("telemetry_enabled", True):
+                timeline_thread = threading.Thread(
+                    target=self._collect_session_timeline,
+                    args=(stop_evt, session_t0, d2r_log_path, d2r_log_offset, session_timeline),
+                    daemon=True,
+                )
+                timeline_thread.start()
             try:
                 d2r_mod_bin = os.path.join(REPO_ROOT, "bin", "d2r-mod")
                 if sys.platform != "win32" and os.path.isfile(d2r_mod_bin):
@@ -2934,6 +3368,8 @@ class CastaliaHub:
                 stop_evt.set()
                 if tail_thread:
                     tail_thread.join(timeout=2)
+                if timeline_thread:
+                    timeline_thread.join(timeout=2)
                 self.restore_launch_rules(launch_rules_snapshot)
                 self.write_launch_intent(None, False)
                 self.sync_back_active_profile()
@@ -2945,6 +3381,48 @@ class CastaliaHub:
 
         # Post-exit .d2s telemetry, SHA-256 hash update & Host auto-rollover
         chars = self.list_profile_chars(target)
+        latest_any = chars[0] if chars else None
+        local_char_name = str(latest_any.get("char_name") or "").strip() if latest_any else ""
+        # Count ONLY local player's own deaths in d2rloader.log (filtering by local_char_name prevents
+        # double-counting party members' deaths in co-op; never prints, stores, or transmits chat text or name)
+        log_deaths = 0
+        if self.config.get("telemetry_enabled", True) and local_char_name and os.path.isfile(d2r_log_path):
+            try:
+                cur_sz = os.path.getsize(d2r_log_path)
+                seek_pos = d2r_log_offset if cur_sz >= d2r_log_offset else 0
+                with open(d2r_log_path, "r", encoding="utf-8", errors="ignore") as _lf:
+                    _lf.seek(seek_pos)
+                    _chunk = _lf.read()
+                _death_re = re.compile(rf"\b{re.escape(local_char_name)}\s+was slain by\b", re.IGNORECASE)
+                log_deaths = sum(1 for _ln in _chunk.splitlines() if _death_re.search(_ln))
+            except Exception:
+                log_deaths = 0
+        pre_match = pre_chars.get(local_char_name) if local_char_name else None
+        newly_died = bool(latest_any and latest_any.get("has_died") and not (pre_match and pre_match.get("has_died")))
+        timeline_deaths = max((int(pt.get("deaths") or 0) for pt in session_timeline), default=0)
+        zstat_deaths = sum(int(pt.get("zdeaths") or 0) for pt in session_timeline)
+        session_deaths = max(log_deaths, timeline_deaths, zstat_deaths, 1 if newly_died else 0)
+        try:
+            _loc_status = self.detect_d2r_env()
+            _mod_ver = str(_loc_status.get("installed_mod_version") or "")
+            if os.environ.get("CASTALIA_LAUNCHER_DEV") == "1" and _mod_ver and not _mod_ver.endswith("-dev"):
+                _mod_ver = f"{_mod_ver}-dev"
+            _exp_on = bool(campaign.get("expedition_mode")) if campaign else bool(self.get_solo_expedition_enabled())
+            _atm_on = bool(campaign.get("atmosphere_addon")) if campaign else bool(self.get_atmosphere_config().get("enabled", True))
+            self.report_anonymous_session(
+                mode="campaign" if campaign else "solo",
+                session_seconds=session_seconds,
+                pre_char=pre_match,
+                post_char=latest_any,
+                session_deaths=session_deaths,
+                campaign_id=target if campaign else None,
+                expedition_mode=_exp_on,
+                atmosphere_addon=_atm_on,
+                mod_version=_mod_ver,
+                timeline=session_timeline,
+            )
+        except Exception:
+            pass
         if campaign and chars:
             latest_char = chars[0]
             char_hash = None

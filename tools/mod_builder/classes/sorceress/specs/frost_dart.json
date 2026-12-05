@@ -45,7 +45,7 @@
             "MaxVel": "28",
             "VelLev": "1",
             "Accel": "0",
-            "Range": "((stat('skill_handofathena'.accr) + stat('skill_decrepify'.accr)) > 0) ? 1 : ((18 + (((stat('skill_frenzy'.accr) + (((stat('target0'.accr) / 1000) == 3) ? 1 : 0)) > 0) ? 18 : 0)) * (100 + stat('lifetap_level'.accr)) * 3 / 400)",
+            "Range": "((stat('skill_handofathena'.accr) + stat('skill_decrepify'.accr)) > 0) ? 1 : ((36 + (((stat('skill_frenzy'.accr) + (((stat('target0'.accr) / 1000) == 3) ? 1 : 0)) > 0) ? 18 : 0)) * (100 + stat('lifetap_level'.accr)) * 3 / 400)",
             "ExplosionMissile": "freezingarrowexp1",
             "HitSubMissile1": "frost_dart_splash",
             "CltHitSubMissile1": "frost_dart_crater"

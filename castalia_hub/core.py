@@ -1357,42 +1357,47 @@ class CastaliaHub:
                 "address": "",
                 "message": "No Host Connect Address configured yet (set your playit.gg IP:port in Settings).",
             }
-        if self.ensure_playit_running():
-            time.sleep(1.5)
+        just_started = self.ensure_playit_running()
         host, port = self.parse_host_port(raw_addr)
-        t0 = time.monotonic()
-        try:
-            sock = socket.create_connection((host, port), timeout=timeout)
-            latency_ms = int(round((time.monotonic() - t0) * 1000))
-            d2r_greeting = False
+        attempts = 5 if just_started else 1
+        last_exc: Optional[Exception] = None
+        for attempt in range(attempts):
+            if just_started:
+                time.sleep(1.2)
+            t0 = time.monotonic()
             try:
-                sock.settimeout(0.8)
-                data = sock.recv(8)
-                if data and data[0] == 0xAF:
-                    d2r_greeting = True
-            except socket.timeout:
-                pass
-            finally:
-                sock.close()
-            if d2r_greeting:
-                msg = f"Reachable ({latency_ms} ms) — D2R host server is live and responding!"
-            else:
-                msg = f"TCP port reachable ({latency_ms} ms) — tunnel is open (start a D2R game to verify full handshake)."
-            return {
-                "reachable": True,
-                "d2r_greeting": d2r_greeting,
-                "latency_ms": latency_ms,
-                "address": f"{host}:{port}",
-                "message": msg,
-            }
-        except Exception as exc:
-            return {
-                "reachable": False,
-                "d2r_greeting": False,
-                "latency_ms": None,
-                "address": f"{host}:{port}",
-                "message": f"Could not reach {host}:{port} ({exc}). Check that playit.gg / port forwarding is running.",
-            }
+                sock = socket.create_connection((host, port), timeout=min(timeout, 2.5) if just_started else timeout)
+                latency_ms = int(round((time.monotonic() - t0) * 1000))
+                d2r_greeting = False
+                try:
+                    sock.settimeout(0.8)
+                    data = sock.recv(8)
+                    if data and data[0] == 0xAF:
+                        d2r_greeting = True
+                except socket.timeout:
+                    pass
+                finally:
+                    sock.close()
+                if d2r_greeting:
+                    msg = f"Reachable ({latency_ms} ms) — D2R host server is live and responding!"
+                else:
+                    msg = f"TCP port reachable ({latency_ms} ms) — tunnel is open (start a D2R game to verify full handshake)."
+                return {
+                    "reachable": True,
+                    "d2r_greeting": d2r_greeting,
+                    "latency_ms": latency_ms,
+                    "address": f"{host}:{port}",
+                    "message": msg,
+                }
+            except Exception as exc:
+                last_exc = exc
+        return {
+            "reachable": False,
+            "d2r_greeting": False,
+            "latency_ms": None,
+            "address": f"{host}:{port}",
+            "message": f"Could not reach {host}:{port} ({last_exc}). Check that playit.gg / port forwarding is running.",
+        }
 
     def create_dropin_char(
         self,

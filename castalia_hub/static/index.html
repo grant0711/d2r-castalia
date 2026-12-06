@@ -162,7 +162,7 @@
           <option value="pilgrimage:hell">&#129351; Hell Pilgrimage (Lvl 65 &rarr; Hell Baal)</option>
         </select>
       </div>
-      <div style="flex:1"><label>Max Seats</label><input id="c-seats" type="number" min="2" max="8" value="8" style="width:100%" oninput="this.dataset.userEdited='1'"></div>
+      <div id="c-seats-wrap" style="flex:1;display:none;"><label>Max Seats</label><input id="c-seats" type="number" min="2" max="8" value="5" style="width:100%" oninput="this.dataset.userEdited='1'"></div>
     </div>
     <div style="margin-top:8px;">
       <label style="display:block;margin-bottom:4px;">Next Session</label>
@@ -1139,9 +1139,11 @@ function onCreateModeChange() {
   const { mode, scope } = _parseCreateStyle();
   const isPilg = mode === "pilgrimage";
   const isExp = Boolean(document.getElementById("c-expedition") && document.getElementById("c-expedition").checked);
+  const seatsWrap = document.getElementById("c-seats-wrap");
+  if (seatsWrap) seatsWrap.style.display = isPilg ? "" : "none";
   const seatsEl = document.getElementById("c-seats");
-  if (seatsEl && !seatsEl.dataset.userEdited) {
-    seatsEl.value = isPilg ? "5" : "8";
+  if (seatsEl && isPilg && !seatsEl.dataset.userEdited) {
+    seatsEl.value = "5";
   }
 
   const oathBox = document.getElementById("c-oath-box");
@@ -1183,7 +1185,7 @@ async function submitCreateCampaign() {
       castalia_version: _latestCastaliaVersion(),
       current_level: startLvl,
       current_wp: startWp,
-      max_seats: Number(document.getElementById("c-seats").value || 5),
+      max_seats: mode === "open" ? 8 : Number(document.getElementById("c-seats").value || 5),
       shared_stash: mode === "open",
       expedition_mode: Boolean(document.getElementById("c-expedition") && document.getElementById("c-expedition").checked),
       schedule_text: "",

@@ -414,7 +414,7 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
 
         unins_hub = CastaliaHub(
             data_dir=fake_hub_dir,
-            api_url=self.api_url,
+            api_url="http://127.0.0.1:8787",
             d2r_game_dir=fake_game_dir,
             d2r_save_dir=cast_save_dir,
         )

@@ -972,13 +972,14 @@ async function renderSettings() {
         <button class="btn" onclick="browseDir('s-sdir', 'Select D2R Castalia Saves Folder')">Browse...</button>
       </div>
       <label style="display:flex;align-items:center;gap:6px;">
-        <span>Co-Op Host Address (<a href="https://playit.gg" target="_blank" rel="noopener">playit.gg &#8599;</a>)</span>
-        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box" style="width:300px;"><b>Only needed if you host Co-Op games:</b><br>Run the free <b>playit.gg</b> app, create a <b>Custom TCP</b> tunnel to port <b>4000</b>, and paste the address it gives you here.<br><span style="color:var(--muted);">(Or forward TCP port 4000 on your router.)</span></span></span>
+        <span>Co-Op Host Address</span>
+        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box" style="width:310px;"><b>Only needed if you host Co-Op:</b><br><b>1. Port Forward (Free):</b> Forward <b>TCP 4000</b> on your router to this PC, then enter <code>&lt;public-ip&gt;:4000</code>.<br><b>2. Keep IP Private (<a href="https://playit.gg" target="_blank" rel="noopener">playit.gg</a>):</b> Create a <b>Custom TCP &rarr; 4000</b> tunnel and paste its <code>ip:port</code> here.</span></span>
       </label>
       <div class="row" style="gap:6px;">
-        <input id="s-hostaddr" style="flex:1" placeholder="Optional — only for hosting Co-Op" value="${esc(c.host_connect_address || '')}">
+        <input id="s-hostaddr" style="flex:1" placeholder="e.g. 1.2.3.4:4000 (or playit.gg ip:port)" value="${esc(c.host_connect_address || '')}">
         <button class="btn" onclick="testHostAddr()">Test Connection</button>
       </div>
+      <div style="font-size:11.5px;margin-top:4px;color:var(--muted);">Hosts only: forward <b>TCP 4000</b> &amp; enter your public IP &mdash; or use <a href="https://playit.gg" target="_blank" rel="noopener">playit.gg &#8599;</a> (Custom TCP &rarr; 4000) to hide your IP.</div>
       <div id="s-host-status" style="font-size:12px;margin-top:4px;color:var(--muted);"></div>
       <div style="margin-top:10px;"><button class="btn primary" onclick="saveSettings()">Save Settings</button></div>
     </div>
@@ -1211,7 +1212,7 @@ async function _checkHostTunnelInCreateModal() {
     box.style.background = "#2a1f12";
     box.style.border = "1px solid #8a6432";
     box.style.color = "#f3d9a4";
-    box.innerHTML = `&#9888; <b>No Co-Op Host Address configured.</b> Friends won't be able to connect until you add a free <a href="https://playit.gg" target="_blank" rel="noopener">playit.gg</a> tunnel (or port-forward TCP 4000) in Settings.${settingsBtn}`;
+    box.innerHTML = `&#9888; <b>No Co-Op Host Address configured.</b> Forward <b>TCP 4000</b> and enter your public IP (or add a <a href="https://playit.gg" target="_blank" rel="noopener">playit.gg</a> tunnel) in Settings.${settingsBtn}`;
     return;
   }
   box.style.background = "#181c22";
@@ -1229,7 +1230,7 @@ async function _checkHostTunnelInCreateModal() {
       box.style.background = "#2a1f12";
       box.style.border = "1px solid #8a6432";
       box.style.color = "#f3d9a4";
-      box.innerHTML = `&#9888; <b>Could not reach <code>${esc(addr)}</code>.</b> Make sure your <b>playit.gg</b> app (Custom TCP &rarr; port 4000) or router port forwarding is running before going live.${settingsBtn}`;
+      box.innerHTML = `&#9888; <b>Could not reach <code>${esc(addr)}</code>.</b> Make sure <b>TCP port 4000</b> is forwarded on your router (or your <b>playit.gg</b> Custom TCP &rarr; 4000 tunnel is running).${settingsBtn}`;
     }
   } catch {
     box.style.background = "#2a1f12";

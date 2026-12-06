@@ -377,6 +377,64 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
         with open(os.path.join(live_dir, "NewPaladin.key"), "rb") as f:
             self.assertEqual(f.read(), custom_pal_key)
 
+    def test_steam_library_vdf_parsing(self):
+        vdf = os.path.join(self.tmp.name, "libraryfolders.vdf")
+        with open(vdf, "w", encoding="utf-8") as f:
+            f.write(
+                '"libraryfolders"\n{\n'
+                '  "0"\n  {\n    "path"\t\t"C:\\\\Program Files (x86)\\\\Steam"\n  }\n'
+                '  "1"\n  {\n    "path"\t\t"G:\\\\MyGames\\\\SteamLib"\n  }\n'
+                '}\n'
+            )
+        cands = CastaliaHub._parse_steam_library_vdf(vdf)
+        self.assertEqual(len(cands), 2)
+        self.assertTrue(cands[1].endswith("Diablo II Resurrected"))
+        self.assertIn("G:\\MyGames\\SteamLib", cands[1])
+
+    def test_uninstall_castalia_preserves_other_mods_and_optional_saves(self):
+        # Use a completely isolated temp D2R game dir & hub dir (never touches real game_dir!)
+        fake_game_dir = os.path.join(self.tmp.name, "fake_d2r")
+        fake_hub_dir = os.path.join(self.tmp.name, "fake_hub")
+        cast_mod = os.path.join(fake_game_dir, "mods", "castalia", "castalia.mpq")
+        other_mod = os.path.join(fake_game_dir, "mods", "othermod", "othermod.mpq")
+        os.makedirs(cast_mod, exist_ok=True)
+        os.makedirs(other_mod, exist_ok=True)
+        with open(os.path.join(cast_mod, "test.txt"), "w") as f:
+            f.write("castalia")
+        with open(os.path.join(other_mod, "keep.txt"), "w") as f:
+            f.write("other")
+
+        cast_save_dir = os.path.join(self.tmp.name, "Saved Games", "Diablo II Resurrected", "mods", "castalia")
+        vanilla_save = os.path.join(self.tmp.name, "Saved Games", "Diablo II Resurrected", "VanillaHero.d2s")
+        os.makedirs(cast_save_dir, exist_ok=True)
+        with open(os.path.join(cast_save_dir, "CastHero.d2s"), "wb") as f:
+            f.write(b"CAST")
+        with open(vanilla_save, "wb") as f:
+            f.write(b"VANILLA")
+
+        unins_hub = CastaliaHub(
+            data_dir=fake_hub_dir,
+            api_url="http://127.0.0.1:8787",
+            d2r_game_dir=fake_game_dir,
+            d2r_save_dir=cast_save_dir,
+        )
+
+        # 1. Uninstall keeping saves (default)
+        res1 = unins_hub.uninstall_castalia(delete_saves=False)
+        self.assertTrue(res1["ok"])
+        self.assertTrue(res1["kept_saves"])
+        self.assertFalse(os.path.exists(os.path.join(fake_game_dir, "mods", "castalia")))
+        self.assertTrue(os.path.isfile(os.path.join(other_mod, "keep.txt")))
+        self.assertTrue(os.path.isfile(os.path.join(cast_save_dir, "CastHero.d2s")))
+        self.assertTrue(os.path.isfile(vanilla_save))
+
+        # 2. Uninstall with delete_saves=True removes mods/castalia saves but NEVER vanilla saves
+        res2 = unins_hub.uninstall_castalia(delete_saves=True)
+        self.assertTrue(res2["ok"])
+        self.assertFalse(res2["kept_saves"])
+        self.assertFalse(os.path.exists(cast_save_dir))
+        self.assertTrue(os.path.isfile(vanilla_save))
+
 
 if __name__ == "__main__":
     unittest.main()

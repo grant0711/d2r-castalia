@@ -6,3 +6,6 @@ compatibility_date = "2026-11-01"
 binding = "DB"
 database_name = "castalia-campaigns"
 database_id = "5f52232a-08e0-42e8-af16-7409765b09f7"
+
+[triggers]
+crons = ["*/15 * * * *"]

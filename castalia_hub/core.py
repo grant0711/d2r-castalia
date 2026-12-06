@@ -24,6 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from typing import Any, Dict, List, Optional, Tuple
 
 from castalia_hub.d2s_telemetry import (
@@ -93,6 +94,19 @@ def _is_char_file(filename: str) -> bool:
     return low.endswith(CHAR_EXTS)
 
 
+def _char_file_matches(filename: str, char_name: str) -> bool:
+    if not _is_char_file(filename) or not char_name:
+        return False
+    stem = os.path.splitext(filename)[0].lower()
+    target = char_name.strip().lower()
+    if stem == target:
+        return True
+    # D2R also writes <CharName>0.keyo / <CharName>0.ctlo sidecars
+    if filename.lower().endswith((".keyo", ".ctlo")) and stem == f"{target}0":
+        return True
+    return False
+
+
 def _is_stash_file(filename: str) -> bool:
     return filename.lower().endswith(STASH_EXTS)
 
@@ -121,6 +135,7 @@ class CastaliaHub:
         self.config_path = os.path.join(self.data_dir, "config.json")
         self.tokens_path = os.path.join(self.data_dir, "tokens.json")
         self.active_profile_path = os.path.join(self.data_dir, "active_profile.json")
+        self.d2rl_state_backup_path = os.path.join(self.data_dir, "d2rl_state_backup.json")
         self.global_keybinds_key = os.path.join(self.data_dir, "global_keybinds.key")
         self.global_keybinds_ctl = os.path.join(self.data_dir, "global_keybinds.ctl")
         self.backups_dir = os.path.join(self.profiles_dir, "_backups")
@@ -142,7 +157,21 @@ class CastaliaHub:
         self.config.setdefault("api_url", DEFAULT_API_URL)
         self.config.setdefault("display_name", os.environ.get("USER") or os.environ.get("USERNAME") or "Wanderer")
         self.config.setdefault("d2r_game_dir", self._auto_detect_d2r_game_dir())
+        if not d2r_game_dir:
+            cur_gdir = (self.config.get("d2r_game_dir") or "").strip()
+            if not (os.path.isfile(os.path.join(cur_gdir, "D2RLoader.exe")) or os.path.isfile(os.path.join(cur_gdir, "D2R.exe"))):
+                detected = self._auto_detect_d2r_game_dir()
+                if os.path.isfile(os.path.join(detected, "D2RLoader.exe")) or os.path.isfile(os.path.join(detected, "D2R.exe")):
+                    self.config["d2r_game_dir"] = detected
         self.config.setdefault("d2r_save_dir", self._auto_detect_d2r_save_dir())
+        if not d2r_save_dir and sys.platform == "win32":
+            cur_sdir = (self.config.get("d2r_save_dir") or "").strip()
+            cur_root = os.path.dirname(os.path.dirname(cur_sdir)) if cur_sdir else ""
+            if not (cur_root and os.path.isdir(cur_root)):
+                detected_sdir = self._auto_detect_d2r_save_dir()
+                det_root = os.path.dirname(os.path.dirname(detected_sdir))
+                if os.path.isdir(det_root):
+                    self.config["d2r_save_dir"] = detected_sdir
         self.config.setdefault("install_id", secrets.token_hex(16))
         self.config.setdefault("telemetry_enabled", True)
         self._save_json(self.config_path, self.config)
@@ -157,6 +186,72 @@ class CastaliaHub:
             cand = os.path.join(gdir, "mods", "castalia", "castalia.mpq", "data", "global", "excel")
             if os.path.isdir(cand):
                 os.environ["CASTALIA_MOD_EXCEL"] = cand
+
+    def uninstall_castalia(self, delete_saves: bool = False) -> Dict[str, Any]:
+        """
+        Cleanly remove Castalia mod files (mods/castalia), cached downloads, and optionally
+        Castalia character saves/backups — never touching vanilla D2R, D2RLoader, or other mods.
+        On Windows Setup.exe installs, also launches Inno Setup's unins000.exe.
+        """
+        if self.has_active_session():
+            raise RuntimeError("Close Diablo II: Resurrected before uninstalling Castalia.")
+
+        # Restore any temporary d2rloader.toml / state.json overrides & sync active profile first
+        self.recover_if_dirty()
+
+        removed: List[str] = []
+
+        # 1. Remove <d2r_game_dir>/mods/castalia (strictly scoped)
+        gdir = (self.config.get("d2r_game_dir") or "").strip()
+        if gdir:
+            mod_root = os.path.normpath(os.path.join(gdir, "mods", "castalia"))
+            if os.path.isdir(mod_root) and os.path.basename(mod_root).lower() == "castalia":
+                shutil.rmtree(mod_root, ignore_errors=False)
+                removed.append(mod_root)
+
+        # 2. Remove cached mod version zips
+        if os.path.isdir(self.versions_dir):
+            shutil.rmtree(self.versions_dir, ignore_errors=True)
+            removed.append(self.versions_dir)
+
+        # 3. Optionally remove Castalia character saves & Launcher profiles/backups (never vanilla saves)
+        if delete_saves:
+            sdir = os.path.normpath((self.config.get("d2r_save_dir") or "").strip())
+            if sdir and os.path.isdir(sdir) and os.path.basename(sdir).lower() == "castalia":
+                shutil.rmtree(sdir, ignore_errors=False)
+                removed.append(sdir)
+            if os.path.isdir(self.profiles_dir):
+                shutil.rmtree(self.profiles_dir, ignore_errors=True)
+                removed.append(self.profiles_dir)
+            for p in (self.config_path, self.tokens_path, self.global_keybinds_key, self.global_keybinds_ctl):
+                if os.path.isfile(p):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+
+        # 4. On Windows, launch Inno Setup unins000.exe if installed via CastaliaLauncher-Setup.exe
+        launched_uninstaller = False
+        if sys.platform == "win32":
+            cand_roots = []
+            if getattr(sys, "frozen", False):
+                cand_roots.append(os.path.dirname(os.path.abspath(sys.executable)))
+            local_app = os.environ.get("LOCALAPPDATA") or ""
+            if local_app:
+                cand_roots.append(os.path.join(local_app, "CastaliaLauncher"))
+            for root in cand_roots:
+                unins = os.path.join(root, "unins000.exe")
+                if os.path.isfile(unins):
+                    subprocess.Popen([unins], cwd=root)
+                    launched_uninstaller = True
+                    break
+
+        return {
+            "ok": True,
+            "removed": removed,
+            "kept_saves": not delete_saves,
+            "launched_uninstaller": launched_uninstaller,
+        }
 
     def has_active_session(self) -> bool:
         with self._active_sessions_lock:
@@ -235,9 +330,99 @@ class CastaliaHub:
     # ── D2R & D2RLoader Environment Detection ────────────────────────────────
 
     @staticmethod
+    def _parse_steam_library_vdf(vdf_path: str) -> List[str]:
+        """Extract D2R candidate directories from a Steam libraryfolders.vdf file (read-only, no disk crawl)."""
+        out: List[str] = []
+        if not vdf_path or not os.path.isfile(vdf_path):
+            return out
+        try:
+            with open(vdf_path, "r", encoding="utf-8", errors="ignore") as f:
+                raw = f.read()
+            for m in re.finditer(r'"path"\s+"([^"]+)"', raw, flags=re.IGNORECASE):
+                lib_root = m.group(1).replace("\\\\", "\\").strip()
+                if lib_root:
+                    out.append(os.path.join(lib_root, "steamapps", "common", "Diablo II Resurrected"))
+        except OSError:
+            pass
+        return out
+
+    @staticmethod
+    def _windows_registry_d2r_candidates() -> List[str]:
+        """Read Battle.net Uninstall & Steam registry keys (read-only, no admin required) to find D2R on any drive."""
+        if sys.platform != "win32":
+            return []
+        found: List[str] = []
+        try:
+            import winreg  # type: ignore
+
+            # 1. Battle.net Uninstall key -> InstallLocation
+            for subkey in (
+                r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Diablo II Resurrected",
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Diablo II Resurrected",
+            ):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, subkey) as k:
+                        loc, _ = winreg.QueryValueEx(k, "InstallLocation")
+                        if isinstance(loc, str) and loc.strip():
+                            found.append(loc.strip().strip('"'))
+                except OSError:
+                    pass
+
+            # 2. Steam install root + libraryfolders.vdf
+            steam_roots: List[str] = []
+            for hive, subkey, valname in (
+                (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+            ):
+                try:
+                    with winreg.OpenKey(hive, subkey) as k:
+                        sp, _ = winreg.QueryValueEx(k, valname)
+                        if isinstance(sp, str) and sp.strip():
+                            steam_roots.append(os.path.normpath(sp.strip().strip('"')))
+                except OSError:
+                    pass
+            for sroot in steam_roots:
+                found.append(os.path.join(sroot, "steamapps", "common", "Diablo II Resurrected"))
+                found.extend(CastaliaHub._parse_steam_library_vdf(os.path.join(sroot, "steamapps", "libraryfolders.vdf")))
+        except Exception:
+            pass
+        return found
+
+    @staticmethod
+    def _windows_known_saved_games_dir() -> str:
+        """Resolve Windows' true Saved Games Known Folder (FOLDERID_SavedGames) via SHGetKnownFolderPath."""
+        fallback = os.path.join(os.path.expanduser("~"), "Saved Games")
+        if sys.platform != "win32":
+            return fallback
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _GUID(ctypes.Structure):
+                _fields_ = [
+                    ("Data1", wintypes.DWORD),
+                    ("Data2", wintypes.WORD),
+                    ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8),
+                ]
+
+            # FOLDERID_SavedGames = {4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4}
+            guid = _GUID(0x4C5C32FF, 0xBB9D, 0x43B0, (ctypes.c_ubyte * 8)(0xB5, 0xB4, 0x2D, 0x72, 0xE5, 0x4E, 0xAA, 0xA4))
+            p_path = ctypes.c_wchar_p()
+            hr = ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(p_path))
+            if hr == 0 and p_path.value:
+                res = str(p_path.value)
+                ctypes.windll.ole32.CoTaskMemFree(p_path)
+                return res
+        except Exception:
+            pass
+        return fallback
+
+    @staticmethod
     def _auto_detect_d2r_game_dir() -> str:
         if sys.platform == "win32":
-            candidates = [
+            raw_candidates = CastaliaHub._windows_registry_d2r_candidates() + [
                 r"C:\Program Files (x86)\Diablo II Resurrected",
                 r"C:\Program Files\Diablo II Resurrected",
                 r"C:\Games\Diablo II Resurrected",
@@ -253,8 +438,18 @@ class CastaliaHub:
                 r"E:\SteamLibrary\steamapps\common\Diablo II Resurrected",
                 r"F:\SteamLibrary\steamapps\common\Diablo II Resurrected",
             ]
+            candidates: List[str] = []
+            seen: set = set()
+            for c in raw_candidates:
+                norm = os.path.normpath(c)
+                if norm.lower() not in seen:
+                    seen.add(norm.lower())
+                    candidates.append(norm)
             for c in candidates:
                 if os.path.isfile(os.path.join(c, "D2RLoader.exe")):
+                    return c
+            for c in candidates:
+                if os.path.isfile(os.path.join(c, "D2R.exe")):
                     return c
         else:
             candidates = [
@@ -271,8 +466,7 @@ class CastaliaHub:
     def _auto_detect_d2r_save_dir() -> str:
         if sys.platform == "win32":
             win_save = os.path.join(
-                os.path.expanduser("~"),
-                "Saved Games",
+                CastaliaHub._windows_known_saved_games_dir(),
                 "Diablo II Resurrected",
                 "mods",
                 "castalia",
@@ -534,15 +728,53 @@ class CastaliaHub:
                             os.remove(os.path.join(solo_dir, fn))
                 return
 
-    def recover_if_dirty(self) -> Optional[str]:
-        """If active_profile.json exists (previous crash), sync live saves back and restore launch overrides."""
+    @staticmethod
+    def _is_pid_running(pid: Any) -> bool:
+        if not isinstance(pid, int) or pid <= 0 or pid == os.getpid():
+            return False
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+                STILL_ACTIVE = 259
+                h = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+                if not h:
+                    return False
+                try:
+                    code = ctypes.c_ulong(0)
+                    if ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code)):
+                        return int(code.value) == STILL_ACTIVE
+                    return True
+                finally:
+                    ctypes.windll.kernel32.CloseHandle(h)
+            except Exception:
+                return False
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+
+    def recover_if_dirty(self, check_pid_alive: bool = False) -> Optional[str]:
+        """If active_profile.json exists (previous crash), sync live saves back, restore launch overrides & state.json."""
         if not os.path.isfile(self.active_profile_path):
+            self._restore_d2rl_state()
             return None
         state = self._load_json(self.active_profile_path, {})
+        if check_pid_alive:
+            if self._is_pid_running(state.get("pid")):
+                return None
+            if sys.platform == "win32" and self._is_d2r_running_windows():
+                return None
         pid = state.get("profile_id")
         stash_source = state.get("stash_source")
+        selected_char = state.get("selected_char")
         if pid:
-            self._sync_live_to_profile(pid, stash_source=stash_source)
+            self._sync_live_to_profile(pid, stash_source=stash_source, selected_char=selected_char)
             if pid not in ("solo", "solo_expedition"):
                 try:
                     marker = os.path.join(self.profile_dir_for(pid), ".crash_recovered")
@@ -556,7 +788,13 @@ class CastaliaHub:
             prev_port = state.get("prev_game_port")
             if isinstance(prev_port, int) and prev_port > 0:
                 self.set_d2rloader_game_port(prev_port)
+        self._restore_d2rl_state()
         os.remove(self.active_profile_path)
+        if pid and (pid != "solo" or selected_char):
+            try:
+                self._restore_solo_to_live()
+            except Exception:
+                pass
         return pid
 
     # Alias for clarity in callers & tests
@@ -823,17 +1061,27 @@ class CastaliaHub:
                 pass
         return synced
 
-    def _sync_live_to_profile(self, profile_id: str, stash_source: Optional[str] = None) -> int:
+    def _sync_live_to_profile(
+        self,
+        profile_id: str,
+        stash_source: Optional[str] = None,
+        selected_char: Optional[str] = None,
+    ) -> int:
         live_dir = self.config["d2r_save_dir"]
         pdir = self.profile_dir_for(profile_id)
         sdir = self._stash_dir_for(stash_source, profile_id)
         if not os.path.isdir(live_dir):
             return 0
         self.capture_global_keybinds([live_dir])
-        self._backup_d2s_files(pdir, reason="sync_back")
-        # Sync character files (.d2s/.key/.keyo/.ma*/.ctl/.ctlo) -> profile dir
+        self._backup_d2s_files(pdir, reason="sync_back", only_stem=selected_char or None)
+        # Sync character files (.d2s/.key/.keyo/.ma*/.ctl/.ctlo) -> profile dir.
+        # When selected_char was mounted in isolation, ONLY replace that character's files
+        # so all other characters in the profile remain intact.
         for fn in os.listdir(pdir):
-            if _is_char_file(fn):
+            if selected_char:
+                if _char_file_matches(fn, selected_char):
+                    os.remove(os.path.join(pdir, fn))
+            elif _is_char_file(fn):
                 os.remove(os.path.join(pdir, fn))
         # Sync shared stash files (.d2i) -> stash_source dir (_global_stash or campaign-<id>)
         for fn in os.listdir(sdir):
@@ -849,11 +1097,17 @@ class CastaliaHub:
                 count += 1
         return count
 
-    def swap_to_profile(self, target: str, shared_stash: bool = False) -> str:
+    def swap_to_profile(
+        self,
+        target: str,
+        shared_stash: bool = False,
+        selected_char: Optional[str] = None,
+    ) -> str:
         """
         Crash-safe swap: recover any dirty profile, clear live save files (preserving Settings.json),
-        copy target character files + routed Shared Stash (.d2i from _global_stash when solo or
-        shared_stash=True, else campaign-local isolated stash), and write active_profile.json lockfile.
+        copy target character files (or ONLY `selected_char` when specified for foolproof Co-Op launch)
+        + routed Shared Stash (.d2i from _global_stash when solo or shared_stash=True, else
+        campaign-local isolated stash), and write active_profile.json lockfile.
         """
         self.migrate_initial_solo_saves()
         self._migrate_global_stash()
@@ -878,28 +1132,33 @@ class CastaliaHub:
             if _is_save_file(fn):
                 os.remove(os.path.join(live_dir, fn))
 
-        # Ensure every character in the target profile inherits global keybindings if missing its own
+        # Ensure mounted character(s) inherit global keybindings if missing its own
         for fn in os.listdir(pdir):
             if fn.lower().endswith(".d2s"):
+                if selected_char and not _char_file_matches(fn, selected_char):
+                    continue
                 self.seed_char_keybinds(pdir, os.path.splitext(fn)[0])
 
         for fn in os.listdir(pdir):
-            if _is_char_file(fn):
+            if selected_char:
+                if _char_file_matches(fn, selected_char):
+                    shutil.copy2(os.path.join(pdir, fn), os.path.join(live_dir, fn))
+            elif _is_char_file(fn):
                 shutil.copy2(os.path.join(pdir, fn), os.path.join(live_dir, fn))
 
         for fn in os.listdir(sdir):
             if _is_stash_file(fn):
                 shutil.copy2(os.path.join(sdir, fn), os.path.join(live_dir, fn))
 
-        self._save_json(
-            self.active_profile_path,
-            {
-                "profile_id": pid,
-                "stash_source": stash_source,
-                "switched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                "pid": os.getpid(),
-            },
-        )
+        lock_payload: Dict[str, Any] = {
+            "profile_id": pid,
+            "stash_source": stash_source,
+            "switched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "pid": os.getpid(),
+        }
+        if selected_char:
+            lock_payload["selected_char"] = selected_char
+        self._save_json(self.active_profile_path, lock_payload)
         return pid
 
     def _restore_solo_to_live(self) -> int:
@@ -929,10 +1188,55 @@ class CastaliaHub:
         state = self._load_json(self.active_profile_path, {})
         pid = state.get("profile_id")
         stash_source = state.get("stash_source")
+        selected_char = state.get("selected_char")
         if pid:
-            self._sync_live_to_profile(pid, stash_source=stash_source)
+            self._sync_live_to_profile(pid, stash_source=stash_source, selected_char=selected_char)
         os.remove(self.active_profile_path)
         return pid
+
+    def get_selected_char(self, campaign_id: str) -> str:
+        m = self.config.get("selected_chars")
+        if isinstance(m, dict):
+            return str(m.get(campaign_id) or "").strip()
+        return ""
+
+    def set_selected_char(self, campaign_id: str, char_name: str) -> str:
+        clean = str(char_name or "").strip()
+        m = self.config.get("selected_chars")
+        if not isinstance(m, dict):
+            m = {}
+        if clean:
+            m[campaign_id] = clean
+        else:
+            m.pop(campaign_id, None)
+        self.config["selected_chars"] = m
+        self._save_json(self.config_path, self.config)
+        return clean
+
+    def resolve_launch_char(self, target: str, selected_char: Optional[str] = None) -> Optional[str]:
+        """
+        Resolve the exact character name to mount for a Co-Op launch.
+        Returns None for Solo launches (mounts full solo roster) or when no valid character is selected.
+        Auto-selects when the target profile has exactly 1 character.
+        """
+        if not target or target == "solo":
+            return None
+        chars = self.list_profile_chars(target)
+        valid_by_lower = {
+            str(c.get("char_name") or "").strip().lower(): str(c.get("char_name") or "").strip()
+            for c in chars
+            if str(c.get("char_name") or "").strip()
+        }
+        if not valid_by_lower:
+            return None
+        for cand in (selected_char, self.get_selected_char(target)):
+            if cand:
+                hit = valid_by_lower.get(str(cand).strip().lower())
+                if hit:
+                    return hit
+        if len(valid_by_lower) == 1:
+            return next(iter(valid_by_lower.values()))
+        return None
 
     def list_profile_chars(self, target: str) -> List[Dict[str, Any]]:
         """List all .d2s characters (with telemetry & build summary) in a profile."""
@@ -1239,6 +1543,26 @@ class CastaliaHub:
                     return None
         return None
 
+    def detect_public_ip(self) -> str:
+        """Detect the host's public IPv4/IPv6 address via our Worker (/api/my-ip) with api.ipify.org fallback."""
+        candidates = []
+        base = (self.config.get("api_url") or DEFAULT_API_URL).rstrip("/")
+        if base and "127.0.0.1" not in base and "localhost" not in base:
+            candidates.append(f"{base}/api/my-ip")
+        candidates.append("https://api.ipify.org?format=json")
+        last_err: Optional[Exception] = None
+        for url in candidates:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "CastaliaHub/1.0"})
+                with urllib.request.urlopen(req, timeout=4) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    ip = str(data.get("ip") or "").strip()
+                    if ip and ip not in ("127.0.0.1", "::1"):
+                        return ip
+            except Exception as exc:
+                last_err = exc
+        raise RuntimeError(f"Could not detect public IP ({last_err or 'offline'}).")
+
     def test_host_reachability(self, address: Optional[str] = None, timeout: float = 4.0) -> Dict[str, Any]:
         """
         Test whether the configured host address (`host:port`, e.g. playit.gg tunnel)
@@ -1252,42 +1576,81 @@ class CastaliaHub:
                 "address": "",
                 "message": "No Host Connect Address configured yet (set your playit.gg IP:port in Settings).",
             }
-        if self.ensure_playit_running():
-            time.sleep(1.5)
+        just_started = self.ensure_playit_running()
         host, port = self.parse_host_port(raw_addr)
-        t0 = time.monotonic()
+        # If nothing is listening on local port 4000 yet (D2R not launched), bind a brief
+        # temporary TCP listener so both router port-forwarding and playit.gg can be verified accurately.
+        probe_srv: Optional[socket.socket] = None
+        probe_stop = threading.Event()
         try:
-            sock = socket.create_connection((host, port), timeout=timeout)
-            latency_ms = int(round((time.monotonic() - t0) * 1000))
-            d2r_greeting = False
-            try:
-                sock.settimeout(0.8)
-                data = sock.recv(8)
-                if data and data[0] == 0xAF:
-                    d2r_greeting = True
-            except socket.timeout:
-                pass
-            finally:
-                sock.close()
-            if d2r_greeting:
-                msg = f"Reachable ({latency_ms} ms) — D2R host server is live and responding!"
-            else:
-                msg = f"TCP port reachable ({latency_ms} ms) — tunnel is open (start a D2R game to verify full handshake)."
-            return {
-                "reachable": True,
-                "d2r_greeting": d2r_greeting,
-                "latency_ms": latency_ms,
-                "address": f"{host}:{port}",
-                "message": msg,
-            }
-        except Exception as exc:
-            return {
-                "reachable": False,
-                "d2r_greeting": False,
-                "latency_ms": None,
-                "address": f"{host}:{port}",
-                "message": f"Could not reach {host}:{port} ({exc}). Check that playit.gg / port forwarding is running.",
-            }
+            s_probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s_probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s_probe.bind(("0.0.0.0", RESERVED_PUBLIC_PORT))
+            s_probe.listen(4)
+            s_probe.settimeout(0.3)
+            probe_srv = s_probe
+
+            def _accept_probe() -> None:
+                while not probe_stop.is_set():
+                    try:
+                        conn, _ = s_probe.accept()
+                        conn.close()
+                    except socket.timeout:
+                        continue
+                    except OSError:
+                        break
+
+            threading.Thread(target=_accept_probe, daemon=True).start()
+        except OSError:
+            probe_srv = None
+
+        attempts = 5 if just_started else 1
+        last_exc: Optional[Exception] = None
+        try:
+            for attempt in range(attempts):
+                if just_started:
+                    time.sleep(1.2)
+                t0 = time.monotonic()
+                try:
+                    sock = socket.create_connection((host, port), timeout=min(timeout, 2.5) if just_started else timeout)
+                    latency_ms = int(round((time.monotonic() - t0) * 1000))
+                    d2r_greeting = False
+                    try:
+                        sock.settimeout(0.8)
+                        data = sock.recv(8)
+                        if data and data[0] == 0xAF:
+                            d2r_greeting = True
+                    except socket.timeout:
+                        pass
+                    finally:
+                        sock.close()
+                    if d2r_greeting:
+                        msg = f"Reachable ({latency_ms} ms) — D2R host server is live and responding!"
+                    else:
+                        msg = f"TCP port reachable ({latency_ms} ms) — ready to host!"
+                    return {
+                        "reachable": True,
+                        "d2r_greeting": d2r_greeting,
+                        "latency_ms": latency_ms,
+                        "address": f"{host}:{port}",
+                        "message": msg,
+                    }
+                except Exception as exc:
+                    last_exc = exc
+        finally:
+            probe_stop.set()
+            if probe_srv is not None:
+                try:
+                    probe_srv.close()
+                except OSError:
+                    pass
+        return {
+            "reachable": False,
+            "d2r_greeting": False,
+            "latency_ms": None,
+            "address": f"{host}:{port}",
+            "message": f"Could not reach {host}:{port} ({last_exc}). Forward TCP port 4000 on your router or run playit.gg.",
+        }
 
     def create_dropin_char(
         self,
@@ -1666,7 +2029,23 @@ class CastaliaHub:
         if open_only:
             qs["open_seats"] = "true"
         suffix = ("?" + urllib.parse.urlencode(qs)) if qs else ""
-        return self._api("GET", f"/api/campaigns{suffix}")
+        camps = self._api("GET", f"/api/campaigns{suffix}")
+        seen_ids = {c.get("id") for c in camps if isinstance(c, dict)}
+        # Include the local Host's own archived campaigns (hidden from other players, visible to Host so they can revive)
+        tokens = self.load_tokens()
+        for cid, entry in list(tokens.items()):
+            if cid in seen_ids or not isinstance(entry, dict) or not entry.get("host_token"):
+                continue
+            try:
+                c = self._api("GET", f"/api/campaigns/{cid}", token=entry["host_token"])
+                if isinstance(c, dict) and c.get("status") == "archived":
+                    if ruleset and c.get("ruleset") != ruleset:
+                        continue
+                    c["is_host"] = True
+                    camps.append(c)
+            except Exception:
+                pass
+        return camps
 
     def get_campaign(self, campaign_id: str) -> Dict[str, Any]:
         tok = self.get_token(campaign_id, "host_token") or self.get_token(campaign_id, "rsvp_token")
@@ -1828,7 +2207,14 @@ class CastaliaHub:
         except Exception:
             pass
 
-    def go_live(self, campaign_id: str, game_id: str = "", live_state: Optional[str] = None) -> Dict[str, Any]:
+    def go_live(
+        self,
+        campaign_id: str,
+        game_id: str = "",
+        live_state: Optional[str] = None,
+        live_password: Optional[str] = None,
+        live_difficulty: Optional[int] = None,
+    ) -> Dict[str, Any]:
         tok = self.get_token(campaign_id, "host_token")
         if not tok:
             raise RuntimeError(f"No local host_token found for campaign '{campaign_id}'")
@@ -1837,6 +2223,10 @@ class CastaliaHub:
         body: Dict[str, Any] = {"live_join_info": game_id}
         if live_state in ("lobby", "in_game", "local_game"):
             body["live_state"] = live_state
+        if live_password is not None:
+            body["live_password"] = live_password
+        if live_difficulty in (0, 1, 2):
+            body["live_difficulty"] = int(live_difficulty)
         return self._api("POST", f"/api/campaigns/{campaign_id}/go-live", body=body, token=tok)
 
     def end_session(
@@ -2042,8 +2432,22 @@ class CastaliaHub:
             })
         try:
             res = self._api("POST", "/api/telemetry/session", body=payload)
-            min_sec = int(os.environ.get("CASTALIA_FEEDBACK_MIN_SECONDS", "60") or "60")
-            if res and res.get("ok") and res.get("id") and session_seconds >= min_sec:
+            town_zones = {
+                "rogue encampment",
+                "lut gholein",
+                "kurast docks",
+                "the pandemonium fortress",
+                "harrogath",
+            }
+            non_town_sec = sum(
+                max(0, int(e.get("sec") or 0))
+                for e in (timeline or [])
+                if isinstance(e, dict)
+                and e.get("sec") is not None
+                and str(e.get("zone") or "").strip().lower() not in town_zones
+            )
+            min_sec = int(os.environ.get("CASTALIA_FEEDBACK_MIN_SECONDS", "300") or "300")
+            if res and res.get("ok") and res.get("id") and non_town_sec >= min_sec:
                 self._pending_feedback = {
                     "id": str(res["id"]),
                     "mode": payload["mode"],
@@ -2384,10 +2788,15 @@ class CastaliaHub:
             ready_event.set()
         current_state = initial_state
         current_join_info = initial_join_info
+        current_difficulty: Optional[int] = None
+        pending_difficulty: Optional[int] = None
+        host_diff_re = re.compile(r"Applying host launch parameters:.*\bdifficulty=([0-2])\b")
         is_tcpip_hosting = initial_state == "in_game"
         last_level: Optional[int] = int(initial_level) if initial_level is not None else None
         last_wp: Optional[str] = str(initial_wp).strip().lower() if initial_wp else None
         fallback_addr = (self.config.get("host_connect_address") or "").strip()
+        last_heartbeat = time.monotonic()
+        heartbeat_interval = 300.0  # Refresh LIVE updated_at every 5 min so active sessions never look like ghosts
         while not stop_event.is_set():
             if os.path.isfile(log_path):
                 try:
@@ -2401,8 +2810,14 @@ class CastaliaHub:
                     if chunk:
                         desired_state = current_state
                         desired_join_info = current_join_info
+                        desired_difficulty = current_difficulty
                         saved_char_name: Optional[str] = None
                         for line in chunk.splitlines():
+                            dm = host_diff_re.search(line)
+                            if dm:
+                                pending_difficulty = int(dm.group(1))
+                                if desired_state == "in_game":
+                                    desired_difficulty = pending_difficulty
                             if hosted_char_names is not None:
                                 cm = HOST_CHAR_LOG_RE.search(line)
                                 if cm:
@@ -2417,11 +2832,15 @@ class CastaliaHub:
                                 is_tcpip_hosting = True
                                 desired_state = "in_game"
                                 desired_join_info = gm.group(1)
+                                if pending_difficulty is not None:
+                                    desired_difficulty = pending_difficulty
                             elif LISTENER_READY_RE.search(line) or HOST_GAME_START_RE.search(line):
                                 is_tcpip_hosting = True
                                 desired_state = "in_game"
                                 if not desired_join_info:
                                     desired_join_info = fallback_addr
+                                if pending_difficulty is not None:
+                                    desired_difficulty = pending_difficulty
                             elif LOCAL_GAME_JOIN_RE.search(line):
                                 if not is_tcpip_hosting:
                                     desired_state = "local_game"
@@ -2429,13 +2848,24 @@ class CastaliaHub:
                                 is_tcpip_hosting = False
                                 desired_state = "lobby"
                                 desired_join_info = fallback_addr
-                        if desired_state != current_state or (
-                            desired_state == "in_game" and desired_join_info != current_join_info
+                                desired_difficulty = None
+                                pending_difficulty = None
+                        if (
+                            desired_state != current_state
+                            or (desired_state == "in_game" and desired_join_info != current_join_info)
+                            or (desired_state == "in_game" and desired_difficulty != current_difficulty)
                         ):
                             try:
-                                self.go_live(campaign_id, desired_join_info, live_state=desired_state)
+                                self.go_live(
+                                    campaign_id,
+                                    desired_join_info,
+                                    live_state=desired_state,
+                                    live_difficulty=desired_difficulty,
+                                )
                                 current_state = desired_state
                                 current_join_info = desired_join_info
+                                current_difficulty = desired_difficulty
+                                last_heartbeat = time.monotonic()
                             except Exception:
                                 pass
                         if saved_char_name:
@@ -2457,6 +2887,18 @@ class CastaliaHub:
                                     pass
                 except Exception:
                     pass
+            # Periodic 5-minute Host heartbeat while D2R is running
+            if time.monotonic() - last_heartbeat >= heartbeat_interval:
+                try:
+                    self.go_live(
+                        campaign_id,
+                        current_join_info,
+                        live_state=current_state,
+                        live_difficulty=current_difficulty,
+                    )
+                except Exception:
+                    pass
+                last_heartbeat = time.monotonic()
             stop_event.wait(poll_interval)
 
     @staticmethod
@@ -2469,8 +2911,8 @@ class CastaliaHub:
         return s, 4000
 
     def set_d2rloader_game_port(self, port: int) -> Optional[int]:
-        """Update game_port in d2rloader.toml and return the previous port (for clean restore)."""
-        toml_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "config", "d2rloader.toml")
+        """Update game_port in global d2rloader/config/d2rloader.toml and return the previous port."""
+        toml_path = self._global_d2rloader_toml_path()
         if not os.path.isfile(toml_path):
             return None
         with open(toml_path, "r", encoding="utf-8") as f:
@@ -2494,8 +2936,16 @@ class CastaliaHub:
             return str(val)
         return json.dumps(str(val))
 
-    def _d2rloader_toml_path(self) -> str:
+    def _global_d2rloader_toml_path(self) -> str:
+        """Global D2RLoader config (required by D2RLoader for [d2rloader.*] sections)."""
         return os.path.join(self.config["d2r_game_dir"], "d2rloader", "config", "d2rloader.toml")
+
+    def _mod_d2rloader_toml_path(self) -> str:
+        """Mod-local D2RLoader config (supported by D2RLoader for [d2rcore.*] sections)."""
+        return os.path.join(self.config["d2r_game_dir"], "mods", "castalia", "d2rloader", "config", "d2rloader.toml")
+
+    def _d2rloader_toml_path(self) -> str:
+        return self._global_d2rloader_toml_path()
 
     def _settings_json_paths(self) -> List[str]:
         """Return existing Settings.json path(s) D2R reads (mod save dir + parent root if under mods/<mod>)."""
@@ -2514,22 +2964,83 @@ class CastaliaHub:
         self,
         overrides: Dict[str, Dict[str, Any]],
         raw_literals: bool = False,
-    ) -> Dict[str, Dict[str, str]]:
+    ) -> Dict[str, Dict[str, Optional[str]]]:
         """
-        Section-aware in-place update of d2rloader.toml preserving all comments, formatting, and line endings.
-        Returns {section: {key: previous_raw_literal}} for every key whose value changed.
-        When `raw_literals=True`, values in `overrides` are written verbatim (used when restoring).
+        Route [d2rcore.*] overrides to mod-local mods/castalia/d2rloader/config/d2rloader.toml
+        (isolated from other mods) and [d2rloader.*] overrides to global d2rloader/config/d2rloader.toml
+        (since D2RLoader does not allow mods to override [d2rloader.*] sections).
+        Returns combined {section: {key: previous_raw_literal_or_None}} for exact restore.
         """
-        toml_path = self._d2rloader_toml_path()
-        if not overrides or not os.path.isfile(toml_path):
+        if not overrides:
             return {}
-        with open(toml_path, "r", encoding="utf-8", newline="") as f:
-            lines = f.read().splitlines(keepends=True)
+        mod_ov = {sec: kv for sec, kv in overrides.items() if sec.startswith("d2rcore.")}
+        glob_ov = {sec: kv for sec, kv in overrides.items() if not sec.startswith("d2rcore.")}
+        prev: Dict[str, Dict[str, Optional[str]]] = {}
+        if mod_ov:
+            prev.update(
+                self._apply_toml_overrides_to_file(
+                    self._mod_d2rloader_toml_path(),
+                    mod_ov,
+                    raw_literals=raw_literals,
+                    create_if_missing=True,
+                )
+            )
+        if glob_ov:
+            prev.update(
+                self._apply_toml_overrides_to_file(
+                    self._global_d2rloader_toml_path(),
+                    glob_ov,
+                    raw_literals=raw_literals,
+                    create_if_missing=False,
+                )
+            )
+        return prev
 
-        prev: Dict[str, Dict[str, str]] = {}
+    def _apply_toml_overrides_to_file(
+        self,
+        toml_path: str,
+        overrides: Dict[str, Dict[str, Any]],
+        raw_literals: bool = False,
+        create_if_missing: bool = False,
+    ) -> Dict[str, Dict[str, Optional[str]]]:
+        """
+        Section-aware in-place update of a TOML file preserving all comments, formatting, and line endings.
+        Returns {section: {key: previous_raw_literal_or_None}} for every key whose value changed.
+        When `raw_literals=True`, values in `overrides` are written verbatim (or key removed if None).
+        """
+        if not overrides:
+            return {}
+        if not os.path.isfile(toml_path):
+            if raw_literals or not create_if_missing:
+                return {}
+            os.makedirs(os.path.dirname(toml_path), exist_ok=True)
+            lines: List[str] = ["# Castalia mod-local D2RCore overrides (isolated from global d2rloader.toml)\n"]
+        else:
+            with open(toml_path, "r", encoding="utf-8", newline="") as f:
+                lines = f.read().splitlines(keepends=True)
+
+        prev: Dict[str, Dict[str, Optional[str]]] = {}
+        handled: Dict[str, set] = {sec: set() for sec in overrides}
         current_section: Optional[str] = None
         new_lines: List[str] = []
-        changed = False
+        changed = not os.path.isfile(toml_path)
+        default_eol = "\r\n" if any(l.endswith("\r\n") for l in lines) else "\n"
+
+        def _flush_missing_for(sec: Optional[str]) -> None:
+            nonlocal changed
+            if not sec or sec not in overrides:
+                return
+            for k, v in overrides[sec].items():
+                if k in handled[sec]:
+                    continue
+                if raw_literals and v is None:
+                    handled[sec].add(k)
+                    continue
+                new_raw = str(v) if raw_literals else self._format_toml_value(v)
+                prev.setdefault(sec, {})[k] = None
+                new_lines.append(f"{k} = {new_raw}{default_eol}")
+                handled[sec].add(k)
+                changed = True
 
         for line in lines:
             if line.endswith("\r\n"):
@@ -2541,6 +3052,7 @@ class CastaliaHub:
 
             sec_m = re.match(r"^\s*\[([^\]]+)\]\s*(?:#.*)?$", body)
             if sec_m:
+                _flush_missing_for(current_section)
                 current_section = sec_m.group(1).strip()
                 new_lines.append(line)
                 continue
@@ -2551,7 +3063,12 @@ class CastaliaHub:
                     indent, key, eq, old_raw, trailing = kv_m.groups()
                     sec_ov = overrides[current_section]
                     if key in sec_ov:
-                        new_raw = str(sec_ov[key]) if raw_literals else self._format_toml_value(sec_ov[key])
+                        handled[current_section].add(key)
+                        val = sec_ov[key]
+                        if raw_literals and val is None:
+                            changed = True
+                            continue
+                        new_raw = str(val) if raw_literals else self._format_toml_value(val)
                         if old_raw != new_raw:
                             prev.setdefault(current_section, {})[key] = old_raw
                             new_lines.append(f"{indent}{key}{eq}{new_raw}{trailing}{eol}")
@@ -2559,7 +3076,29 @@ class CastaliaHub:
                             continue
             new_lines.append(line)
 
+        _flush_missing_for(current_section)
+
+        # Append any sections that did not exist yet in the file
+        for sec, sec_ov in overrides.items():
+            missing_keys = [
+                (k, v)
+                for k, v in sec_ov.items()
+                if k not in handled[sec] and not (raw_literals and v is None)
+            ]
+            if missing_keys:
+                if new_lines and not new_lines[-1].endswith(("\n", "\r\n")):
+                    new_lines[-1] += default_eol
+                if new_lines and new_lines[-1].strip():
+                    new_lines.append(default_eol)
+                new_lines.append(f"[{sec}]{default_eol}")
+                for k, v in missing_keys:
+                    new_raw = str(v) if raw_literals else self._format_toml_value(v)
+                    prev.setdefault(sec, {})[k] = None
+                    new_lines.append(f"{k} = {new_raw}{default_eol}")
+                changed = True
+
         if changed:
+            os.makedirs(os.path.dirname(toml_path), exist_ok=True)
             with open(toml_path, "w", encoding="utf-8", newline="") as f:
                 f.write("".join(new_lines))
         return prev
@@ -2992,37 +3531,174 @@ class CastaliaHub:
             "vis_installed": os.path.isdir(src_vis),
         }
 
-    def write_launch_intent(self, campaign: Optional[Dict[str, Any]], is_host: bool) -> Optional[str]:
-        """Write or clear mods/castalia/d2rloader/config/castalia_launch_intent.json for castalia-autohost.dll."""
+    def _d2rl_state_path(self) -> str:
+        return os.path.join(self.config["d2r_game_dir"], "d2rloader", "data", "state.json")
+
+    def _snapshot_d2rl_state(self) -> None:
+        """Save the user's pre-Castalia d2rloader/data/state.json multiplayer fields so other mods are unaffected."""
+        if os.path.isfile(self.d2rl_state_backup_path):
+            return
+        st_path = self._d2rl_state_path()
+        if not os.path.isfile(st_path):
+            self._save_json(self.d2rl_state_backup_path, {"existed": False, "multiplayer": None})
+            return
+        st = self._load_json(st_path, {})
+        mp = st.get("multiplayer") if isinstance(st, dict) else None
+        self._save_json(
+            self.d2rl_state_backup_path,
+            {"existed": True, "multiplayer": mp if isinstance(mp, dict) else None},
+        )
+
+    def _restore_d2rl_state(self) -> None:
+        """Restore d2rloader/data/state.json back to its exact pre-Castalia multiplayer fields."""
+        if not os.path.isfile(self.d2rl_state_backup_path):
+            return
+        try:
+            bk = self._load_json(self.d2rl_state_backup_path, {})
+            st_path = self._d2rl_state_path()
+            if not bk.get("existed"):
+                if os.path.isfile(st_path):
+                    os.remove(st_path)
+            elif os.path.isfile(st_path):
+                st = self._load_json(st_path, {})
+                if isinstance(st, dict):
+                    orig_mp = bk.get("multiplayer")
+                    if orig_mp is None:
+                        st.pop("multiplayer", None)
+                    else:
+                        st["multiplayer"] = orig_mp
+                    self._save_json(st_path, st)
+        except Exception:
+            pass
+        finally:
+            try:
+                os.remove(self.d2rl_state_backup_path)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _build_semantic_game_name(campaign: Dict[str, Any], diff_idx: int = 0) -> str:
+        """
+        Build a deterministic unique D2R game name (<=15 chars) ending in the campaign's 4-char ID suffix:
+          - Pilgrimage: Cas-<WP>-<4char>  (e.g. Cas-A3NM-61a3)
+          - Open Party: Cas-<N|NM|H>-<4char>  (e.g. Cas-NM-e681, Cas-H-e681)
+        """
+        cid = str(campaign.get("id") or "")
+        suffix = cid.rsplit("-", 1)[-1][:4] if "-" in cid else "0000"
+        mode = str(campaign.get("campaign_mode") or "pilgrimage").strip().lower()
+        if mode == "open":
+            diff_tag = ("N", "NM", "H")[max(0, min(2, int(diff_idx)))]
+            return f"Cas-{diff_tag}-{suffix}"[:15]
+        wp = str(campaign.get("current_wp", "a1n")).upper()
+        return f"Cas-{wp}-{suffix}"[:15]
+
+    @staticmethod
+    def _generate_session_password() -> str:
+        """Generate a short, unambiguous 6-char session password for Pilgrimage hosting."""
+        alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+        return "".join(secrets.choice(alphabet) for _ in range(6))
+
+    @staticmethod
+    def _highest_unlocked_difficulty(char_telem: Optional[Dict[str, Any]]) -> int:
+        """Return 2 (Hell) if NM Baal cleared, 1 (Nightmare) if Normal Baal cleared, else 0 (Normal)."""
+        if not isinstance(char_telem, dict):
+            return 0
+        if char_telem.get("nm_baal_cleared"):
+            return 2
+        if char_telem.get("normal_baal_cleared"):
+            return 1
+        return 0
+
+    def write_launch_intent(
+        self,
+        campaign: Optional[Dict[str, Any]],
+        is_host: bool,
+        selected_char_telem: Optional[Dict[str, Any]] = None,
+        session_password: Optional[str] = None,
+    ) -> Optional[str]:
+        """Write or clear mods/castalia/d2rloader/config/castalia_launch_intent.json for castalia.dll."""
         intent_dir = os.path.join(self.config["d2r_game_dir"], "mods", "castalia", "d2rloader", "config")
         intent_path = os.path.join(intent_dir, "castalia_launch_intent.json")
         if campaign is None:
             if os.path.isfile(intent_path):
                 os.remove(intent_path)
+            self._restore_d2rl_state()
             return None
 
+        mode = str(campaign.get("campaign_mode") or "pilgrimage").strip().lower()
+        is_open = mode == "open"
         wp = str(campaign.get("current_wp", "a1n")).lower()
-        diff_idx = 1 if wp.endswith("nm") else (2 if wp.endswith("h") else 0)
-        cid = str(campaign.get("id", ""))
-        suffix = cid.rsplit("-", 1)[-1][:4] if "-" in cid else "0000"
-        game_name = f"Cas-{wp.upper()}-{suffix}"[:15]
+        if is_open and selected_char_telem is not None:
+            diff_idx = self._highest_unlocked_difficulty(selected_char_telem)
+        else:
+            diff_idx = 1 if wp.endswith("nm") else (2 if wp.endswith("h") else 0)
+
+        game_name = self._build_semantic_game_name(campaign, diff_idx=diff_idx)
+        # D2R's native CreateNewEmptyGame hard-rejects descriptions > 31 bytes (szGameDesc[32]).
+        if is_open:
+            description = "Castalia Open | d2r-castalia"[:31]
+            password = ""
+            max_players = int(campaign.get("max_seats") or 8)
+        else:
+            description = "Castalia Pilg | d2r-castalia"[:31]
+            if is_host:
+                password = str(session_password or "").strip()[:15]
+            else:
+                password = str(campaign.get("live_password") or session_password or "").strip()[:15]
+            max_players = int(campaign.get("max_seats") or 5)
+
         join_host, join_port = self.parse_host_port(str(campaign.get("live_join_info") or ""))
         payload = {
             "mode": "host" if is_host else "join",
             "campaign_id": str(campaign.get("id", "")),
+            "campaign_mode": mode,
             "game_name": game_name,
-            "description": str(campaign.get("description", ""))[:120],
-            "password": "",
+            "description": description,
+            "password": password,
             "difficulty": diff_idx,
             "unlisted": False,
             "lan_only": False,
-            "max_players": int(campaign.get("max_seats", 5)),
+            "max_players": max_players,
             "level_diff_enabled": False,
             "game_id": join_host,
             "game_port": join_port,
         }
         os.makedirs(intent_dir, exist_ok=True)
         self._save_json(intent_path, payload)
+
+        # Also pre-populate D2RLoader's native multiplayer form state (d2rloader/data/state.json)
+        # so Host Game Name, Password, Description, Difficulty, Max Players, Listed/LAN flags —
+        # and Joiner Direct Join address — are already filled in the instant Multiplayer auto-opens!
+        try:
+            d2rl_state_path = self._d2rl_state_path()
+            d2rl_root = os.path.join(self.config["d2r_game_dir"], "d2rloader")
+            if os.path.isdir(d2rl_root):
+                os.makedirs(os.path.dirname(d2rl_state_path), exist_ok=True)
+                self._snapshot_d2rl_state()
+                st = self._load_json(d2rl_state_path, {})
+                if not isinstance(st, dict):
+                    st = {}
+                st.setdefault("version", 1)
+                st.setdefault("tutorialSeen", True)
+                st.setdefault("routerProtocol", "none")
+                mp = st.get("multiplayer")
+                if not isinstance(mp, dict):
+                    mp = {}
+                if is_host:
+                    mp["gameName"] = game_name
+                    mp["password"] = password
+                    mp["description"] = description
+                    mp["difficulty"] = diff_idx
+                    mp["maxPlayers"] = max_players
+                    mp["levelDifferenceEnabled"] = False
+                    mp["unlisted"] = False
+                    mp["lanOnly"] = False
+                elif join_host:
+                    mp["directJoinAddress"] = join_host
+                st["multiplayer"] = mp
+                self._save_json(d2rl_state_path, st)
+        except Exception:
+            pass
         return intent_path
 
     @staticmethod
@@ -3147,6 +3823,7 @@ class CastaliaHub:
         campaign_id: str,
         campaign: Optional[Dict[str, Any]] = None,
         consume_crash_marker: bool = False,
+        selected_char: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Pre-launch Pilgrimage integrity verification for both Host and Joiners:
@@ -3187,6 +3864,13 @@ class CastaliaHub:
             expected_hash = str(camp.get("host_char_hash") or "").strip()
             if not locked_name or not expected_hash:
                 return {"ok": True, "role": "host", "initial": True}
+            if selected_char and selected_char.strip().lower() != locked_name.lower():
+                return {
+                    "ok": False,
+                    "role": "host",
+                    "blocked": True,
+                    "reason": f"This Pilgrimage is locked to Host character '{locked_name}'. Select '{locked_name}' to launch.",
+                }
             d2s_path = _find_d2s(locked_name)
             if not d2s_path:
                 return {
@@ -3208,17 +3892,31 @@ class CastaliaHub:
             return {"ok": True, "role": "host", "char_name": locked_name, "char_hash": actual_hash}
 
         # Joiner checks
-        if str(camp.get("status") or "").lower() != "live":
+        if str(camp.get("status") or "").lower() != "live" or str(camp.get("live_state") or "").lower() != "in_game":
             return {
                 "ok": False,
                 "role": "joiner",
                 "blocked": True,
                 "waiting_for_live": True,
-                "reason": "Waiting for Host to go LIVE before launching into a Pilgrimage campaign.",
+                "reason": "Waiting for Host to create the game before launching into a Pilgrimage campaign.",
+            }
+        if not str(camp.get("live_join_info") or "").strip():
+            return {
+                "ok": False,
+                "role": "joiner",
+                "blocked": True,
+                "reason": "A confirmed RSVP is required to join a Pilgrimage campaign.",
             }
         rsvp_id = self.get_token(campaign_id, "rsvp_id")
         rsvps = camp.get("rsvps") or []
         my_rsvp = next((r for r in rsvps if r.get("id") == rsvp_id), None)
+        if my_rsvp and my_rsvp.get("char_name") and selected_char and selected_char.strip().lower() != str(my_rsvp["char_name"]).strip().lower():
+            return {
+                "ok": False,
+                "role": "joiner",
+                "blocked": True,
+                "reason": f"Your Pilgrimage RSVP is locked to '{my_rsvp['char_name']}'. Select '{my_rsvp['char_name']}' to launch.",
+            }
         if my_rsvp and my_rsvp.get("char_hash") and my_rsvp.get("char_name"):
             cname = str(my_rsvp["char_name"]).strip()
             expected_hash = str(my_rsvp["char_hash"]).strip()
@@ -3301,40 +3999,137 @@ class CastaliaHub:
                 f"Close any other D2R or proxy process using port {RESERVED_HOST_PORT} and retry."
             ) from exc
 
-    def launch_session(self, target: str, dry_run: bool = False, allow_invalidate: bool = False) -> Dict[str, Any]:
+    def launch_session(
+        self,
+        target: str,
+        dry_run: bool = False,
+        allow_invalidate: bool = False,
+        selected_char: Optional[str] = None,
+    ) -> Dict[str, Any]:
         if dry_run:
-            return self._launch_session_inner(target, dry_run=True, allow_invalidate=allow_invalidate)
+            return self._launch_session_inner(
+                target,
+                dry_run=True,
+                allow_invalidate=allow_invalidate,
+                selected_char=selected_char,
+            )
         with self._active_sessions_lock:
+            if self._active_sessions > 0:
+                raise RuntimeError("Diablo II: Resurrected is already running.")
             self._active_sessions += 1
         try:
-            return self._launch_session_inner(target, dry_run=False, allow_invalidate=allow_invalidate)
+            return self._launch_session_inner(
+                target,
+                dry_run=False,
+                allow_invalidate=allow_invalidate,
+                selected_char=selected_char,
+            )
         finally:
             with self._active_sessions_lock:
                 self._active_sessions = max(0, self._active_sessions - 1)
 
-    def _launch_session_inner(self, target: str, dry_run: bool = False, allow_invalidate: bool = False) -> Dict[str, Any]:
+    def check_join_difficulty_eligibility(
+        self,
+        target: str,
+        char_name: Optional[str] = None,
+        campaign: Optional[Dict[str, Any]] = None,
+        char_telem: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """
+        For Open Party Joiners, require the Host to be IN GAME and verify the selected character
+        has unlocked the Host's live difficulty (0=Normal, 1=Nightmare, 2=Hell).
+        """
+        if not target or target == "solo":
+            return {"ok": True}
+        camp = campaign or self.get_campaign(target)
+        is_host = bool(camp.get("is_host")) or bool(self.get_token(target, "host_token"))
+        mode = str(camp.get("campaign_mode") or "pilgrimage").strip().lower()
+        if is_host or mode != "open":
+            return {"ok": True}
+        if str(camp.get("status") or "").lower() != "live" or str(camp.get("live_state") or "").lower() != "in_game":
+            return {
+                "ok": False,
+                "reason": "Waiting for Host to create the game before joining.",
+            }
+        live_diff = camp.get("live_difficulty")
+        if live_diff not in (0, 1, 2):
+            return {"ok": True}
+        telem = char_telem
+        if telem is None and char_name:
+            chars = self.list_profile_chars(target)
+            telem = next((c for c in chars if str(c.get("char_name") or "").lower() == char_name.lower()), None)
+        unlocked = self._highest_unlocked_difficulty(telem)
+        if unlocked < int(live_diff):
+            diff_label = ("Normal", "Nightmare", "Hell")[int(live_diff)]
+            req_boss = "Normal Baal" if int(live_diff) == 1 else "Nightmare Baal"
+            cname = char_name or (telem.get("char_name") if isinstance(telem, dict) else "Selected character")
+            return {
+                "ok": False,
+                "reason": f"Host is in {diff_label} — '{cname}' has not cleared {req_boss} yet. Pick a {diff_label} character or create one below.",
+            }
+        return {"ok": True}
+
+    def _launch_session_inner(
+        self,
+        target: str,
+        dry_run: bool = False,
+        allow_invalidate: bool = False,
+        selected_char: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
         Full launch lifecycle:
-          1. If campaign: fetch snapshot, auto-bump patch version (same MAJOR.MINOR) for Host,
-             verify Pilgrimage integrity (LIVE gate + .d2s SHA-256 continuity), sync pinned mod version,
-             write castalia_launch_intent.json, apply mode-specific d2rloader.toml & Settings.json rules
-          2. Swap isolated save profile into live mods/castalia/
+          1. If campaign: fetch snapshot, require & lock a selected character, auto-bump patch version
+             (same MAJOR.MINOR) for Host, verify Pilgrimage integrity (LIVE gate + .d2s SHA-256 continuity),
+             sync pinned mod version, write castalia_launch_intent.json, apply mode-specific d2rloader.toml
+             & Settings.json rules
+          2. Swap isolated save profile (mounting ONLY `chosen_char` for Co-Op) into live mods/castalia/
           3. Launch D2RLoader (via bin/d2r-mod --coop on Linux or D2RLoader.exe on Windows)
-          4. On exit: restore launch rules, clear intent, sync saves back, parse .d2s telemetry + hash & auto-roll Host
+          4. On exit: restore launch rules, clear intent, sync saves back, restore full Solo saves,
+             parse .d2s telemetry + hash & auto-roll Host
         """
         campaign = None
         is_host = False
         copied_game_id = None
         join_port = 4000
         launch_rules_snapshot = None
+        chosen_char: Optional[str] = None
+        chosen_char_telem: Optional[Dict[str, Any]] = None
+        session_password: Optional[str] = None
 
         if target != "solo":
+            chosen_char = self.resolve_launch_char(target, selected_char=selected_char)
+            if not dry_run and not chosen_char:
+                raise ValueError("Please select or create a character before launching Co-Op.")
+            if chosen_char:
+                self.set_selected_char(target, chosen_char)
+                profile_chars = self.list_profile_chars(target)
+                chosen_char_telem = next(
+                    (c for c in profile_chars if str(c.get("char_name") or "").lower() == chosen_char.lower()),
+                    None,
+                )
             campaign = self.get_campaign(target)
             is_host = bool(campaign.get("is_host"))
+            is_pilgrimage = str(campaign.get("campaign_mode") or "pilgrimage").strip().lower() == "pilgrimage"
+            if is_host and is_pilgrimage:
+                session_password = self._generate_session_password()
             if is_host and not dry_run:
                 self._auto_bump_campaign_version(campaign)
-            if not dry_run and str(campaign.get("campaign_mode") or "open").lower() == "pilgrimage":
-                chk = self.verify_pilgrimage_integrity(target, campaign=campaign, consume_crash_marker=True)
+            if not dry_run and not is_host and not is_pilgrimage:
+                elig = self.check_join_difficulty_eligibility(
+                    target,
+                    char_name=chosen_char,
+                    campaign=campaign,
+                    char_telem=chosen_char_telem,
+                )
+                if not elig.get("ok"):
+                    raise ValueError(elig.get("reason") or "Character cannot join this difficulty.")
+            if not dry_run and is_pilgrimage:
+                chk = self.verify_pilgrimage_integrity(
+                    target,
+                    campaign=campaign,
+                    consume_crash_marker=True,
+                    selected_char=chosen_char,
+                )
                 if not chk.get("ok"):
                     if chk.get("blocked") or not allow_invalidate:
                         raise ValueError(chk.get("reason") or "Pilgrimage integrity check failed.")
@@ -3347,7 +4142,13 @@ class CastaliaHub:
             if campaign.get("live_join_info") and not is_host:
                 join_host, join_port = self.parse_host_port(str(campaign["live_join_info"]))
                 copied_game_id = join_host
-                self.copy_to_clipboard(join_host)
+                # For password-protected Pilgrimages, copy the session password to clipboard so
+                # Joiners can Ctrl+V straight into the password prompt (IP is already pre-filled!).
+                live_pw = str(campaign.get("live_password") or "").strip()
+                if is_pilgrimage and live_pw:
+                    self.copy_to_clipboard(live_pw)
+                else:
+                    self.copy_to_clipboard(join_host)
         else:
             ver_status = "solo_current"
             if not dry_run:
@@ -3373,13 +4174,18 @@ class CastaliaHub:
             tcp_guard.start()
 
         try:
-            intent_path = self.write_launch_intent(campaign, is_host)
+            swap_target, use_shared_stash = self.resolve_profile_for_target(target, campaign=campaign)
+            pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash, selected_char=chosen_char)
+            intent_path = self.write_launch_intent(
+                campaign,
+                is_host,
+                selected_char_telem=chosen_char_telem,
+                session_password=session_password,
+            )
             if campaign and is_host and intent_path:
                 intent_data = self._load_json(intent_path, {})
                 if intent_data.get("game_name"):
                     self.copy_to_clipboard(intent_data["game_name"])
-            swap_target, use_shared_stash = self.resolve_profile_for_target(target, campaign=campaign)
-            pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash)
             if campaign and not dry_run:
                 launch_rules_snapshot = self.apply_launch_rules(
                     campaign,
@@ -3395,6 +4201,7 @@ class CastaliaHub:
                     pass
             result: Dict[str, Any] = {
                 "profile_id": pid,
+                "selected_char": chosen_char,
                 "version_status": ver_status,
                 "copied_game_id": copied_game_id,
                 "launch_intent_path": intent_path,
@@ -3410,7 +4217,7 @@ class CastaliaHub:
                 host_addr = (self.config.get("host_connect_address") or "").strip()
                 try:
                     self._refresh_playit_tunnel_if_stale()
-                    self.go_live(target, host_addr, live_state="lobby")
+                    self.go_live(target, host_addr, live_state="lobby", live_password=session_password or "")
                 except Exception:
                     pass
                 tail_thread = threading.Thread(
@@ -3428,8 +4235,9 @@ class CastaliaHub:
                 )
                 tail_thread.start()
 
+            prev_chat_toml: Dict[str, Dict[str, Optional[str]]] = {}
             try:
-                self._apply_d2rloader_toml_overrides(
+                prev_chat_toml = self._apply_d2rloader_toml_overrides(
                     {"d2rloader.developer.logs": {"chat_messages": bool(self.config.get("telemetry_enabled", True))}}
                 )
             except Exception:
@@ -3477,10 +4285,15 @@ class CastaliaHub:
                     tail_thread.join(timeout=2)
                 if timeline_thread:
                     timeline_thread.join(timeout=2)
+                if prev_chat_toml:
+                    try:
+                        self._apply_d2rloader_toml_overrides(prev_chat_toml, raw_literals=True)
+                    except Exception:
+                        pass
                 self.restore_launch_rules(launch_rules_snapshot)
                 self.write_launch_intent(None, False)
                 self.sync_back_active_profile()
-                if pid != "solo":
+                if pid != "solo" or chosen_char:
                     self._restore_solo_to_live()
         finally:
             if tcp_guard is not None:
@@ -3488,8 +4301,11 @@ class CastaliaHub:
 
         # Post-exit .d2s telemetry, SHA-256 hash update & Host auto-rollover
         chars = self.list_profile_chars(target)
-        latest_any = chars[0] if chars else None
-        local_char_name = str(latest_any.get("char_name") or "").strip() if latest_any else ""
+        latest_any = next(
+            (c for c in chars if chosen_char and str(c.get("char_name") or "").lower() == chosen_char.lower()),
+            chars[0] if chars else None,
+        )
+        local_char_name = str(latest_any.get("char_name") or "").strip() if latest_any else (chosen_char or "")
         # Count ONLY local player's own deaths in d2rloader.log (filtering by local_char_name prevents
         # double-counting party members' deaths in co-op; never prints, stores, or transmits chat text or name)
         log_deaths = 0

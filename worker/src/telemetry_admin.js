@@ -212,10 +212,10 @@ function renderDashboardHtml() {
     </label>
     <label>Level Band:
       <select id="f-lvlband" onchange="renderAll()">
-        <option value="7" selected>&plusmn;7 lvls (On-Level)</option>
-        <option value="5">&plusmn;5 lvls (Strict)</option>
-        <option value="12">&plusmn;12 lvls (Loose)</option>
-        <option value="0">All levels</option>
+        <option value="within" selected>&plusmn;10 (Within Band)</option>
+        <option value="above">&gt;+10 (Above Band)</option>
+        <option value="below">&lt;-10 (Below Band)</option>
+        <option value="all">All Levels</option>
       </select>
     </label>
   </div>
@@ -303,11 +303,33 @@ function zoneAreaLevel(zname, diff){
   const idx = diff === "h" ? 2 : (diff === "nm" ? 1 : 0);
   return Number(arr[idx]) || 0;
 }
+const WP_FALLBACK_ALVL = {a1n:1,a2n:13,a3n:21,a4n:26,a5n:30,a1nm:36,a2nm:43,a3nm:49,a4nm:56,a5nm:58,a1h:67,a2h:75,a3h:79,a4h:82,a5h:80};
 function visitLevelDelta(pt, s){
   const alvl = zoneAreaLevel(pt.zone, wpDiff(pt.wp || s.end_wp));
   const clvl = Number(pt.lvl || s.end_level || 0);
   if(!alvl || !clvl) return { alvl: 0, clvl, delta: 0, known: false };
   return { alvl, clvl, delta: clvl - alvl, known: true };
+}
+const LEVEL_BAND_WIDTH = 10;
+function matchesLevelBand(ld, band){
+  if(band === "all") return true;
+  if(!ld.known) return band === "within";
+  if(band === "within") return Math.abs(ld.delta) <= LEVEL_BAND_WIDTH;
+  if(band === "above") return ld.delta > LEVEL_BAND_WIDTH;
+  if(band === "below") return ld.delta < -LEVEL_BAND_WIDTH;
+  return true;
+}
+function sessionMatchesLevelBand(s, band){
+  if(band === "all") return true;
+  const fieldPts = (s.timeline || []).filter(pt => pt.zone && !TOWN_SET.has(pt.zone));
+  if(fieldPts.length){
+    return fieldPts.some(pt => matchesLevelBand(visitLevelDelta(pt, s), band));
+  }
+  const wpKey = String(s.end_wp || "a1n").toLowerCase();
+  const alvl = WP_FALLBACK_ALVL[wpKey] || 0;
+  const clvl = Number(s.end_level || s.start_level || 0);
+  if(!alvl || !clvl) return band === "within";
+  return matchesLevelBand({ alvl, clvl, delta: clvl - alvl, known: true }, band);
 }
 
 function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
@@ -382,6 +404,7 @@ function getFilteredSessions(){
   const cls = document.getElementById("f-cls").value;
   const exp = document.getElementById("f-exp").value;
   const minSec = Number(document.getElementById("f-minsec").value || 0);
+  const band = document.getElementById("f-lvlband").value || "within";
   return RAW_SESSIONS.filter(s => {
     const isDev = String(s.mod_version||"").endsWith("-dev");
     if(BUILD_CHANNEL === "release" && isDev) return false;
@@ -396,6 +419,7 @@ function getFilteredSessions(){
       const hasDiff = wpDiff(s.end_wp) === diff || (s.timeline||[]).some(pt => wpDiff(pt.wp) === diff);
       if(!hasDiff) return false;
     }
+    if(!sessionMatchesLevelBand(s, band)) return false;
     return true;
   });
 }
@@ -448,8 +472,9 @@ function renderAll(){
       <span style="color:var(--r)">\${fb.brutal} Brutal</span>
     </div><div class="sub">\${fb.easy+fb.good+fb.brutal} rated sessions</div></div>\`;
 
-  // 2. Zone Heatmap (per-install median aggregation; combat stats kept clean, transit & out-of-band tracked explicitly)
-  const lvlBand = Number(document.getElementById("f-lvlband").value) || 0;
+  // 2. Zone Heatmap (per-install median aggregation; combat stats kept clean, transit & level band tracked explicitly)
+  const lvlBand = document.getElementById("f-lvlband").value || "within";
+  const bandLabel = lvlBand === "within" ? "&plusmn;10 (Within Band)" : (lvlBand === "above" ? "&gt;+10 (Above Band)" : (lvlBand === "below" ? "&lt;-10 (Below Band)" : "All Levels"));
   let totalOutOfBand = 0;
   const zoneBuckets = {}; // zoneName -> { combatByInst: {}, transitVisits: 0, transitSec: 0, allInsts: Set }
   for(const s of sessions){
@@ -460,7 +485,7 @@ function renderAll(){
       if(clsFilter !== "all" && ptCls !== clsFilter) continue;
       if(diffFilter !== "all" && ptDiff !== diffFilter) continue;
       const ld = visitLevelDelta(pt, s);
-      if(lvlBand > 0 && ld.known && Math.abs(ld.delta) > lvlBand){
+      if(!matchesLevelBand(ld, lvlBand)){
         totalOutOfBand += 1;
         continue;
       }
@@ -523,7 +548,7 @@ function renderAll(){
       <span><span class="dot b1"></span>50–74%</span>
       <span><span class="dot b2"></span>25–49%</span>
       <span><span class="dot b3"></span>&lt;25% (Critical)</span>
-      <span style="margin-left:auto;">\${lvlBand > 0 ? \`Level Band: &plusmn;\${lvlBand} lvls\` + (totalOutOfBand ? \` (\${totalOutOfBand} out-of-band visits excluded)\` : "") : "All levels included"} &middot; Excludes zero-combat Transit</span>
+      <span style="margin-left:auto;">Band: \${bandLabel}\${totalOutOfBand ? \` (\${totalOutOfBand} other visits hidden)\` : ""} &middot; Excludes zero-combat Transit</span>
     </div>\`;
   if(!zoneRows.length){
     zHtml += '<div class="empty">No field zone-visit resource telemetry matches the current filters yet. (Try switching to <b>--dev Only</b> to preview your own dev sessions!)</div>';
@@ -572,7 +597,7 @@ function renderAll(){
         if(pt.hp){
           const trTag = isTransitVisit(pt) ? ' <span class="pill" style="color:var(--y)">Transit</span>' : '';
           const ld = visitLevelDelta(pt, s);
-          const oobTag = (lvlBand > 0 && ld.known && Math.abs(ld.delta) > lvlBand)
+          const oobTag = (ld.known && !matchesLevelBand(ld, "within"))
             ? \` <span class="pill" style="color:var(--muted)" title="Char Lvl \${ld.clvl} vs Zone alvl \${ld.alvl}">Lvl \${ld.clvl} vs \${ld.alvl} (\${ld.delta>0?'+':''}\${ld.delta})</span>\`
             : '';
           let skCell = '<span style="color:var(--muted)">—</span>';

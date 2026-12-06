@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.13] - 2026-12-06
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Co-Op Host & Join Overhaul: 1-click Multiplayer auto-open (ShowHost for Hosts, ShowBrowse + Direct Join for Joiners) with native D2RLoader state.json pre-fill & clean restore; required & isolated single-character Co-Op launching; distinct Open Party (8-player listed, auto-difficulty from character progression, live Host difficulty Joiner guard, streamlined roster-free UI) vs. Pilgrimage (per-launch auto-generated password with clipboard copy & Join Guide); automatic stale campaign cleanup (20m ghost-live demotion, 24h Host-only archive, 7d ephemeral purge, 30d dormant Pilgrimage archive); mod-local [d2rcore.*] isolation + startup crash recovery; 1-click Detect My IP with port 4000 probe; Quit Launcher lock while D2R is running & 180s background-tab watchdog fix; 5-minute non-town gate on post-session feedback banner.
+
 ## [v1.0.12] - 2026-12-06
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

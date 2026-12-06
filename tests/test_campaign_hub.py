@@ -141,6 +141,8 @@ class TestCampaignHub(unittest.TestCase):
         self.assertEqual(intent["mode"], "host")
         self.assertTrue(intent["game_name"].startswith("Cas-A3NM-"))
         self.assertLessEqual(len(intent["game_name"]), 15)
+        self.assertLessEqual(len(intent["description"]), 31)
+        self.assertIn("d2r-castalia", intent["description"])
         self.assertEqual(intent["difficulty"], 1)  # a3nm -> Nightmare (1)
         self.assertEqual(intent["max_players"], 2)
         self.assertFalse(intent["unlisted"])
@@ -577,11 +579,11 @@ class TestCampaignHub(unittest.TestCase):
         post["quest_position"] = "N A1Q1 Den of Evil"
         post["quests_completed"] = 1
 
-        # 2. Submit Solo session with incremental timeline & 2 deaths
+        # 2. Submit Solo session with incremental timeline & 2 deaths (>= 5 min non-town time -> shows feedback banner)
         sample_tl = [
             {"t": 30, "lvl": 1, "wp": "a1n", "q": "Start", "gold": 3500, "deaths": 0},
-            {"t": 210, "lvl": 3, "wp": "a1n", "q": "Start", "gold": 2100, "deaths": 1},
-            {"t": 540, "lvl": 4, "wp": "a1n", "q": "N A1Q1 Den of Evil", "gold": 2800, "deaths": 2},
+            {"t": 210, "zone": "Blood Moor", "sec": 180, "lvl": 3, "wp": "a1n", "q": "Start", "gold": 2100, "deaths": 1},
+            {"t": 540, "zone": "Den of Evil", "sec": 160, "lvl": 4, "wp": "a1n", "q": "N A1Q1 Den of Evil", "gold": 2800, "deaths": 2},
         ]
         r1 = self.hub.report_anonymous_session(
             mode="solo",
@@ -640,6 +642,17 @@ class TestCampaignHub(unittest.TestCase):
         self.assertEqual(rec["start_level"], 1)
         self.assertEqual(rec["end_level"], 4)
         self.assertEqual(rec["start_gold"], 3500)
+
+        # 4. A session with < 5 min non-town time (even if long in town) must NOT queue feedback banner
+        r_short = self.hub.report_anonymous_session(
+            mode="solo",
+            session_seconds=400,
+            pre_char=pre,
+            post_char=post,
+            timeline=[{"t": 400, "zone": "Rogue Encampment", "sec": 350}, {"t": 400, "zone": "Blood Moor", "sec": 45}],
+        )
+        self.assertTrue(r_short and r_short.get("ok"))
+        self.assertIsNone(self.hub.get_pending_feedback())
         self.assertEqual(rec["session_deaths"], 2)
         self.assertEqual(len(rec["timeline"]), 3)
         self.assertEqual(rec["timeline"][1]["deaths"], 1)
@@ -738,6 +751,178 @@ class TestCampaignHub(unittest.TestCase):
         self.assertIn("modified outside of a campaign session", chk_tampered["reason"])
         # Server must still have hash_v2 (never overwritten with tampered save)
         self.assertEqual(self.hub.get_campaign(cid)["host_char_hash"], hash_v2)
+
+    def test_coop_selected_char_isolated_mount_and_crash_recovery(self):
+        """
+        Co-Op launches require a selected character, mount ONLY that character + shared stash
+        into live_dir (guaranteeing D2R selects it), and preserve all other characters on both
+        normal exit sync-back and dirty crash recovery.
+        """
+        camp = self.hub.create_campaign(
+            {
+                "title": "Open Party Char Lock",
+                "castalia_version": "1.0.12",
+                "campaign_mode": "open",
+                "expedition_mode": False,
+            }
+        )
+        cid = camp["campaign"]["id"]
+        solo_dir = self.hub.profile_dir_for("solo")
+        live_dir = self.hub.config["d2r_save_dir"]
+
+        # Create 2 characters in Solo profile + a shared stash file
+        ch_a = generate_dropin_character(solo_dir, "HeroA", "pal", 25, "a3n")
+        ch_b = generate_dropin_character(solo_dir, "HeroB", "sor", 40, "a1nm")
+        stash_path = os.path.join(self.hub.global_stash_dir, "SharedStashSoftCoreV2.d2i")
+        with open(stash_path, "wb") as sf:
+            sf.write(b"STASH_V1")
+
+        # With 2 characters and no selection yet, resolve_launch_char returns None and real launch refuses
+        self.assertIsNone(self.hub.resolve_launch_char(cid))
+        with self.assertRaises(ValueError):
+            self.hub.launch_session(cid, dry_run=False)
+
+        # Selecting HeroA persists and mounts ONLY HeroA + Shared Stash into live_dir
+        self.hub.set_selected_char(cid, "HeroA")
+        self.assertEqual(self.hub.resolve_launch_char(cid), "HeroA")
+        self.hub.swap_to_profile("solo", shared_stash=True, selected_char="HeroA")
+        live_d2s = sorted(f for f in os.listdir(live_dir) if f.lower().endswith(".d2s"))
+        self.assertEqual(live_d2s, ["HeroA.d2s"])
+        self.assertTrue(os.path.isfile(os.path.join(live_dir, "SharedStashSoftCoreV2.d2i")))
+
+        # Simulate playing HeroA (updating .d2s & stash) and syncing back cleanly
+        with open(os.path.join(live_dir, "HeroA.d2s"), "ab") as af:
+            af.write(b"PLAYED")
+        with open(os.path.join(live_dir, "SharedStashSoftCoreV2.d2i"), "wb") as sf:
+            sf.write(b"STASH_V2")
+        self.hub.sync_back_active_profile()
+
+        # HeroA is updated AND HeroB is still completely intact in profiles/solo/!
+        self.assertTrue(os.path.isfile(ch_a["path"]))
+        self.assertTrue(os.path.isfile(ch_b["path"]))
+        with open(ch_a["path"], "rb") as af:
+            self.assertTrue(af.read().endswith(b"PLAYED"))
+        with open(stash_path, "rb") as sf:
+            self.assertEqual(sf.read(), b"STASH_V2")
+
+        # Now simulate a crash (active_profile.json still present) and verify recover_if_dirty preserves HeroB
+        # AND restores d2rloader/data/state.json!
+        d2rl_data_dir = os.path.join(self.game_dir, "d2rloader", "data")
+        os.makedirs(d2rl_data_dir, exist_ok=True)
+        state_path = os.path.join(d2rl_data_dir, "state.json")
+        orig_state = {"version": 1, "multiplayer": {"gameName": "OtherModGame", "directJoinAddress": "1.2.3.4"}}
+        with open(state_path, "w", encoding="utf-8") as sf:
+            json.dump(orig_state, sf)
+
+        self.hub.swap_to_profile("solo", shared_stash=True, selected_char="HeroA")
+        self.hub.write_launch_intent(
+            camp["campaign"],
+            is_host=True,
+            selected_char_telem={"normal_baal_cleared": True, "nm_baal_cleared": True},
+        )
+        with open(state_path, "r", encoding="utf-8") as sf:
+            cur_st = json.load(sf)
+        self.assertTrue(cur_st["multiplayer"]["gameName"].startswith("Cas-H-"))
+        self.assertFalse(cur_st["multiplayer"]["unlisted"])
+        self.assertEqual(cur_st["multiplayer"]["password"], "")
+        self.assertEqual(cur_st["multiplayer"]["difficulty"], 2)  # NM Baal cleared -> Hell!
+        self.assertLessEqual(len(cur_st["multiplayer"]["description"]), 31)
+        self.assertIn("d2r-castalia", cur_st["multiplayer"]["description"])
+        self.assertTrue(os.path.isfile(self.hub.active_profile_path))
+        recovered = self.hub.recover_if_dirty()
+        self.assertEqual(recovered, "solo")
+        self.assertTrue(os.path.isfile(ch_a["path"]))
+        self.assertTrue(os.path.isfile(ch_b["path"]))
+        # Full Solo roster restored to live_dir and state.json restored to original other-mod values!
+        live_after = sorted(f for f in os.listdir(live_dir) if f.lower().endswith(".d2s"))
+        self.assertEqual(live_after, ["HeroA.d2s", "HeroB.d2s"])
+        with open(state_path, "r", encoding="utf-8") as sf:
+            restored_st = json.load(sf)
+        self.assertEqual(restored_st["multiplayer"], orig_state["multiplayer"])
+
+    def test_stale_campaign_cleanup_rules(self):
+        """
+        Verify all 4 stale-campaign lifecycle rules:
+          1. Ghost LIVE (>20m idle) -> demoted to active, live_join_info/live_password cleared
+          2. Open Party & unplayed Pilgrimage: 24h -> archived (Host-only), 7d -> hard deleted
+          3. In-progress Pilgrimage (total_play_seconds > 0): 30d -> archived (Host-only indefinitely, never hard deleted)
+          4. Host reviving an archived campaign makes it visible to everyone again
+        """
+        import datetime
+
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+
+        c_live = self.hub.create_campaign({"title": "Ghost Live", "castalia_version": "1.0.12", "campaign_mode": "open"})["campaign"]["id"]
+        c_open = self.hub.create_campaign({"title": "Stale Open", "castalia_version": "1.0.12", "campaign_mode": "open"})["campaign"]["id"]
+        c_dead_p = self.hub.create_campaign({"title": "Dead Pilg", "castalia_version": "1.0.12", "campaign_mode": "pilgrimage"})["campaign"]["id"]
+        c_dormant = self.hub.create_campaign({"title": "Dormant Pilg", "castalia_version": "1.0.12", "campaign_mode": "pilgrimage"})["campaign"]["id"]
+
+        self.hub.go_live(c_live, "1.2.3.4:11887", live_state="in_game", live_password="secret")
+
+        # Backdate timestamps directly in SQLite
+        with self.db._conn() as conn:
+            conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", ((now - datetime.timedelta(minutes=25)).isoformat(), c_live))
+            conn.execute("UPDATE campaigns SET updated_at = ?, next_session_utc = NULL WHERE id = ?", ((now - datetime.timedelta(hours=30)).isoformat(), c_open))
+            conn.execute("UPDATE campaigns SET updated_at = ?, next_session_utc = NULL WHERE id = ?", ((now - datetime.timedelta(hours=30)).isoformat(), c_dead_p))
+            conn.execute(
+                "UPDATE campaigns SET updated_at = ?, next_session_utc = NULL, total_play_seconds = 3600 WHERE id = ?",
+                ((now - datetime.timedelta(days=45)).isoformat(), c_dormant),
+            )
+
+        res1 = self.db.cleanup_stale_campaigns(now_dt=now)
+        self.assertEqual(res1["demoted"], 1)
+        self.assertEqual(res1["archived"], 3)
+        self.assertEqual(res1["deleted"], 0)
+
+        # Ghost LIVE is demoted and join info / password cleared
+        live_after = self.hub.get_campaign(c_live)
+        self.assertEqual(live_after["status"], "active")
+        self.assertIsNone(live_after["live_join_info"])
+        self.assertIsNone(live_after["live_password"])
+
+        # Archived campaigns are hidden from a non-host player, but STILL visible to the Host!
+        p2 = CastaliaHub(data_dir=os.path.join(self.tmp, "p2_stale"), api_url=self.api_url, d2r_game_dir=self.game_dir, d2r_save_dir=self.save_dir)
+        p2_ids = {c["id"] for c in p2.list_campaigns()}
+        host_ids = {c["id"] for c in self.hub.list_campaigns()}
+        self.assertNotIn(c_open, p2_ids)
+        self.assertNotIn(c_dead_p, p2_ids)
+        self.assertNotIn(c_dormant, p2_ids)
+        self.assertIn(c_open, host_ids)
+        self.assertIn(c_dead_p, host_ids)
+        self.assertIn(c_dormant, host_ids)
+
+        # Host reviving c_open via schedule update makes it visible to p2 again!
+        self.hub.update_campaign(c_open, {"next_session_utc": (now + datetime.timedelta(hours=2)).isoformat()})
+        self.assertIn(c_open, {c["id"] for c in p2.list_campaigns()})
+
+        # After 8 days idle: dead unplayed Pilgrimage is hard-deleted, but 60-day dormant in-progress Pilgrimage is KEPT!
+        with self.db._conn() as conn:
+            conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", ((now - datetime.timedelta(days=8)).isoformat(), c_dead_p))
+            conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", ((now - datetime.timedelta(days=60)).isoformat(), c_dormant))
+        res2 = self.db.cleanup_stale_campaigns(now_dt=now)
+        self.assertEqual(res2["deleted"], 1)
+        self.assertIsNone(self.db.get_campaign(c_dead_p))
+        self.assertEqual(self.hub.get_campaign(c_dormant)["status"], "archived")
+
+    def test_open_party_joiner_live_difficulty_guard(self):
+        """Open Party Joiner must wait for Host in_game and have unlocked Host's live_difficulty."""
+        cid = self.hub.create_campaign({"title": "NM Open Guard", "castalia_version": "1.0.12", "campaign_mode": "open"})["campaign"]["id"]
+        p2 = CastaliaHub(data_dir=os.path.join(self.tmp, "p2_diff"), api_url=self.api_url, d2r_game_dir=self.game_dir, d2r_save_dir=self.save_dir)
+
+        # 1. Host still in lobby -> Joiner blocked
+        self.hub.go_live(cid, "1.2.3.4:11887", live_state="lobby")
+        chk_lobby = p2.check_join_difficulty_eligibility(cid, char_name="NormChar", char_telem={"normal_baal_cleared": False, "nm_baal_cleared": False})
+        self.assertFalse(chk_lobby["ok"])
+        self.assertIn("Waiting for Host", chk_lobby["reason"])
+
+        # 2. Host creates Nightmare game (live_difficulty=1) -> Normal char rejected, Nightmare char allowed
+        self.hub.go_live(cid, "1.2.3.4:11887", live_state="in_game", live_difficulty=1)
+        chk_norm = p2.check_join_difficulty_eligibility(cid, char_name="NormChar", char_telem={"normal_baal_cleared": False, "nm_baal_cleared": False})
+        self.assertFalse(chk_norm["ok"])
+        self.assertIn("Nightmare", chk_norm["reason"])
+
+        chk_nm = p2.check_join_difficulty_eligibility(cid, char_name="NmChar", char_telem={"normal_baal_cleared": True, "nm_baal_cleared": False})
+        self.assertTrue(chk_nm["ok"])
 
 
 if __name__ == "__main__":

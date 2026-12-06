@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
   status            TEXT NOT NULL DEFAULT 'recruiting',
   live_join_info    TEXT,
   live_state        TEXT,
+  live_password     TEXT,
+  live_difficulty   INTEGER,
   discord_msg_id    TEXT,
   created_at        TEXT NOT NULL,
   updated_at        TEXT NOT NULL
@@ -147,12 +149,35 @@ class CampaignDB:
         with self._conn() as conn:
             conn.executescript(SCHEMA_SQL)
             cols = {r[1] for r in conn.execute("PRAGMA table_info(campaigns)").fetchall()}
-            if "live_state" not in cols:
-                conn.execute("ALTER TABLE campaigns ADD COLUMN live_state TEXT")
-            if "atmosphere_addon" not in cols:
-                conn.execute("ALTER TABLE campaigns ADD COLUMN atmosphere_addon INTEGER NOT NULL DEFAULT 0")
-            if "expedition_mode" not in cols:
-                conn.execute("ALTER TABLE campaigns ADD COLUMN expedition_mode INTEGER NOT NULL DEFAULT 0")
+            camp_migrations = [
+                ("live_state", "TEXT"),
+                ("live_password", "TEXT"),
+                ("live_difficulty", "INTEGER"),
+                ("atmosphere_addon", "INTEGER NOT NULL DEFAULT 0"),
+                ("expedition_mode", "INTEGER NOT NULL DEFAULT 0"),
+                ("has_cube", "INTEGER NOT NULL DEFAULT 0"),
+                ("host_progress_b64", "TEXT"),
+                ("shared_stash", "INTEGER NOT NULL DEFAULT 0"),
+                ("campaign_mode", "TEXT NOT NULL DEFAULT 'pilgrimage'"),
+                ("pilgrimage_scope", "TEXT NOT NULL DEFAULT 'full'"),
+                ("total_play_seconds", "INTEGER NOT NULL DEFAULT 0"),
+                ("host_char_name", "TEXT"),
+                ("host_char_hash", "TEXT"),
+                ("pilgrimage_invalidated_reason", "TEXT"),
+            ]
+            for col_name, col_def in camp_migrations:
+                if col_name not in cols:
+                    conn.execute(f"ALTER TABLE campaigns ADD COLUMN {col_name} {col_def}")
+
+            rsvp_cols = {r[1] for r in conn.execute("PRAGMA table_info(rsvps)").fetchall()}
+            if "char_hash" not in rsvp_cols:
+                conn.execute("ALTER TABLE rsvps ADD COLUMN char_hash TEXT")
+
+            chron_cols = {r[1] for r in conn.execute("PRAGMA table_info(chronicles)").fetchall()}
+            if "total_play_seconds" not in chron_cols:
+                conn.execute("ALTER TABLE chronicles ADD COLUMN total_play_seconds INTEGER NOT NULL DEFAULT 0")
+            if "pilgrimage_scope" not in chron_cols:
+                conn.execute("ALTER TABLE chronicles ADD COLUMN pilgrimage_scope TEXT NOT NULL DEFAULT 'full'")
 
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)
@@ -166,6 +191,9 @@ class CampaignDB:
         d.pop("host_token_hash", None)
         if not include_live or d.get("status") != "live":
             d["live_join_info"] = None
+            d["live_password"] = None
+        if d.get("status") != "live":
+            d["live_difficulty"] = None
         if rsvps is not None:
             d["rsvps"] = rsvps
             d["confirmed_seats"] = sum(1 for r in rsvps if r["status"] == "confirmed")
@@ -225,7 +253,70 @@ class CampaignDB:
 
     # ── Operations ───────────────────────────────────────────────────────────
 
+    def cleanup_stale_campaigns(self, now_dt: Optional[datetime.datetime] = None) -> Dict[str, int]:
+        """
+        Enforce stale/abandoned campaign lifecycle rules (matching Cloudflare Worker cron):
+          1. Ghost LIVE (>20m without heartbeat) -> demote to 'active', clear live_join_info/live_password
+          2. Open Party & never-played Pilgrimage: 24h idle -> 'archived' (Host-only); 7d idle -> hard delete
+          3. In-progress Pilgrimage (total_play_seconds > 0): 30d idle -> 'archived' (kept indefinitely for Host)
+        """
+        now = now_dt or datetime.datetime.now(datetime.timezone.utc)
+        now_iso = now.replace(microsecond=0).isoformat()
+        ghost_live_s = 20 * 60
+        archive_short_s = 24 * 3600
+        hard_delete_s = 7 * 24 * 3600
+        dormant_pilg_s = 30 * 24 * 3600
+
+        def _parse_ts(val: Optional[str]) -> Optional[datetime.datetime]:
+            if not val:
+                return None
+            try:
+                dt = datetime.datetime.fromisoformat(str(val).replace("Z", "+00:00"))
+                return dt if dt.tzinfo else dt.replace(tzinfo=datetime.timezone.utc)
+            except Exception:
+                return None
+
+        demoted = archived = deleted = 0
+        with self._lock, self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM campaigns WHERE status IN ('recruiting', 'active', 'live', 'archived')"
+            ).fetchall()
+            for row in rows:
+                upd_dt = _parse_ts(row["updated_at"]) or _parse_ts(row["created_at"]) or now
+                sched_dt = _parse_ts(row["next_session_utc"])
+                ref_dt = max(upd_dt, sched_dt) if sched_dt else upd_dt
+                idle_s = (now - ref_dt).total_seconds()
+                mode = str(row["campaign_mode"] or "pilgrimage").strip().lower()
+                played_s = int(row["total_play_seconds"] or 0)
+                is_ephemeral = (mode == "open") or (mode == "pilgrimage" and played_s <= 0)
+
+                if row["status"] == "live":
+                    if (now - upd_dt).total_seconds() > ghost_live_s:
+                        conn.execute(
+                            "UPDATE campaigns SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL, updated_at = ? WHERE id = ?",
+                            (now_iso, row["id"]),
+                        )
+                        demoted += 1
+                    continue
+
+                if is_ephemeral and idle_s > hard_delete_s:
+                    conn.execute("DELETE FROM chronicles WHERE campaign_id = ?", (row["id"],))
+                    conn.execute("DELETE FROM campaigns WHERE id = ?", (row["id"],))
+                    deleted += 1
+                    continue
+
+                if row["status"] != "archived":
+                    should_archive = (idle_s > archive_short_s) if is_ephemeral else (idle_s > dormant_pilg_s)
+                    if should_archive:
+                        conn.execute(
+                            "UPDATE campaigns SET status = 'archived', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL, discord_msg_id = NULL WHERE id = ?",
+                            (row["id"],),
+                        )
+                        archived += 1
+        return {"demoted": demoted, "archived": archived, "deleted": deleted}
+
     def list_campaigns(self, ruleset: Optional[str] = None, open_only: bool = False):
+        self.cleanup_stale_campaigns()
         with self._lock, self._conn() as conn:
             rows = conn.execute(
                 "SELECT * FROM campaigns WHERE status IN ('recruiting', 'active', 'live') ORDER BY updated_at DESC"
@@ -252,14 +343,18 @@ class CampaignDB:
             row = conn.execute("SELECT * FROM campaigns WHERE id = ?", (cid,)).fetchone()
             if not row:
                 return None
+            is_host = bool(bearer and _hash_token(bearer) == row["host_token_hash"])
+            if row["status"] == "archived" and not is_host:
+                return None
             rsvp_rows = conn.execute(
                 "SELECT * FROM rsvps WHERE campaign_id = ? AND status != 'cancelled' ORDER BY created_at ASC",
                 (cid,),
             ).fetchall()
-            include_live = False
-            if bearer:
+            is_open_party = str(row["campaign_mode"] or "pilgrimage").strip().lower() == "open"
+            include_live = is_host or is_open_party
+            if bearer and not include_live:
                 h = _hash_token(bearer)
-                if h == row["host_token_hash"] or any(x["rsvp_token_hash"] == h and x["status"] == "confirmed" for x in rsvp_rows):
+                if any(x["rsvp_token_hash"] == h and x["status"] == "confirmed" for x in rsvp_rows):
                     include_live = True
             return self._public_campaign(row, include_live=include_live, rsvps=[self._public_rsvp(x) for x in rsvp_rows])
 
@@ -348,6 +443,9 @@ class CampaignDB:
                         v = str(v).strip().lstrip("v")
                     sets.append(f"{k} = ?")
                     vals.append(v)
+            if existing["status"] == "archived" and "status" not in body:
+                sets.append("status = ?")
+                vals.append("active")
             sets.append("updated_at = ?")
             vals.append(_now_iso())
             vals.append(cid)
@@ -368,17 +466,36 @@ class CampaignDB:
             conn.execute("DELETE FROM campaigns WHERE id = ?", (cid,))
             return {"deleted": cid}
 
-    def go_live(self, cid: str, join_info: Optional[str], bearer: Optional[str], live_state: Optional[str] = None) -> Dict[str, Any]:
+    def go_live(
+        self,
+        cid: str,
+        join_info: Optional[str],
+        bearer: Optional[str],
+        live_state: Optional[str] = None,
+        live_password: Optional[str] = None,
+        live_difficulty: Optional[int] = None,
+    ) -> Dict[str, Any]:
         with self._lock, self._conn() as conn:
             prev = self._require_host(conn, cid, bearer)
             effective_join = prev["live_join_info"] or "" if join_info is None else str(join_info).strip()
+            effective_pw = prev["live_password"] if live_password is None else (str(live_password).strip()[:15] or None)
+            if live_difficulty is None:
+                effective_diff = prev["live_difficulty"]
+            else:
+                try:
+                    d_int = int(live_difficulty)
+                    effective_diff = d_int if d_int in (0, 1, 2) else prev["live_difficulty"]
+                except (TypeError, ValueError):
+                    effective_diff = prev["live_difficulty"]
             raw_state = str(live_state or "").strip().lower()
             effective_state = raw_state if raw_state in ("lobby", "in_game", "local_game") else ("in_game" if effective_join else "lobby")
+            if effective_state == "lobby":
+                effective_diff = None
             now_iso = _now_iso()
             next_utc = now_iso if prev["status"] != "live" else prev["next_session_utc"]
             conn.execute(
-                "UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, next_session_utc = ?, updated_at = ? WHERE id = ?",
-                (effective_join, effective_state, next_utc, now_iso, cid),
+                "UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, live_password = ?, live_difficulty = ?, next_session_utc = ?, updated_at = ? WHERE id = ?",
+                (effective_join, effective_state, effective_pw, effective_diff, next_utc, now_iso, cid),
             )
             row = conn.execute("SELECT * FROM campaigns WHERE id = ?", (cid,)).fetchone()
             rsvps = [
@@ -414,7 +531,7 @@ class CampaignDB:
             )
             conn.execute(
                 """UPDATE campaigns
-                   SET status = 'active', live_join_info = NULL, live_state = NULL,
+                   SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL,
                        current_level = ?, current_wp = ?, has_cube = ?, host_progress_b64 = ?,
                        total_play_seconds = ?, host_char_name = ?, host_char_hash = ?,
                        pilgrimage_invalidated_reason = ?, next_session_utc = ?, updated_at = ?
@@ -547,7 +664,7 @@ class CampaignDB:
             chid = f"chron-{secrets.token_hex(4)}"
             roster_json = json.dumps(rsvps)
             conn.execute(
-                "UPDATE campaigns SET status = 'completed', live_join_info = NULL, live_state = NULL, updated_at = ? WHERE id = ?",
+                "UPDATE campaigns SET status = 'completed', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL, updated_at = ? WHERE id = ?",
                 (now, cid),
             )
             conn.execute(
@@ -879,7 +996,19 @@ def make_handler(db: CampaignDB):
                     if len(parts) == 4 and parts[3] == "go-live" and method == "POST":
                         body = self._read_json()
                         join_info = body.get("live_join_info") if "live_join_info" in body else None
-                        return self._send(200, db.go_live(cid, join_info, bearer, live_state=body.get("live_state")))
+                        live_pw = body.get("live_password") if "live_password" in body else None
+                        live_diff = body.get("live_difficulty") if "live_difficulty" in body else None
+                        return self._send(
+                            200,
+                            db.go_live(
+                                cid,
+                                join_info,
+                                bearer,
+                                live_state=body.get("live_state"),
+                                live_password=live_pw,
+                                live_difficulty=live_diff,
+                            ),
+                        )
                     if len(parts) == 4 and parts[3] == "end-session" and method == "POST":
                         return self._send(200, db.end_session(cid, self._read_json(), bearer))
                     if len(parts) == 4 and parts[3] == "rsvp" and method == "POST":

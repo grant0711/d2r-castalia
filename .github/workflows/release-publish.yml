@@ -106,12 +106,12 @@ jobs:
           PREV_TAG=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$TAG" | head -n 1 || true)
           MOD_CHANGED="true"
           if [ -n "$PREV_TAG" ]; then
-            CHANGED=$(git diff --name-only "$PREV_TAG..HEAD" -- tools/mod_builder/ plugins/ ':!tools/mod_builder/mod_config.json' || true)
+            CHANGED=$(git diff --name-only "$PREV_TAG..HEAD" -- tools/mod_builder/ plugins/ .github/workflows/release-publish.yml ':!tools/mod_builder/mod_config.json' || true)
             if [ -z "$CHANGED" ]; then
               MOD_CHANGED="false"
               echo "[publish] No mod data or plugin changes since ${PREV_TAG}; marking as Launcher/docs-only (will skip Nexus Mods upload)."
             else
-              echo "[publish] Mod/plugin changes detected since ${PREV_TAG}; will upload castalia-${TAG}.zip to Nexus Mods."
+              echo "[publish] Mod/plugin/publish changes detected since ${PREV_TAG}; will upload castalia-${TAG}.zip to Nexus Mods."
             fi
           fi
           echo "mod_changed=${MOD_CHANGED}" >> "$GITHUB_OUTPUT"

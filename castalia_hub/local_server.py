@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   live_join_info    TEXT,
   live_state        TEXT,
   live_password     TEXT,
+  live_difficulty   INTEGER,
   discord_msg_id    TEXT,
   created_at        TEXT NOT NULL,
   updated_at        TEXT NOT NULL
@@ -151,6 +152,7 @@ class CampaignDB:
             camp_migrations = [
                 ("live_state", "TEXT"),
                 ("live_password", "TEXT"),
+                ("live_difficulty", "INTEGER"),
                 ("atmosphere_addon", "INTEGER NOT NULL DEFAULT 0"),
                 ("expedition_mode", "INTEGER NOT NULL DEFAULT 0"),
                 ("has_cube", "INTEGER NOT NULL DEFAULT 0"),
@@ -190,6 +192,8 @@ class CampaignDB:
         if not include_live or d.get("status") != "live":
             d["live_join_info"] = None
             d["live_password"] = None
+        if d.get("status") != "live":
+            d["live_difficulty"] = None
         if rsvps is not None:
             d["rsvps"] = rsvps
             d["confirmed_seats"] = sum(1 for r in rsvps if r["status"] == "confirmed")
@@ -289,7 +293,7 @@ class CampaignDB:
                 if row["status"] == "live":
                     if (now - upd_dt).total_seconds() > ghost_live_s:
                         conn.execute(
-                            "UPDATE campaigns SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, updated_at = ? WHERE id = ?",
+                            "UPDATE campaigns SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL, updated_at = ? WHERE id = ?",
                             (now_iso, row["id"]),
                         )
                         demoted += 1
@@ -305,7 +309,7 @@ class CampaignDB:
                     should_archive = (idle_s > archive_short_s) if is_ephemeral else (idle_s > dormant_pilg_s)
                     if should_archive:
                         conn.execute(
-                            "UPDATE campaigns SET status = 'archived', live_join_info = NULL, live_state = NULL, live_password = NULL, discord_msg_id = NULL WHERE id = ?",
+                            "UPDATE campaigns SET status = 'archived', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL, discord_msg_id = NULL WHERE id = ?",
                             (row["id"],),
                         )
                         archived += 1
@@ -469,18 +473,29 @@ class CampaignDB:
         bearer: Optional[str],
         live_state: Optional[str] = None,
         live_password: Optional[str] = None,
+        live_difficulty: Optional[int] = None,
     ) -> Dict[str, Any]:
         with self._lock, self._conn() as conn:
             prev = self._require_host(conn, cid, bearer)
             effective_join = prev["live_join_info"] or "" if join_info is None else str(join_info).strip()
             effective_pw = prev["live_password"] if live_password is None else (str(live_password).strip()[:15] or None)
+            if live_difficulty is None:
+                effective_diff = prev["live_difficulty"]
+            else:
+                try:
+                    d_int = int(live_difficulty)
+                    effective_diff = d_int if d_int in (0, 1, 2) else prev["live_difficulty"]
+                except (TypeError, ValueError):
+                    effective_diff = prev["live_difficulty"]
             raw_state = str(live_state or "").strip().lower()
             effective_state = raw_state if raw_state in ("lobby", "in_game", "local_game") else ("in_game" if effective_join else "lobby")
+            if effective_state == "lobby":
+                effective_diff = None
             now_iso = _now_iso()
             next_utc = now_iso if prev["status"] != "live" else prev["next_session_utc"]
             conn.execute(
-                "UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, live_password = ?, next_session_utc = ?, updated_at = ? WHERE id = ?",
-                (effective_join, effective_state, effective_pw, next_utc, now_iso, cid),
+                "UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, live_password = ?, live_difficulty = ?, next_session_utc = ?, updated_at = ? WHERE id = ?",
+                (effective_join, effective_state, effective_pw, effective_diff, next_utc, now_iso, cid),
             )
             row = conn.execute("SELECT * FROM campaigns WHERE id = ?", (cid,)).fetchone()
             rsvps = [
@@ -516,7 +531,7 @@ class CampaignDB:
             )
             conn.execute(
                 """UPDATE campaigns
-                   SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL,
+                   SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL,
                        current_level = ?, current_wp = ?, has_cube = ?, host_progress_b64 = ?,
                        total_play_seconds = ?, host_char_name = ?, host_char_hash = ?,
                        pilgrimage_invalidated_reason = ?, next_session_utc = ?, updated_at = ?
@@ -649,7 +664,7 @@ class CampaignDB:
             chid = f"chron-{secrets.token_hex(4)}"
             roster_json = json.dumps(rsvps)
             conn.execute(
-                "UPDATE campaigns SET status = 'completed', live_join_info = NULL, live_state = NULL, live_password = NULL, updated_at = ? WHERE id = ?",
+                "UPDATE campaigns SET status = 'completed', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL, updated_at = ? WHERE id = ?",
                 (now, cid),
             )
             conn.execute(
@@ -982,9 +997,17 @@ def make_handler(db: CampaignDB):
                         body = self._read_json()
                         join_info = body.get("live_join_info") if "live_join_info" in body else None
                         live_pw = body.get("live_password") if "live_password" in body else None
+                        live_diff = body.get("live_difficulty") if "live_difficulty" in body else None
                         return self._send(
                             200,
-                            db.go_live(cid, join_info, bearer, live_state=body.get("live_state"), live_password=live_pw),
+                            db.go_live(
+                                cid,
+                                join_info,
+                                bearer,
+                                live_state=body.get("live_state"),
+                                live_password=live_pw,
+                                live_difficulty=live_diff,
+                            ),
                         )
                     if len(parts) == 4 and parts[3] == "end-session" and method == "POST":
                         return self._send(200, db.end_session(cid, self._read_json(), bearer))

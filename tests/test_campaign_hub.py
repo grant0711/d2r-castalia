@@ -904,6 +904,26 @@ class TestCampaignHub(unittest.TestCase):
         self.assertIsNone(self.db.get_campaign(c_dead_p))
         self.assertEqual(self.hub.get_campaign(c_dormant)["status"], "archived")
 
+    def test_open_party_joiner_live_difficulty_guard(self):
+        """Open Party Joiner must wait for Host in_game and have unlocked Host's live_difficulty."""
+        cid = self.hub.create_campaign({"title": "NM Open Guard", "castalia_version": "1.0.12", "campaign_mode": "open"})["campaign"]["id"]
+        p2 = CastaliaHub(data_dir=os.path.join(self.tmp, "p2_diff"), api_url=self.api_url, d2r_game_dir=self.game_dir, d2r_save_dir=self.save_dir)
+
+        # 1. Host still in lobby -> Joiner blocked
+        self.hub.go_live(cid, "1.2.3.4:11887", live_state="lobby")
+        chk_lobby = p2.check_join_difficulty_eligibility(cid, char_name="NormChar", char_telem={"normal_baal_cleared": False, "nm_baal_cleared": False})
+        self.assertFalse(chk_lobby["ok"])
+        self.assertIn("Waiting for Host", chk_lobby["reason"])
+
+        # 2. Host creates Nightmare game (live_difficulty=1) -> Normal char rejected, Nightmare char allowed
+        self.hub.go_live(cid, "1.2.3.4:11887", live_state="in_game", live_difficulty=1)
+        chk_norm = p2.check_join_difficulty_eligibility(cid, char_name="NormChar", char_telem={"normal_baal_cleared": False, "nm_baal_cleared": False})
+        self.assertFalse(chk_norm["ok"])
+        self.assertIn("Nightmare", chk_norm["reason"])
+
+        chk_nm = p2.check_join_difficulty_eligibility(cid, char_name="NmChar", char_telem={"normal_baal_cleared": True, "nm_baal_cleared": False})
+        self.assertTrue(chk_nm["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

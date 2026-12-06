@@ -320,6 +320,9 @@ def make_ui_handler(hub: CastaliaHub):
                         chosen_char = hub.resolve_launch_char(target, selected_char=selected_char)
                         if not chosen_char:
                             return self._send_json(400, {"error": "Please select or create a character before launching Co-Op."})
+                        elig = hub.check_join_difficulty_eligibility(target, char_name=chosen_char)
+                        if not elig.get("ok"):
+                            return self._send_json(400, {"error": elig.get("reason") or "Character cannot join this difficulty."})
                         chk = hub.verify_pilgrimage_integrity(target)
                         if not chk.get("ok"):
                             if chk.get("blocked"):

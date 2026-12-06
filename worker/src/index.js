@@ -45,6 +45,9 @@ function sanitizeCampaign(row, includeLive, rsvps) {
     rest.live_join_info = null;
     rest.live_password = null;
   }
+  if (rest.status !== "live") {
+    rest.live_difficulty = null;
+  }
   if (rsvps) {
     rest.rsvps = rsvps;
     rest.confirmed_seats = rsvps.filter((r) => r.status === "confirmed").length;
@@ -183,7 +186,7 @@ async function cleanupStaleCampaigns(env, nowMs = Date.now()) {
     if (row.status === "live") {
       if (nowMs - updMs > GHOST_LIVE_MS) {
         await env.DB.prepare(
-          "UPDATE campaigns SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, updated_at = ? WHERE id = ?"
+          "UPDATE campaigns SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL, updated_at = ? WHERE id = ?"
         ).bind(nowIso, row.id).run();
         const updated = await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(row.id).first();
         if (updated) await syncDiscordWithCount(env, sanitizeCampaign(updated, false), row.id, false);
@@ -205,7 +208,7 @@ async function cleanupStaleCampaigns(env, nowMs = Date.now()) {
       if (shouldArchive) {
         if (row.discord_msg_id) await deleteDiscordMessage(env, row.discord_msg_id);
         await env.DB.prepare(
-          "UPDATE campaigns SET status = 'archived', live_join_info = NULL, live_state = NULL, live_password = NULL, discord_msg_id = NULL WHERE id = ?"
+          "UPDATE campaigns SET status = 'archived', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL, discord_msg_id = NULL WHERE id = ?"
         ).bind(row.id).run();
         archived++;
       }
@@ -441,10 +444,16 @@ export default {
           const liveState = ["lobby", "in_game", "local_game"].includes(rawState)
             ? rawState
             : (joinInfo ? "in_game" : "lobby");
-          const changed = row.status !== "live" || (row.live_state || null) !== liveState || (row.live_join_info || "") !== joinInfo;
+          let liveDiff = row.live_difficulty ?? null;
+          if (body.live_difficulty !== undefined && body.live_difficulty !== null) {
+            const dNum = Number(body.live_difficulty);
+            if (dNum === 0 || dNum === 1 || dNum === 2) liveDiff = dNum;
+          }
+          if (liveState === "lobby") liveDiff = null;
+          const changed = row.status !== "live" || (row.live_state || null) !== liveState || (row.live_join_info || "") !== joinInfo || (row.live_difficulty ?? null) !== liveDiff;
           const nextUtc = row.status !== "live" ? now : row.next_session_utc;
-          await env.DB.prepare("UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, live_password = ?, next_session_utc = ?, updated_at = ? WHERE id = ?")
-            .bind(joinInfo, liveState, livePw, nextUtc, now, cid).run();
+          await env.DB.prepare("UPDATE campaigns SET status = 'live', live_join_info = ?, live_state = ?, live_password = ?, live_difficulty = ?, next_session_utc = ?, updated_at = ? WHERE id = ?")
+            .bind(joinInfo, liveState, livePw, liveDiff, nextUtc, now, cid).run();
           const updated = await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(cid).first();
           const camp = sanitizeCampaign(updated, true);
           if (changed) {
@@ -471,7 +480,7 @@ export default {
           const hostCharHash = body.host_char_hash ? String(body.host_char_hash).trim().slice(0, 64) : (row.host_char_hash || null);
           const invalReason = row.pilgrimage_invalidated_reason || (body.pilgrimage_invalidated_reason ? String(body.pilgrimage_invalidated_reason).trim().slice(0, 200) : null);
           await env.DB.prepare(
-            "UPDATE campaigns SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, current_level = ?, current_wp = ?, has_cube = ?, host_progress_b64 = ?, total_play_seconds = ?, host_char_name = ?, host_char_hash = ?, pilgrimage_invalidated_reason = ?, next_session_utc = ?, updated_at = ? WHERE id = ?"
+            "UPDATE campaigns SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL, current_level = ?, current_wp = ?, has_cube = ?, host_progress_b64 = ?, total_play_seconds = ?, host_char_name = ?, host_char_hash = ?, pilgrimage_invalidated_reason = ?, next_session_utc = ?, updated_at = ? WHERE id = ?"
           ).bind(Number(body.current_level ?? row.current_level), nextWp, hasCube, hostProg, totalSec, hostCharName, hostCharHash, invalReason, nextUtc, now, cid).run();
           const updated = await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(cid).first();
           const camp = sanitizeCampaign(updated, false);
@@ -531,7 +540,7 @@ export default {
             await env.DB.prepare("SELECT * FROM rsvps WHERE campaign_id = ? AND status = 'confirmed'").bind(cid).all()
           ).results.map(sanitizeRsvp);
           const chid = `chron-${randHex(4)}`;
-          await env.DB.prepare("UPDATE campaigns SET status = 'completed', live_join_info = NULL, live_state = NULL, live_password = NULL, updated_at = ? WHERE id = ?")
+          await env.DB.prepare("UPDATE campaigns SET status = 'completed', live_join_info = NULL, live_state = NULL, live_password = NULL, live_difficulty = NULL, updated_at = ? WHERE id = ?")
             .bind(now, cid).run();
           await env.DB.prepare(
             "INSERT INTO chronicles (id, campaign_id, completed_at, sessions_played, death_count, total_play_seconds, pilgrimage_scope, party_roster_json, summary, screenshot_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"

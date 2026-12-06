@@ -1960,6 +1960,7 @@ class CastaliaHub:
         game_id: str = "",
         live_state: Optional[str] = None,
         live_password: Optional[str] = None,
+        live_difficulty: Optional[int] = None,
     ) -> Dict[str, Any]:
         tok = self.get_token(campaign_id, "host_token")
         if not tok:
@@ -1971,6 +1972,8 @@ class CastaliaHub:
             body["live_state"] = live_state
         if live_password is not None:
             body["live_password"] = live_password
+        if live_difficulty in (0, 1, 2):
+            body["live_difficulty"] = int(live_difficulty)
         return self._api("POST", f"/api/campaigns/{campaign_id}/go-live", body=body, token=tok)
 
     def end_session(
@@ -2532,6 +2535,9 @@ class CastaliaHub:
             ready_event.set()
         current_state = initial_state
         current_join_info = initial_join_info
+        current_difficulty: Optional[int] = None
+        pending_difficulty: Optional[int] = None
+        host_diff_re = re.compile(r"Applying host launch parameters:.*\bdifficulty=([0-2])\b")
         is_tcpip_hosting = initial_state == "in_game"
         last_level: Optional[int] = int(initial_level) if initial_level is not None else None
         last_wp: Optional[str] = str(initial_wp).strip().lower() if initial_wp else None
@@ -2551,8 +2557,14 @@ class CastaliaHub:
                     if chunk:
                         desired_state = current_state
                         desired_join_info = current_join_info
+                        desired_difficulty = current_difficulty
                         saved_char_name: Optional[str] = None
                         for line in chunk.splitlines():
+                            dm = host_diff_re.search(line)
+                            if dm:
+                                pending_difficulty = int(dm.group(1))
+                                if desired_state == "in_game":
+                                    desired_difficulty = pending_difficulty
                             if hosted_char_names is not None:
                                 cm = HOST_CHAR_LOG_RE.search(line)
                                 if cm:
@@ -2567,11 +2579,15 @@ class CastaliaHub:
                                 is_tcpip_hosting = True
                                 desired_state = "in_game"
                                 desired_join_info = gm.group(1)
+                                if pending_difficulty is not None:
+                                    desired_difficulty = pending_difficulty
                             elif LISTENER_READY_RE.search(line) or HOST_GAME_START_RE.search(line):
                                 is_tcpip_hosting = True
                                 desired_state = "in_game"
                                 if not desired_join_info:
                                     desired_join_info = fallback_addr
+                                if pending_difficulty is not None:
+                                    desired_difficulty = pending_difficulty
                             elif LOCAL_GAME_JOIN_RE.search(line):
                                 if not is_tcpip_hosting:
                                     desired_state = "local_game"
@@ -2579,13 +2595,23 @@ class CastaliaHub:
                                 is_tcpip_hosting = False
                                 desired_state = "lobby"
                                 desired_join_info = fallback_addr
-                        if desired_state != current_state or (
-                            desired_state == "in_game" and desired_join_info != current_join_info
+                                desired_difficulty = None
+                                pending_difficulty = None
+                        if (
+                            desired_state != current_state
+                            or (desired_state == "in_game" and desired_join_info != current_join_info)
+                            or (desired_state == "in_game" and desired_difficulty != current_difficulty)
                         ):
                             try:
-                                self.go_live(campaign_id, desired_join_info, live_state=desired_state)
+                                self.go_live(
+                                    campaign_id,
+                                    desired_join_info,
+                                    live_state=desired_state,
+                                    live_difficulty=desired_difficulty,
+                                )
                                 current_state = desired_state
                                 current_join_info = desired_join_info
+                                current_difficulty = desired_difficulty
                                 last_heartbeat = time.monotonic()
                             except Exception:
                                 pass
@@ -2611,7 +2637,12 @@ class CastaliaHub:
             # Periodic 5-minute Host heartbeat while D2R is running
             if time.monotonic() - last_heartbeat >= heartbeat_interval:
                 try:
-                    self.go_live(campaign_id, current_join_info, live_state=current_state)
+                    self.go_live(
+                        campaign_id,
+                        current_join_info,
+                        live_state=current_state,
+                        live_difficulty=current_difficulty,
+                    )
                 except Exception:
                     pass
                 last_heartbeat = time.monotonic()
@@ -3718,6 +3749,47 @@ class CastaliaHub:
             with self._active_sessions_lock:
                 self._active_sessions = max(0, self._active_sessions - 1)
 
+    def check_join_difficulty_eligibility(
+        self,
+        target: str,
+        char_name: Optional[str] = None,
+        campaign: Optional[Dict[str, Any]] = None,
+        char_telem: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """
+        For Open Party Joiners, require the Host to be IN GAME and verify the selected character
+        has unlocked the Host's live difficulty (0=Normal, 1=Nightmare, 2=Hell).
+        """
+        if not target or target == "solo":
+            return {"ok": True}
+        camp = campaign or self.get_campaign(target)
+        is_host = bool(camp.get("is_host")) or bool(self.get_token(target, "host_token"))
+        mode = str(camp.get("campaign_mode") or "pilgrimage").strip().lower()
+        if is_host or mode != "open":
+            return {"ok": True}
+        if str(camp.get("status") or "").lower() != "live" or str(camp.get("live_state") or "").lower() != "in_game":
+            return {
+                "ok": False,
+                "reason": "Waiting for Host to create the game before joining.",
+            }
+        live_diff = camp.get("live_difficulty")
+        if live_diff not in (0, 1, 2):
+            return {"ok": True}
+        telem = char_telem
+        if telem is None and char_name:
+            chars = self.list_profile_chars(target)
+            telem = next((c for c in chars if str(c.get("char_name") or "").lower() == char_name.lower()), None)
+        unlocked = self._highest_unlocked_difficulty(telem)
+        if unlocked < int(live_diff):
+            diff_label = ("Normal", "Nightmare", "Hell")[int(live_diff)]
+            req_boss = "Normal Baal" if int(live_diff) == 1 else "Nightmare Baal"
+            cname = char_name or (telem.get("char_name") if isinstance(telem, dict) else "Selected character")
+            return {
+                "ok": False,
+                "reason": f"Host is in {diff_label} — '{cname}' has not cleared {req_boss} yet. Pick a {diff_label} character or create one below.",
+            }
+        return {"ok": True}
+
     def _launch_session_inner(
         self,
         target: str,
@@ -3763,6 +3835,15 @@ class CastaliaHub:
                 session_password = self._generate_session_password()
             if is_host and not dry_run:
                 self._auto_bump_campaign_version(campaign)
+            if not dry_run and not is_host and not is_pilgrimage:
+                elig = self.check_join_difficulty_eligibility(
+                    target,
+                    char_name=chosen_char,
+                    campaign=campaign,
+                    char_telem=chosen_char_telem,
+                )
+                if not elig.get("ok"):
+                    raise ValueError(elig.get("reason") or "Character cannot join this difficulty.")
             if not dry_run and is_pilgrimage:
                 chk = self.verify_pilgrimage_integrity(target, campaign=campaign, consume_crash_marker=True)
                 if not chk.get("ok"):

@@ -574,13 +574,35 @@ async function loadCampaignList() {
   }
 }
 
+function fmtDiffName(d) {
+  return d === 2 ? "Hell" : (d === 1 ? "Nightmare" : (d === 0 ? "Normal" : ""));
+}
+
+function charUnlockedDiff(ch) {
+  if (!ch) return 0;
+  if (ch.nm_baal_cleared) return 2;
+  if (ch.normal_baal_cleared) return 1;
+  return 0;
+}
+
 function getSelectedCampaignChar(cid, chars, campaign) {
   const list = Array.isArray(chars) ? chars : [];
   if (!list.length) return "";
-  const byLower = new Map(list.map(ch => [String(ch.char_name || "").toLowerCase(), String(ch.char_name || "")]));
+  const isOpenJoiner = Boolean(campaign && (campaign.campaign_mode || "pilgrimage") === "open" && !campaign.is_host);
+  const reqDiff = (isOpenJoiner && campaign.status === "live" && campaign.live_state === "in_game" && (campaign.live_difficulty === 0 || campaign.live_difficulty === 1 || campaign.live_difficulty === 2))
+    ? Number(campaign.live_difficulty)
+    : null;
+  const byLower = new Map(list.map(ch => [String(ch.char_name || "").toLowerCase(), ch]));
   const saved = (STATE.config && STATE.config.selected_chars && STATE.config.selected_chars[cid]) || "";
   if (saved && byLower.has(String(saved).toLowerCase())) {
-    return byLower.get(String(saved).toLowerCase());
+    const hit = byLower.get(String(saved).toLowerCase());
+    if (reqDiff === null || charUnlockedDiff(hit) >= reqDiff) {
+      return String(hit.char_name || "");
+    }
+  }
+  if (reqDiff !== null) {
+    const elig = list.find(ch => charUnlockedDiff(ch) >= reqDiff);
+    if (elig) return String(elig.char_name || "");
   }
   if (list.length === 1) {
     return String(list[0].char_name || "");
@@ -588,7 +610,7 @@ function getSelectedCampaignChar(cid, chars, campaign) {
   if (campaign && campaign.my_rsvp_id && Array.isArray(campaign.rsvps)) {
     const mine = campaign.rsvps.find(r => r && r.id === campaign.my_rsvp_id && r.status !== "cancelled");
     if (mine && mine.char_name && byLower.has(String(mine.char_name).toLowerCase())) {
-      return byLower.get(String(mine.char_name).toLowerCase());
+      return String(byLower.get(String(mine.char_name).toLowerCase()).char_name || "");
     }
   }
   return "";
@@ -615,24 +637,37 @@ async function openCampaign(cid) {
 
   const isPilgrimage = (c.campaign_mode || "pilgrimage") === "pilgrimage";
   const joinerWaitingForLive = isPilgrimage && !c.is_host && c.status !== "live";
+  const openJoinerWaitingForGame = !isPilgrimage && !c.is_host && !(c.status === "live" && c.live_state === "in_game");
+  const liveDiff = (c.status === "live" && c.live_state === "in_game" && (c.live_difficulty === 0 || c.live_difficulty === 1 || c.live_difficulty === 2))
+    ? Number(c.live_difficulty)
+    : null;
+  const reqDiff = (!isPilgrimage && !c.is_host && liveDiff !== null) ? liveDiff : null;
   const selectedChar = getSelectedCampaignChar(cid, chars, c);
+  const selectedCharObj = chars.find(ch => selectedChar && String(ch.char_name || "").toLowerCase() === selectedChar.toLowerCase()) || null;
+  const selectedCharIneligible = Boolean(reqDiff !== null && selectedCharObj && charUnlockedDiff(selectedCharObj) < reqDiff);
   const charPickerHtml = chars.length
-    ? `<select id="coop-char-select" style="width:auto;min-width:190px;max-width:260px;" onchange="selectCampaignChar(STATE.activeCampaign.id, this.value)">
+    ? `<select id="coop-char-select" style="width:auto;min-width:190px;max-width:280px;" onchange="selectCampaignChar(STATE.activeCampaign.id, this.value)">
         ${selectedChar ? "" : `<option value="" selected>-- Select Character --</option>`}
         ${chars.map(ch => {
           const isSel = selectedChar && String(ch.char_name || "").toLowerCase() === selectedChar.toLowerCase();
-          return `<option value="${esc(ch.char_name)}" ${isSel ? "selected" : ""}>${esc(ch.char_name)} &mdash; Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)}</option>`;
+          const lockedTag = (reqDiff !== null && charUnlockedDiff(ch) < reqDiff) ? ` (Requires ${fmtDiffName(reqDiff)})` : "";
+          return `<option value="${esc(ch.char_name)}" ${isSel ? "selected" : ""}>${esc(ch.char_name)} &mdash; Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)}${lockedTag}</option>`;
         }).join("")}
       </select>`
     : `<span style="font-size:12px;color:var(--muted);">Create a character below to launch</span>`;
   const playBtnHtml = joinerWaitingForLive
     ? `<button class="btn" disabled style="opacity:0.65;cursor:not-allowed;" title="In Pilgrimage mode, Joiners launch once the Host goes LIVE.">&#9203; Waiting for Host to go LIVE</button>`
-    : (selectedChar
-      ? `<button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play</button>`
-      : `<button class="btn launch" disabled style="opacity:0.45;cursor:not-allowed;" title="${chars.length ? 'Select a character first to launch Co-Op' : 'Create a character below first to launch Co-Op'}">&#9654; Play</button>`);
+    : (openJoinerWaitingForGame
+      ? `<button class="btn" disabled style="opacity:0.65;cursor:not-allowed;" title="Wait until the Host creates the game so difficulty &amp; address are ready.">&#9203; Waiting for Host to create game</button>`
+      : (selectedCharIneligible
+        ? `<button class="btn launch" disabled style="opacity:0.45;cursor:not-allowed;" title="Selected character has not unlocked ${fmtDiffName(reqDiff)} yet.">&#9654; Play</button>`
+        : (selectedChar
+          ? `<button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play</button>`
+          : `<button class="btn launch" disabled style="opacity:0.45;cursor:not-allowed;" title="${chars.length ? 'Select a character first to launch Co-Op' : 'Create a character below first to launch Co-Op'}">&#9654; Play</button>`)));
   const launchControlsHtml = `<div class="row" style="gap:8px;align-items:center;">${charPickerHtml}${playBtnHtml}</div>`;
+  const liveDiffSuffix = liveDiff !== null ? ` (${fmtDiffName(liveDiff)})` : "";
   const liveLabel = c.live_state === "in_game"
-    ? "&#128994; LIVE &mdash; IN GAME"
+    ? `&#128994; LIVE &mdash; IN GAME${liveDiffSuffix}`
     : (c.live_state === "local_game" ? "&#128992; LIVE &mdash; LOCAL GAME (NOT HOSTING)" : "&#128994; LIVE &mdash; IN LOBBY");
   const livePwHtml = (isPilgrimage && c.live_password)
     ? `<div style="margin-top:4px;">Password: <b style="font-size:14px;color:var(--gold);">${esc(c.live_password)}</b>
@@ -671,9 +706,10 @@ async function openCampaign(cid) {
   const charRows = chars.length
     ? chars.map((ch, idx) => {
         const isSel = selectedChar && String(ch.char_name || "").toLowerCase() === selectedChar.toLowerCase();
+        const lockedDiff = (reqDiff !== null && charUnlockedDiff(ch) < reqDiff);
         return `
-        <div class="space-between" style="padding:5px 0;border-bottom:1px solid #262015;">
-          <div><b>${esc(ch.char_name)}</b> &mdash; Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)} (${esc(ch.char_wp)}) <span style="color:var(--gold-dim);">[${esc(ch.build_summary)}]</span></div>
+        <div class="space-between" style="padding:5px 0;border-bottom:1px solid #262015;${lockedDiff ? 'opacity:0.6;' : ''}">
+          <div><b>${esc(ch.char_name)}</b> &mdash; Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)} (${esc(ch.char_wp)}) <span style="color:var(--gold-dim);">[${esc(ch.build_summary)}]</span>${lockedDiff ? ` <span class="pill" style="border-color:var(--red);color:#ff8a8a;">Requires ${fmtDiffName(reqDiff)}</span>` : ''}</div>
           <div class="row">
             ${isSel
               ? `<span class="pill" style="border-color:var(--gold);color:var(--gold);">&#10003; Launch Character</span>`
@@ -726,6 +762,7 @@ async function openCampaign(cid) {
       <div style="font-size:12px;">${isPilgrimage ? `Progress: <b>Lvl ${Number(c.current_level) || 1} (${esc(c.current_wp)})</b> &middot; Elapsed: <b>&#9201; ${esc(fmtDuration(c.total_play_seconds))}</b> &middot; ` : ``}Next: <b>${esc(fmtLocalTime(c.next_session_utc))}</b>${buildGcalUrl(c) ? ` &middot; <a href="${esc(buildGcalUrl(c))}" target="_blank" rel="noopener">&#128197; Add to Google Calendar &#8599;</a>` : ""}</div>
     </div>
     ${liveBanner}
+    ${selectedCharIneligible ? `<div class="card" style="border-color:var(--gold);background:#241c0e;font-size:12.5px;color:#f3d9a4;">&#9888; Host is in <b>${fmtDiffName(reqDiff)}</b> &mdash; <b>${esc(selectedCharObj.char_name)}</b> has not unlocked ${fmtDiffName(reqDiff)} yet. Select an eligible character or click <b>+ Create Character</b> below.</div>` : ''}
     ${c.status === 'archived' ? `<div class="card" style="border-color:var(--muted);color:var(--muted);font-size:12px;">&#128230; <b>Archived (Host-only):</b> This party is currently hidden from other players due to inactivity. Click <b>&#9654; Play</b> or <b>Edit Schedule</b> to make it visible again.</div>` : ''}
     ${integrityBanner}
     <div class="card">
@@ -1231,8 +1268,17 @@ async function openDropInModal(autoPrompt = false, soloMode = false) {
     document.getElementById("di-title").textContent = "Create Open Party Character";
     banner.innerHTML = "";
     banner.style.display = "none";
-    document.getElementById("di-level").value = "1";
-    document.getElementById("di-wp").value = "a1n";
+    const liveD = (activeCamp && activeCamp.status === "live" && activeCamp.live_state === "in_game") ? activeCamp.live_difficulty : null;
+    if (liveD === 2) {
+      document.getElementById("di-level").value = "65";
+      document.getElementById("di-wp").value = "a1h";
+    } else if (liveD === 1) {
+      document.getElementById("di-level").value = "44";
+      document.getElementById("di-wp").value = "a1nm";
+    } else {
+      document.getElementById("di-level").value = "1";
+      document.getElementById("di-wp").value = "a1n";
+    }
     document.getElementById("di-save-btn").textContent = "Create Character";
     document.getElementById("di-launch-btn").textContent = "\u25B6 Play";
   } else {

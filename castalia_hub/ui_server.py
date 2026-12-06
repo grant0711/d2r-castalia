@@ -124,6 +124,9 @@ def make_ui_handler(hub: CastaliaHub):
                     return self._send_json(200, hub.list_importable_chars(cid))
                 if p == "/local/chronicles":
                     return self._send_json(200, hub.list_chronicles())
+                if p == "/local/my-ip":
+                    ip = hub.detect_public_ip()
+                    return self._send_json(200, {"ip": ip, "address": f"{ip}:4000"})
                 if p == "/local/backups":
                     return self._send_json(200, hub.list_save_backups())
                 if p == "/local/tokens/export":

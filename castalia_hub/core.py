@@ -1344,6 +1344,26 @@ class CastaliaHub:
                     return None
         return None
 
+    def detect_public_ip(self) -> str:
+        """Detect the host's public IPv4/IPv6 address via our Worker (/api/my-ip) with api.ipify.org fallback."""
+        candidates = []
+        base = (self.config.get("api_url") or DEFAULT_API_URL).rstrip("/")
+        if base and "127.0.0.1" not in base and "localhost" not in base:
+            candidates.append(f"{base}/api/my-ip")
+        candidates.append("https://api.ipify.org?format=json")
+        last_err: Optional[Exception] = None
+        for url in candidates:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "CastaliaHub/1.0"})
+                with urllib.request.urlopen(req, timeout=4) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    ip = str(data.get("ip") or "").strip()
+                    if ip and ip not in ("127.0.0.1", "::1"):
+                        return ip
+            except Exception as exc:
+                last_err = exc
+        raise RuntimeError(f"Could not detect public IP ({last_err or 'offline'}).")
+
     def test_host_reachability(self, address: Optional[str] = None, timeout: float = 4.0) -> Dict[str, Any]:
         """
         Test whether the configured host address (`host:port`, e.g. playit.gg tunnel)

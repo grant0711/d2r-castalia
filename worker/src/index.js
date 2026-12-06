@@ -233,6 +233,12 @@ export default {
       const adminRes = await handleTelemetryAdmin(req, env, url, parts);
       if (adminRes) return adminRes;
 
+      // GET /api/my-ip — 1-click public IP detection for Castalia Launcher Settings
+      if (parts.length === 2 && parts[0] === "api" && parts[1] === "my-ip" && req.method === "GET") {
+        const ip = (req.headers.get("CF-Connecting-IP") || "").trim();
+        return jsonResp({ ip });
+      }
+
       // GET /api/campaigns
       if (parts.length === 2 && parts[0] === "api" && parts[1] === "campaigns" && req.method === "GET") {
         const ruleset = url.searchParams.get("ruleset");

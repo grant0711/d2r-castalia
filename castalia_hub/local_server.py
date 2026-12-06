@@ -346,7 +346,8 @@ class CampaignDB:
                 "SELECT * FROM rsvps WHERE campaign_id = ? AND status != 'cancelled' ORDER BY created_at ASC",
                 (cid,),
             ).fetchall()
-            include_live = is_host
+            is_open_party = str(row["campaign_mode"] or "pilgrimage").strip().lower() == "open"
+            include_live = is_host or is_open_party
             if bearer and not include_live:
                 h = _hash_token(bearer)
                 if any(x["rsvp_token_hash"] == h and x["status"] == "confirmed" for x in rsvp_rows):

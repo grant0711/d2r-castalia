@@ -165,13 +165,12 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 			? (" (Port " + std::to_string(intent.gamePort) + " auto-configured)")
 			: "";
 		const std::string pwLine = intent.password.empty()
-			? "Click 'Join Game' to connect to your party.\n"
-			: ("Password: " + intent.password + "  (copied - Ctrl+V if prompted)\n");
+			? "Click 'Join Game' to connect to your party."
+			: ("Password: " + intent.password + "  (copied - Ctrl+V if prompted)");
 		body =
 			"Direct Join has been pre-filled!\n"
 			"Host Address: " + addr + portNote + "\n" +
-			pwLine +
-			"(Press Esc to close Multiplayer.)";
+			pwLine;
 	}
 
 	std::ostringstream ss;

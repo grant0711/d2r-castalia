@@ -346,7 +346,8 @@ export default {
             await env.DB.prepare("SELECT * FROM rsvps WHERE campaign_id = ? AND status != 'cancelled' ORDER BY created_at ASC")
               .bind(cid).all()
           ).results;
-          const canSeeLive = isHost || (bearerHash && rsvpRows.some((x) => x.rsvp_token_hash === bearerHash && x.status === "confirmed"));
+          const isOpenParty = String(row.campaign_mode || "pilgrimage").toLowerCase() === "open";
+          const canSeeLive = isHost || isOpenParty || (bearerHash && rsvpRows.some((x) => x.rsvp_token_hash === bearerHash && x.status === "confirmed"));
           return jsonResp(sanitizeCampaign(row, canSeeLive, rsvpRows.map(sanitizeRsvp)));
         }
 

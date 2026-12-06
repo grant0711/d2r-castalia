@@ -157,7 +157,7 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 			"Game Name: " + intent.gameName + pwLine + "\n"
 			"Difficulty: " + std::string(DifficultyName(intent.difficulty)) +
 			"   |   Max Players: " + std::to_string(intent.maxPlayers) + "\n"
-			"Click 'Create Game' to start (or press Esc for Solo Play).";
+			"Click 'Create Game' to start.";
 	} else {
 		heading = "CASTALIA JOIN GUIDE";
 		const std::string addr = intent.gameId.empty() ? "(check Launcher)" : intent.gameId;

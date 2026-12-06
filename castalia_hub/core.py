@@ -2573,18 +2573,21 @@ class CastaliaHub:
         return s, 4000
 
     def set_d2rloader_game_port(self, port: int) -> Optional[int]:
-        """Update game_port in mod-local mods/castalia/d2rloader/config/d2rloader.toml and return the previous port."""
-        toml_path = self._d2rloader_toml_path()
-        prev_port: Optional[int] = None
-        if os.path.isfile(toml_path):
-            with open(toml_path, "r", encoding="utf-8") as f:
-                raw = f.read()
-            m = re.search(r"^(\s*game_port\s*=\s*)(\d+)(\s*)$", raw, flags=re.M)
-            if m:
-                prev_port = int(m.group(2))
-                if prev_port == port:
-                    return prev_port
-        self._apply_d2rloader_toml_overrides({"d2rloader.advanced": {"game_port": int(port)}}, raw_literals=False)
+        """Update game_port in global d2rloader/config/d2rloader.toml and return the previous port."""
+        toml_path = self._global_d2rloader_toml_path()
+        if not os.path.isfile(toml_path):
+            return None
+        with open(toml_path, "r", encoding="utf-8") as f:
+            raw = f.read()
+        m = re.search(r"^(\s*game_port\s*=\s*)(\d+)(\s*)$", raw, flags=re.M)
+        if not m:
+            return None
+        prev_port = int(m.group(2))
+        if prev_port == port:
+            return prev_port
+        updated = raw[: m.start(2)] + str(port) + raw[m.end(2) :]
+        with open(toml_path, "w", encoding="utf-8") as f:
+            f.write(updated)
         return prev_port
 
     @staticmethod
@@ -2595,9 +2598,16 @@ class CastaliaHub:
             return str(val)
         return json.dumps(str(val))
 
-    def _d2rloader_toml_path(self) -> str:
-        """Mod-local D2RLoader config (never mutates global d2rloader/config/d2rloader.toml)."""
+    def _global_d2rloader_toml_path(self) -> str:
+        """Global D2RLoader config (required by D2RLoader for [d2rloader.*] sections)."""
+        return os.path.join(self.config["d2r_game_dir"], "d2rloader", "config", "d2rloader.toml")
+
+    def _mod_d2rloader_toml_path(self) -> str:
+        """Mod-local D2RLoader config (supported by D2RLoader for [d2rcore.*] sections)."""
         return os.path.join(self.config["d2r_game_dir"], "mods", "castalia", "d2rloader", "config", "d2rloader.toml")
+
+    def _d2rloader_toml_path(self) -> str:
+        return self._global_d2rloader_toml_path()
 
     def _settings_json_paths(self) -> List[str]:
         """Return existing Settings.json path(s) D2R reads (mod save dir + parent root if under mods/<mod>)."""
@@ -2618,20 +2628,55 @@ class CastaliaHub:
         raw_literals: bool = False,
     ) -> Dict[str, Dict[str, Optional[str]]]:
         """
-        Section-aware in-place update of mod-local mods/castalia/d2rloader/config/d2rloader.toml
-        preserving all comments, formatting, and line endings.
-        Creates the mod-local TOML and appends missing sections/keys automatically.
+        Route [d2rcore.*] overrides to mod-local mods/castalia/d2rloader/config/d2rloader.toml
+        (isolated from other mods) and [d2rloader.*] overrides to global d2rloader/config/d2rloader.toml
+        (since D2RLoader does not allow mods to override [d2rloader.*] sections).
+        Returns combined {section: {key: previous_raw_literal_or_None}} for exact restore.
+        """
+        if not overrides:
+            return {}
+        mod_ov = {sec: kv for sec, kv in overrides.items() if sec.startswith("d2rcore.")}
+        glob_ov = {sec: kv for sec, kv in overrides.items() if not sec.startswith("d2rcore.")}
+        prev: Dict[str, Dict[str, Optional[str]]] = {}
+        if mod_ov:
+            prev.update(
+                self._apply_toml_overrides_to_file(
+                    self._mod_d2rloader_toml_path(),
+                    mod_ov,
+                    raw_literals=raw_literals,
+                    create_if_missing=True,
+                )
+            )
+        if glob_ov:
+            prev.update(
+                self._apply_toml_overrides_to_file(
+                    self._global_d2rloader_toml_path(),
+                    glob_ov,
+                    raw_literals=raw_literals,
+                    create_if_missing=False,
+                )
+            )
+        return prev
+
+    def _apply_toml_overrides_to_file(
+        self,
+        toml_path: str,
+        overrides: Dict[str, Dict[str, Any]],
+        raw_literals: bool = False,
+        create_if_missing: bool = False,
+    ) -> Dict[str, Dict[str, Optional[str]]]:
+        """
+        Section-aware in-place update of a TOML file preserving all comments, formatting, and line endings.
         Returns {section: {key: previous_raw_literal_or_None}} for every key whose value changed.
         When `raw_literals=True`, values in `overrides` are written verbatim (or key removed if None).
         """
-        toml_path = self._d2rloader_toml_path()
         if not overrides:
             return {}
         if not os.path.isfile(toml_path):
-            if raw_literals:
+            if raw_literals or not create_if_missing:
                 return {}
             os.makedirs(os.path.dirname(toml_path), exist_ok=True)
-            lines: List[str] = ["# Castalia mod-local D2RLoader overrides (isolated from global d2rloader.toml)\n"]
+            lines: List[str] = ["# Castalia mod-local D2RCore overrides (isolated from global d2rloader.toml)\n"]
         else:
             with open(toml_path, "r", encoding="utf-8", newline="") as f:
                 lines = f.read().splitlines(keepends=True)

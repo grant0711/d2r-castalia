@@ -189,9 +189,10 @@ class TestSharedStashAndTimer(unittest.TestCase):
         import json
 
         game_dir = os.path.join(self.tmp.name, "game")
-        toml_dir = os.path.join(game_dir, "mods", "castalia", "d2rloader", "config")
+        toml_dir = os.path.join(game_dir, "d2rloader", "config")
         os.makedirs(toml_dir, exist_ok=True)
         toml_path = os.path.join(toml_dir, "d2rloader.toml")
+        mod_toml_path = os.path.join(game_dir, "mods", "castalia", "d2rloader", "config", "d2rloader.toml")
         original_toml = (
             "# Header comment\n"
             "[d2rcore.player]\n"
@@ -233,8 +234,10 @@ class TestSharedStashAndTimer(unittest.TestCase):
         pilgrimage_camp = {"id": "pilg-1", "campaign_mode": "pilgrimage"}
         snap = self.hub.apply_launch_rules(pilgrimage_camp, is_host=True)
         toml_after = self._read_text(toml_path)
+        mod_toml_after = self._read_text(mod_toml_path)
         self.assertIn("# Header comment", toml_after)
-        self.assertIn("enable_respec = false", toml_after)
+        self.assertIn("enable_respec = false", mod_toml_after)
+        self.assertIn("enable_respec = true", toml_after)  # Global [d2rcore.*] stays untouched!
         self.assertIn("default_mod = \"castalia\"", toml_after)
         self.assertIn("launch_arguments = \"-w -txt\"", toml_after)
         self.assertIn("show_tcpip_button = true", toml_after)
@@ -257,7 +260,7 @@ class TestSharedStashAndTimer(unittest.TestCase):
         # 1b. Pilgrimage Joiner launch: enforces client rules + join port, does NOT touch Host-only settings!
         snap_pjoin = self.hub.apply_launch_rules(pilgrimage_camp, is_host=False, join_port=11887)
         toml_pjoin = self._read_text(toml_path)
-        self.assertIn("enable_respec = false", toml_pjoin)
+        self.assertIn("enable_respec = false", self._read_text(mod_toml_path))
         self.assertIn("enable_console = false", toml_pjoin)
         self.assertIn("allow_global_extensions = false", toml_pjoin)
         self.assertIn("launch_arguments = \"-w -txt\"", toml_pjoin)
@@ -276,7 +279,8 @@ class TestSharedStashAndTimer(unittest.TestCase):
         open_camp = {"id": "open-1", "campaign_mode": "open"}
         snap_open = self.hub.apply_launch_rules(open_camp, is_host=False, join_port=11887)
         toml_open_after = self._read_text(toml_path)
-        self.assertIn("enable_respec = true", toml_open_after)
+        self.assertIn("enable_respec = true", self._read_text(mod_toml_path))
+        self.assertIn("enable_respec = false", toml_open_after)  # Global [d2rcore.*] stays untouched!
         self.assertIn("default_mod = \"castalia\"", toml_open_after)
         self.assertIn("show_tcpip_button = true", toml_open_after)
         self.assertIn("game_port = 11887", toml_open_after)
@@ -293,7 +297,7 @@ class TestSharedStashAndTimer(unittest.TestCase):
             f.write(original_toml)
         self.hub.swap_to_profile("pilg-1", shared_stash=False)
         self.hub.apply_launch_rules(pilgrimage_camp, is_host=True, persist_to_active_profile=True)
-        self.assertIn("enable_respec = false", self._read_text(toml_path))
+        self.assertIn("enable_respec = false", self._read_text(mod_toml_path))
         self.assertEqual(self._read_json(settings_path)["Offline Difficulty Scaling"], 1)
         # Simulate crash -> next startup runs recover_dirty_profile()
         self.hub.recover_dirty_profile()

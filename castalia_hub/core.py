@@ -1379,44 +1379,78 @@ class CastaliaHub:
             }
         just_started = self.ensure_playit_running()
         host, port = self.parse_host_port(raw_addr)
+        # If nothing is listening on local port 4000 yet (D2R not launched), bind a brief
+        # temporary TCP listener so both router port-forwarding and playit.gg can be verified accurately.
+        probe_srv: Optional[socket.socket] = None
+        probe_stop = threading.Event()
+        try:
+            s_probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s_probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s_probe.bind(("0.0.0.0", RESERVED_PUBLIC_PORT))
+            s_probe.listen(4)
+            s_probe.settimeout(0.3)
+            probe_srv = s_probe
+
+            def _accept_probe() -> None:
+                while not probe_stop.is_set():
+                    try:
+                        conn, _ = s_probe.accept()
+                        conn.close()
+                    except socket.timeout:
+                        continue
+                    except OSError:
+                        break
+
+            threading.Thread(target=_accept_probe, daemon=True).start()
+        except OSError:
+            probe_srv = None
+
         attempts = 5 if just_started else 1
         last_exc: Optional[Exception] = None
-        for attempt in range(attempts):
-            if just_started:
-                time.sleep(1.2)
-            t0 = time.monotonic()
-            try:
-                sock = socket.create_connection((host, port), timeout=min(timeout, 2.5) if just_started else timeout)
-                latency_ms = int(round((time.monotonic() - t0) * 1000))
-                d2r_greeting = False
+        try:
+            for attempt in range(attempts):
+                if just_started:
+                    time.sleep(1.2)
+                t0 = time.monotonic()
                 try:
-                    sock.settimeout(0.8)
-                    data = sock.recv(8)
-                    if data and data[0] == 0xAF:
-                        d2r_greeting = True
-                except socket.timeout:
+                    sock = socket.create_connection((host, port), timeout=min(timeout, 2.5) if just_started else timeout)
+                    latency_ms = int(round((time.monotonic() - t0) * 1000))
+                    d2r_greeting = False
+                    try:
+                        sock.settimeout(0.8)
+                        data = sock.recv(8)
+                        if data and data[0] == 0xAF:
+                            d2r_greeting = True
+                    except socket.timeout:
+                        pass
+                    finally:
+                        sock.close()
+                    if d2r_greeting:
+                        msg = f"Reachable ({latency_ms} ms) — D2R host server is live and responding!"
+                    else:
+                        msg = f"TCP port reachable ({latency_ms} ms) — ready to host!"
+                    return {
+                        "reachable": True,
+                        "d2r_greeting": d2r_greeting,
+                        "latency_ms": latency_ms,
+                        "address": f"{host}:{port}",
+                        "message": msg,
+                    }
+                except Exception as exc:
+                    last_exc = exc
+        finally:
+            probe_stop.set()
+            if probe_srv is not None:
+                try:
+                    probe_srv.close()
+                except OSError:
                     pass
-                finally:
-                    sock.close()
-                if d2r_greeting:
-                    msg = f"Reachable ({latency_ms} ms) — D2R host server is live and responding!"
-                else:
-                    msg = f"TCP port reachable ({latency_ms} ms) — tunnel is open (start a D2R game to verify full handshake)."
-                return {
-                    "reachable": True,
-                    "d2r_greeting": d2r_greeting,
-                    "latency_ms": latency_ms,
-                    "address": f"{host}:{port}",
-                    "message": msg,
-                }
-            except Exception as exc:
-                last_exc = exc
         return {
             "reachable": False,
             "d2r_greeting": False,
             "latency_ms": None,
             "address": f"{host}:{port}",
-            "message": f"Could not reach {host}:{port} ({last_exc}). Check that playit.gg / port forwarding is running.",
+            "message": f"Could not reach {host}:{port} ({last_exc}). Forward TCP port 4000 on your router or run playit.gg.",
         }
 
     def create_dropin_char(

@@ -1588,7 +1588,13 @@ async function detectMyIp() {
     const res = await api("/local/my-ip");
     const inp = document.getElementById("s-hostaddr");
     if (inp && res && res.address) inp.value = res.address;
-    if (st) { st.style.color = "var(--green)"; st.textContent = `✓ Detected ${res.address} — click Save Settings (and forward TCP 4000 on your router).`; }
+    if (st) { st.style.color = "var(--muted)"; st.textContent = `Detected ${res.address} — testing port 4000...`; }
+    const probe = await api("/local/test-host", { method: "POST", body: { address: res.address } });
+    if (probe && probe.reachable) {
+      if (st) { st.style.color = "var(--green)"; st.textContent = `✓ Detected ${res.address} — Port 4000 is open (${probe.latency_ms} ms)! Click Save Settings.`; }
+    } else {
+      if (st) { st.style.color = "#f3d9a4"; st.textContent = `⚠ Detected ${res.address}, but port 4000 is NOT reachable yet. Forward TCP port 4000 on your router (or use playit.gg), then click Test Connection.`; }
+    }
   } catch (e) {
     if (st) { st.style.color = "var(--red)"; st.textContent = e.message || "Could not detect public IP."; }
   }

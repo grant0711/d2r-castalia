@@ -971,10 +971,7 @@ async function renderSettings() {
         <input id="s-sdir" style="flex:1" value="${esc(c.d2r_save_dir || '')}">
         <button class="btn" onclick="browseDir('s-sdir', 'Select D2R Castalia Saves Folder')">Browse...</button>
       </div>
-      <label style="display:flex;align-items:center;gap:6px;">
-        <span>Co-Op Host Address</span>
-        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box" style="width:310px;"><b>Only needed if you host Co-Op:</b><br><b>1. Port Forward (Free):</b> Forward <b>TCP 4000</b> on your router to this PC, then enter <code>&lt;public-ip&gt;:4000</code>.<br><b>2. Keep IP Private (<a href="https://playit.gg" target="_blank" rel="noopener">playit.gg</a>):</b> Create a <b>Custom TCP &rarr; 4000</b> tunnel and paste its <code>ip:port</code> here.</span></span>
-      </label>
+      <label>Co-Op Host Address</label>
       <div class="row" style="gap:6px;">
         <input id="s-hostaddr" style="flex:1" placeholder="e.g. 1.2.3.4:4000 (or playit.gg ip:port)" value="${esc(c.host_connect_address || '')}">
         <button class="btn" onclick="detectMyIp()">Detect My IP</button>

@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.14] - 2026-12-06
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Automated Nexus Mods v3 release pipeline, decoupled Compendium Pages deploys, and refreshed Compendium & README overview.
+
 ## [v1.0.13] - 2026-12-06
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

@@ -573,6 +573,38 @@ async function loadCampaignList() {
   }
 }
 
+function getSelectedCampaignChar(cid, chars, campaign) {
+  const list = Array.isArray(chars) ? chars : [];
+  if (!list.length) return "";
+  const byLower = new Map(list.map(ch => [String(ch.char_name || "").toLowerCase(), String(ch.char_name || "")]));
+  const saved = (STATE.config && STATE.config.selected_chars && STATE.config.selected_chars[cid]) || "";
+  if (saved && byLower.has(String(saved).toLowerCase())) {
+    return byLower.get(String(saved).toLowerCase());
+  }
+  if (list.length === 1) {
+    return String(list[0].char_name || "");
+  }
+  if (campaign && campaign.my_rsvp_id && Array.isArray(campaign.rsvps)) {
+    const mine = campaign.rsvps.find(r => r && r.id === campaign.my_rsvp_id && r.status !== "cancelled");
+    if (mine && mine.char_name && byLower.has(String(mine.char_name).toLowerCase())) {
+      return byLower.get(String(mine.char_name).toLowerCase());
+    }
+  }
+  return "";
+}
+
+async function selectCampaignChar(cid, charName, rerender = true) {
+  const clean = String(charName || "").trim();
+  await api("/local/select-char", { method: "POST", body: { campaign_id: cid, char_name: clean } });
+  if (!STATE.config) STATE.config = {};
+  if (!STATE.config.selected_chars) STATE.config.selected_chars = {};
+  if (clean) STATE.config.selected_chars[cid] = clean;
+  else delete STATE.config.selected_chars[cid];
+  if (rerender && STATE.activeCampaign && STATE.activeCampaign.id === cid) {
+    openCampaign(cid);
+  }
+}
+
 async function openCampaign(cid) {
   const main = document.getElementById("main");
   main.innerHTML = `<div class="card">Loading campaign...</div>`;
@@ -582,6 +614,22 @@ async function openCampaign(cid) {
 
   const isPilgrimage = (c.campaign_mode || "pilgrimage") === "pilgrimage";
   const joinerWaitingForLive = isPilgrimage && !c.is_host && c.status !== "live";
+  const selectedChar = getSelectedCampaignChar(cid, chars, c);
+  const charPickerHtml = chars.length
+    ? `<select id="coop-char-select" style="width:auto;min-width:190px;max-width:260px;" onchange="selectCampaignChar(STATE.activeCampaign.id, this.value)">
+        ${selectedChar ? "" : `<option value="" selected>-- Select Character --</option>`}
+        ${chars.map(ch => {
+          const isSel = selectedChar && String(ch.char_name || "").toLowerCase() === selectedChar.toLowerCase();
+          return `<option value="${esc(ch.char_name)}" ${isSel ? "selected" : ""}>${esc(ch.char_name)} &mdash; Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)}</option>`;
+        }).join("")}
+      </select>`
+    : `<span style="font-size:12px;color:var(--muted);">Create a character below to launch</span>`;
+  const playBtnHtml = joinerWaitingForLive
+    ? `<button class="btn" disabled style="opacity:0.65;cursor:not-allowed;" title="In Pilgrimage mode, Joiners launch once the Host goes LIVE.">&#9203; Waiting for Host to go LIVE</button>`
+    : (selectedChar
+      ? `<button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play</button>`
+      : `<button class="btn launch" disabled style="opacity:0.45;cursor:not-allowed;" title="${chars.length ? 'Select a character first to launch Co-Op' : 'Create a character below first to launch Co-Op'}">&#9654; Play</button>`);
+  const launchControlsHtml = `<div class="row" style="gap:8px;align-items:center;">${charPickerHtml}${playBtnHtml}</div>`;
   const liveLabel = c.live_state === "in_game"
     ? "&#128994; LIVE &mdash; IN GAME"
     : (c.live_state === "local_game" ? "&#128992; LIVE &mdash; LOCAL GAME (NOT HOSTING)" : "&#128994; LIVE &mdash; IN LOBBY");
@@ -595,12 +643,10 @@ async function openCampaign(cid) {
           <button class="btn ghost" style="padding:3px 8px;margin-left:6px;" onclick="copyText(STATE.activeCampaign.live_join_info)">Copy</button>
         </div>` : `<div style="font-size:12px;color:var(--muted);">Host is in lobby &mdash; game address will appear once a game is created.</div>`)}
       </div>
-      <button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play</button>
+      ${launchControlsHtml}
     </div>` : `
     <div class="card" style="display:flex;justify-content:flex-end;align-items:center;gap:10px;">
-      ${joinerWaitingForLive
-        ? `<button class="btn" disabled style="opacity:0.65;cursor:not-allowed;" title="In Pilgrimage mode, Joiners launch once the Host goes LIVE.">&#9203; Waiting for Host to go LIVE</button>`
-        : `<button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play</button>`}
+      ${launchControlsHtml}
     </div>`;
 
   const integrityBanner = isPilgrimage && c.pilgrimage_invalidated_reason ? `
@@ -618,14 +664,20 @@ async function openCampaign(cid) {
     </details>` : "");
 
   const charRows = chars.length
-    ? chars.map((ch, idx) => `
+    ? chars.map((ch, idx) => {
+        const isSel = selectedChar && String(ch.char_name || "").toLowerCase() === selectedChar.toLowerCase();
+        return `
         <div class="space-between" style="padding:5px 0;border-bottom:1px solid #262015;">
           <div><b>${esc(ch.char_name)}</b> &mdash; Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)} (${esc(ch.char_wp)}) <span style="color:var(--gold-dim);">[${esc(ch.build_summary)}]</span></div>
           <div class="row">
+            ${isSel
+              ? `<span class="pill" style="border-color:var(--gold);color:var(--gold);">&#10003; Launch Character</span>`
+              : `<button class="btn primary" onclick="selectCampaignChar(STATE.activeCampaign.id, STATE.activeChars[${idx}].char_name)">Select for Launch</button>`}
             ${isPilgrimage ? `<button class="btn ghost" onclick="cloneCharToSolo(${idx})" title="Copy this Pilgrimage character into Solo Play under a _Solo name without touching the campaign save">Clone to Solo</button>` : ""}
             <button class="btn ghost" onclick="rsvpExistingIdx(${idx})">RSVP with Char</button>
           </div>
-        </div>`).join("")
+        </div>`;
+      }).join("")
     : `<div style="color:var(--muted);font-size:12px;">${isPilgrimage ? "No characters in this Pilgrimage's isolated save profile yet." : `No ${c.expedition_mode ? "Expedition " : ""}Solo characters yet.`}</div>`;
 
   const rosterRows = (c.rsvps || []).map((r, i) => `
@@ -1235,9 +1287,10 @@ async function submitDropIn(andLaunch = false) {
       build_summary: telem.build_summary,
     },
   });
+  await selectCampaignChar(c.id, telem.char_name, false);
   closeModal("modal-dropin");
   toast(`Created ${telem.char_name}.d2s & RSVPed!`);
-  if (andLaunch) await doLaunch(c.id);
+  if (andLaunch) await doLaunch(c.id, false, telem.char_name);
   openCampaign(c.id);
 }
 
@@ -1258,6 +1311,7 @@ async function rsvpExistingIdx(idx) {
         build_summary: ch.build_summary || "",
       },
     });
+    await selectCampaignChar(c.id, ch.char_name, false);
     toast(`RSVPed with ${ch.char_name}!`);
     openCampaign(c.id);
   } catch (e) {
@@ -1272,13 +1326,22 @@ async function kickRsvp(cid, rid) {
 }
 async function cancelRsvp(cid) { await api("/local/rsvp/cancel", { method: "POST", body: { campaign_id: cid } }); toast("RSVP cancelled."); openCampaign(cid); }
 async function copyText(t) { await api("/local/clipboard", { method: "POST", body: { text: t } }); toast("Copied to clipboard!"); }
-async function doLaunch(t, allowInvalidate = false) {
+async function doLaunch(t, allowInvalidate = false, explicitChar = null) {
   const headers = { "X-Castalia-Token": SESSION_TOKEN, "Content-Type": "application/json" };
-  const r = await fetch("/local/launch", { method: "POST", headers, body: JSON.stringify({ target: t, allow_invalidate: allowInvalidate }) });
+  let selectedChar = explicitChar;
+  if (t !== "solo" && !selectedChar) {
+    const selEl = document.getElementById("coop-char-select");
+    selectedChar = (selEl && selEl.value)
+      || (STATE.config && STATE.config.selected_chars && STATE.config.selected_chars[t])
+      || getSelectedCampaignChar(t, STATE.activeChars, STATE.activeCampaign);
+  }
+  const payload = { target: t, allow_invalidate: allowInvalidate };
+  if (t !== "solo" && selectedChar) payload.selected_char = selectedChar;
+  const r = await fetch("/local/launch", { method: "POST", headers, body: JSON.stringify(payload) });
   const data = await r.json();
   if (r.status === 409 && data.can_invalidate) {
     if (confirm(`⚠️ Pilgrimage Integrity Warning:\n\n${data.error}\n\nLaunching anyway will void Hall of Heroes eligibility for this campaign. Continue?`)) {
-      return doLaunch(t, true);
+      return doLaunch(t, true, selectedChar);
     }
     return;
   }
@@ -1286,12 +1349,22 @@ async function doLaunch(t, allowInvalidate = false) {
     alert(data.error || `Launch failed (HTTP ${r.status})`);
     return;
   }
-  toast("Synced profile & launched D2RLoader!");
+  toast(data.selected_char ? `Launching with ${data.selected_char}...` : "Synced profile & launched D2RLoader!");
 }
 async function launchTarget(t) {
   const chars = await api(`/local/chars/${t}`);
   if (!chars.length) {
     openDropInModal(true, t === "solo");
+    return;
+  }
+  if (t !== "solo") {
+    const selEl = document.getElementById("coop-char-select");
+    const chosen = (selEl && selEl.value) || getSelectedCampaignChar(t, chars, STATE.activeCampaign);
+    if (!chosen) {
+      toast("Select a character first before launching Co-Op.");
+      return;
+    }
+    await doLaunch(t, false, chosen);
     return;
   }
   await doLaunch(t);

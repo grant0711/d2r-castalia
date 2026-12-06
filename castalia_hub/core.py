@@ -93,6 +93,19 @@ def _is_char_file(filename: str) -> bool:
     return low.endswith(CHAR_EXTS)
 
 
+def _char_file_matches(filename: str, char_name: str) -> bool:
+    if not _is_char_file(filename) or not char_name:
+        return False
+    stem = os.path.splitext(filename)[0].lower()
+    target = char_name.strip().lower()
+    if stem == target:
+        return True
+    # D2R also writes <CharName>0.keyo / <CharName>0.ctlo sidecars
+    if filename.lower().endswith((".keyo", ".ctlo")) and stem == f"{target}0":
+        return True
+    return False
+
+
 def _is_stash_file(filename: str) -> bool:
     return filename.lower().endswith(STASH_EXTS)
 
@@ -541,8 +554,9 @@ class CastaliaHub:
         state = self._load_json(self.active_profile_path, {})
         pid = state.get("profile_id")
         stash_source = state.get("stash_source")
+        selected_char = state.get("selected_char")
         if pid:
-            self._sync_live_to_profile(pid, stash_source=stash_source)
+            self._sync_live_to_profile(pid, stash_source=stash_source, selected_char=selected_char)
             if pid not in ("solo", "solo_expedition"):
                 try:
                     marker = os.path.join(self.profile_dir_for(pid), ".crash_recovered")
@@ -823,17 +837,27 @@ class CastaliaHub:
                 pass
         return synced
 
-    def _sync_live_to_profile(self, profile_id: str, stash_source: Optional[str] = None) -> int:
+    def _sync_live_to_profile(
+        self,
+        profile_id: str,
+        stash_source: Optional[str] = None,
+        selected_char: Optional[str] = None,
+    ) -> int:
         live_dir = self.config["d2r_save_dir"]
         pdir = self.profile_dir_for(profile_id)
         sdir = self._stash_dir_for(stash_source, profile_id)
         if not os.path.isdir(live_dir):
             return 0
         self.capture_global_keybinds([live_dir])
-        self._backup_d2s_files(pdir, reason="sync_back")
-        # Sync character files (.d2s/.key/.keyo/.ma*/.ctl/.ctlo) -> profile dir
+        self._backup_d2s_files(pdir, reason="sync_back", only_stem=selected_char or None)
+        # Sync character files (.d2s/.key/.keyo/.ma*/.ctl/.ctlo) -> profile dir.
+        # When selected_char was mounted in isolation, ONLY replace that character's files
+        # so all other characters in the profile remain intact.
         for fn in os.listdir(pdir):
-            if _is_char_file(fn):
+            if selected_char:
+                if _char_file_matches(fn, selected_char):
+                    os.remove(os.path.join(pdir, fn))
+            elif _is_char_file(fn):
                 os.remove(os.path.join(pdir, fn))
         # Sync shared stash files (.d2i) -> stash_source dir (_global_stash or campaign-<id>)
         for fn in os.listdir(sdir):
@@ -849,11 +873,17 @@ class CastaliaHub:
                 count += 1
         return count
 
-    def swap_to_profile(self, target: str, shared_stash: bool = False) -> str:
+    def swap_to_profile(
+        self,
+        target: str,
+        shared_stash: bool = False,
+        selected_char: Optional[str] = None,
+    ) -> str:
         """
         Crash-safe swap: recover any dirty profile, clear live save files (preserving Settings.json),
-        copy target character files + routed Shared Stash (.d2i from _global_stash when solo or
-        shared_stash=True, else campaign-local isolated stash), and write active_profile.json lockfile.
+        copy target character files (or ONLY `selected_char` when specified for foolproof Co-Op launch)
+        + routed Shared Stash (.d2i from _global_stash when solo or shared_stash=True, else
+        campaign-local isolated stash), and write active_profile.json lockfile.
         """
         self.migrate_initial_solo_saves()
         self._migrate_global_stash()
@@ -878,28 +908,33 @@ class CastaliaHub:
             if _is_save_file(fn):
                 os.remove(os.path.join(live_dir, fn))
 
-        # Ensure every character in the target profile inherits global keybindings if missing its own
+        # Ensure mounted character(s) inherit global keybindings if missing its own
         for fn in os.listdir(pdir):
             if fn.lower().endswith(".d2s"):
+                if selected_char and not _char_file_matches(fn, selected_char):
+                    continue
                 self.seed_char_keybinds(pdir, os.path.splitext(fn)[0])
 
         for fn in os.listdir(pdir):
-            if _is_char_file(fn):
+            if selected_char:
+                if _char_file_matches(fn, selected_char):
+                    shutil.copy2(os.path.join(pdir, fn), os.path.join(live_dir, fn))
+            elif _is_char_file(fn):
                 shutil.copy2(os.path.join(pdir, fn), os.path.join(live_dir, fn))
 
         for fn in os.listdir(sdir):
             if _is_stash_file(fn):
                 shutil.copy2(os.path.join(sdir, fn), os.path.join(live_dir, fn))
 
-        self._save_json(
-            self.active_profile_path,
-            {
-                "profile_id": pid,
-                "stash_source": stash_source,
-                "switched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                "pid": os.getpid(),
-            },
-        )
+        lock_payload: Dict[str, Any] = {
+            "profile_id": pid,
+            "stash_source": stash_source,
+            "switched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "pid": os.getpid(),
+        }
+        if selected_char:
+            lock_payload["selected_char"] = selected_char
+        self._save_json(self.active_profile_path, lock_payload)
         return pid
 
     def _restore_solo_to_live(self) -> int:
@@ -929,10 +964,55 @@ class CastaliaHub:
         state = self._load_json(self.active_profile_path, {})
         pid = state.get("profile_id")
         stash_source = state.get("stash_source")
+        selected_char = state.get("selected_char")
         if pid:
-            self._sync_live_to_profile(pid, stash_source=stash_source)
+            self._sync_live_to_profile(pid, stash_source=stash_source, selected_char=selected_char)
         os.remove(self.active_profile_path)
         return pid
+
+    def get_selected_char(self, campaign_id: str) -> str:
+        m = self.config.get("selected_chars")
+        if isinstance(m, dict):
+            return str(m.get(campaign_id) or "").strip()
+        return ""
+
+    def set_selected_char(self, campaign_id: str, char_name: str) -> str:
+        clean = str(char_name or "").strip()
+        m = self.config.get("selected_chars")
+        if not isinstance(m, dict):
+            m = {}
+        if clean:
+            m[campaign_id] = clean
+        else:
+            m.pop(campaign_id, None)
+        self.config["selected_chars"] = m
+        self._save_json(self.config_path, self.config)
+        return clean
+
+    def resolve_launch_char(self, target: str, selected_char: Optional[str] = None) -> Optional[str]:
+        """
+        Resolve the exact character name to mount for a Co-Op launch.
+        Returns None for Solo launches (mounts full solo roster) or when no valid character is selected.
+        Auto-selects when the target profile has exactly 1 character.
+        """
+        if not target or target == "solo":
+            return None
+        chars = self.list_profile_chars(target)
+        valid_by_lower = {
+            str(c.get("char_name") or "").strip().lower(): str(c.get("char_name") or "").strip()
+            for c in chars
+            if str(c.get("char_name") or "").strip()
+        }
+        if not valid_by_lower:
+            return None
+        for cand in (selected_char, self.get_selected_char(target)):
+            if cand:
+                hit = valid_by_lower.get(str(cand).strip().lower())
+                if hit:
+                    return hit
+        if len(valid_by_lower) == 1:
+            return next(iter(valid_by_lower.values()))
+        return None
 
     def list_profile_chars(self, target: str) -> List[Dict[str, Any]]:
         """List all .d2s characters (with telemetry & build summary) in a profile."""
@@ -3332,34 +3412,64 @@ class CastaliaHub:
                 f"Close any other D2R or proxy process using port {RESERVED_HOST_PORT} and retry."
             ) from exc
 
-    def launch_session(self, target: str, dry_run: bool = False, allow_invalidate: bool = False) -> Dict[str, Any]:
+    def launch_session(
+        self,
+        target: str,
+        dry_run: bool = False,
+        allow_invalidate: bool = False,
+        selected_char: Optional[str] = None,
+    ) -> Dict[str, Any]:
         if dry_run:
-            return self._launch_session_inner(target, dry_run=True, allow_invalidate=allow_invalidate)
+            return self._launch_session_inner(
+                target,
+                dry_run=True,
+                allow_invalidate=allow_invalidate,
+                selected_char=selected_char,
+            )
         with self._active_sessions_lock:
             self._active_sessions += 1
         try:
-            return self._launch_session_inner(target, dry_run=False, allow_invalidate=allow_invalidate)
+            return self._launch_session_inner(
+                target,
+                dry_run=False,
+                allow_invalidate=allow_invalidate,
+                selected_char=selected_char,
+            )
         finally:
             with self._active_sessions_lock:
                 self._active_sessions = max(0, self._active_sessions - 1)
 
-    def _launch_session_inner(self, target: str, dry_run: bool = False, allow_invalidate: bool = False) -> Dict[str, Any]:
+    def _launch_session_inner(
+        self,
+        target: str,
+        dry_run: bool = False,
+        allow_invalidate: bool = False,
+        selected_char: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
         Full launch lifecycle:
-          1. If campaign: fetch snapshot, auto-bump patch version (same MAJOR.MINOR) for Host,
-             verify Pilgrimage integrity (LIVE gate + .d2s SHA-256 continuity), sync pinned mod version,
-             write castalia_launch_intent.json, apply mode-specific d2rloader.toml & Settings.json rules
-          2. Swap isolated save profile into live mods/castalia/
+          1. If campaign: fetch snapshot, require & lock a selected character, auto-bump patch version
+             (same MAJOR.MINOR) for Host, verify Pilgrimage integrity (LIVE gate + .d2s SHA-256 continuity),
+             sync pinned mod version, write castalia_launch_intent.json, apply mode-specific d2rloader.toml
+             & Settings.json rules
+          2. Swap isolated save profile (mounting ONLY `chosen_char` for Co-Op) into live mods/castalia/
           3. Launch D2RLoader (via bin/d2r-mod --coop on Linux or D2RLoader.exe on Windows)
-          4. On exit: restore launch rules, clear intent, sync saves back, parse .d2s telemetry + hash & auto-roll Host
+          4. On exit: restore launch rules, clear intent, sync saves back, restore full Solo saves,
+             parse .d2s telemetry + hash & auto-roll Host
         """
         campaign = None
         is_host = False
         copied_game_id = None
         join_port = 4000
         launch_rules_snapshot = None
+        chosen_char: Optional[str] = None
 
         if target != "solo":
+            chosen_char = self.resolve_launch_char(target, selected_char=selected_char)
+            if not dry_run and not chosen_char:
+                raise ValueError("Please select or create a character before launching Co-Op.")
+            if chosen_char:
+                self.set_selected_char(target, chosen_char)
             campaign = self.get_campaign(target)
             is_host = bool(campaign.get("is_host"))
             if is_host and not dry_run:
@@ -3410,7 +3520,7 @@ class CastaliaHub:
                 if intent_data.get("game_name"):
                     self.copy_to_clipboard(intent_data["game_name"])
             swap_target, use_shared_stash = self.resolve_profile_for_target(target, campaign=campaign)
-            pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash)
+            pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash, selected_char=chosen_char)
             if campaign and not dry_run:
                 launch_rules_snapshot = self.apply_launch_rules(
                     campaign,
@@ -3426,6 +3536,7 @@ class CastaliaHub:
                     pass
             result: Dict[str, Any] = {
                 "profile_id": pid,
+                "selected_char": chosen_char,
                 "version_status": ver_status,
                 "copied_game_id": copied_game_id,
                 "launch_intent_path": intent_path,
@@ -3511,7 +3622,7 @@ class CastaliaHub:
                 self.restore_launch_rules(launch_rules_snapshot)
                 self.write_launch_intent(None, False)
                 self.sync_back_active_profile()
-                if pid != "solo":
+                if pid != "solo" or chosen_char:
                     self._restore_solo_to_live()
         finally:
             if tcp_guard is not None:
@@ -3519,8 +3630,11 @@ class CastaliaHub:
 
         # Post-exit .d2s telemetry, SHA-256 hash update & Host auto-rollover
         chars = self.list_profile_chars(target)
-        latest_any = chars[0] if chars else None
-        local_char_name = str(latest_any.get("char_name") or "").strip() if latest_any else ""
+        latest_any = next(
+            (c for c in chars if chosen_char and str(c.get("char_name") or "").lower() == chosen_char.lower()),
+            chars[0] if chars else None,
+        )
+        local_char_name = str(latest_any.get("char_name") or "").strip() if latest_any else (chosen_char or "")
         # Count ONLY local player's own deaths in d2rloader.log (filtering by local_char_name prevents
         # double-counting party members' deaths in co-op; never prints, stores, or transmits chat text or name)
         log_deaths = 0

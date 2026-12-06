@@ -296,13 +296,25 @@ def make_ui_handler(hub: CastaliaHub):
                     return self._send_json(200, {"path": chosen, "cancelled": not bool(chosen)})
                 if p == "/local/test-host":
                     return self._send_json(200, hub.test_host_reachability(body.get("address")))
+                if p == "/local/select-char":
+                    cid = str(body.get("campaign_id") or "").strip()
+                    char_name = str(body.get("char_name") or "").strip()
+                    if not cid:
+                        return self._send_json(400, {"error": "campaign_id is required"})
+                    saved = hub.set_selected_char(cid, char_name)
+                    return self._send_json(200, {"campaign_id": cid, "char_name": saved})
                 if p == "/local/launch":
                     target = body["target"]
                     dry = bool(body.get("dry_run", False))
                     allow_inval = bool(body.get("allow_invalidate", False))
+                    selected_char = body.get("selected_char")
                     if dry:
-                        return self._send_json(200, hub.launch_session(target, dry_run=True))
+                        return self._send_json(200, hub.launch_session(target, dry_run=True, selected_char=selected_char))
+                    chosen_char = None
                     if target != "solo":
+                        chosen_char = hub.resolve_launch_char(target, selected_char=selected_char)
+                        if not chosen_char:
+                            return self._send_json(400, {"error": "Please select or create a character before launching Co-Op."})
                         chk = hub.verify_pilgrimage_integrity(target)
                         if not chk.get("ok"):
                             if chk.get("blocked"):
@@ -316,11 +328,11 @@ def make_ui_handler(hub: CastaliaHub):
                     # Run D2RLoader in background thread so UI stays responsive
                     t = threading.Thread(
                         target=hub.launch_session,
-                        args=(target, False, allow_inval),
+                        args=(target, False, allow_inval, chosen_char),
                         daemon=True,
                     )
                     t.start()
-                    return self._send_json(200, {"launched": True, "target": target})
+                    return self._send_json(200, {"launched": True, "target": target, "selected_char": chosen_char})
                 self._send_json(404, {"error": "not_found"})
             except Exception as e:
                 self._send_json(400, {"error": str(e)})

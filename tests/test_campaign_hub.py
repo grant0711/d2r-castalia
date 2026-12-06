@@ -739,6 +739,67 @@ class TestCampaignHub(unittest.TestCase):
         # Server must still have hash_v2 (never overwritten with tampered save)
         self.assertEqual(self.hub.get_campaign(cid)["host_char_hash"], hash_v2)
 
+    def test_coop_selected_char_isolated_mount_and_crash_recovery(self):
+        """
+        Co-Op launches require a selected character, mount ONLY that character + shared stash
+        into live_dir (guaranteeing D2R selects it), and preserve all other characters on both
+        normal exit sync-back and dirty crash recovery.
+        """
+        camp = self.hub.create_campaign(
+            {
+                "title": "Open Party Char Lock",
+                "castalia_version": "1.0.12",
+                "campaign_mode": "open",
+                "expedition_mode": False,
+            }
+        )
+        cid = camp["campaign"]["id"]
+        solo_dir = self.hub.profile_dir_for("solo")
+        live_dir = self.hub.config["d2r_save_dir"]
+
+        # Create 2 characters in Solo profile + a shared stash file
+        ch_a = generate_dropin_character(solo_dir, "HeroA", "pal", 25, "a3n")
+        ch_b = generate_dropin_character(solo_dir, "HeroB", "sor", 40, "a1nm")
+        stash_path = os.path.join(self.hub.global_stash_dir, "SharedStashSoftCoreV2.d2i")
+        with open(stash_path, "wb") as sf:
+            sf.write(b"STASH_V1")
+
+        # With 2 characters and no selection yet, resolve_launch_char returns None and real launch refuses
+        self.assertIsNone(self.hub.resolve_launch_char(cid))
+        with self.assertRaises(ValueError):
+            self.hub.launch_session(cid, dry_run=False)
+
+        # Selecting HeroA persists and mounts ONLY HeroA + Shared Stash into live_dir
+        self.hub.set_selected_char(cid, "HeroA")
+        self.assertEqual(self.hub.resolve_launch_char(cid), "HeroA")
+        self.hub.swap_to_profile("solo", shared_stash=True, selected_char="HeroA")
+        live_d2s = sorted(f for f in os.listdir(live_dir) if f.lower().endswith(".d2s"))
+        self.assertEqual(live_d2s, ["HeroA.d2s"])
+        self.assertTrue(os.path.isfile(os.path.join(live_dir, "SharedStashSoftCoreV2.d2i")))
+
+        # Simulate playing HeroA (updating .d2s & stash) and syncing back cleanly
+        with open(os.path.join(live_dir, "HeroA.d2s"), "ab") as af:
+            af.write(b"PLAYED")
+        with open(os.path.join(live_dir, "SharedStashSoftCoreV2.d2i"), "wb") as sf:
+            sf.write(b"STASH_V2")
+        self.hub.sync_back_active_profile()
+
+        # HeroA is updated AND HeroB is still completely intact in profiles/solo/!
+        self.assertTrue(os.path.isfile(ch_a["path"]))
+        self.assertTrue(os.path.isfile(ch_b["path"]))
+        with open(ch_a["path"], "rb") as af:
+            self.assertTrue(af.read().endswith(b"PLAYED"))
+        with open(stash_path, "rb") as sf:
+            self.assertEqual(sf.read(), b"STASH_V2")
+
+        # Now simulate a crash (active_profile.json still present) and verify recover_if_dirty preserves HeroB!
+        self.hub.swap_to_profile("solo", shared_stash=True, selected_char="HeroA")
+        self.assertTrue(os.path.isfile(self.hub.active_profile_path))
+        recovered = self.hub.recover_if_dirty()
+        self.assertEqual(recovered, "solo")
+        self.assertTrue(os.path.isfile(ch_a["path"]))
+        self.assertTrue(os.path.isfile(ch_b["path"]))
+
 
 if __name__ == "__main__":
     unittest.main()

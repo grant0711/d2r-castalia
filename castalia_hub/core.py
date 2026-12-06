@@ -3327,13 +3327,13 @@ class CastaliaHub:
             diff_idx = 1 if wp.endswith("nm") else (2 if wp.endswith("h") else 0)
 
         game_name = self._build_semantic_game_name(campaign)
-        website = "https://grant0711.github.io/d2r-castalia/"
+        # D2R's native CreateNewEmptyGame hard-rejects descriptions > 31 bytes (szGameDesc[32]).
         if is_open:
-            description = f"Castalia Open Party - Join freely! {website}"[:120]
+            description = "Castalia Open | d2r-castalia"[:31]
             password = ""
             max_players = int(campaign.get("max_seats") or 8)
         else:
-            description = f"Castalia Pilgrimage (Private) - {website}"[:120]
+            description = "Castalia Pilg | d2r-castalia"[:31]
             if is_host:
                 password = str(session_password or "").strip()[:15]
             else:

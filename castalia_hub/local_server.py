@@ -147,12 +147,33 @@ class CampaignDB:
         with self._conn() as conn:
             conn.executescript(SCHEMA_SQL)
             cols = {r[1] for r in conn.execute("PRAGMA table_info(campaigns)").fetchall()}
-            if "live_state" not in cols:
-                conn.execute("ALTER TABLE campaigns ADD COLUMN live_state TEXT")
-            if "atmosphere_addon" not in cols:
-                conn.execute("ALTER TABLE campaigns ADD COLUMN atmosphere_addon INTEGER NOT NULL DEFAULT 0")
-            if "expedition_mode" not in cols:
-                conn.execute("ALTER TABLE campaigns ADD COLUMN expedition_mode INTEGER NOT NULL DEFAULT 0")
+            camp_migrations = [
+                ("live_state", "TEXT"),
+                ("atmosphere_addon", "INTEGER NOT NULL DEFAULT 0"),
+                ("expedition_mode", "INTEGER NOT NULL DEFAULT 0"),
+                ("has_cube", "INTEGER NOT NULL DEFAULT 0"),
+                ("host_progress_b64", "TEXT"),
+                ("shared_stash", "INTEGER NOT NULL DEFAULT 0"),
+                ("campaign_mode", "TEXT NOT NULL DEFAULT 'pilgrimage'"),
+                ("pilgrimage_scope", "TEXT NOT NULL DEFAULT 'full'"),
+                ("total_play_seconds", "INTEGER NOT NULL DEFAULT 0"),
+                ("host_char_name", "TEXT"),
+                ("host_char_hash", "TEXT"),
+                ("pilgrimage_invalidated_reason", "TEXT"),
+            ]
+            for col_name, col_def in camp_migrations:
+                if col_name not in cols:
+                    conn.execute(f"ALTER TABLE campaigns ADD COLUMN {col_name} {col_def}")
+
+            rsvp_cols = {r[1] for r in conn.execute("PRAGMA table_info(rsvps)").fetchall()}
+            if "char_hash" not in rsvp_cols:
+                conn.execute("ALTER TABLE rsvps ADD COLUMN char_hash TEXT")
+
+            chron_cols = {r[1] for r in conn.execute("PRAGMA table_info(chronicles)").fetchall()}
+            if "total_play_seconds" not in chron_cols:
+                conn.execute("ALTER TABLE chronicles ADD COLUMN total_play_seconds INTEGER NOT NULL DEFAULT 0")
+            if "pilgrimage_scope" not in chron_cols:
+                conn.execute("ALTER TABLE chronicles ADD COLUMN pilgrimage_scope TEXT NOT NULL DEFAULT 'full'")
 
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)

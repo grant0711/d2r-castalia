@@ -24,6 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from typing import Any, Dict, List, Optional, Tuple
 
 from castalia_hub.d2s_telemetry import (
@@ -1932,7 +1933,13 @@ class CastaliaHub:
         except Exception:
             pass
 
-    def go_live(self, campaign_id: str, game_id: str = "", live_state: Optional[str] = None) -> Dict[str, Any]:
+    def go_live(
+        self,
+        campaign_id: str,
+        game_id: str = "",
+        live_state: Optional[str] = None,
+        live_password: Optional[str] = None,
+    ) -> Dict[str, Any]:
         tok = self.get_token(campaign_id, "host_token")
         if not tok:
             raise RuntimeError(f"No local host_token found for campaign '{campaign_id}'")
@@ -1941,6 +1948,8 @@ class CastaliaHub:
         body: Dict[str, Any] = {"live_join_info": game_id}
         if live_state in ("lobby", "in_game", "local_game"):
             body["live_state"] = live_state
+        if live_password is not None:
+            body["live_password"] = live_password
         return self._api("POST", f"/api/campaigns/{campaign_id}/go-live", body=body, token=tok)
 
     def end_session(
@@ -3238,7 +3247,63 @@ class CastaliaHub:
             except OSError:
                 pass
 
-    def write_launch_intent(self, campaign: Optional[Dict[str, Any]], is_host: bool) -> Optional[str]:
+    @staticmethod
+    def _build_semantic_game_name(campaign: Dict[str, Any]) -> str:
+        """
+        Build a natural, human-looking unique D2R game name (<=15 chars) from the campaign title
+        plus a deterministic 1-99 number (avoiding robotic hex IDs).
+        """
+        cid = str(campaign.get("id") or "")
+        title = str(campaign.get("title") or "").strip()
+        # Keep only letters, digits, and single spaces
+        cleaned = re.sub(r"[^A-Za-z0-9 ]+", " ", title)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        num = (zlib.crc32(cid.encode("utf-8")) % 99) + 1 if cid else 1
+        suffix = f" {num}"
+        max_base = 15 - len(suffix)
+        if not cleaned:
+            mode = str(campaign.get("campaign_mode") or "open").strip().lower()
+            base = "Castalia Walk" if mode == "pilgrimage" else "Castalia Run"
+            base = base[:max_base].strip()
+        elif len(cleaned) <= max_base:
+            base = cleaned
+        else:
+            # Prefer keeping whole words cleanly within max_base
+            words = cleaned.split(" ")
+            acc = ""
+            for w in words:
+                cand = f"{acc} {w}".strip()
+                if len(cand) <= max_base:
+                    acc = cand
+                else:
+                    break
+            base = acc if len(acc) >= 4 else cleaned[:max_base].strip()
+        return f"{base}{suffix}"[:15]
+
+    @staticmethod
+    def _generate_session_password() -> str:
+        """Generate a short, unambiguous 6-char session password for Pilgrimage hosting."""
+        alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+        return "".join(secrets.choice(alphabet) for _ in range(6))
+
+    @staticmethod
+    def _highest_unlocked_difficulty(char_telem: Optional[Dict[str, Any]]) -> int:
+        """Return 2 (Hell) if NM Baal cleared, 1 (Nightmare) if Normal Baal cleared, else 0 (Normal)."""
+        if not isinstance(char_telem, dict):
+            return 0
+        if char_telem.get("nm_baal_cleared"):
+            return 2
+        if char_telem.get("normal_baal_cleared"):
+            return 1
+        return 0
+
+    def write_launch_intent(
+        self,
+        campaign: Optional[Dict[str, Any]],
+        is_host: bool,
+        selected_char_telem: Optional[Dict[str, Any]] = None,
+        session_password: Optional[str] = None,
+    ) -> Optional[str]:
         """Write or clear mods/castalia/d2rloader/config/castalia_launch_intent.json for castalia.dll."""
         intent_dir = os.path.join(self.config["d2r_game_dir"], "mods", "castalia", "d2rloader", "config")
         intent_path = os.path.join(intent_dir, "castalia_launch_intent.json")
@@ -3248,22 +3313,40 @@ class CastaliaHub:
             self._restore_d2rl_state()
             return None
 
+        mode = str(campaign.get("campaign_mode") or "pilgrimage").strip().lower()
+        is_open = mode == "open"
         wp = str(campaign.get("current_wp", "a1n")).lower()
-        diff_idx = 1 if wp.endswith("nm") else (2 if wp.endswith("h") else 0)
-        cid = str(campaign.get("id", ""))
-        suffix = cid.rsplit("-", 1)[-1][:4] if "-" in cid else "0000"
-        game_name = f"Cas-{wp.upper()}-{suffix}"[:15]
+        if is_open and selected_char_telem is not None:
+            diff_idx = self._highest_unlocked_difficulty(selected_char_telem)
+        else:
+            diff_idx = 1 if wp.endswith("nm") else (2 if wp.endswith("h") else 0)
+
+        game_name = self._build_semantic_game_name(campaign)
+        website = "https://grant0711.github.io/d2r-castalia/"
+        if is_open:
+            description = f"Castalia Open Party - Join freely! {website}"[:120]
+            password = ""
+            max_players = int(campaign.get("max_seats") or 8)
+        else:
+            description = f"Castalia Pilgrimage (Private) - {website}"[:120]
+            if is_host:
+                password = str(session_password or "").strip()[:15]
+            else:
+                password = str(campaign.get("live_password") or session_password or "").strip()[:15]
+            max_players = int(campaign.get("max_seats") or 5)
+
         join_host, join_port = self.parse_host_port(str(campaign.get("live_join_info") or ""))
         payload = {
             "mode": "host" if is_host else "join",
             "campaign_id": str(campaign.get("id", "")),
+            "campaign_mode": mode,
             "game_name": game_name,
-            "description": str(campaign.get("description", ""))[:120],
-            "password": "",
+            "description": description,
+            "password": password,
             "difficulty": diff_idx,
-            "unlisted": True,
+            "unlisted": False,
             "lan_only": False,
-            "max_players": int(campaign.get("max_seats", 5)),
+            "max_players": max_players,
             "level_diff_enabled": False,
             "game_id": join_host,
             "game_port": join_port,
@@ -3272,8 +3355,8 @@ class CastaliaHub:
         self._save_json(intent_path, payload)
 
         # Also pre-populate D2RLoader's native multiplayer form state (d2rloader/data/state.json)
-        # so Host Game Name, Difficulty, Max Players, Unlisted/LAN flags — and Joiner Direct Join
-        # address — are already filled in the instant Multiplayer auto-opens!
+        # so Host Game Name, Password, Description, Difficulty, Max Players, Listed/LAN flags —
+        # and Joiner Direct Join address — are already filled in the instant Multiplayer auto-opens!
         try:
             d2rl_state_path = self._d2rl_state_path()
             if os.path.isdir(os.path.dirname(d2rl_state_path)):
@@ -3288,13 +3371,13 @@ class CastaliaHub:
                 if not isinstance(mp, dict):
                     mp = {}
                 if is_host:
-                    mp["gameName"] = "" if payload["unlisted"] else game_name
-                    mp["password"] = ""
-                    mp["description"] = payload["description"]
+                    mp["gameName"] = game_name
+                    mp["password"] = password
+                    mp["description"] = description
                     mp["difficulty"] = diff_idx
-                    mp["maxPlayers"] = payload["max_players"]
+                    mp["maxPlayers"] = max_players
                     mp["levelDifferenceEnabled"] = False
-                    mp["unlisted"] = True
+                    mp["unlisted"] = False
                     mp["lanOnly"] = False
                 elif join_host:
                     mp["directJoinAddress"] = join_host
@@ -3631,6 +3714,8 @@ class CastaliaHub:
         join_port = 4000
         launch_rules_snapshot = None
         chosen_char: Optional[str] = None
+        chosen_char_telem: Optional[Dict[str, Any]] = None
+        session_password: Optional[str] = None
 
         if target != "solo":
             chosen_char = self.resolve_launch_char(target, selected_char=selected_char)
@@ -3638,11 +3723,19 @@ class CastaliaHub:
                 raise ValueError("Please select or create a character before launching Co-Op.")
             if chosen_char:
                 self.set_selected_char(target, chosen_char)
+                profile_chars = self.list_profile_chars(target)
+                chosen_char_telem = next(
+                    (c for c in profile_chars if str(c.get("char_name") or "").lower() == chosen_char.lower()),
+                    None,
+                )
             campaign = self.get_campaign(target)
             is_host = bool(campaign.get("is_host"))
+            is_pilgrimage = str(campaign.get("campaign_mode") or "pilgrimage").strip().lower() == "pilgrimage"
+            if is_host and is_pilgrimage:
+                session_password = self._generate_session_password()
             if is_host and not dry_run:
                 self._auto_bump_campaign_version(campaign)
-            if not dry_run and str(campaign.get("campaign_mode") or "open").lower() == "pilgrimage":
+            if not dry_run and is_pilgrimage:
                 chk = self.verify_pilgrimage_integrity(target, campaign=campaign, consume_crash_marker=True)
                 if not chk.get("ok"):
                     if chk.get("blocked") or not allow_invalidate:
@@ -3656,7 +3749,13 @@ class CastaliaHub:
             if campaign.get("live_join_info") and not is_host:
                 join_host, join_port = self.parse_host_port(str(campaign["live_join_info"]))
                 copied_game_id = join_host
-                self.copy_to_clipboard(join_host)
+                # For password-protected Pilgrimages, copy the session password to clipboard so
+                # Joiners can Ctrl+V straight into the password prompt (IP is already pre-filled!).
+                live_pw = str(campaign.get("live_password") or "").strip()
+                if is_pilgrimage and live_pw:
+                    self.copy_to_clipboard(live_pw)
+                else:
+                    self.copy_to_clipboard(join_host)
         else:
             ver_status = "solo_current"
             if not dry_run:
@@ -3684,7 +3783,12 @@ class CastaliaHub:
         try:
             swap_target, use_shared_stash = self.resolve_profile_for_target(target, campaign=campaign)
             pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash, selected_char=chosen_char)
-            intent_path = self.write_launch_intent(campaign, is_host)
+            intent_path = self.write_launch_intent(
+                campaign,
+                is_host,
+                selected_char_telem=chosen_char_telem,
+                session_password=session_password,
+            )
             if campaign and is_host and intent_path:
                 intent_data = self._load_json(intent_path, {})
                 if intent_data.get("game_name"):
@@ -3720,7 +3824,7 @@ class CastaliaHub:
                 host_addr = (self.config.get("host_connect_address") or "").strip()
                 try:
                     self._refresh_playit_tunnel_if_stale()
-                    self.go_live(target, host_addr, live_state="lobby")
+                    self.go_live(target, host_addr, live_state="lobby", live_password=session_password or "")
                 except Exception:
                     pass
                 tail_thread = threading.Thread(

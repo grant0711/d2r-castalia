@@ -149,9 +149,12 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 	std::string body;
 	if (intent.mode == "host") {
 		heading = "CASTALIA HOST GUIDE";
+		const std::string pwLine = intent.password.empty()
+			? ""
+			: ("   |   Password: " + intent.password);
 		body =
 			"All Host fields have been pre-filled!\n"
-			"Game Name: " + intent.gameName + "\n"
+			"Game Name: " + intent.gameName + pwLine + "\n"
 			"Difficulty: " + std::string(DifficultyName(intent.difficulty)) +
 			"   |   Max Players: " + std::to_string(intent.maxPlayers) + "\n"
 			"Click 'Create Game' to start (or press Esc for Solo Play).";
@@ -161,11 +164,14 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 		const std::string portNote = (intent.gamePort > 0 && intent.gamePort != 4000)
 			? (" (Port " + std::to_string(intent.gamePort) + " auto-configured)")
 			: "";
+		const std::string pwLine = intent.password.empty()
+			? "Click 'Join Game' to connect to your party.\n"
+			: ("Password: " + intent.password + "  (copied - Ctrl+V if prompted)\n");
 		body =
 			"Direct Join has been pre-filled!\n"
-			"Host Address: " + addr + portNote + "\n"
-			"Click 'Join Game' to connect to your party.\n"
-			"(Press Esc to switch characters or close Multiplayer.)";
+			"Host Address: " + addr + portNote + "\n" +
+			pwLine +
+			"(Press Esc to close Multiplayer.)";
 	}
 
 	std::ostringstream ss;

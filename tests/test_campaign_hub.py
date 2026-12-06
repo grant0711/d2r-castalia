@@ -139,11 +139,12 @@ class TestCampaignHub(unittest.TestCase):
         with open(intent_path, "r", encoding="utf-8") as f:
             intent = json.load(f)
         self.assertEqual(intent["mode"], "host")
-        self.assertTrue(intent["game_name"].startswith("Cas-A3NM-"))
+        self.assertTrue(intent["game_name"])
         self.assertLessEqual(len(intent["game_name"]), 15)
+        self.assertIn("https://grant0711.github.io/d2r-castalia/", intent["description"])
         self.assertEqual(intent["difficulty"], 1)  # a3nm -> Nightmare (1)
         self.assertEqual(intent["max_players"], 2)
-        self.assertTrue(intent["unlisted"])
+        self.assertFalse(intent["unlisted"])
         self.assertFalse(intent["lan_only"])
         self.hub.write_launch_intent(None, False)
         self.assertFalse(os.path.exists(intent_path))
@@ -802,11 +803,18 @@ class TestCampaignHub(unittest.TestCase):
             json.dump(orig_state, sf)
 
         self.hub.swap_to_profile("solo", shared_stash=True, selected_char="HeroA")
-        self.hub.write_launch_intent(camp["campaign"], is_host=True)
+        self.hub.write_launch_intent(
+            camp["campaign"],
+            is_host=True,
+            selected_char_telem={"normal_baal_cleared": True, "nm_baal_cleared": True},
+        )
         with open(state_path, "r", encoding="utf-8") as sf:
             cur_st = json.load(sf)
-        self.assertEqual(cur_st["multiplayer"]["gameName"], "")
-        self.assertTrue(cur_st["multiplayer"]["unlisted"])
+        self.assertTrue(cur_st["multiplayer"]["gameName"].startswith("Open Party"))
+        self.assertFalse(cur_st["multiplayer"]["unlisted"])
+        self.assertEqual(cur_st["multiplayer"]["password"], "")
+        self.assertEqual(cur_st["multiplayer"]["difficulty"], 2)  # NM Baal cleared -> Hell!
+        self.assertIn("https://grant0711.github.io/d2r-castalia/", cur_st["multiplayer"]["description"])
         self.assertTrue(os.path.isfile(self.hub.active_profile_path))
         recovered = self.hub.recover_if_dirty()
         self.assertEqual(recovered, "solo")

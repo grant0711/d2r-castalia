@@ -215,7 +215,13 @@ class TestCampaignHub(unittest.TestCase):
         self.assertEqual(CastaliaHub.parse_host_port("my-tunnel.gl.at.ply.gg:25565"), ("my-tunnel.gl.at.ply.gg", 25565))
         self.assertEqual(CastaliaHub.parse_host_port("99.184.66.94"), ("99.184.66.94", 4000))
 
-        toml_dir = os.path.join(self.game_dir, "d2rloader", "config")
+        global_toml_dir = os.path.join(self.game_dir, "d2rloader", "config")
+        os.makedirs(global_toml_dir, exist_ok=True)
+        global_toml_path = os.path.join(global_toml_dir, "d2rloader.toml")
+        with open(global_toml_path, "w", encoding="utf-8") as f:
+            f.write("[d2rloader.advanced]\ngame_port = 4000\nautomatic_port_mapping = false\n")
+
+        toml_dir = os.path.join(self.game_dir, "mods", "castalia", "d2rloader", "config")
         os.makedirs(toml_dir, exist_ok=True)
         toml_path = os.path.join(toml_dir, "d2rloader.toml")
         with open(toml_path, "w", encoding="utf-8") as f:
@@ -225,6 +231,9 @@ class TestCampaignHub(unittest.TestCase):
         self.assertEqual(prev, 4000)
         with open(toml_path, "r", encoding="utf-8") as f:
             self.assertIn("game_port = 14322", f.read())
+        # Global d2rloader.toml must NEVER be mutated
+        with open(global_toml_path, "r", encoding="utf-8") as f:
+            self.assertIn("game_port = 4000", f.read())
 
         self.hub.set_d2rloader_game_port(prev)
         with open(toml_path, "r", encoding="utf-8") as f:
@@ -607,8 +616,8 @@ class TestCampaignHub(unittest.TestCase):
         self.assertTrue(fb_res.get("ok"))
         self.assertIsNone(self.hub.get_pending_feedback())
 
-        # Opt-out must skip submission cleanly AND toggle d2rloader.toml chat_messages = false/true
-        toml_path = os.path.join(self.hub.config["d2r_game_dir"], "d2rloader", "config", "d2rloader.toml")
+        # Opt-out must skip submission cleanly AND toggle mod-local d2rloader.toml chat_messages = false/true
+        toml_path = os.path.join(self.hub.config["d2r_game_dir"], "mods", "castalia", "d2rloader", "config", "d2rloader.toml")
         os.makedirs(os.path.dirname(toml_path), exist_ok=True)
         with open(toml_path, "w", encoding="utf-8") as tf:
             tf.write("[d2rloader.developer.logs]\nenabled = true\nchat_messages = true\n")
@@ -792,13 +801,32 @@ class TestCampaignHub(unittest.TestCase):
         with open(stash_path, "rb") as sf:
             self.assertEqual(sf.read(), b"STASH_V2")
 
-        # Now simulate a crash (active_profile.json still present) and verify recover_if_dirty preserves HeroB!
+        # Now simulate a crash (active_profile.json still present) and verify recover_if_dirty preserves HeroB
+        # AND restores d2rloader/data/state.json!
+        d2rl_data_dir = os.path.join(self.game_dir, "d2rloader", "data")
+        os.makedirs(d2rl_data_dir, exist_ok=True)
+        state_path = os.path.join(d2rl_data_dir, "state.json")
+        orig_state = {"version": 1, "multiplayer": {"gameName": "OtherModGame", "directJoinAddress": "1.2.3.4"}}
+        with open(state_path, "w", encoding="utf-8") as sf:
+            json.dump(orig_state, sf)
+
+        self.hub.write_launch_intent(camp["campaign"], is_host=True)
+        with open(state_path, "r", encoding="utf-8") as sf:
+            cur_st = json.load(sf)
+        self.assertTrue(cur_st["multiplayer"]["gameName"].startswith("Cas-"))
+
         self.hub.swap_to_profile("solo", shared_stash=True, selected_char="HeroA")
         self.assertTrue(os.path.isfile(self.hub.active_profile_path))
         recovered = self.hub.recover_if_dirty()
         self.assertEqual(recovered, "solo")
         self.assertTrue(os.path.isfile(ch_a["path"]))
         self.assertTrue(os.path.isfile(ch_b["path"]))
+        # Full Solo roster restored to live_dir and state.json restored to original other-mod values!
+        live_after = sorted(f for f in os.listdir(live_dir) if f.lower().endswith(".d2s"))
+        self.assertEqual(live_after, ["HeroA.d2s", "HeroB.d2s"])
+        with open(state_path, "r", encoding="utf-8") as sf:
+            restored_st = json.load(sf)
+        self.assertEqual(restored_st["multiplayer"], orig_state["multiplayer"])
 
 
 if __name__ == "__main__":

@@ -115,7 +115,7 @@ class TestTcpGuard(unittest.TestCase):
             gdir = os.path.join(tmp, "d2r")
             sdir = os.path.join(tmp, "saves")
             hdir = os.path.join(tmp, "hub")
-            toml_dir = os.path.join(gdir, "d2rloader", "config")
+            toml_dir = os.path.join(gdir, "mods", "castalia", "d2rloader", "config")
             os.makedirs(toml_dir, exist_ok=True)
             os.makedirs(sdir, exist_ok=True)
             toml_path = os.path.join(toml_dir, "d2rloader.toml")

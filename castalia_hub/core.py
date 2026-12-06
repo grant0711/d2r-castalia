@@ -134,6 +134,7 @@ class CastaliaHub:
         self.config_path = os.path.join(self.data_dir, "config.json")
         self.tokens_path = os.path.join(self.data_dir, "tokens.json")
         self.active_profile_path = os.path.join(self.data_dir, "active_profile.json")
+        self.d2rl_state_backup_path = os.path.join(self.data_dir, "d2rl_state_backup.json")
         self.global_keybinds_key = os.path.join(self.data_dir, "global_keybinds.key")
         self.global_keybinds_ctl = os.path.join(self.data_dir, "global_keybinds.ctl")
         self.backups_dir = os.path.join(self.profiles_dir, "_backups")
@@ -547,11 +548,28 @@ class CastaliaHub:
                             os.remove(os.path.join(solo_dir, fn))
                 return
 
-    def recover_if_dirty(self) -> Optional[str]:
-        """If active_profile.json exists (previous crash), sync live saves back and restore launch overrides."""
+    @staticmethod
+    def _is_pid_running(pid: Any) -> bool:
+        if not isinstance(pid, int) or pid <= 0 or pid == os.getpid():
+            return False
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+
+    def recover_if_dirty(self, check_pid_alive: bool = False) -> Optional[str]:
+        """If active_profile.json exists (previous crash), sync live saves back, restore launch overrides & state.json."""
         if not os.path.isfile(self.active_profile_path):
+            self._restore_d2rl_state()
             return None
         state = self._load_json(self.active_profile_path, {})
+        if check_pid_alive and self._is_pid_running(state.get("pid")):
+            return None
         pid = state.get("profile_id")
         stash_source = state.get("stash_source")
         selected_char = state.get("selected_char")
@@ -570,7 +588,13 @@ class CastaliaHub:
             prev_port = state.get("prev_game_port")
             if isinstance(prev_port, int) and prev_port > 0:
                 self.set_d2rloader_game_port(prev_port)
+        self._restore_d2rl_state()
         os.remove(self.active_profile_path)
+        if pid and (pid != "solo" or selected_char):
+            try:
+                self._restore_solo_to_live()
+            except Exception:
+                pass
         return pid
 
     # Alias for clarity in callers & tests
@@ -2549,21 +2573,18 @@ class CastaliaHub:
         return s, 4000
 
     def set_d2rloader_game_port(self, port: int) -> Optional[int]:
-        """Update game_port in d2rloader.toml and return the previous port (for clean restore)."""
-        toml_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "config", "d2rloader.toml")
-        if not os.path.isfile(toml_path):
-            return None
-        with open(toml_path, "r", encoding="utf-8") as f:
-            raw = f.read()
-        m = re.search(r"^(\s*game_port\s*=\s*)(\d+)(\s*)$", raw, flags=re.M)
-        if not m:
-            return None
-        prev_port = int(m.group(2))
-        if prev_port == port:
-            return prev_port
-        updated = raw[: m.start(2)] + str(port) + raw[m.end(2) :]
-        with open(toml_path, "w", encoding="utf-8") as f:
-            f.write(updated)
+        """Update game_port in mod-local mods/castalia/d2rloader/config/d2rloader.toml and return the previous port."""
+        toml_path = self._d2rloader_toml_path()
+        prev_port: Optional[int] = None
+        if os.path.isfile(toml_path):
+            with open(toml_path, "r", encoding="utf-8") as f:
+                raw = f.read()
+            m = re.search(r"^(\s*game_port\s*=\s*)(\d+)(\s*)$", raw, flags=re.M)
+            if m:
+                prev_port = int(m.group(2))
+                if prev_port == port:
+                    return prev_port
+        self._apply_d2rloader_toml_overrides({"d2rloader.advanced": {"game_port": int(port)}}, raw_literals=False)
         return prev_port
 
     @staticmethod
@@ -2575,7 +2596,8 @@ class CastaliaHub:
         return json.dumps(str(val))
 
     def _d2rloader_toml_path(self) -> str:
-        return os.path.join(self.config["d2r_game_dir"], "d2rloader", "config", "d2rloader.toml")
+        """Mod-local D2RLoader config (never mutates global d2rloader/config/d2rloader.toml)."""
+        return os.path.join(self.config["d2r_game_dir"], "mods", "castalia", "d2rloader", "config", "d2rloader.toml")
 
     def _settings_json_paths(self) -> List[str]:
         """Return existing Settings.json path(s) D2R reads (mod save dir + parent root if under mods/<mod>)."""
@@ -2594,22 +2616,48 @@ class CastaliaHub:
         self,
         overrides: Dict[str, Dict[str, Any]],
         raw_literals: bool = False,
-    ) -> Dict[str, Dict[str, str]]:
+    ) -> Dict[str, Dict[str, Optional[str]]]:
         """
-        Section-aware in-place update of d2rloader.toml preserving all comments, formatting, and line endings.
-        Returns {section: {key: previous_raw_literal}} for every key whose value changed.
-        When `raw_literals=True`, values in `overrides` are written verbatim (used when restoring).
+        Section-aware in-place update of mod-local mods/castalia/d2rloader/config/d2rloader.toml
+        preserving all comments, formatting, and line endings.
+        Creates the mod-local TOML and appends missing sections/keys automatically.
+        Returns {section: {key: previous_raw_literal_or_None}} for every key whose value changed.
+        When `raw_literals=True`, values in `overrides` are written verbatim (or key removed if None).
         """
         toml_path = self._d2rloader_toml_path()
-        if not overrides or not os.path.isfile(toml_path):
+        if not overrides:
             return {}
-        with open(toml_path, "r", encoding="utf-8", newline="") as f:
-            lines = f.read().splitlines(keepends=True)
+        if not os.path.isfile(toml_path):
+            if raw_literals:
+                return {}
+            os.makedirs(os.path.dirname(toml_path), exist_ok=True)
+            lines: List[str] = ["# Castalia mod-local D2RLoader overrides (isolated from global d2rloader.toml)\n"]
+        else:
+            with open(toml_path, "r", encoding="utf-8", newline="") as f:
+                lines = f.read().splitlines(keepends=True)
 
-        prev: Dict[str, Dict[str, str]] = {}
+        prev: Dict[str, Dict[str, Optional[str]]] = {}
+        handled: Dict[str, set] = {sec: set() for sec in overrides}
         current_section: Optional[str] = None
         new_lines: List[str] = []
-        changed = False
+        changed = not os.path.isfile(toml_path)
+        default_eol = "\r\n" if any(l.endswith("\r\n") for l in lines) else "\n"
+
+        def _flush_missing_for(sec: Optional[str]) -> None:
+            nonlocal changed
+            if not sec or sec not in overrides:
+                return
+            for k, v in overrides[sec].items():
+                if k in handled[sec]:
+                    continue
+                if raw_literals and v is None:
+                    handled[sec].add(k)
+                    continue
+                new_raw = str(v) if raw_literals else self._format_toml_value(v)
+                prev.setdefault(sec, {})[k] = None
+                new_lines.append(f"{k} = {new_raw}{default_eol}")
+                handled[sec].add(k)
+                changed = True
 
         for line in lines:
             if line.endswith("\r\n"):
@@ -2621,6 +2669,7 @@ class CastaliaHub:
 
             sec_m = re.match(r"^\s*\[([^\]]+)\]\s*(?:#.*)?$", body)
             if sec_m:
+                _flush_missing_for(current_section)
                 current_section = sec_m.group(1).strip()
                 new_lines.append(line)
                 continue
@@ -2631,7 +2680,12 @@ class CastaliaHub:
                     indent, key, eq, old_raw, trailing = kv_m.groups()
                     sec_ov = overrides[current_section]
                     if key in sec_ov:
-                        new_raw = str(sec_ov[key]) if raw_literals else self._format_toml_value(sec_ov[key])
+                        handled[current_section].add(key)
+                        val = sec_ov[key]
+                        if raw_literals and val is None:
+                            changed = True
+                            continue
+                        new_raw = str(val) if raw_literals else self._format_toml_value(val)
                         if old_raw != new_raw:
                             prev.setdefault(current_section, {})[key] = old_raw
                             new_lines.append(f"{indent}{key}{eq}{new_raw}{trailing}{eol}")
@@ -2639,7 +2693,29 @@ class CastaliaHub:
                             continue
             new_lines.append(line)
 
+        _flush_missing_for(current_section)
+
+        # Append any sections that did not exist yet in the file
+        for sec, sec_ov in overrides.items():
+            missing_keys = [
+                (k, v)
+                for k, v in sec_ov.items()
+                if k not in handled[sec] and not (raw_literals and v is None)
+            ]
+            if missing_keys:
+                if new_lines and not new_lines[-1].endswith(("\n", "\r\n")):
+                    new_lines[-1] += default_eol
+                if new_lines and new_lines[-1].strip():
+                    new_lines.append(default_eol)
+                new_lines.append(f"[{sec}]{default_eol}")
+                for k, v in missing_keys:
+                    new_raw = str(v) if raw_literals else self._format_toml_value(v)
+                    prev.setdefault(sec, {})[k] = None
+                    new_lines.append(f"{k} = {new_raw}{default_eol}")
+                changed = True
+
         if changed:
+            os.makedirs(os.path.dirname(toml_path), exist_ok=True)
             with open(toml_path, "w", encoding="utf-8", newline="") as f:
                 f.write("".join(new_lines))
         return prev
@@ -3072,6 +3148,51 @@ class CastaliaHub:
             "vis_installed": os.path.isdir(src_vis),
         }
 
+    def _d2rl_state_path(self) -> str:
+        return os.path.join(self.config["d2r_game_dir"], "d2rloader", "data", "state.json")
+
+    def _snapshot_d2rl_state(self) -> None:
+        """Save the user's pre-Castalia d2rloader/data/state.json multiplayer fields so other mods are unaffected."""
+        if os.path.isfile(self.d2rl_state_backup_path):
+            return
+        st_path = self._d2rl_state_path()
+        if not os.path.isfile(st_path):
+            self._save_json(self.d2rl_state_backup_path, {"existed": False, "multiplayer": None})
+            return
+        st = self._load_json(st_path, {})
+        mp = st.get("multiplayer") if isinstance(st, dict) else None
+        self._save_json(
+            self.d2rl_state_backup_path,
+            {"existed": True, "multiplayer": mp if isinstance(mp, dict) else None},
+        )
+
+    def _restore_d2rl_state(self) -> None:
+        """Restore d2rloader/data/state.json back to its exact pre-Castalia multiplayer fields."""
+        if not os.path.isfile(self.d2rl_state_backup_path):
+            return
+        try:
+            bk = self._load_json(self.d2rl_state_backup_path, {})
+            st_path = self._d2rl_state_path()
+            if not bk.get("existed"):
+                if os.path.isfile(st_path):
+                    os.remove(st_path)
+            elif os.path.isfile(st_path):
+                st = self._load_json(st_path, {})
+                if isinstance(st, dict):
+                    orig_mp = bk.get("multiplayer")
+                    if orig_mp is None:
+                        st.pop("multiplayer", None)
+                    else:
+                        st["multiplayer"] = orig_mp
+                    self._save_json(st_path, st)
+        except Exception:
+            pass
+        finally:
+            try:
+                os.remove(self.d2rl_state_backup_path)
+            except OSError:
+                pass
+
     def write_launch_intent(self, campaign: Optional[Dict[str, Any]], is_host: bool) -> Optional[str]:
         """Write or clear mods/castalia/d2rloader/config/castalia_launch_intent.json for castalia.dll."""
         intent_dir = os.path.join(self.config["d2r_game_dir"], "mods", "castalia", "d2rloader", "config")
@@ -3079,6 +3200,7 @@ class CastaliaHub:
         if campaign is None:
             if os.path.isfile(intent_path):
                 os.remove(intent_path)
+            self._restore_d2rl_state()
             return None
 
         wp = str(campaign.get("current_wp", "a1n")).lower()
@@ -3108,8 +3230,9 @@ class CastaliaHub:
         # so Host Game Name, Difficulty, Max Players, Unlisted/LAN flags — and Joiner Direct Join
         # address — are already filled in the instant Multiplayer auto-opens!
         try:
-            d2rl_state_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "data", "state.json")
+            d2rl_state_path = self._d2rl_state_path()
             if os.path.isdir(os.path.dirname(d2rl_state_path)):
+                self._snapshot_d2rl_state()
                 st = self._load_json(d2rl_state_path, {})
                 if not isinstance(st, dict):
                     st = {}

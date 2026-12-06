@@ -189,7 +189,7 @@ class TestSharedStashAndTimer(unittest.TestCase):
         import json
 
         game_dir = os.path.join(self.tmp.name, "game")
-        toml_dir = os.path.join(game_dir, "d2rloader", "config")
+        toml_dir = os.path.join(game_dir, "mods", "castalia", "d2rloader", "config")
         os.makedirs(toml_dir, exist_ok=True)
         toml_path = os.path.join(toml_dir, "d2rloader.toml")
         original_toml = (

@@ -23,6 +23,11 @@ STATIC_DIR = os.path.join(
 
 
 def make_ui_handler(hub: CastaliaHub):
+    # Heal any crashed/power-lost Co-Op session on Launcher startup (saves, mod-local TOML, state.json)
+    try:
+        hub.recover_if_dirty(check_pid_alive=True)
+    except Exception:
+        pass
     session_token = secrets.token_hex(24)
 
     class UIHandler(BaseHTTPRequestHandler):

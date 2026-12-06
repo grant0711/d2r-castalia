@@ -616,10 +616,6 @@ async function openCampaign(cid) {
   const isPilgrimage = (c.campaign_mode || "pilgrimage") === "pilgrimage";
   const joinerWaitingForLive = isPilgrimage && !c.is_host && c.status !== "live";
   const selectedChar = getSelectedCampaignChar(cid, chars, c);
-  const selectedCharObj = chars.find(ch => selectedChar && String(ch.char_name || "").toLowerCase() === selectedChar.toLowerCase()) || null;
-  const openCharDiffLabel = (!isPilgrimage && selectedCharObj)
-    ? (selectedCharObj.nm_baal_cleared ? "Hell" : (selectedCharObj.normal_baal_cleared ? "Nightmare" : "Normal"))
-    : "";
   const charPickerHtml = chars.length
     ? `<select id="coop-char-select" style="width:auto;min-width:190px;max-width:260px;" onchange="selectCampaignChar(STATE.activeCampaign.id, this.value)">
         ${selectedChar ? "" : `<option value="" selected>-- Select Character --</option>`}
@@ -627,7 +623,7 @@ async function openCampaign(cid) {
           const isSel = selectedChar && String(ch.char_name || "").toLowerCase() === selectedChar.toLowerCase();
           return `<option value="${esc(ch.char_name)}" ${isSel ? "selected" : ""}>${esc(ch.char_name)} &mdash; Lvl ${Number(ch.char_level) || 1} ${esc(ch.class_name)}</option>`;
         }).join("")}
-      </select>${openCharDiffLabel ? `<span class="pill" title="Host difficulty auto-selected from this character's highest unlocked difficulty">${openCharDiffLabel}</span>` : ""}`
+      </select>`
     : `<span style="font-size:12px;color:var(--muted);">Create a character below to launch</span>`;
   const playBtnHtml = joinerWaitingForLive
     ? `<button class="btn" disabled style="opacity:0.65;cursor:not-allowed;" title="In Pilgrimage mode, Joiners launch once the Host goes LIVE.">&#9203; Waiting for Host to go LIVE</button>`

@@ -510,6 +510,8 @@ async function dismissSessionFeedback() {
 }
 
 function showTab(tab) {
+  _stopCampaignLivePoll();
+  STATE.activeCampaign = null;
   STATE.currentTab = tab;
   STATE.activeCampaign = null;
   document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
@@ -680,9 +682,9 @@ async function openCampaign(cid) {
         <div class="ok">${liveLabel}</div>
         ${c.live_state === "local_game"
           ? `<div style="font-size:12px;color:#ffb86c;">&#9888; Host is in a local single-player game (not TCP/IP). Exit to lobby and click <b>TCP/IP &rarr; Host Game</b> so players can join.</div>`
-          : (c.live_join_info ? `<div>Join Address: <b style="font-size:14px;color:#fff;">${esc(c.live_join_info)}</b>
+          : (c.live_state === "in_game" && c.live_join_info ? `<div>Join Address: <b style="font-size:14px;color:#fff;">${esc(c.live_join_info)}</b>
           <button class="btn ghost" style="padding:3px 8px;margin-left:6px;" onclick="copyText(STATE.activeCampaign.live_join_info)">Copy</button>
-        </div>${livePwHtml}` : `<div style="font-size:12px;color:var(--muted);">Host is in lobby &mdash; game address will appear once a game is created.</div>${livePwHtml}`)}
+        </div>${livePwHtml}` : `<div style="font-size:12px;color:var(--muted);">Host is in lobby &mdash; waiting for game creation...</div>${livePwHtml}`)}
       </div>
       ${launchControlsHtml}
     </div>` : `
@@ -784,6 +786,45 @@ async function openCampaign(cid) {
       <tbody>${rosterRows}</tbody></table>
     </div>` : ""}
     ${hostBar}`;
+
+  _scheduleCampaignLivePoll(cid, c);
+}
+
+let _campPollTimer = null;
+function _stopCampaignLivePoll() {
+  if (_campPollTimer) {
+    clearTimeout(_campPollTimer);
+    _campPollTimer = null;
+  }
+}
+
+function _scheduleCampaignLivePoll(cid, curCamp) {
+  _stopCampaignLivePoll();
+  if (!curCamp || curCamp.is_host) return;
+  const isPilg = (curCamp.campaign_mode || "pilgrimage") === "pilgrimage";
+  const waiting = isPilg
+    ? (curCamp.status !== "live" || curCamp.live_state !== "in_game")
+    : !(curCamp.status === "live" && curCamp.live_state === "in_game");
+  if (!waiting) return;
+  _campPollTimer = setTimeout(async () => {
+    if (!STATE.activeCampaign || STATE.activeCampaign.id !== cid) return;
+    try {
+      const fresh = await api(`/local/campaigns/${encodeURIComponent(cid)}`);
+      if (!STATE.activeCampaign || STATE.activeCampaign.id !== cid) return;
+      const changed = fresh.status !== curCamp.status
+        || fresh.live_state !== curCamp.live_state
+        || fresh.live_difficulty !== curCamp.live_difficulty
+        || fresh.live_join_info !== curCamp.live_join_info
+        || fresh.live_password !== curCamp.live_password;
+      if (changed) {
+        openCampaign(cid);
+      } else {
+        _scheduleCampaignLivePoll(cid, fresh);
+      }
+    } catch (_) {
+      _scheduleCampaignLivePoll(cid, curCamp);
+    }
+  }, 3000);
 }
 
 async function renderSolo() {

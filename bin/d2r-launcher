@@ -148,6 +148,10 @@ def main():
     hub = CastaliaHub(data_dir=args.data_dir, api_url=args.api)
     if args.name:
         hub.update_config({"display_name": args.name})
+    if args.dev and not args.api:
+        # In --dev mode, automatically point at the local SQLite API (127.0.0.1:8787)
+        # in-memory without overwriting the saved production api_url in config.json.
+        hub.config["api_url"] = "http://127.0.0.1:8787"
 
     # Auto-start local SQLite API if pointing at localhost:8787 and nothing is listening yet
     if hub.config["api_url"].startswith("http://127.0.0.1:8787") and not _port_open("127.0.0.1", 8787):

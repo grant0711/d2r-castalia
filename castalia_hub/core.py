@@ -732,6 +732,23 @@ class CastaliaHub:
     def _is_pid_running(pid: Any) -> bool:
         if not isinstance(pid, int) or pid <= 0 or pid == os.getpid():
             return False
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+                STILL_ACTIVE = 259
+                h = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+                if not h:
+                    return False
+                try:
+                    code = ctypes.c_ulong(0)
+                    if ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code)):
+                        return int(code.value) == STILL_ACTIVE
+                    return True
+                finally:
+                    ctypes.windll.kernel32.CloseHandle(h)
+            except Exception:
+                return False
         try:
             os.kill(pid, 0)
             return True
@@ -748,8 +765,11 @@ class CastaliaHub:
             self._restore_d2rl_state()
             return None
         state = self._load_json(self.active_profile_path, {})
-        if check_pid_alive and self._is_pid_running(state.get("pid")):
-            return None
+        if check_pid_alive:
+            if self._is_pid_running(state.get("pid")):
+                return None
+            if sys.platform == "win32" and self._is_d2r_running_windows():
+                return None
         pid = state.get("profile_id")
         stash_source = state.get("stash_source")
         selected_char = state.get("selected_char")
@@ -3651,7 +3671,9 @@ class CastaliaHub:
         # and Joiner Direct Join address — are already filled in the instant Multiplayer auto-opens!
         try:
             d2rl_state_path = self._d2rl_state_path()
-            if os.path.isdir(os.path.dirname(d2rl_state_path)):
+            d2rl_root = os.path.join(self.config["d2r_game_dir"], "d2rloader")
+            if os.path.isdir(d2rl_root):
+                os.makedirs(os.path.dirname(d2rl_state_path), exist_ok=True)
                 self._snapshot_d2rl_state()
                 st = self._load_json(d2rl_state_path, {})
                 if not isinstance(st, dict):
@@ -3801,6 +3823,7 @@ class CastaliaHub:
         campaign_id: str,
         campaign: Optional[Dict[str, Any]] = None,
         consume_crash_marker: bool = False,
+        selected_char: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Pre-launch Pilgrimage integrity verification for both Host and Joiners:
@@ -3841,6 +3864,13 @@ class CastaliaHub:
             expected_hash = str(camp.get("host_char_hash") or "").strip()
             if not locked_name or not expected_hash:
                 return {"ok": True, "role": "host", "initial": True}
+            if selected_char and selected_char.strip().lower() != locked_name.lower():
+                return {
+                    "ok": False,
+                    "role": "host",
+                    "blocked": True,
+                    "reason": f"This Pilgrimage is locked to Host character '{locked_name}'. Select '{locked_name}' to launch.",
+                }
             d2s_path = _find_d2s(locked_name)
             if not d2s_path:
                 return {
@@ -3862,17 +3892,31 @@ class CastaliaHub:
             return {"ok": True, "role": "host", "char_name": locked_name, "char_hash": actual_hash}
 
         # Joiner checks
-        if str(camp.get("status") or "").lower() != "live":
+        if str(camp.get("status") or "").lower() != "live" or str(camp.get("live_state") or "").lower() != "in_game":
             return {
                 "ok": False,
                 "role": "joiner",
                 "blocked": True,
                 "waiting_for_live": True,
-                "reason": "Waiting for Host to go LIVE before launching into a Pilgrimage campaign.",
+                "reason": "Waiting for Host to create the game before launching into a Pilgrimage campaign.",
+            }
+        if not str(camp.get("live_join_info") or "").strip():
+            return {
+                "ok": False,
+                "role": "joiner",
+                "blocked": True,
+                "reason": "A confirmed RSVP is required to join a Pilgrimage campaign.",
             }
         rsvp_id = self.get_token(campaign_id, "rsvp_id")
         rsvps = camp.get("rsvps") or []
         my_rsvp = next((r for r in rsvps if r.get("id") == rsvp_id), None)
+        if my_rsvp and my_rsvp.get("char_name") and selected_char and selected_char.strip().lower() != str(my_rsvp["char_name"]).strip().lower():
+            return {
+                "ok": False,
+                "role": "joiner",
+                "blocked": True,
+                "reason": f"Your Pilgrimage RSVP is locked to '{my_rsvp['char_name']}'. Select '{my_rsvp['char_name']}' to launch.",
+            }
         if my_rsvp and my_rsvp.get("char_hash") and my_rsvp.get("char_name"):
             cname = str(my_rsvp["char_name"]).strip()
             expected_hash = str(my_rsvp["char_hash"]).strip()
@@ -3970,6 +4014,8 @@ class CastaliaHub:
                 selected_char=selected_char,
             )
         with self._active_sessions_lock:
+            if self._active_sessions > 0:
+                raise RuntimeError("Diablo II: Resurrected is already running.")
             self._active_sessions += 1
         try:
             return self._launch_session_inner(
@@ -4078,7 +4124,12 @@ class CastaliaHub:
                 if not elig.get("ok"):
                     raise ValueError(elig.get("reason") or "Character cannot join this difficulty.")
             if not dry_run and is_pilgrimage:
-                chk = self.verify_pilgrimage_integrity(target, campaign=campaign, consume_crash_marker=True)
+                chk = self.verify_pilgrimage_integrity(
+                    target,
+                    campaign=campaign,
+                    consume_crash_marker=True,
+                    selected_char=chosen_char,
+                )
                 if not chk.get("ok"):
                     if chk.get("blocked") or not allow_invalidate:
                         raise ValueError(chk.get("reason") or "Pilgrimage integrity check failed.")
@@ -4184,8 +4235,9 @@ class CastaliaHub:
                 )
                 tail_thread.start()
 
+            prev_chat_toml: Dict[str, Dict[str, Optional[str]]] = {}
             try:
-                self._apply_d2rloader_toml_overrides(
+                prev_chat_toml = self._apply_d2rloader_toml_overrides(
                     {"d2rloader.developer.logs": {"chat_messages": bool(self.config.get("telemetry_enabled", True))}}
                 )
             except Exception:
@@ -4233,6 +4285,11 @@ class CastaliaHub:
                     tail_thread.join(timeout=2)
                 if timeline_thread:
                     timeline_thread.join(timeout=2)
+                if prev_chat_toml:
+                    try:
+                        self._apply_d2rloader_toml_overrides(prev_chat_toml, raw_literals=True)
+                    except Exception:
+                        pass
                 self.restore_launch_rules(launch_rules_snapshot)
                 self.write_launch_intent(None, False)
                 self.sync_back_active_profile()

@@ -675,7 +675,8 @@ async function openCampaign(cid) {
   STATE.activeChars = chars;
 
   const isPilgrimage = (c.campaign_mode || "pilgrimage") === "pilgrimage";
-  const joinerWaitingForLive = isPilgrimage && !c.is_host && c.status !== "live";
+  const joinerWaitingForLive = isPilgrimage && !c.is_host && !(c.status === "live" && c.live_state === "in_game");
+  const pilgJoinerMissingRsvp = isPilgrimage && !c.is_host && c.status === "live" && c.live_state === "in_game" && !c.live_join_info;
   const openJoinerWaitingForGame = !isPilgrimage && !c.is_host && !(c.status === "live" && c.live_state === "in_game");
   const liveDiff = (c.status === "live" && c.live_state === "in_game" && (c.live_difficulty === 0 || c.live_difficulty === 1 || c.live_difficulty === 2))
     ? Number(c.live_difficulty)
@@ -695,14 +696,16 @@ async function openCampaign(cid) {
       </select>`
     : `<span style="font-size:12px;color:var(--muted);">Create a character below to launch</span>`;
   const playBtnHtml = joinerWaitingForLive
-    ? `<button class="btn" disabled style="opacity:0.65;cursor:not-allowed;" title="In Pilgrimage mode, Joiners launch once the Host goes LIVE.">&#9203; Waiting for Host to go LIVE</button>`
-    : (openJoinerWaitingForGame
+    ? `<button class="btn" disabled style="opacity:0.65;cursor:not-allowed;" title="In Pilgrimage mode, Joiners launch once the Host creates the game.">&#9203; Waiting for Host to create game</button>`
+    : (pilgJoinerMissingRsvp
+      ? `<button class="btn" disabled style="opacity:0.65;cursor:not-allowed;" title="RSVP with a character below to receive the Pilgrimage game address and password.">&#128274; RSVP Required to Join</button>`
+      : (openJoinerWaitingForGame
       ? `<button class="btn" disabled style="opacity:0.65;cursor:not-allowed;" title="Wait until the Host creates the game so difficulty &amp; address are ready.">&#9203; Waiting for Host to create game</button>`
       : (selectedCharIneligible
         ? `<button class="btn launch" disabled style="opacity:0.45;cursor:not-allowed;" title="Selected character has not unlocked ${fmtDiffName(reqDiff)} yet.">&#9654; Play</button>`
         : (selectedChar
           ? `<button class="btn launch" onclick="launchTarget(STATE.activeCampaign.id)">&#9654; Play</button>`
-          : `<button class="btn launch" disabled style="opacity:0.45;cursor:not-allowed;" title="${chars.length ? 'Select a character first to launch Co-Op' : 'Create a character below first to launch Co-Op'}">&#9654; Play</button>`)));
+          : `<button class="btn launch" disabled style="opacity:0.45;cursor:not-allowed;" title="${chars.length ? 'Select a character first to launch Co-Op' : 'Create a character below first to launch Co-Op'}">&#9654; Play</button>`))));
   const launchControlsHtml = `<div class="row" style="gap:8px;align-items:center;">${charPickerHtml}${playBtnHtml}</div>`;
   const liveDiffSuffix = liveDiff !== null ? ` (${fmtDiffName(liveDiff)})` : "";
   const liveLabel = c.live_state === "in_game"
@@ -1379,6 +1382,12 @@ async function openDropInModal(autoPrompt = false, soloMode = false) {
     document.getElementById("di-save-btn").textContent = "Create .d2s & RSVP";
     document.getElementById("di-launch-btn").textContent = "\u25B6 Play";
   }
+  const launchBtn = document.getElementById("di-launch-btn");
+  if (launchBtn) {
+    const canLaunchNow = soloMode || !activeCamp || activeCamp.is_host
+      || (activeCamp.status === "live" && activeCamp.live_state === "in_game" && Boolean(activeCamp.live_join_info));
+    launchBtn.style.display = canLaunchNow ? "" : "none";
+  }
   document.getElementById("di-name").value = "";
   openModal("modal-dropin");
 }
@@ -1616,7 +1625,7 @@ async function detectMyIp() {
     if (probe && probe.reachable) {
       if (st) { st.style.color = "var(--green)"; st.textContent = `✓ Detected ${res.address} — Port 4000 is open (${probe.latency_ms} ms)! Click Save Settings.`; }
     } else {
-      if (st) { st.style.color = "#f3d9a4"; st.textContent = `⚠ Detected ${res.address}, but port 4000 is NOT reachable yet. Forward TCP port 4000 on your router (or use playit.gg), then click Test Connection.`; }
+      if (st) { st.style.color = "#f3d9a4"; st.textContent = `⚠ Detected ${res.address}, but port 4000 is NOT reachable yet. Forward TCP 4000 on your router (or use playit.gg), then click Test Connection. (Note: some routers block self-tests via NAT loopback.)`; }
     }
   } catch (e) {
     if (st) { st.style.color = "var(--red)"; st.textContent = e.message || "Could not detect public IP."; }

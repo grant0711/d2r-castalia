@@ -332,6 +332,8 @@ def make_ui_handler(hub: CastaliaHub):
                     selected_char = body.get("selected_char")
                     if dry:
                         return self._send_json(200, hub.launch_session(target, dry_run=True, selected_char=selected_char))
+                    if hub.has_active_session():
+                        return self._send_json(409, {"error": "Diablo II: Resurrected is already running."})
                     chosen_char = None
                     if target != "solo":
                         chosen_char = hub.resolve_launch_char(target, selected_char=selected_char)
@@ -340,7 +342,7 @@ def make_ui_handler(hub: CastaliaHub):
                         elig = hub.check_join_difficulty_eligibility(target, char_name=chosen_char)
                         if not elig.get("ok"):
                             return self._send_json(400, {"error": elig.get("reason") or "Character cannot join this difficulty."})
-                        chk = hub.verify_pilgrimage_integrity(target)
+                        chk = hub.verify_pilgrimage_integrity(target, selected_char=chosen_char)
                         if not chk.get("ok"):
                             if chk.get("blocked"):
                                 return self._send_json(400, {"error": chk.get("reason") or "Pilgrimage launch blocked.", "blocked": True})

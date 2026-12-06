@@ -291,11 +291,10 @@ static void TrySetDropdown(const D2RL::PluginContext* ctx, D2RL::Widgets::Widget
 	}
 }
 
-static void EnforceMainMenuModeButtons(const D2RL::PluginContext* ctx, bool mpVisible) noexcept {
+static void EnforceMainMenuModeButtons(const D2RL::PluginContext* ctx, bool /*mpVisible*/) noexcept {
 	if (ctx == nullptr || gWidgets == nullptr || !gIntent.loaded) return;
-	const bool isCoop = (gIntent.mode == "host" || gIntent.mode == "join");
-	const bool isSolo = (gIntent.mode == "solo");
-	if (!isCoop && !isSolo) return;
+	if (gIntent.mode != "host" && gIntent.mode != "join") return;
+	if (gPanels == nullptr || gBlockerPanel == D2RL::Panels::InvalidHandle) return;
 
 	D2RL::Widgets::WidgetHandle mainMenu = D2RL::Widgets::InvalidHandle;
 	bool mainMenuOpen = false;
@@ -310,48 +309,16 @@ static void EnforceMainMenuModeButtons(const D2RL::PluginContext* ctx, bool mpVi
 		}
 	}
 
-	if (isCoop) {
-		if (gPanels != nullptr && gBlockerPanel != D2RL::Panels::InvalidHandle) {
-			if (mainMenuOpen && !gBlockerShown.load()) {
-				const auto r = gPanels->openPanel(ctx, gBlockerPanel);
-				if (r == D2RL::Panels::Result::Success) gBlockerShown.store(true);
-				if (!gMenuBtnLogged.exchange(true)) {
-					D2RL::Widgets::WidgetHandle playBtn = D2RL::Widgets::InvalidHandle;
-					D2RL::Widgets::Rect pr {};
-					if (gWidgets->findWidget(ctx, mainMenu, "QuickPlayButton", &playBtn) == D2RL::Widgets::Result::Success &&
-						playBtn != D2RL::Widgets::InvalidHandle) {
-						gWidgets->getWidgetRect(ctx, playBtn, &pr);
-					}
-					D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='%s': opened CoopPlayBlocker -> %u (QuickPlayButton rect=%d,%d %dx%d)",
-						gIntent.mode.c_str(), static_cast<unsigned>(r), pr.x, pr.y, pr.width, pr.height);
-				}
-			} else if (!mainMenuOpen && gBlockerShown.load()) {
-				gPanels->closePanel(ctx, gBlockerPanel);
-				gBlockerShown.store(false);
-			}
+	if (mainMenuOpen && !gBlockerShown.load()) {
+		const auto r = gPanels->openPanel(ctx, gBlockerPanel);
+		if (r == D2RL::Panels::Result::Success) gBlockerShown.store(true);
+		if (!gMenuBtnLogged.exchange(true)) {
+			D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='%s': opened CoopPlayBlocker -> %u",
+				gIntent.mode.c_str(), static_cast<unsigned>(r));
 		}
-		return;
-	}
-
-	if (!mainMenuOpen) return;
-
-	// Solo mode: hide & disable D2RLoader's Multiplayer button ("TCP")
-	const char* hit = nullptr;
-	auto mpBtn = FindFirstWidget(ctx, mainMenu, { "TCP", "SecondaryContextButton", "MultiplayerButton" }, &hit);
-	if (mpBtn == D2RL::Widgets::InvalidHandle) {
-		D2RL::Widgets::WidgetHandle playBtn = D2RL::Widgets::InvalidHandle;
-		if (gWidgets->findWidget(ctx, mainMenu, "QuickPlayButton", &playBtn) == D2RL::Widgets::Result::Success &&
-			playBtn != D2RL::Widgets::InvalidHandle) {
-			mpBtn = FindFirstWidget(ctx, playBtn, { "TCP" }, &hit);
-		}
-	}
-	if (mpBtn == D2RL::Widgets::InvalidHandle) return;
-
-	const auto rEn  = gWidgets->setWidgetEnabled(ctx, mpBtn, false);
-	const auto rVis = gWidgets->setWidgetVisible(ctx, mpBtn, false);
-	if (!gMenuBtnLogged.exchange(true)) {
-		D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='solo': hid '%s' (enabled->%u, visible->%u)",
-			hit ? hit : "?", static_cast<unsigned>(rEn), static_cast<unsigned>(rVis));
+	} else if (!mainMenuOpen && gBlockerShown.load()) {
+		gPanels->closePanel(ctx, gBlockerPanel);
+		gBlockerShown.store(false);
 	}
 }
 

@@ -2992,20 +2992,11 @@ class CastaliaHub:
             "vis_installed": os.path.isdir(src_vis),
         }
 
-    def write_launch_intent(
-        self,
-        campaign: Optional[Dict[str, Any]],
-        is_host: bool,
-        mode: Optional[str] = None,
-    ) -> Optional[str]:
+    def write_launch_intent(self, campaign: Optional[Dict[str, Any]], is_host: bool) -> Optional[str]:
         """Write or clear mods/castalia/d2rloader/config/castalia_launch_intent.json for castalia.dll."""
         intent_dir = os.path.join(self.config["d2r_game_dir"], "mods", "castalia", "d2rloader", "config")
         intent_path = os.path.join(intent_dir, "castalia_launch_intent.json")
         if campaign is None:
-            if mode == "solo":
-                os.makedirs(intent_dir, exist_ok=True)
-                self._save_json(intent_path, {"mode": "solo"})
-                return intent_path
             if os.path.isfile(intent_path):
                 os.remove(intent_path)
             return None
@@ -3382,7 +3373,7 @@ class CastaliaHub:
             tcp_guard.start()
 
         try:
-            intent_path = self.write_launch_intent(campaign, is_host, mode=None if campaign else "solo")
+            intent_path = self.write_launch_intent(campaign, is_host)
             if campaign and is_host and intent_path:
                 intent_data = self._load_json(intent_path, {})
                 if intent_data.get("game_name"):

@@ -40,19 +40,16 @@ static const D2RL::ThreadService*   gThreads   = nullptr;
 static const D2RL::PanelService*    gPanels    = nullptr;
 static const D2RL::ResourceService* gResources = nullptr;
 
-static D2RL::Panels::RegistrationHandle    gGuidePanel      = D2RL::Panels::InvalidHandle;
-static D2RL::Resources::RegistrationHandle gGuideResource   = D2RL::Resources::InvalidHandle;
+static D2RL::Panels::RegistrationHandle    gGuidePanel    = D2RL::Panels::InvalidHandle;
+static D2RL::Resources::RegistrationHandle gGuideResource = D2RL::Resources::InvalidHandle;
 static std::string                         gGuideJson;
-static D2RL::Panels::RegistrationHandle    gBlockerPanel    = D2RL::Panels::InvalidHandle;
-static D2RL::Resources::RegistrationHandle gBlockerResource = D2RL::Resources::InvalidHandle;
-static std::string                         gBlockerJson;
 
 static LaunchIntent      gIntent {};
 static std::atomic<bool> gRunning        { false };
 static std::atomic<bool> gApplied        { false };
 static std::atomic<bool> gGuideShown     { false };
-static std::atomic<bool> gBlockerShown   { false };
-static std::atomic<bool> gMenuBtnLogged  { false };
+static std::atomic<bool> gAutoOpenedMp   { false };
+static int               gMenuReadyTicks = 0;
 static std::thread       gWatcher;
 
 static auto EscapeJson(const std::string& s) -> std::string {
@@ -219,37 +216,6 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 	return ss.str();
 }
 
-static auto BuildCoopPlayBlockerJson() -> std::string {
-	// Pixel-exact overlay over MainMenuPanel's QuickPlayButton (verified runtime rect: -710,1865 609x145).
-	// Priority 10 sits above MainMenuPanel (0) and below modal panels (D2RLoaderMultiplayerPanel),
-	// so it stays active even if the player opens and closes Multiplayer, and closes when entering a game.
-	return R"json({
-	"type": "Panel", "name": "castalia/CoopPlayBlocker",
-	"fields": {
-		"fitToParent": true,
-		"priority": 10
-	},
-	"children": [
-		{
-			"type": "ButtonWidget", "name": "CoopRedirectButton",
-			"fields": {
-				"anchor": { "x": 0.5 },
-				"rect": { "x": -710, "y": 1865 },
-				"filename": "FrontEnd\\HD\\Final\\FrontEnd_ButtonLarge",
-				"textString": "CO-OP ONLY",
-				"onClickMessage": "PanelManager:OpenPanel:D2RLoaderMultiplayerPanel",
-				"text/style": "$StyleFEButtonText",
-				"pointSize": "$ExtraLargeFontSize",
-				"textColor": "$FontColorGray",
-				"hoveredFrame": 2,
-				"disabledFrame": 2,
-				"sound": "cursor_launch_game_hd"
-			}
-		}
-	]
-})json";
-}
-
 static auto FindFirstWidget(const D2RL::PluginContext* ctx, D2RL::Widgets::WidgetHandle panel, const std::vector<const char*>& names, const char** matchedName) noexcept -> D2RL::Widgets::WidgetHandle {
 	for (const char* name : names) {
 		D2RL::Widgets::WidgetHandle h = D2RL::Widgets::InvalidHandle;
@@ -291,35 +257,31 @@ static void TrySetDropdown(const D2RL::PluginContext* ctx, D2RL::Widgets::Widget
 	}
 }
 
-static void EnforceMainMenuModeButtons(const D2RL::PluginContext* ctx, bool /*mpVisible*/) noexcept {
+static void TryAutoOpenMultiplayer(const D2RL::PluginContext* ctx, bool mpVisible) noexcept {
 	if (ctx == nullptr || gWidgets == nullptr || !gIntent.loaded) return;
 	if (gIntent.mode != "host" && gIntent.mode != "join") return;
-	if (gPanels == nullptr || gBlockerPanel == D2RL::Panels::InvalidHandle) return;
+	if (gAutoOpenedMp.load() || mpVisible) return;
 
 	D2RL::Widgets::WidgetHandle mainMenu = D2RL::Widgets::InvalidHandle;
-	bool mainMenuOpen = false;
-	if (gWidgets->findPanel(ctx, "MainMenuPanel", &mainMenu) == D2RL::Widgets::Result::Success &&
-		mainMenu != D2RL::Widgets::InvalidHandle) {
-		mainMenuOpen = true;
-		if (D2RL::HasWidgetServiceField(gWidgets, D2RL::WidgetServiceGetWidgetStateFieldEnd)) {
-			D2RL::Widgets::State st {};
-			if (gWidgets->getWidgetState(ctx, mainMenu, &st) == D2RL::Widgets::Result::Success) {
-				mainMenuOpen = st.visible;
-			}
-		}
+	if (gWidgets->findPanel(ctx, "MainMenuPanel", &mainMenu) != D2RL::Widgets::Result::Success ||
+		mainMenu == D2RL::Widgets::InvalidHandle) {
+		gMenuReadyTicks = 0;
+		return;
 	}
+	// Wait 2 watcher ticks (~800ms) after MainMenuPanel appears so the character list settles
+	if (++gMenuReadyTicks < 2) return;
 
-	if (mainMenuOpen && !gBlockerShown.load()) {
-		const auto r = gPanels->openPanel(ctx, gBlockerPanel);
-		if (r == D2RL::Panels::Result::Success) gBlockerShown.store(true);
-		if (!gMenuBtnLogged.exchange(true)) {
-			D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='%s': opened CoopPlayBlocker -> %u",
-				gIntent.mode.c_str(), static_cast<unsigned>(r));
-		}
-	} else if (!mainMenuOpen && gBlockerShown.load()) {
-		gPanels->closePanel(ctx, gBlockerPanel);
-		gBlockerShown.store(false);
-	}
+	const D2RL::Widgets::UiAction openMp {
+		.structSize = D2RL::Widgets::UiActionSize,
+		.flags      = 0,
+		.target     = "PanelManager",
+		.command    = "OpenPanel",
+		.text       = "D2RLoaderMultiplayerPanel",
+	};
+	const auto r = gWidgets->dispatchUiAction(ctx, &openMp);
+	gAutoOpenedMp.store(true);
+	D2RL::LogInfoF(ctx, "[castalia-autohost] Auto-opened D2RLoaderMultiplayerPanel (mode='%s') -> %u",
+		gIntent.mode.c_str(), static_cast<unsigned>(r));
 }
 
 static void ApplyIntentOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
@@ -339,8 +301,8 @@ static void ApplyIntentOnUiThread(const D2RL::PluginContext* ctx, void*) noexcep
 		}
 	}
 
-	// Enforce Solo vs Co-Op button visibility/interception on Character Select / MainMenuPanel
-	EnforceMainMenuModeButtons(ctx, mpVisible);
+	// Auto-open Multiplayer once on Co-Op arrival so players land straight in Host/Join (Esc still reaches Play)
+	TryAutoOpenMultiplayer(ctx, mpVisible);
 
 	if (gIntent.mode != "host" && gIntent.mode != "join") return;
 
@@ -454,32 +416,13 @@ bool AutoHost_Load(const D2RL::PluginContext* context) noexcept {
 		} else {
 			D2RL::LogInfoF(context, "[castalia-autohost] ERROR: registerResource failed -> %u", static_cast<unsigned>(resResult));
 		}
-
-		// Register Co-Op Play-button blocker overlay (intercepts accidental clicks on QuickPlayButton -> opens Multiplayer)
-		gBlockerJson = BuildCoopPlayBlockerJson();
-		const D2RL::Resources::ResourceRegistration bRes {
-			.structSize = D2RL::Resources::ResourceRegistrationSize,
-			.path       = "data/global/ui/layouts/castalia/CoopPlayBlockerhd.json",
-			.bytes      = gBlockerJson.data(),
-			.byteCount  = gBlockerJson.size(),
-		};
-		if (gResources->registerResource(context, &bRes, &gBlockerResource) == D2RL::Resources::Result::Success) {
-			const D2RL::Panels::PanelRegistration bReg {
-				.structSize = D2RL::Panels::PanelRegistrationSize,
-				.flags      = D2RL::Panels::PanelFlags::None,
-				.localId    = "CoopPlayBlocker",
-			};
-			if (gPanels->registerPanel(context, &bReg, &gBlockerPanel) == D2RL::Panels::Result::Success) {
-				context->LogInfo("[castalia-autohost] Registered CoopPlayBlocker overlay.");
-			}
-		}
 	}
 
 	D2RL::LogInfoF(context, "[castalia-autohost] Loaded launch intent: mode=%s game='%s' diff=%d max=%d",
 		gIntent.mode.c_str(), gIntent.gameName.c_str(), gIntent.difficulty, gIntent.maxPlayers);
 	gApplied.store(false);
-	gBlockerShown.store(false);
-	gMenuBtnLogged.store(false);
+	gAutoOpenedMp.store(false);
+	gMenuReadyTicks = 0;
 	gRunning.store(true);
 	gWatcher = std::thread(WatcherLoop);
 	return true;
@@ -493,10 +436,8 @@ void AutoHost_Unload() noexcept {
 	gThreads   = nullptr;
 	gPanels    = nullptr;
 	gResources = nullptr;
-	gGuidePanel      = D2RL::Panels::InvalidHandle;
-	gGuideResource   = D2RL::Resources::InvalidHandle;
-	gBlockerPanel    = D2RL::Panels::InvalidHandle;
-	gBlockerResource = D2RL::Resources::InvalidHandle;
+	gGuidePanel    = D2RL::Panels::InvalidHandle;
+	gGuideResource = D2RL::Resources::InvalidHandle;
 }
 
 } // namespace castalia

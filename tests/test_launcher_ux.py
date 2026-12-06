@@ -377,6 +377,20 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
         with open(os.path.join(live_dir, "NewPaladin.key"), "rb") as f:
             self.assertEqual(f.read(), custom_pal_key)
 
+    def test_steam_library_vdf_parsing(self):
+        vdf = os.path.join(self.tmp.name, "libraryfolders.vdf")
+        with open(vdf, "w", encoding="utf-8") as f:
+            f.write(
+                '"libraryfolders"\n{\n'
+                '  "0"\n  {\n    "path"\t\t"C:\\\\Program Files (x86)\\\\Steam"\n  }\n'
+                '  "1"\n  {\n    "path"\t\t"G:\\\\MyGames\\\\SteamLib"\n  }\n'
+                '}\n'
+            )
+        cands = CastaliaHub._parse_steam_library_vdf(vdf)
+        self.assertEqual(len(cands), 2)
+        self.assertTrue(cands[1].endswith("Diablo II Resurrected"))
+        self.assertIn("G:\\MyGames\\SteamLib", cands[1])
+
 
 if __name__ == "__main__":
     unittest.main()

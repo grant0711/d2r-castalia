@@ -157,7 +157,21 @@ class CastaliaHub:
         self.config.setdefault("api_url", DEFAULT_API_URL)
         self.config.setdefault("display_name", os.environ.get("USER") or os.environ.get("USERNAME") or "Wanderer")
         self.config.setdefault("d2r_game_dir", self._auto_detect_d2r_game_dir())
+        if not d2r_game_dir:
+            cur_gdir = (self.config.get("d2r_game_dir") or "").strip()
+            if not (os.path.isfile(os.path.join(cur_gdir, "D2RLoader.exe")) or os.path.isfile(os.path.join(cur_gdir, "D2R.exe"))):
+                detected = self._auto_detect_d2r_game_dir()
+                if os.path.isfile(os.path.join(detected, "D2RLoader.exe")) or os.path.isfile(os.path.join(detected, "D2R.exe")):
+                    self.config["d2r_game_dir"] = detected
         self.config.setdefault("d2r_save_dir", self._auto_detect_d2r_save_dir())
+        if not d2r_save_dir and sys.platform == "win32":
+            cur_sdir = (self.config.get("d2r_save_dir") or "").strip()
+            cur_root = os.path.dirname(os.path.dirname(cur_sdir)) if cur_sdir else ""
+            if not (cur_root and os.path.isdir(cur_root)):
+                detected_sdir = self._auto_detect_d2r_save_dir()
+                det_root = os.path.dirname(os.path.dirname(detected_sdir))
+                if os.path.isdir(det_root):
+                    self.config["d2r_save_dir"] = detected_sdir
         self.config.setdefault("install_id", secrets.token_hex(16))
         self.config.setdefault("telemetry_enabled", True)
         self._save_json(self.config_path, self.config)
@@ -250,9 +264,99 @@ class CastaliaHub:
     # ── D2R & D2RLoader Environment Detection ────────────────────────────────
 
     @staticmethod
+    def _parse_steam_library_vdf(vdf_path: str) -> List[str]:
+        """Extract D2R candidate directories from a Steam libraryfolders.vdf file (read-only, no disk crawl)."""
+        out: List[str] = []
+        if not vdf_path or not os.path.isfile(vdf_path):
+            return out
+        try:
+            with open(vdf_path, "r", encoding="utf-8", errors="ignore") as f:
+                raw = f.read()
+            for m in re.finditer(r'"path"\s+"([^"]+)"', raw, flags=re.IGNORECASE):
+                lib_root = m.group(1).replace("\\\\", "\\").strip()
+                if lib_root:
+                    out.append(os.path.join(lib_root, "steamapps", "common", "Diablo II Resurrected"))
+        except OSError:
+            pass
+        return out
+
+    @staticmethod
+    def _windows_registry_d2r_candidates() -> List[str]:
+        """Read Battle.net Uninstall & Steam registry keys (read-only, no admin required) to find D2R on any drive."""
+        if sys.platform != "win32":
+            return []
+        found: List[str] = []
+        try:
+            import winreg  # type: ignore
+
+            # 1. Battle.net Uninstall key -> InstallLocation
+            for subkey in (
+                r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Diablo II Resurrected",
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Diablo II Resurrected",
+            ):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, subkey) as k:
+                        loc, _ = winreg.QueryValueEx(k, "InstallLocation")
+                        if isinstance(loc, str) and loc.strip():
+                            found.append(loc.strip().strip('"'))
+                except OSError:
+                    pass
+
+            # 2. Steam install root + libraryfolders.vdf
+            steam_roots: List[str] = []
+            for hive, subkey, valname in (
+                (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+            ):
+                try:
+                    with winreg.OpenKey(hive, subkey) as k:
+                        sp, _ = winreg.QueryValueEx(k, valname)
+                        if isinstance(sp, str) and sp.strip():
+                            steam_roots.append(os.path.normpath(sp.strip().strip('"')))
+                except OSError:
+                    pass
+            for sroot in steam_roots:
+                found.append(os.path.join(sroot, "steamapps", "common", "Diablo II Resurrected"))
+                found.extend(CastaliaHub._parse_steam_library_vdf(os.path.join(sroot, "steamapps", "libraryfolders.vdf")))
+        except Exception:
+            pass
+        return found
+
+    @staticmethod
+    def _windows_known_saved_games_dir() -> str:
+        """Resolve Windows' true Saved Games Known Folder (FOLDERID_SavedGames) via SHGetKnownFolderPath."""
+        fallback = os.path.join(os.path.expanduser("~"), "Saved Games")
+        if sys.platform != "win32":
+            return fallback
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _GUID(ctypes.Structure):
+                _fields_ = [
+                    ("Data1", wintypes.DWORD),
+                    ("Data2", wintypes.WORD),
+                    ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8),
+                ]
+
+            # FOLDERID_SavedGames = {4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4}
+            guid = _GUID(0x4C5C32FF, 0xBB9D, 0x43B0, (ctypes.c_ubyte * 8)(0xB5, 0xB4, 0x2D, 0x72, 0xE5, 0x4E, 0xAA, 0xA4))
+            p_path = ctypes.c_wchar_p()
+            hr = ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(p_path))
+            if hr == 0 and p_path.value:
+                res = str(p_path.value)
+                ctypes.windll.ole32.CoTaskMemFree(p_path)
+                return res
+        except Exception:
+            pass
+        return fallback
+
+    @staticmethod
     def _auto_detect_d2r_game_dir() -> str:
         if sys.platform == "win32":
-            candidates = [
+            raw_candidates = CastaliaHub._windows_registry_d2r_candidates() + [
                 r"C:\Program Files (x86)\Diablo II Resurrected",
                 r"C:\Program Files\Diablo II Resurrected",
                 r"C:\Games\Diablo II Resurrected",
@@ -268,8 +372,18 @@ class CastaliaHub:
                 r"E:\SteamLibrary\steamapps\common\Diablo II Resurrected",
                 r"F:\SteamLibrary\steamapps\common\Diablo II Resurrected",
             ]
+            candidates: List[str] = []
+            seen: set = set()
+            for c in raw_candidates:
+                norm = os.path.normpath(c)
+                if norm.lower() not in seen:
+                    seen.add(norm.lower())
+                    candidates.append(norm)
             for c in candidates:
                 if os.path.isfile(os.path.join(c, "D2RLoader.exe")):
+                    return c
+            for c in candidates:
+                if os.path.isfile(os.path.join(c, "D2R.exe")):
                     return c
         else:
             candidates = [
@@ -286,8 +400,7 @@ class CastaliaHub:
     def _auto_detect_d2r_save_dir() -> str:
         if sys.platform == "win32":
             win_save = os.path.join(
-                os.path.expanduser("~"),
-                "Saved Games",
+                CastaliaHub._windows_known_saved_games_dir(),
                 "Diablo II Resurrected",
                 "mods",
                 "castalia",

@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.12] - 2026-12-06
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Add 25 Hz per-zone skill-ID, sequence & flow complexity telemetry (sk/sw/2^H/seq, including Paladin active/swapped auras) in castalia.dll and Castalia Launcher, plus 1.5s server-idle watchdog to flush final-zone telemetry on Save & Exit.
+
 ## [v1.0.11] - 2026-12-05
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

@@ -150,23 +150,22 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 	if (intent.mode == "host") {
 		heading = "CASTALIA HOST GUIDE";
 		body =
-			"1. Uncheck 'LAN Only' AND uncheck 'Unlisted'\n"
-			"2. Click Game Name -> Ctrl+V:  " + intent.gameName + "\n"
-			"3. Difficulty: " + std::string(DifficultyName(intent.difficulty)) +
+			"All Host fields have been pre-filled!\n"
+			"Game Name: " + intent.gameName + "\n"
+			"Difficulty: " + std::string(DifficultyName(intent.difficulty)) +
 			"   |   Max Players: " + std::to_string(intent.maxPlayers) + "\n"
-			"4. Leave Password & Level Diff blank -> Create Game";
+			"Click 'Create Game' to start (or press Esc for Solo Play).";
 	} else {
 		heading = "CASTALIA JOIN GUIDE";
 		const std::string addr = intent.gameId.empty() ? "(check Launcher)" : intent.gameId;
 		const std::string portNote = (intent.gamePort > 0 && intent.gamePort != 4000)
-			? ("   (Port " + std::to_string(intent.gamePort) + " auto-configured!)\n")
-			: "\n";
+			? (" (Port " + std::to_string(intent.gamePort) + " auto-configured)")
+			: "";
 		body =
-			"1. Click 'Browse Games' at the top\n"
-			"2. Click 'Direct Join' on the lower left\n"
-			"3. Paste Host Address (Ctrl+V):\n"
-			"   " + addr + portNote +
-			"4. Click Join Game";
+			"Direct Join has been pre-filled!\n"
+			"Host Address: " + addr + portNote + "\n"
+			"Click 'Join Game' to connect to your party.\n"
+			"(Press Esc to switch characters or close Multiplayer.)";
 	}
 
 	std::ostringstream ss;
@@ -335,6 +334,37 @@ static void ApplyIntentOnUiThread(const D2RL::PluginContext* ctx, void*) noexcep
 			TrySetInput(ctx, mpPanel, "GameId", { "GameId", "GameIdInput", "DirectJoinInput", "JoinGameId" }, gIntent.gameId);
 		}
 	} else if (gPanels != nullptr && gGuidePanel != D2RL::Panels::InvalidHandle) {
+		// Navigate Multiplayer panel to the right tab/modal automatically
+		if (gIntent.mode == "host") {
+			const D2RL::Widgets::UiAction showHost {
+				.structSize = D2RL::Widgets::UiActionSize,
+				.flags      = 0,
+				.target     = "D2RLoaderMultiplayerPanelMessage",
+				.command    = "ShowHost",
+				.text       = "",
+			};
+			const auto rh = gWidgets->dispatchUiAction(ctx, &showHost);
+			D2RL::LogInfoF(ctx, "[castalia-autohost] Dispatched ShowHost -> %u", static_cast<unsigned>(rh));
+		} else if (gIntent.mode == "join") {
+			const D2RL::Widgets::UiAction showBrowse {
+				.structSize = D2RL::Widgets::UiActionSize,
+				.flags      = 0,
+				.target     = "D2RLoaderMultiplayerPanelMessage",
+				.command    = "ShowBrowse",
+				.text       = "",
+			};
+			const D2RL::Widgets::UiAction openDirect {
+				.structSize = D2RL::Widgets::UiActionSize,
+				.flags      = 0,
+				.target     = "D2RLoaderMultiplayerPanelMessage",
+				.command    = "OpenDirectJoin",
+				.text       = "",
+			};
+			const auto rb = gWidgets->dispatchUiAction(ctx, &showBrowse);
+			const auto rd = gWidgets->dispatchUiAction(ctx, &openDirect);
+			D2RL::LogInfoF(ctx, "[castalia-autohost] Dispatched ShowBrowse (%u) + OpenDirectJoin (%u)",
+				static_cast<unsigned>(rb), static_cast<unsigned>(rd));
+		}
 		const auto r = gPanels->openPanel(ctx, gGuidePanel);
 		if (r == D2RL::Panels::Result::Success) gGuideShown.store(true);
 		D2RL::LogInfoF(ctx, "[castalia-autohost] Opened in-game Host/Join Guide panel -> %u", static_cast<unsigned>(r));

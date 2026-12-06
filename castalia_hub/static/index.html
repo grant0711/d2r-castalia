@@ -682,9 +682,9 @@ async function openCampaign(cid) {
         <div class="ok">${liveLabel}</div>
         ${c.live_state === "local_game"
           ? `<div style="font-size:12px;color:#ffb86c;">&#9888; Host is in a local single-player game (not TCP/IP). Exit to lobby and click <b>TCP/IP &rarr; Host Game</b> so players can join.</div>`
-          : (c.live_state === "in_game" && c.live_join_info ? `<div>Join Address: <b style="font-size:14px;color:#fff;">${esc(c.live_join_info)}</b>
-          <button class="btn ghost" style="padding:3px 8px;margin-left:6px;" onclick="copyText(STATE.activeCampaign.live_join_info)">Copy</button>
-        </div>${livePwHtml}` : `<div style="font-size:12px;color:var(--muted);">Host is in lobby &mdash; waiting for game creation...</div>${livePwHtml}`)}
+          : (c.live_state === "in_game"
+            ? `${livePwHtml}`
+            : `<div style="font-size:12px;color:var(--muted);">Host is in lobby &mdash; waiting for game creation...</div>${livePwHtml}`)}
       </div>
       ${launchControlsHtml}
     </div>` : `

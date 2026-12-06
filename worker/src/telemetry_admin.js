@@ -210,6 +210,14 @@ function renderDashboardHtml() {
         <option value="180">&ge; 3 min</option>
       </select>
     </label>
+    <label>Level Band:
+      <select id="f-lvlband" onchange="renderAll()">
+        <option value="7" selected>&plusmn;7 lvls (On-Level)</option>
+        <option value="5">&plusmn;5 lvls (Strict)</option>
+        <option value="12">&plusmn;12 lvls (Loose)</option>
+        <option value="0">All levels</option>
+      </select>
+    </label>
   </div>
 
   <div class="kpis" id="kpis"></div>
@@ -288,6 +296,19 @@ const ZONE_META = [
 const ZONE_LOOKUP = {};
 ZONE_META.forEach(([act, name, role], idx) => { ZONE_LOOKUP[name] = { act, name, role, idx }; });
 const TOWN_SET = new Set(["Rogue Encampment","Lut Gholein","Kurast Docks","The Pandemonium Fortress","Harrogath"]);
+const ZONE_ALVL = {"Blood Moor":[1,36,67],"Cold Plains":[2,36,68],"Stony Field":[4,37,68],"Dark Wood":[5,38,68],"Black Marsh":[6,38,69],"Tamoe Highland":[8,39,69],"Den of Evil":[1,36,79],"Cave Level 1":[2,36,77],"Underground Passage Level 1":[4,37,69],"Hole Level 1":[5,38,80],"Pit Level 1":[7,39,85],"Cave Level 2":[2,37,78],"Underground Passage Level 2":[4,38,85],"Hole Level 2":[5,39,81],"Pit Level 2":[7,40,85],"Burial Grounds":[3,36,80],"Crypt":[3,37,83],"Mausoleum":[3,37,85],"Tower Cellar Level 1":[7,38,75],"Tower Cellar Level 2":[7,39,76],"Tower Cellar Level 3":[7,40,77],"Tower Cellar Level 4":[7,41,78],"Tower Cellar Level 5":[7,42,79],"Monastery Gate":[8,40,70],"Outer Cloister":[9,40,70],"Barracks":[9,40,70],"Jail Level 1":[10,41,71],"Jail Level 2":[10,41,71],"Jail Level 3":[10,41,71],"Inner Cloister":[10,41,72],"Cathedral":[11,42,72],"Catacombs Level 1":[11,42,72],"Catacombs Level 2":[11,42,73],"Catacombs Level 3":[12,43,73],"Catacombs Level 4":[12,43,73],"Tristram":[50,75,83],"Moo Moo Farm":[28,64,81],"Rocky Waste":[14,43,75],"Dry Hills":[15,44,76],"Far Oasis":[16,45,76],"Lost City":[17,46,77],"Valley of Snakes":[18,46,77],"Canyon of the Magi":[16,48,79],"Sewers Level 1":[23,52,85],"Sewers Level 2":[24,53,85],"Sewers Level 3":[14,44,75],"Harem Level 2":[13,47,78],"Palace Cellar Level 1":[13,47,78],"Palace Cellar Level 2":[13,47,78],"Palace Cellar Level 3":[13,48,78],"Stony Tomb Level 1":[12,44,85],"Halls of the Dead Level 1":[12,44,79],"Halls of the Dead Level 2":[13,45,81],"Claw Viper Temple Level 1":[14,47,82],"Stony Tomb Level 2":[12,44,85],"Halls of the Dead Level 3":[13,45,82],"Claw Viper Temple Level 2":[14,47,83],"Maggot Lair Level 1":[17,45,84],"Maggot Lair Level 2":[17,45,84],"Maggot Lair Level 3":[17,46,85],"Ancient Tunnels":[17,46,85],"Tal Rasha's Tomb":[17,49,80],"Duriel's Lair":[17,49,80],"Arcane Sanctuary":[14,48,79],"Spider Forest":[21,49,79],"Great Marsh":[21,50,80],"Flayer Jungle":[22,50,80],"Lower Kurast":[22,52,80],"Kurast Bazaar":[22,52,81],"Upper Kurast":[23,52,81],"Kurast Causeway":[24,53,81],"Travincal":[24,54,82],"Spider Cave":[21,50,85],"Spider Cavern":[21,50,79],"Swampy Pit Level 1":[21,51,85],"Swampy Pit Level 2":[21,51,85],"Flayer Dungeon Level 1":[22,51,81],"Flayer Dungeon Level 2":[22,51,82],"Swampy Pit Level 3":[21,51,85],"Flayer Dungeon Level 3":[22,51,83],"Ruined Temple":[23,53,85],"Disused Fane":[23,53,85],"Forgotten Reliquary":[23,53,85],"Forgotten Temple":[24,54,85],"Ruined Fane":[24,54,85],"Disused Reliquary":[24,54,85],"Durance of Hate Level 1":[25,55,83],"Durance of Hate Level 2":[25,55,83],"Durance of Hate Level 3":[25,55,83],"Outer Steppes":[26,56,82],"Plains of Despair":[26,56,83],"City of the Damned":[27,57,84],"River of Flame":[27,57,85],"Chaos Sanctum":[28,58,85],"Bloody Foothills":[24,58,80],"Rigid Highlands":[25,59,81],"Arreat Plateau":[26,60,81],"Crystalized Cavern Level 1":[29,61,82],"Cellar of Pity":[29,61,83],"Crystalized Cavern Level 2":[29,61,83],"Echo Chamber":[29,61,85],"Tundra Wastelands":[27,60,81],"Glacial Caves Level 1":[29,62,82],"Glacial Caves Level 2":[29,62,85],"Rocky Summit":[37,68,87],"Nihlathaks Temple":[32,63,83],"Halls of Anguish":[33,63,83],"Halls of Death's Calling":[34,64,84],"Halls of Vaught":[36,64,84],"Hell1":[39,60,85],"Hell2":[39,61,85],"Hell3":[39,62,85],"The Worldstone Keep Level 1":[39,65,85],"The Worldstone Keep Level 2":[40,65,85],"The Worldstone Keep Level 3":[42,66,85],"Throne of Destruction":[43,66,85],"The Worldstone Chamber":[43,66,85],"Pandemonium Run 1":[50,75,83],"Pandemonium Run 2":[50,75,83],"Pandemonium Run 3":[50,75,83],"ColossalSummit":[37,68,87],"Chaos Sanctuary":[28,58,85],"Frigid Highlands":[25,59,81],"Crystalline Passage":[29,61,82],"Frozen River":[29,61,83],"Glacial Trail":[29,62,82],"Drifter Cavern":[29,62,85],"Frozen Tundra":[27,60,81],"Ancients' Way":[29,61,83],"Icy Cellar":[29,62,85],"Arreat Summit":[37,68,87],"Nihlathak's Temple":[32,63,83],"Halls of Pain":[34,64,84],"Abaddon":[39,60,85],"Pit of Acheron":[39,61,85],"Infernal Pit":[39,62,85],"Worldstone Keep Level 1":[39,65,85],"Worldstone Keep Level 2":[40,65,85],"Worldstone Keep Level 3":[42,66,85],"Tal Rasha's Chamber":[17,49,80],"Arachnid Lair":[21,50,79]};
+function zoneAreaLevel(zname, diff){
+  const arr = ZONE_ALVL[zname];
+  if(!arr) return 0;
+  const idx = diff === "h" ? 2 : (diff === "nm" ? 1 : 0);
+  return Number(arr[idx]) || 0;
+}
+function visitLevelDelta(pt, s){
+  const alvl = zoneAreaLevel(pt.zone, wpDiff(pt.wp || s.end_wp));
+  const clvl = Number(pt.lvl || s.end_level || 0);
+  if(!alvl || !clvl) return { alvl: 0, clvl, delta: 0, known: false };
+  return { alvl, clvl, delta: clvl - alvl, known: true };
+}
 
 function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 function fmtDur(sec){sec=Math.round(Number(sec)||0);const h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=sec%60;return h>0?h+"h "+m+"m":(m>0?m+"m "+s+"s":s+"s");}
@@ -427,7 +448,9 @@ function renderAll(){
       <span style="color:var(--r)">\${fb.brutal} Brutal</span>
     </div><div class="sub">\${fb.easy+fb.good+fb.brutal} rated sessions</div></div>\`;
 
-  // 2. Zone Heatmap (per-install median aggregation; combat stats kept clean, transit tracked explicitly)
+  // 2. Zone Heatmap (per-install median aggregation; combat stats kept clean, transit & out-of-band tracked explicitly)
+  const lvlBand = Number(document.getElementById("f-lvlband").value) || 0;
+  let totalOutOfBand = 0;
   const zoneBuckets = {}; // zoneName -> { combatByInst: {}, transitVisits: 0, transitSec: 0, allInsts: Set }
   for(const s of sessions){
     for(const pt of (s.timeline || [])){
@@ -436,6 +459,11 @@ function renderAll(){
       const ptDiff = wpDiff(pt.wp || s.end_wp);
       if(clsFilter !== "all" && ptCls !== clsFilter) continue;
       if(diffFilter !== "all" && ptDiff !== diffFilter) continue;
+      const ld = visitLevelDelta(pt, s);
+      if(lvlBand > 0 && ld.known && Math.abs(ld.delta) > lvlBand){
+        totalOutOfBand += 1;
+        continue;
+      }
       if(!zoneBuckets[pt.zone]) zoneBuckets[pt.zone] = { combatByInst: {}, transitVisits: 0, transitSec: 0, allInsts: new Set() };
       zoneBuckets[pt.zone].allInsts.add(s.install_tag);
       if(isTransitVisit(pt)){
@@ -453,13 +481,18 @@ function renderAll(){
     const byInst = bkt.combatByInst;
     const instTags = Object.keys(byInst);
     let combatVisits = 0;
-    const perInstSec = [], perInstDeaths = [];
+    const perInstSec = [], perInstDeaths = [], perInstEs = [], perInstSw = [];
     const perInstHp = [[],[],[],[],[],[]], perInstMp = [[],[],[],[],[],[]], perInstSt = [[],[],[],[],[],[]];
     for(const tag of instTags){
       const vs = byInst[tag];
       combatVisits += vs.length;
       perInstSec.push(avg(vs.map(v => Number(v.sec)||0)));
       perInstDeaths.push(avg(vs.map(v => Number(v.zdeaths)||0)));
+      const esVs = vs.filter(v => v.es != null);
+      if(esVs.length){
+        perInstEs.push(avg(esVs.map(v => Number(v.es)||0)));
+        perInstSw.push(avg(esVs.map(v => Number(v.sw)||0)));
+      }
       for(let i=0;i<6;i++){
         perInstHp[i].push(avg(vs.map(v => Number((v.hp||[])[i])||0)));
         perInstMp[i].push(avg(vs.map(v => Number((v.mp||[])[i])||0)));
@@ -472,13 +505,15 @@ function renderAll(){
     const medHp = hasCombat ? perInstHp.map(a => Math.round(median(a))) : null;
     const medMp = hasCombat ? perInstMp.map(a => Math.round(median(a))) : null;
     const medSt = hasCombat ? perInstSt.map(a => Math.round(median(a))) : null;
+    const medEs = perInstEs.length ? median(perInstEs) : null;
+    const medSw = perInstSw.length ? Math.round(median(perInstSw)) : null;
     return {
       ...meta,
       players: bkt.allInsts.size,
       combatVisits,
       transitVisits: bkt.transitVisits,
       transitSec: bkt.transitSec,
-      hasCombat, medSec, medDeaths, medHp, medMp, medSt
+      hasCombat, medSec, medDeaths, medHp, medMp, medSt, medEs, medSw
     };
   }).sort((a,b) => a.act - b.act || a.idx - b.idx);
 
@@ -488,17 +523,17 @@ function renderAll(){
       <span><span class="dot b1"></span>50–74%</span>
       <span><span class="dot b2"></span>25–49%</span>
       <span><span class="dot b3"></span>&lt;25% (Critical)</span>
-      <span style="margin-left:auto;">Combat bars exclude zero-combat Transit runs (tracked separately in Transit col)</span>
+      <span style="margin-left:auto;">\${lvlBand > 0 ? \`Level Band: &plusmn;\${lvlBand} lvls\` + (totalOutOfBand ? \` (\${totalOutOfBand} out-of-band visits excluded)\` : "") : "All levels included"} &middot; Excludes zero-combat Transit</span>
     </div>\`;
   if(!zoneRows.length){
     zHtml += '<div class="empty">No field zone-visit resource telemetry matches the current filters yet. (Try switching to <b>--dev Only</b> to preview your own dev sessions!)</div>';
   } else {
-    zHtml += '<table><thead><tr><th>Zone</th><th>Role</th><th>Combat</th><th>Transit</th><th>Med Combat</th><th>Deaths/V</th><th>Health</th><th>Mana</th><th>Stamina</th><th>Signal</th></tr></thead><tbody>';
+    zHtml += '<table><thead><tr><th>Zone</th><th>Role</th><th>Combat</th><th>Transit</th><th>Med Combat</th><th>Deaths/V</th><th>Health</th><th>Mana</th><th>Stamina</th><th>Flow (2<sup>H</sup>)</th><th>Signal</th></tr></thead><tbody>';
     let curAct = -1;
     for(const z of zoneRows){
       if(z.act !== curAct){
         curAct = z.act;
-        zHtml += \`<tr class="act-hdr"><td colspan="10">\${curAct <= 5 ? "Act " + curAct : "Other Zones"}</td></tr>\`;
+        zHtml += \`<tr class="act-hdr"><td colspan="11">\${curAct <= 5 ? "Act " + curAct : "Other Zones"}</td></tr>\`;
       }
       const trCell = z.transitVisits
         ? \`<span style="color:var(--y)">\${z.transitVisits}v</span> <span style="color:var(--muted)">(\${fmtDur(z.transitSec)})</span>\`
@@ -516,6 +551,7 @@ function renderAll(){
         <td>\${z.hasCombat ? renderPoolBar(z.medHp, z.medSec) : '<span style="color:var(--muted)">—</span>'}</td>
         <td>\${z.hasCombat ? renderPoolBar(z.medMp, z.medSec) : '<span style="color:var(--muted)">—</span>'}</td>
         <td>\${z.hasCombat ? renderPoolBar(z.medSt, z.medSec) : '<span style="color:var(--muted)">—</span>'}</td>
+        <td>\${z.medEs != null ? \`<span style="color:\${z.medEs>=2.2?'var(--g)':(z.medEs>=1.5?'var(--y)':'var(--r)')};font-weight:600">\${z.medEs.toFixed(2)}</span> <span style="color:var(--muted);font-size:10.5px;">(\${z.medSw}%)</span>\` : '<span style="color:var(--muted)">—</span>'}</td>
         <td>\${sigCell}</td>
       </tr>\`;
     }
@@ -535,6 +571,10 @@ function renderAll(){
       const tlRows = (s.timeline||[]).map(pt => {
         if(pt.hp){
           const trTag = isTransitVisit(pt) ? ' <span class="pill" style="color:var(--y)">Transit</span>' : '';
+          const ld = visitLevelDelta(pt, s);
+          const oobTag = (lvlBand > 0 && ld.known && Math.abs(ld.delta) > lvlBand)
+            ? \` <span class="pill" style="color:var(--muted)" title="Char Lvl \${ld.clvl} vs Zone alvl \${ld.alvl}">Lvl \${ld.clvl} vs \${ld.alvl} (\${ld.delta>0?'+':''}\${ld.delta})</span>\`
+            : '';
           let skCell = '<span style="color:var(--muted)">—</span>';
           if(pt.sk && Object.keys(pt.sk).length){
             const pairs = Object.entries(pt.sk).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([k,v])=>\`\${esc(k)}:\${v}\`).join(", ");
@@ -545,7 +585,7 @@ function renderAll(){
           }
           return \`<tr>
             <td>\${pt.t}s</td><td><b>\${esc(pt.cls||s.char_class||"")}</b></td>
-            <td><b>\${esc(pt.zone)}</b> (\${pt.sec}s)\${trTag}</td><td>\${esc(pt.wp||"")}</td>
+            <td><b>\${esc(pt.zone)}</b> (\${pt.sec}s)\${trTag}\${oobTag}</td><td>\${esc(pt.wp||"")}</td>
             <td style="color:\${pt.zdeaths?'var(--r)':'var(--muted)'}">\${pt.zdeaths||0}</td>
             <td>\${renderPoolBar(pt.hp, pt.sec||1)}</td>
             <td>\${renderPoolBar(pt.mp, pt.sec||1)}</td>

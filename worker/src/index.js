@@ -151,7 +151,73 @@ async function syncDiscordWithCount(env, camp, cid, bumpToBottom = false) {
   return newMsgId;
 }
 
+async function deleteDiscordMessage(env, msgId) {
+  const url = env.DISCORD_CAMPAIGN_WEBHOOK_URL;
+  if (!url || !msgId) return;
+  try {
+    await fetch(`${url}/messages/${msgId}`, { method: "DELETE" });
+  } catch { /* non-fatal */ }
+}
+
+async function cleanupStaleCampaigns(env, nowMs = Date.now()) {
+  const nowIso = new Date(nowMs).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM campaigns WHERE status IN ('recruiting','active','live','archived')"
+  ).all();
+
+  const GHOST_LIVE_MS = 20 * 60 * 1000;            // 20 min without Host heartbeat
+  const ARCHIVE_SHORT_MS = 24 * 60 * 60 * 1000;    // 24h idle -> hide from joiners (Open & unplayed Pilgrimage)
+  const HARD_DELETE_MS = 7 * 24 * 60 * 60 * 1000;  // 7d idle -> hard delete (Open & unplayed Pilgrimage)
+  const DORMANT_PILG_MS = 30 * 24 * 60 * 60 * 1000;// 30d idle -> hide from joiners indefinitely (in-progress Pilgrimage)
+
+  let demoted = 0, archived = 0, deleted = 0;
+  for (const row of results) {
+    const updMs = Date.parse(row.updated_at || row.created_at || "") || nowMs;
+    const schedMs = row.next_session_utc ? (Date.parse(row.next_session_utc) || 0) : 0;
+    const refMs = Math.max(updMs, schedMs);
+    const idleMs = nowMs - refMs;
+    const mode = String(row.campaign_mode || "pilgrimage").toLowerCase();
+    const playedSec = Number(row.total_play_seconds || 0);
+    const isEphemeral = (mode === "open") || (mode === "pilgrimage" && playedSec <= 0);
+
+    if (row.status === "live") {
+      if (nowMs - updMs > GHOST_LIVE_MS) {
+        await env.DB.prepare(
+          "UPDATE campaigns SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, updated_at = ? WHERE id = ?"
+        ).bind(nowIso, row.id).run();
+        const updated = await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(row.id).first();
+        if (updated) await syncDiscordWithCount(env, sanitizeCampaign(updated, false), row.id, false);
+        demoted++;
+      }
+      continue;
+    }
+
+    if (isEphemeral && idleMs > HARD_DELETE_MS) {
+      if (row.discord_msg_id) await deleteDiscordMessage(env, row.discord_msg_id);
+      await env.DB.prepare("DELETE FROM chronicles WHERE campaign_id = ?").bind(row.id).run();
+      await env.DB.prepare("DELETE FROM campaigns WHERE id = ?").bind(row.id).run();
+      deleted++;
+      continue;
+    }
+
+    if (row.status !== "archived") {
+      const shouldArchive = isEphemeral ? (idleMs > ARCHIVE_SHORT_MS) : (idleMs > DORMANT_PILG_MS);
+      if (shouldArchive) {
+        if (row.discord_msg_id) await deleteDiscordMessage(env, row.discord_msg_id);
+        await env.DB.prepare(
+          "UPDATE campaigns SET status = 'archived', live_join_info = NULL, live_state = NULL, live_password = NULL, discord_msg_id = NULL WHERE id = ?"
+        ).bind(row.id).run();
+        archived++;
+      }
+    }
+  }
+  return { demoted, archived, deleted };
+}
+
 export default {
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(cleanupStaleCampaigns(env));
+  },
   async fetch(req, env) {
     if (req.method === "OPTIONS") return jsonResp({ ok: true });
     const url = new URL(req.url);
@@ -273,6 +339,9 @@ export default {
         const isHost = bearerHash && bearerHash === row.host_token_hash;
 
         if (parts.length === 3 && req.method === "GET") {
+          if (row.status === "archived" && !isHost) {
+            return jsonResp({ error: "not_found" }, 404);
+          }
           const rsvpRows = (
             await env.DB.prepare("SELECT * FROM rsvps WHERE campaign_id = ? AND status != 'cancelled' ORDER BY created_at ASC")
               .bind(cid).all()
@@ -423,6 +492,10 @@ export default {
               sets.push(`${f} = ?`);
               vals.push(f === "castalia_version" ? String(body[f]).replace(/^v/, "") : body[f]);
             }
+          }
+          if (row.status === "archived" && body.status === undefined) {
+            sets.push("status = ?");
+            vals.push("active");
           }
           sets.push("updated_at = ?");
           vals.push(now, cid);

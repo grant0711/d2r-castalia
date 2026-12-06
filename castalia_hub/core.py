@@ -1776,7 +1776,23 @@ class CastaliaHub:
         if open_only:
             qs["open_seats"] = "true"
         suffix = ("?" + urllib.parse.urlencode(qs)) if qs else ""
-        return self._api("GET", f"/api/campaigns{suffix}")
+        camps = self._api("GET", f"/api/campaigns{suffix}")
+        seen_ids = {c.get("id") for c in camps if isinstance(c, dict)}
+        # Include the local Host's own archived campaigns (hidden from other players, visible to Host so they can revive)
+        tokens = self.load_tokens()
+        for cid, entry in list(tokens.items()):
+            if cid in seen_ids or not isinstance(entry, dict) or not entry.get("host_token"):
+                continue
+            try:
+                c = self._api("GET", f"/api/campaigns/{cid}", token=entry["host_token"])
+                if isinstance(c, dict) and c.get("status") == "archived":
+                    if ruleset and c.get("ruleset") != ruleset:
+                        continue
+                    c["is_host"] = True
+                    camps.append(c)
+            except Exception:
+                pass
+        return camps
 
     def get_campaign(self, campaign_id: str) -> Dict[str, Any]:
         tok = self.get_token(campaign_id, "host_token") or self.get_token(campaign_id, "rsvp_token")
@@ -2506,6 +2522,8 @@ class CastaliaHub:
         last_level: Optional[int] = int(initial_level) if initial_level is not None else None
         last_wp: Optional[str] = str(initial_wp).strip().lower() if initial_wp else None
         fallback_addr = (self.config.get("host_connect_address") or "").strip()
+        last_heartbeat = time.monotonic()
+        heartbeat_interval = 300.0  # Refresh LIVE updated_at every 5 min so active sessions never look like ghosts
         while not stop_event.is_set():
             if os.path.isfile(log_path):
                 try:
@@ -2554,6 +2572,7 @@ class CastaliaHub:
                                 self.go_live(campaign_id, desired_join_info, live_state=desired_state)
                                 current_state = desired_state
                                 current_join_info = desired_join_info
+                                last_heartbeat = time.monotonic()
                             except Exception:
                                 pass
                         if saved_char_name:
@@ -2575,6 +2594,13 @@ class CastaliaHub:
                                     pass
                 except Exception:
                     pass
+            # Periodic 5-minute Host heartbeat while D2R is running
+            if time.monotonic() - last_heartbeat >= heartbeat_interval:
+                try:
+                    self.go_live(campaign_id, current_join_info, live_state=current_state)
+                except Exception:
+                    pass
+                last_heartbeat = time.monotonic()
             stop_event.wait(poll_interval)
 
     @staticmethod

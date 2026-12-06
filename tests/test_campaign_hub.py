@@ -829,6 +829,70 @@ class TestCampaignHub(unittest.TestCase):
             restored_st = json.load(sf)
         self.assertEqual(restored_st["multiplayer"], orig_state["multiplayer"])
 
+    def test_stale_campaign_cleanup_rules(self):
+        """
+        Verify all 4 stale-campaign lifecycle rules:
+          1. Ghost LIVE (>20m idle) -> demoted to active, live_join_info/live_password cleared
+          2. Open Party & unplayed Pilgrimage: 24h -> archived (Host-only), 7d -> hard deleted
+          3. In-progress Pilgrimage (total_play_seconds > 0): 30d -> archived (Host-only indefinitely, never hard deleted)
+          4. Host reviving an archived campaign makes it visible to everyone again
+        """
+        import datetime
+
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+
+        c_live = self.hub.create_campaign({"title": "Ghost Live", "castalia_version": "1.0.12", "campaign_mode": "open"})["campaign"]["id"]
+        c_open = self.hub.create_campaign({"title": "Stale Open", "castalia_version": "1.0.12", "campaign_mode": "open"})["campaign"]["id"]
+        c_dead_p = self.hub.create_campaign({"title": "Dead Pilg", "castalia_version": "1.0.12", "campaign_mode": "pilgrimage"})["campaign"]["id"]
+        c_dormant = self.hub.create_campaign({"title": "Dormant Pilg", "castalia_version": "1.0.12", "campaign_mode": "pilgrimage"})["campaign"]["id"]
+
+        self.hub.go_live(c_live, "1.2.3.4:11887", live_state="in_game", live_password="secret")
+
+        # Backdate timestamps directly in SQLite
+        with self.db._conn() as conn:
+            conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", ((now - datetime.timedelta(minutes=25)).isoformat(), c_live))
+            conn.execute("UPDATE campaigns SET updated_at = ?, next_session_utc = NULL WHERE id = ?", ((now - datetime.timedelta(hours=30)).isoformat(), c_open))
+            conn.execute("UPDATE campaigns SET updated_at = ?, next_session_utc = NULL WHERE id = ?", ((now - datetime.timedelta(hours=30)).isoformat(), c_dead_p))
+            conn.execute(
+                "UPDATE campaigns SET updated_at = ?, next_session_utc = NULL, total_play_seconds = 3600 WHERE id = ?",
+                ((now - datetime.timedelta(days=45)).isoformat(), c_dormant),
+            )
+
+        res1 = self.db.cleanup_stale_campaigns(now_dt=now)
+        self.assertEqual(res1["demoted"], 1)
+        self.assertEqual(res1["archived"], 3)
+        self.assertEqual(res1["deleted"], 0)
+
+        # Ghost LIVE is demoted and join info / password cleared
+        live_after = self.hub.get_campaign(c_live)
+        self.assertEqual(live_after["status"], "active")
+        self.assertIsNone(live_after["live_join_info"])
+        self.assertIsNone(live_after["live_password"])
+
+        # Archived campaigns are hidden from a non-host player, but STILL visible to the Host!
+        p2 = CastaliaHub(data_dir=os.path.join(self.tmp, "p2_stale"), api_url=self.api_url, d2r_game_dir=self.game_dir, d2r_save_dir=self.save_dir)
+        p2_ids = {c["id"] for c in p2.list_campaigns()}
+        host_ids = {c["id"] for c in self.hub.list_campaigns()}
+        self.assertNotIn(c_open, p2_ids)
+        self.assertNotIn(c_dead_p, p2_ids)
+        self.assertNotIn(c_dormant, p2_ids)
+        self.assertIn(c_open, host_ids)
+        self.assertIn(c_dead_p, host_ids)
+        self.assertIn(c_dormant, host_ids)
+
+        # Host reviving c_open via schedule update makes it visible to p2 again!
+        self.hub.update_campaign(c_open, {"next_session_utc": (now + datetime.timedelta(hours=2)).isoformat()})
+        self.assertIn(c_open, {c["id"] for c in p2.list_campaigns()})
+
+        # After 8 days idle: dead unplayed Pilgrimage is hard-deleted, but 60-day dormant in-progress Pilgrimage is KEPT!
+        with self.db._conn() as conn:
+            conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", ((now - datetime.timedelta(days=8)).isoformat(), c_dead_p))
+            conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", ((now - datetime.timedelta(days=60)).isoformat(), c_dormant))
+        res2 = self.db.cleanup_stale_campaigns(now_dt=now)
+        self.assertEqual(res2["deleted"], 1)
+        self.assertIsNone(self.db.get_campaign(c_dead_p))
+        self.assertEqual(self.hub.get_campaign(c_dormant)["status"], "archived")
+
 
 if __name__ == "__main__":
     unittest.main()

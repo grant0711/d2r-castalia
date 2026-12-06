@@ -249,7 +249,70 @@ class CampaignDB:
 
     # ── Operations ───────────────────────────────────────────────────────────
 
+    def cleanup_stale_campaigns(self, now_dt: Optional[datetime.datetime] = None) -> Dict[str, int]:
+        """
+        Enforce stale/abandoned campaign lifecycle rules (matching Cloudflare Worker cron):
+          1. Ghost LIVE (>20m without heartbeat) -> demote to 'active', clear live_join_info/live_password
+          2. Open Party & never-played Pilgrimage: 24h idle -> 'archived' (Host-only); 7d idle -> hard delete
+          3. In-progress Pilgrimage (total_play_seconds > 0): 30d idle -> 'archived' (kept indefinitely for Host)
+        """
+        now = now_dt or datetime.datetime.now(datetime.timezone.utc)
+        now_iso = now.replace(microsecond=0).isoformat()
+        ghost_live_s = 20 * 60
+        archive_short_s = 24 * 3600
+        hard_delete_s = 7 * 24 * 3600
+        dormant_pilg_s = 30 * 24 * 3600
+
+        def _parse_ts(val: Optional[str]) -> Optional[datetime.datetime]:
+            if not val:
+                return None
+            try:
+                dt = datetime.datetime.fromisoformat(str(val).replace("Z", "+00:00"))
+                return dt if dt.tzinfo else dt.replace(tzinfo=datetime.timezone.utc)
+            except Exception:
+                return None
+
+        demoted = archived = deleted = 0
+        with self._lock, self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM campaigns WHERE status IN ('recruiting', 'active', 'live', 'archived')"
+            ).fetchall()
+            for row in rows:
+                upd_dt = _parse_ts(row["updated_at"]) or _parse_ts(row["created_at"]) or now
+                sched_dt = _parse_ts(row["next_session_utc"])
+                ref_dt = max(upd_dt, sched_dt) if sched_dt else upd_dt
+                idle_s = (now - ref_dt).total_seconds()
+                mode = str(row["campaign_mode"] or "pilgrimage").strip().lower()
+                played_s = int(row["total_play_seconds"] or 0)
+                is_ephemeral = (mode == "open") or (mode == "pilgrimage" and played_s <= 0)
+
+                if row["status"] == "live":
+                    if (now - upd_dt).total_seconds() > ghost_live_s:
+                        conn.execute(
+                            "UPDATE campaigns SET status = 'active', live_join_info = NULL, live_state = NULL, live_password = NULL, updated_at = ? WHERE id = ?",
+                            (now_iso, row["id"]),
+                        )
+                        demoted += 1
+                    continue
+
+                if is_ephemeral and idle_s > hard_delete_s:
+                    conn.execute("DELETE FROM chronicles WHERE campaign_id = ?", (row["id"],))
+                    conn.execute("DELETE FROM campaigns WHERE id = ?", (row["id"],))
+                    deleted += 1
+                    continue
+
+                if row["status"] != "archived":
+                    should_archive = (idle_s > archive_short_s) if is_ephemeral else (idle_s > dormant_pilg_s)
+                    if should_archive:
+                        conn.execute(
+                            "UPDATE campaigns SET status = 'archived', live_join_info = NULL, live_state = NULL, live_password = NULL, discord_msg_id = NULL WHERE id = ?",
+                            (row["id"],),
+                        )
+                        archived += 1
+        return {"demoted": demoted, "archived": archived, "deleted": deleted}
+
     def list_campaigns(self, ruleset: Optional[str] = None, open_only: bool = False):
+        self.cleanup_stale_campaigns()
         with self._lock, self._conn() as conn:
             rows = conn.execute(
                 "SELECT * FROM campaigns WHERE status IN ('recruiting', 'active', 'live') ORDER BY updated_at DESC"
@@ -276,14 +339,17 @@ class CampaignDB:
             row = conn.execute("SELECT * FROM campaigns WHERE id = ?", (cid,)).fetchone()
             if not row:
                 return None
+            is_host = bool(bearer and _hash_token(bearer) == row["host_token_hash"])
+            if row["status"] == "archived" and not is_host:
+                return None
             rsvp_rows = conn.execute(
                 "SELECT * FROM rsvps WHERE campaign_id = ? AND status != 'cancelled' ORDER BY created_at ASC",
                 (cid,),
             ).fetchall()
-            include_live = False
-            if bearer:
+            include_live = is_host
+            if bearer and not include_live:
                 h = _hash_token(bearer)
-                if h == row["host_token_hash"] or any(x["rsvp_token_hash"] == h and x["status"] == "confirmed" for x in rsvp_rows):
+                if any(x["rsvp_token_hash"] == h and x["status"] == "confirmed" for x in rsvp_rows):
                     include_live = True
             return self._public_campaign(row, include_live=include_live, rsvps=[self._public_rsvp(x) for x in rsvp_rows])
 
@@ -372,6 +438,9 @@ class CampaignDB:
                         v = str(v).strip().lstrip("v")
                     sets.append(f"{k} = ?")
                     vals.append(v)
+            if existing["status"] == "archived" and "status" not in body:
+                sets.append("status = ?")
+                vals.append("active")
             sets.append("updated_at = ?")
             vals.append(_now_iso())
             vals.append(cid)

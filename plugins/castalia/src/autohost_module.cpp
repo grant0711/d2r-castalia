@@ -164,13 +164,19 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 		const std::string portNote = (intent.gamePort > 0 && intent.gamePort != 4000)
 			? (" (Port " + std::to_string(intent.gamePort) + " auto-configured)")
 			: "";
-		const std::string pwLine = intent.password.empty()
-			? "Click 'Join Game' to connect to your party."
-			: ("Password: " + intent.password + "  (copied - Ctrl+V if prompted)");
-		body =
-			"Direct Join has been pre-filled!\n"
-			"Host Address: " + addr + portNote + "\n" +
-			pwLine;
+		if (intent.password.empty()) {
+			body =
+				"Direct Join has been pre-filled!\n"
+				"Host Address: " + addr + portNote + "\n"
+				"Click 'Join Game' to connect to your party.";
+		} else {
+			body =
+				"Direct Join has been pre-filled!\n"
+				"Host Address: " + addr + portNote + "\n"
+				"1. Click Password -> press Ctrl+V (already copied!)\n"
+				"   Password: " + intent.password + "\n"
+				"2. Click 'Join Game' to enter the Pilgrimage.";
+		}
 	}
 
 	std::ostringstream ss;

@@ -885,12 +885,12 @@ async function renderSolo() {
       </div>
     </div>
     <div class="card">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;margin:0;">
           <input type="checkbox" style="width:auto;" ${STATE.soloExpedition ? "checked" : ""} onchange="toggleSoloExpedition(this.checked)">
           <span><b>&#129517; Expedition Mode</b></span>
         </label>
-        <span style="font-size:11.5px;color:var(--muted);">${STATE.soloExpedition ? "No field Waypoints &middot; 15s one-way Summoning Stone" : "Classic Town Portals &amp; Waypoints"}</span>
+        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box">Castalia's hardcore expedition ruleset: removes all field Waypoints (towns only) and grants a 7-charge <b>Summoning Stone</b> that opens a one-way 15-second portal to bring fallen allies back to the frontlines.</span></span>
       </div>
       <table><thead><tr><th>Name</th><th>Class &amp; Level</th><th>Act / WP</th><th>Build</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     </div>`;

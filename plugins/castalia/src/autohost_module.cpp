@@ -45,9 +45,10 @@ static D2RL::Resources::RegistrationHandle gGuideResource = D2RL::Resources::Inv
 static std::string                         gGuideJson;
 
 static LaunchIntent      gIntent {};
-static std::atomic<bool> gRunning    { false };
-static std::atomic<bool> gApplied    { false };
-static std::atomic<bool> gGuideShown { false };
+static std::atomic<bool> gRunning        { false };
+static std::atomic<bool> gApplied        { false };
+static std::atomic<bool> gGuideShown     { false };
+static std::atomic<bool> gMenuBtnLogged  { false };
 static std::thread       gWatcher;
 
 static auto EscapeJson(const std::string& s) -> std::string {
@@ -255,8 +256,40 @@ static void TrySetDropdown(const D2RL::PluginContext* ctx, D2RL::Widgets::Widget
 	}
 }
 
+static void EnforceMainMenuModeButtons(const D2RL::PluginContext* ctx) noexcept {
+	if (ctx == nullptr || gWidgets == nullptr || !gIntent.loaded) return;
+	const bool isCoop = (gIntent.mode == "host" || gIntent.mode == "join");
+	const bool isSolo = (gIntent.mode == "solo");
+	if (!isCoop && !isSolo) return;
+
+	D2RL::Widgets::WidgetHandle mainMenu = D2RL::Widgets::InvalidHandle;
+	if (gWidgets->findPanel(ctx, "MainMenuPanel", &mainMenu) != D2RL::Widgets::Result::Success ||
+		mainMenu == D2RL::Widgets::InvalidHandle) {
+		return;
+	}
+
+	const std::vector<const char*> targets = isCoop
+		? std::vector<const char*>{ "QuickPlayButton", "PlayButton" }
+		: std::vector<const char*>{ "SecondaryContextButton", "MultiplayerButton", "D2RLoaderMultiplayerButton" };
+	const char* hit = nullptr;
+	const auto btn = FindFirstWidget(ctx, mainMenu, targets, &hit);
+	if (btn == D2RL::Widgets::InvalidHandle) return;
+
+	const auto rEn  = gWidgets->setWidgetEnabled(ctx, btn, false);
+	const auto rVis = gWidgets->setWidgetVisible(ctx, btn, false);
+	if (!gMenuBtnLogged.exchange(true)) {
+		D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='%s': hid '%s' (enabled->%u, visible->%u)",
+			gIntent.mode.c_str(), hit ? hit : "?", static_cast<unsigned>(rEn), static_cast<unsigned>(rVis));
+	}
+}
+
 static void ApplyIntentOnUiThread(const D2RL::PluginContext* ctx, void*) noexcept {
 	if (ctx == nullptr || gWidgets == nullptr || !gIntent.loaded) return;
+
+	// Enforce Solo vs Co-Op button visibility on Character Select / MainMenuPanel
+	EnforceMainMenuModeButtons(ctx);
+
+	if (gIntent.mode != "host" && gIntent.mode != "join") return;
 
 	D2RL::Widgets::WidgetHandle mpPanel = D2RL::Widgets::InvalidHandle;
 	bool mpVisible = false;
@@ -319,7 +352,7 @@ static auto CmdToggleGuide(D2R::Game::Client*, const D2RL::ConsoleCommandContext
 static void WatcherLoop() {
 	while (gRunning.load()) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(400));
-		if (gRunning.load() && gCtx != nullptr && gThreads != nullptr && gIntent.loaded && (!gApplied.load() || gGuideShown.load())) {
+		if (gRunning.load() && gCtx != nullptr && gThreads != nullptr && gIntent.loaded) {
 			gThreads->runOnUiThread(gCtx, ApplyIntentOnUiThread, nullptr);
 		}
 	}
@@ -350,8 +383,9 @@ bool AutoHost_Load(const D2RL::PluginContext* context) noexcept {
 		return true;
 	}
 
-	// Register in-game Host/Join Guide panel (works on D2RLoader 1.3.1-beta immediately!)
-	if (context->QueryService(&gResources) == D2RL::ServiceQueryResult::Success &&
+	// Register in-game Host/Join Guide panel for Co-Op launches (host/join)
+	if ((gIntent.mode == "host" || gIntent.mode == "join") &&
+		context->QueryService(&gResources) == D2RL::ServiceQueryResult::Success &&
 		D2RL::HasResourceServiceField(gResources, D2RL::ResourceServiceRequiredSize) &&
 		context->QueryService(&gPanels) == D2RL::ServiceQueryResult::Success &&
 		D2RL::HasPanelServiceField(gPanels, D2RL::PanelServiceRequiredSize)) {
@@ -384,6 +418,7 @@ bool AutoHost_Load(const D2RL::PluginContext* context) noexcept {
 	D2RL::LogInfoF(context, "[castalia-autohost] Loaded launch intent: mode=%s game='%s' diff=%d max=%d",
 		gIntent.mode.c_str(), gIntent.gameName.c_str(), gIntent.difficulty, gIntent.maxPlayers);
 	gApplied.store(false);
+	gMenuBtnLogged.store(false);
 	gRunning.store(true);
 	gWatcher = std::thread(WatcherLoop);
 	return true;

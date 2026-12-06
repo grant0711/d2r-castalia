@@ -554,7 +554,7 @@ async function loadCampaignList() {
             <b class="serif" style="font-size:16px;color:var(--gold);">${esc(c.title)}</b>
             <span class="pill">v${esc(c.castalia_version)}</span>
             <span class="pill">${fmtModeBadge(c)}</span>
-            <span class="pill">${c.shared_stash ? '&#128230; Global Stash' : '&#128274; Isolated Stash'}</span>
+            ${(c.campaign_mode || 'pilgrimage') === 'open' ? '' : `<span class="pill">${c.shared_stash ? '&#128230; Global Stash' : '&#128274; Isolated Stash'}</span>`}
             ${c.expedition_mode ? ((c.campaign_mode || 'pilgrimage') === 'pilgrimage' && (c.pilgrimage_scope || 'full') === 'full' && !c.shared_stash ? '<span class="pill" style="border-color:#d9534f;color:#f7c66a;">&#128081; Ascendant Expedition</span>' : '<span class="pill" style="border-color:var(--gold);color:var(--gold);">&#129517; Expedition</span>') : ''}
             ${(c.campaign_mode || 'pilgrimage') === 'pilgrimage' && Number(c.total_play_seconds) >= 60 ? `<span class="pill">&#9201; ${esc(fmtDuration(c.total_play_seconds))}</span>` : ''}
           </div>
@@ -564,7 +564,7 @@ async function loadCampaignList() {
         <div style="font-size:12px;">
           Host: <b>${esc(c.host_name)}</b> &middot;
           ${(c.campaign_mode || 'pilgrimage') === 'open'
-            ? `Max Players: <b>${Number(c.max_seats) || 8}</b> &middot; Open Drop-In &middot; `
+            ? `Open Drop-In &middot; `
             : `Progress: <b>Lvl ${Number(c.current_level) || 1} (${esc(c.current_wp)})</b> &middot; Seats: <b>${Number(c.confirmed_seats) || 0}/${Number(c.max_seats) || 5}</b> &middot; `}
           Next: <b>${esc(fmtLocalTime(c.next_session_utc))}</b>
         </div>
@@ -721,10 +721,10 @@ async function openCampaign(cid) {
         <h2>${esc(c.title)}</h2>
         <span class="pill">v${esc(c.castalia_version)}</span>
         <span class="pill">${fmtModeBadge(c)}</span>
-        <span class="pill">${c.shared_stash ? '&#128230; Global Stash' : '&#128274; Isolated Stash'}</span>
+        ${isPilgrimage ? `<span class="pill">${c.shared_stash ? '&#128230; Global Stash' : '&#128274; Isolated Stash'}</span>` : ''}
         ${c.expedition_mode ? ((c.campaign_mode || 'pilgrimage') === 'pilgrimage' && (c.pilgrimage_scope || 'full') === 'full' && !c.shared_stash ? '<span class="pill" style="border-color:#d9534f;color:#f7c66a;">&#128081; Ascendant Expedition</span>' : '<span class="pill" style="border-color:var(--gold);color:var(--gold);">&#129517; Expedition</span>') : ''}
       </div>
-      <div style="font-size:12px;">${isPilgrimage ? `Progress: <b>Lvl ${Number(c.current_level) || 1} (${esc(c.current_wp)})</b> &middot; Elapsed: <b>&#9201; ${esc(fmtDuration(c.total_play_seconds))}</b> &middot; ` : `Max Players: <b>${Number(c.max_seats) || 8}</b> &middot; `}Next: <b>${esc(fmtLocalTime(c.next_session_utc))}</b>${buildGcalUrl(c) ? ` &middot; <a href="${esc(buildGcalUrl(c))}" target="_blank" rel="noopener">&#128197; Add to Google Calendar &#8599;</a>` : ""}</div>
+      <div style="font-size:12px;">${isPilgrimage ? `Progress: <b>Lvl ${Number(c.current_level) || 1} (${esc(c.current_wp)})</b> &middot; Elapsed: <b>&#9201; ${esc(fmtDuration(c.total_play_seconds))}</b> &middot; ` : ``}Next: <b>${esc(fmtLocalTime(c.next_session_utc))}</b>${buildGcalUrl(c) ? ` &middot; <a href="${esc(buildGcalUrl(c))}" target="_blank" rel="noopener">&#128197; Add to Google Calendar &#8599;</a>` : ""}</div>
     </div>
     ${liveBanner}
     ${integrityBanner}

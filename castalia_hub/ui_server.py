@@ -276,6 +276,15 @@ def make_ui_handler(hub: CastaliaHub):
                         self.server.shutdown()
                     threading.Thread(target=_do_shutdown, daemon=True).start()
                     return self._send_json(200, {"shutting_down": True})
+                if p == "/local/uninstall":
+                    delete_saves = bool(body.get("delete_saves", False))
+                    res = hub.uninstall_castalia(delete_saves=delete_saves)
+                    if res.get("launched_uninstaller"):
+                        def _do_shutdown_after_unins():
+                            time.sleep(0.3)
+                            self.server.shutdown()
+                        threading.Thread(target=_do_shutdown_after_unins, daemon=True).start()
+                    return self._send_json(200, res)
                 if p == "/local/update-launcher":
                     res = hub.apply_launcher_update()
                     if res.get("updated") and callable(getattr(self.server, "on_restart", None)):

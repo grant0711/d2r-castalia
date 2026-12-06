@@ -1014,6 +1014,17 @@ async function renderSettings() {
         Castalia automatically snapshots changed <code>.d2s</code> saves before profile swaps, respecs, and deletes (up to 50 rolling backups).
       </div>
       <div id="s-backups-list" style="font-size:12px;color:var(--muted);">Loading backups...</div>
+    </details>
+    <details class="card" style="border-color:#5a2424;">
+      <summary style="cursor:pointer;font-weight:700;color:#ff8a8a;">&#128465; Uninstall Castalia</summary>
+      <div style="font-size:12px;color:var(--muted);margin:8px 0 10px 0;">
+        Removes <code>mods/castalia</code> (mod &amp; plugins), cached downloads, and launches the Windows Launcher uninstaller if installed via Setup. Vanilla D2R, D2RLoader, and other mods are never touched.
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;margin-bottom:10px;">
+        <input type="checkbox" id="s-unins-saves" style="width:auto;">
+        <span>Also delete my Castalia character saves &amp; backups</span>
+      </label>
+      <button class="btn danger" onclick="uninstallCastalia()">Uninstall Castalia</button>
     </details>`;
 }
 
@@ -1573,6 +1584,26 @@ async function browseDir(inputId, title) {
   if (res && res.path) { el.value = res.path; toast("Folder selected — click Save Settings."); }
   else if (res && res.unavailable) { toast(res.message || "No folder picker available — paste the folder path directly."); }
 }
+async function uninstallCastalia() {
+  const delSaves = Boolean(document.getElementById("s-unins-saves") && document.getElementById("s-unins-saves").checked);
+  const msg = delSaves
+    ? "Uninstall Castalia AND permanently delete all Castalia character saves and backups?\n\nVanilla D2R and other mods will NOT be touched."
+    : "Uninstall Castalia mod files and cached downloads? Your Castalia character saves will be kept.\n\nVanilla D2R and other mods will NOT be touched.";
+  if (!confirm(msg)) return;
+  try {
+    const res = await api("/local/uninstall", { method: "POST", body: { delete_saves: delSaves } });
+    if (res && res.launched_uninstaller) {
+      document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100vh;color:#d6c7b2;font-family:sans-serif;text-align:center;padding:24px;">Castalia mod files removed and Windows uninstaller launched.<br>You may close this window.</div>';
+      return;
+    }
+    toast(delSaves ? "Castalia mod & saves removed." : "Castalia mod removed (your saves were kept).");
+    await refreshState();
+    renderSettings();
+  } catch (e) {
+    alert(e.message || "Uninstall failed.");
+  }
+}
+
 async function detectMyIp() {
   const st = document.getElementById("s-host-status");
   if (st) { st.style.color = "var(--muted)"; st.textContent = "Detecting public IP..."; }

@@ -187,6 +187,72 @@ class CastaliaHub:
             if os.path.isdir(cand):
                 os.environ["CASTALIA_MOD_EXCEL"] = cand
 
+    def uninstall_castalia(self, delete_saves: bool = False) -> Dict[str, Any]:
+        """
+        Cleanly remove Castalia mod files (mods/castalia), cached downloads, and optionally
+        Castalia character saves/backups — never touching vanilla D2R, D2RLoader, or other mods.
+        On Windows Setup.exe installs, also launches Inno Setup's unins000.exe.
+        """
+        if self.has_active_session():
+            raise RuntimeError("Close Diablo II: Resurrected before uninstalling Castalia.")
+
+        # Restore any temporary d2rloader.toml / state.json overrides & sync active profile first
+        self.recover_if_dirty()
+
+        removed: List[str] = []
+
+        # 1. Remove <d2r_game_dir>/mods/castalia (strictly scoped)
+        gdir = (self.config.get("d2r_game_dir") or "").strip()
+        if gdir:
+            mod_root = os.path.normpath(os.path.join(gdir, "mods", "castalia"))
+            if os.path.isdir(mod_root) and os.path.basename(mod_root).lower() == "castalia":
+                shutil.rmtree(mod_root, ignore_errors=False)
+                removed.append(mod_root)
+
+        # 2. Remove cached mod version zips
+        if os.path.isdir(self.versions_dir):
+            shutil.rmtree(self.versions_dir, ignore_errors=True)
+            removed.append(self.versions_dir)
+
+        # 3. Optionally remove Castalia character saves & Launcher profiles/backups (never vanilla saves)
+        if delete_saves:
+            sdir = os.path.normpath((self.config.get("d2r_save_dir") or "").strip())
+            if sdir and os.path.isdir(sdir) and os.path.basename(sdir).lower() == "castalia":
+                shutil.rmtree(sdir, ignore_errors=False)
+                removed.append(sdir)
+            if os.path.isdir(self.profiles_dir):
+                shutil.rmtree(self.profiles_dir, ignore_errors=True)
+                removed.append(self.profiles_dir)
+            for p in (self.config_path, self.tokens_path, self.global_keybinds_key, self.global_keybinds_ctl):
+                if os.path.isfile(p):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+
+        # 4. On Windows, launch Inno Setup unins000.exe if installed via CastaliaLauncher-Setup.exe
+        launched_uninstaller = False
+        if sys.platform == "win32":
+            cand_roots = []
+            if getattr(sys, "frozen", False):
+                cand_roots.append(os.path.dirname(os.path.abspath(sys.executable)))
+            local_app = os.environ.get("LOCALAPPDATA") or ""
+            if local_app:
+                cand_roots.append(os.path.join(local_app, "CastaliaLauncher"))
+            for root in cand_roots:
+                unins = os.path.join(root, "unins000.exe")
+                if os.path.isfile(unins):
+                    subprocess.Popen([unins], cwd=root)
+                    launched_uninstaller = True
+                    break
+
+        return {
+            "ok": True,
+            "removed": removed,
+            "kept_saves": not delete_saves,
+            "launched_uninstaller": launched_uninstaller,
+        }
+
     def has_active_session(self) -> bool:
         with self._active_sessions_lock:
             return self._active_sessions > 0

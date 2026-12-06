@@ -212,9 +212,9 @@ function renderDashboardHtml() {
     </label>
     <label>Level Band:
       <select id="f-lvlband" onchange="renderAll()">
-        <option value="within" selected>&plusmn;7 (Within Band)</option>
-        <option value="above">&gt;+7 (Above Band)</option>
-        <option value="below">&lt;-7 (Below Band)</option>
+        <option value="within" selected>&plusmn;10 (Within Band)</option>
+        <option value="above">&gt;+10 (Above Band)</option>
+        <option value="below">&lt;-10 (Below Band)</option>
         <option value="all">All Levels</option>
       </select>
     </label>
@@ -310,12 +310,13 @@ function visitLevelDelta(pt, s){
   if(!alvl || !clvl) return { alvl: 0, clvl, delta: 0, known: false };
   return { alvl, clvl, delta: clvl - alvl, known: true };
 }
+const LEVEL_BAND_WIDTH = 10;
 function matchesLevelBand(ld, band){
   if(band === "all") return true;
   if(!ld.known) return band === "within";
-  if(band === "within") return Math.abs(ld.delta) <= 7;
-  if(band === "above") return ld.delta > 7;
-  if(band === "below") return ld.delta < -7;
+  if(band === "within") return Math.abs(ld.delta) <= LEVEL_BAND_WIDTH;
+  if(band === "above") return ld.delta > LEVEL_BAND_WIDTH;
+  if(band === "below") return ld.delta < -LEVEL_BAND_WIDTH;
   return true;
 }
 function sessionMatchesLevelBand(s, band){
@@ -473,7 +474,7 @@ function renderAll(){
 
   // 2. Zone Heatmap (per-install median aggregation; combat stats kept clean, transit & level band tracked explicitly)
   const lvlBand = document.getElementById("f-lvlband").value || "within";
-  const bandLabel = lvlBand === "within" ? "&plusmn;7 (Within Band)" : (lvlBand === "above" ? "&gt;+7 (Above Band)" : (lvlBand === "below" ? "&lt;-7 (Below Band)" : "All Levels"));
+  const bandLabel = lvlBand === "within" ? "&plusmn;10 (Within Band)" : (lvlBand === "above" ? "&gt;+10 (Above Band)" : (lvlBand === "below" ? "&lt;-10 (Below Band)" : "All Levels"));
   let totalOutOfBand = 0;
   const zoneBuckets = {}; // zoneName -> { combatByInst: {}, transitVisits: 0, transitSec: 0, allInsts: Set }
   for(const s of sessions){

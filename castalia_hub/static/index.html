@@ -890,7 +890,7 @@ async function renderSolo() {
           <input type="checkbox" style="width:auto;" ${STATE.soloExpedition ? "checked" : ""} onchange="toggleSoloExpedition(this.checked)">
           <span><b>&#129517; Expedition Mode</b></span>
         </label>
-        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box">Castalia's hardcore expedition ruleset: removes all field Waypoints (towns only) and grants a 7-charge <b>Summoning Stone</b> that opens a one-way 15-second portal to bring fallen allies back to the frontlines.</span></span>
+        <span class="tip-wrap" onclick="event.preventDefault();event.stopPropagation();"><span class="tip-q">?</span><span class="tip-box" style="bottom:auto;top:135%;">Hardcore expedition: no field Waypoints &mdash; grants a 1-way 15s <b>Summoning Stone</b> to regroup allies.</span></span>
       </div>
       <table><thead><tr><th>Name</th><th>Class &amp; Level</th><th>Act / WP</th><th>Build</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     </div>`;

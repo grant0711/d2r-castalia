@@ -3023,6 +3023,37 @@ class CastaliaHub:
         }
         os.makedirs(intent_dir, exist_ok=True)
         self._save_json(intent_path, payload)
+
+        # Also pre-populate D2RLoader's native multiplayer form state (d2rloader/data/state.json)
+        # so Host Game Name, Difficulty, Max Players, Unlisted/LAN flags — and Joiner Direct Join
+        # address — are already filled in the instant Multiplayer auto-opens!
+        try:
+            d2rl_state_path = os.path.join(self.config["d2r_game_dir"], "d2rloader", "data", "state.json")
+            if os.path.isdir(os.path.dirname(d2rl_state_path)):
+                st = self._load_json(d2rl_state_path, {})
+                if not isinstance(st, dict):
+                    st = {}
+                st.setdefault("version", 1)
+                st.setdefault("tutorialSeen", True)
+                st.setdefault("routerProtocol", "none")
+                mp = st.get("multiplayer")
+                if not isinstance(mp, dict):
+                    mp = {}
+                if is_host:
+                    mp["gameName"] = game_name
+                    mp["password"] = ""
+                    mp["description"] = payload["description"]
+                    mp["difficulty"] = diff_idx
+                    mp["maxPlayers"] = payload["max_players"]
+                    mp["levelDifferenceEnabled"] = False
+                    mp["unlisted"] = False
+                    mp["lanOnly"] = False
+                elif join_host:
+                    mp["directJoinAddress"] = join_host
+                st["multiplayer"] = mp
+                self._save_json(d2rl_state_path, st)
+        except Exception:
+            pass
         return intent_path
 
     @staticmethod

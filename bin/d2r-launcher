@@ -186,16 +186,17 @@ def main():
     if not args.no_browser:
         _open_launcher_browser(url)
 
-    # Auto-shutdown watchdog: once the UI has connected, if the browser window is closed for >15s
-    # and no D2R game session is actively running, shut down cleanly so pythonw.exe never lingers.
+    # Auto-shutdown watchdog: once the UI has connected, if the browser window is closed for >180s
+    # (safely above Chrome/Edge's 60s background-tab timer throttling) and no D2R game session is
+    # actively running, shut down cleanly so pythonw.exe never lingers.
     if not args.no_auto_exit and (not args.no_browser or args.wait_port_free):
         def _idle_watchdog() -> None:
             while True:
-                time.sleep(2.0)
+                time.sleep(5.0)
                 if not ui_srv.client_connected:
                     continue
                 idle_sec = time.monotonic() - ui_srv.last_heartbeat
-                if idle_sec > 15.0 and not hub.has_active_session():
+                if idle_sec > 180.0 and not hub.has_active_session():
                     print("[d2r-launcher] UI window closed and no active D2R session; shutting down cleanly.")
                     ui_srv.shutdown()
                     return

@@ -263,6 +263,11 @@ def make_ui_handler(hub: CastaliaHub):
                         note=str(body.get("note") or ""),
                     ))
                 if p == "/local/shutdown":
+                    if hub.has_active_session():
+                        return self._send_json(
+                            409,
+                            {"error": "Diablo II: Resurrected is currently running. Close the game first so your saves and Pilgrimage progress sync cleanly."},
+                        )
                     def _do_shutdown():
                         time.sleep(0.15)
                         self.server.shutdown()

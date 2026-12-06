@@ -1229,9 +1229,8 @@ async function openDropInModal(autoPrompt = false, soloMode = false) {
     document.getElementById("di-launch-btn").textContent = "\u25B6 Play";
   } else if (isOpenParty) {
     document.getElementById("di-title").textContent = "Create Open Party Character";
-    banner.style.display = "";
-    banner.innerHTML =
-      `Creates a character of any level/Act in your <code>${activeCamp.expedition_mode ? "solo_expedition" : "solo"}</code> roster and selects it for this Open Party (Host difficulty auto-matches this character's highest unlocked difficulty).`;
+    banner.innerHTML = "";
+    banner.style.display = "none";
     document.getElementById("di-level").value = "1";
     document.getElementById("di-wp").value = "a1n";
     document.getElementById("di-save-btn").textContent = "Create Character";

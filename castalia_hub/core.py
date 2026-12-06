@@ -3261,7 +3261,7 @@ class CastaliaHub:
             "description": str(campaign.get("description", ""))[:120],
             "password": "",
             "difficulty": diff_idx,
-            "unlisted": False,
+            "unlisted": True,
             "lan_only": False,
             "max_players": int(campaign.get("max_seats", 5)),
             "level_diff_enabled": False,
@@ -3294,7 +3294,7 @@ class CastaliaHub:
                     mp["difficulty"] = diff_idx
                     mp["maxPlayers"] = payload["max_players"]
                     mp["levelDifferenceEnabled"] = False
-                    mp["unlisted"] = False
+                    mp["unlisted"] = True
                     mp["lanOnly"] = False
                 elif join_host:
                     mp["directJoinAddress"] = join_host

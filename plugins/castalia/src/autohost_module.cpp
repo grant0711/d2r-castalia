@@ -268,18 +268,38 @@ static void EnforceMainMenuModeButtons(const D2RL::PluginContext* ctx) noexcept 
 		return;
 	}
 
-	const std::vector<const char*> targets = isCoop
-		? std::vector<const char*>{ "QuickPlayButton", "PlayButton" }
-		: std::vector<const char*>{ "SecondaryContextButton", "MultiplayerButton", "D2RLoaderMultiplayerButton" };
-	const char* hit = nullptr;
-	const auto btn = FindFirstWidget(ctx, mainMenu, targets, &hit);
-	if (btn == D2RL::Widgets::InvalidHandle) return;
+	if (isCoop) {
+		// Note: D2RLoader mounts the Multiplayer button ("TCP") as a child of QuickPlayButton.
+		// Disabling QuickPlayButton (without hiding it) greys out Play & blocks clicks while
+		// keeping its child "TCP" (Multiplayer) button fully visible and clickable!
+		const char* hit = nullptr;
+		const auto playBtn = FindFirstWidget(ctx, mainMenu, { "QuickPlayButton", "PlayButton" }, &hit);
+		if (playBtn == D2RL::Widgets::InvalidHandle) return;
+		const auto rEn = gWidgets->setWidgetEnabled(ctx, playBtn, false);
+		if (!gMenuBtnLogged.exchange(true)) {
+			D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='%s': disabled '%s' (enabled->%u)",
+				gIntent.mode.c_str(), hit ? hit : "?", static_cast<unsigned>(rEn));
+		}
+		return;
+	}
 
-	const auto rEn  = gWidgets->setWidgetEnabled(ctx, btn, false);
-	const auto rVis = gWidgets->setWidgetVisible(ctx, btn, false);
+	// Solo mode: hide & disable D2RLoader's Multiplayer button ("TCP")
+	const char* hit = nullptr;
+	auto mpBtn = FindFirstWidget(ctx, mainMenu, { "TCP", "SecondaryContextButton", "MultiplayerButton" }, &hit);
+	if (mpBtn == D2RL::Widgets::InvalidHandle) {
+		D2RL::Widgets::WidgetHandle playBtn = D2RL::Widgets::InvalidHandle;
+		if (gWidgets->findWidget(ctx, mainMenu, "QuickPlayButton", &playBtn) == D2RL::Widgets::Result::Success &&
+			playBtn != D2RL::Widgets::InvalidHandle) {
+			mpBtn = FindFirstWidget(ctx, playBtn, { "TCP" }, &hit);
+		}
+	}
+	if (mpBtn == D2RL::Widgets::InvalidHandle) return;
+
+	const auto rEn  = gWidgets->setWidgetEnabled(ctx, mpBtn, false);
+	const auto rVis = gWidgets->setWidgetVisible(ctx, mpBtn, false);
 	if (!gMenuBtnLogged.exchange(true)) {
-		D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='%s': hid '%s' (enabled->%u, visible->%u)",
-			gIntent.mode.c_str(), hit ? hit : "?", static_cast<unsigned>(rEn), static_cast<unsigned>(rVis));
+		D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='solo': hid '%s' (enabled->%u, visible->%u)",
+			hit ? hit : "?", static_cast<unsigned>(rEn), static_cast<unsigned>(rVis));
 	}
 }
 

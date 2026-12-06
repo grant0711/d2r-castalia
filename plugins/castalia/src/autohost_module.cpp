@@ -220,13 +220,13 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 }
 
 static auto BuildCoopPlayBlockerJson() -> std::string {
-	// Pixel-exact overlay over MainMenuPanel's QuickPlayButton (anchor x=0.5, rect x=-1010, y=1865).
-	// D2R re-enables QuickPlayButton every frame when a character is selected, so this overlay
-	// intercepts accidental muscle-memory clicks on Play and redirects them straight into
-	// D2RLoaderMultiplayerPanel instead of launching an offline Solo game.
+	// Pixel-exact overlay over MainMenuPanel's QuickPlayButton (fitToParent=true, anchor x=0.5,
+	// onlinePlayButtonPosition x=-624, y=1865 when D2RLoader's TCP/Multiplayer button is beside it).
+	// Intercepts accidental muscle-memory clicks on Play and opens D2RLoaderMultiplayerPanel instead.
 	return R"json({
 	"type": "Panel", "name": "castalia/CoopPlayBlocker",
 	"fields": {
+		"fitToParent": true,
 		"priority": 999998
 	},
 	"children": [
@@ -234,7 +234,7 @@ static auto BuildCoopPlayBlockerJson() -> std::string {
 			"type": "ButtonWidget", "name": "CoopRedirectButton",
 			"fields": {
 				"anchor": { "x": 0.5 },
-				"rect": { "x": -1010, "y": 1865 },
+				"rect": { "x": -624, "y": 1865 },
 				"filename": "FrontEnd\\HD\\Final\\FrontEnd_ButtonLarge",
 				"textString": "CO-OP ONLY",
 				"onClickMessage": "PanelManager:OpenPanel:D2RLoaderMultiplayerPanel",
@@ -317,8 +317,14 @@ static void EnforceMainMenuModeButtons(const D2RL::PluginContext* ctx, bool mpVi
 				const auto r = gPanels->openPanel(ctx, gBlockerPanel);
 				if (r == D2RL::Panels::Result::Success) gBlockerShown.store(true);
 				if (!gMenuBtnLogged.exchange(true)) {
-					D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='%s': opened CoopPlayBlocker -> %u",
-						gIntent.mode.c_str(), static_cast<unsigned>(r));
+					D2RL::Widgets::WidgetHandle playBtn = D2RL::Widgets::InvalidHandle;
+					D2RL::Widgets::Rect pr {};
+					if (gWidgets->findWidget(ctx, mainMenu, "QuickPlayButton", &playBtn) == D2RL::Widgets::Result::Success &&
+						playBtn != D2RL::Widgets::InvalidHandle) {
+						gWidgets->getWidgetRect(ctx, playBtn, &pr);
+					}
+					D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='%s': opened CoopPlayBlocker -> %u (QuickPlayButton rect=%d,%d %dx%d)",
+						gIntent.mode.c_str(), static_cast<unsigned>(r), pr.x, pr.y, pr.width, pr.height);
 				}
 			} else if (!wantBlocker && gBlockerShown.load()) {
 				gPanels->closePanel(ctx, gBlockerPanel);

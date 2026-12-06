@@ -1002,11 +1002,6 @@ async function renderSettings() {
       </label>
     </div>
     <div class="card">
-      <h3>D2RLoader Detection</h3>
-      <div style="margin-top:6px;">D2RLoader.exe: ${e.d2rloader_found ? '<span class="ok">Detected &#10003;</span>' : '<span class="warn">Not Found — <a href="https://d2rloader.net" target="_blank">Download D2RLoader &#8599;</a></span>'}</div>
-      <div>Cached Versions: ${esc((e.cached_versions || []).join(", ") || "(none)")}</div>
-    </div>
-    <div class="card">
       <h3>Host &amp; RSVP Token Backup</h3>
       <div class="row" style="margin-top:8px;">
         <button class="btn" onclick="exportTokens()">Copy tokens.json to Clipboard</button>

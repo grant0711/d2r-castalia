@@ -95,18 +95,43 @@ jobs:
           URL=$(gh release view "$TAG" --json url -q .url)
           echo "release_url=$URL" >> "$GITHUB_OUTPUT"
           gh release view "$TAG" --json body -q .body > release_notes.md
+          {
+            echo "release_notes<<EOF_RELEASE_NOTES"
+            cat release_notes.md
+            echo ""
+            echo "EOF_RELEASE_NOTES"
+          } >> "$GITHUB_OUTPUT"
           gh release download "$TAG" -p "castalia-${TAG}.zip" --clobber
+          git fetch --tags --force || true
+          PREV_TAG=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$TAG" | head -n 1 || true)
+          MOD_CHANGED="true"
+          if [ -n "$PREV_TAG" ]; then
+            CHANGED=$(git diff --name-only "$PREV_TAG..HEAD" -- tools/mod_builder/ plugins/ .github/workflows/release-publish.yml ':!tools/mod_builder/mod_config.json' || true)
+            if [ -z "$CHANGED" ]; then
+              MOD_CHANGED="false"
+              echo "[publish] No mod data or plugin changes since ${PREV_TAG}; marking as Launcher/docs-only (will skip Nexus Mods upload)."
+            else
+              echo "[publish] Mod/plugin/publish changes detected since ${PREV_TAG}; will upload castalia-${TAG}.zip to Nexus Mods."
+            fi
+          fi
+          echo "mod_changed=${MOD_CHANGED}" >> "$GITHUB_OUTPUT"
 
       - name: Upload to Nexus Mods (optional)
-        if: steps.meta.outputs.should_publish == 'true' && vars.NEXUSMODS_ENABLED == 'true'
-        env:
-          NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
-          NEXUSMODS_MOD_ID: ${{ vars.NEXUSMODS_MOD_ID }}
-          NEXUSMODS_FILE_ID: ${{ vars.NEXUSMODS_FILE_ID }}
-          TAG: ${{ steps.meta.outputs.tag }}
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          echo "[publish] Nexus Mods upload configured for mod ${NEXUSMODS_MOD_ID} (v${VERSION}) — hook Nexus upload CLI/API here when ready."
+        if: steps.meta.outputs.should_publish == 'true' && vars.NEXUSMODS_ENABLED == 'true' && steps.promote.outputs.mod_changed == 'true'
+        continue-on-error: true
+        uses: Nexus-Mods/upload-action@v1.0.0-beta.11
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          mod_id: ${{ vars.NEXUSMODS_MOD_UID }}
+          file_id: ${{ vars.NEXUSMODS_FILE_ID }}
+          filename: castalia-${{ steps.meta.outputs.tag }}.zip
+          version: ${{ steps.meta.outputs.version }}
+          category: main
+          display_name: "Castalia ${{ steps.meta.outputs.tag }}"
+          description: "Castalia ${{ steps.meta.outputs.tag }} — Full mod archive (data, reworked classes, D2RLoader plugins & configs). For 1-click Co-Op & auto-updates, use the Castalia Launcher."
+          changelog: ${{ steps.promote.outputs.release_notes }}
+          update_mod_version: 'true'
+          archive_existing_version: 'true'
 
       - name: Post announcement to Discord Webhook
         if: steps.meta.outputs.should_publish == 'true' || github.event.inputs.repost_tag != ''

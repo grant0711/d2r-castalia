@@ -2,7 +2,9 @@ name: Deploy Castalia Compendium to GitHub Pages
 
 on:
   push:
-    branches: ["release"]
+    branches: ["master", "release"]
+    paths:
+      - "docs/site/**"
   workflow_dispatch:
 
 permissions:

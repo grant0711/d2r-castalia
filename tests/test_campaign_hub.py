@@ -139,7 +139,7 @@ class TestCampaignHub(unittest.TestCase):
         with open(intent_path, "r", encoding="utf-8") as f:
             intent = json.load(f)
         self.assertEqual(intent["mode"], "host")
-        self.assertTrue(intent["game_name"])
+        self.assertTrue(intent["game_name"].startswith("Cas-A3NM-"))
         self.assertLessEqual(len(intent["game_name"]), 15)
         self.assertLessEqual(len(intent["description"]), 31)
         self.assertIn("d2r-castalia", intent["description"])
@@ -811,7 +811,7 @@ class TestCampaignHub(unittest.TestCase):
         )
         with open(state_path, "r", encoding="utf-8") as sf:
             cur_st = json.load(sf)
-        self.assertTrue(cur_st["multiplayer"]["gameName"].startswith("Open Party"))
+        self.assertTrue(cur_st["multiplayer"]["gameName"].startswith("Cas-H-"))
         self.assertFalse(cur_st["multiplayer"]["unlisted"])
         self.assertEqual(cur_st["multiplayer"]["password"], "")
         self.assertEqual(cur_st["multiplayer"]["difficulty"], 2)  # NM Baal cleared -> Hell!

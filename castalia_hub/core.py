@@ -3253,37 +3253,20 @@ class CastaliaHub:
                 pass
 
     @staticmethod
-    def _build_semantic_game_name(campaign: Dict[str, Any]) -> str:
+    def _build_semantic_game_name(campaign: Dict[str, Any], diff_idx: int = 0) -> str:
         """
-        Build a natural, human-looking unique D2R game name (<=15 chars) from the campaign title
-        plus a deterministic 1-99 number (avoiding robotic hex IDs).
+        Build a deterministic unique D2R game name (<=15 chars) ending in the campaign's 4-char ID suffix:
+          - Pilgrimage: Cas-<WP>-<4char>  (e.g. Cas-A3NM-61a3)
+          - Open Party: Cas-<N|NM|H>-<4char>  (e.g. Cas-NM-e681, Cas-H-e681)
         """
         cid = str(campaign.get("id") or "")
-        title = str(campaign.get("title") or "").strip()
-        # Keep only letters, digits, and single spaces
-        cleaned = re.sub(r"[^A-Za-z0-9 ]+", " ", title)
-        cleaned = re.sub(r"\s+", " ", cleaned).strip()
-        num = (zlib.crc32(cid.encode("utf-8")) % 99) + 1 if cid else 1
-        suffix = f" {num}"
-        max_base = 15 - len(suffix)
-        if not cleaned:
-            mode = str(campaign.get("campaign_mode") or "open").strip().lower()
-            base = "Castalia Walk" if mode == "pilgrimage" else "Castalia Run"
-            base = base[:max_base].strip()
-        elif len(cleaned) <= max_base:
-            base = cleaned
-        else:
-            # Prefer keeping whole words cleanly within max_base
-            words = cleaned.split(" ")
-            acc = ""
-            for w in words:
-                cand = f"{acc} {w}".strip()
-                if len(cand) <= max_base:
-                    acc = cand
-                else:
-                    break
-            base = acc if len(acc) >= 4 else cleaned[:max_base].strip()
-        return f"{base}{suffix}"[:15]
+        suffix = cid.rsplit("-", 1)[-1][:4] if "-" in cid else "0000"
+        mode = str(campaign.get("campaign_mode") or "pilgrimage").strip().lower()
+        if mode == "open":
+            diff_tag = ("N", "NM", "H")[max(0, min(2, int(diff_idx)))]
+            return f"Cas-{diff_tag}-{suffix}"[:15]
+        wp = str(campaign.get("current_wp", "a1n")).upper()
+        return f"Cas-{wp}-{suffix}"[:15]
 
     @staticmethod
     def _generate_session_password() -> str:
@@ -3326,7 +3309,7 @@ class CastaliaHub:
         else:
             diff_idx = 1 if wp.endswith("nm") else (2 if wp.endswith("h") else 0)
 
-        game_name = self._build_semantic_game_name(campaign)
+        game_name = self._build_semantic_game_name(campaign, diff_idx=diff_idx)
         # D2R's native CreateNewEmptyGame hard-rejects descriptions > 31 bytes (szGameDesc[32]).
         if is_open:
             description = "Castalia Open | d2r-castalia"[:31]

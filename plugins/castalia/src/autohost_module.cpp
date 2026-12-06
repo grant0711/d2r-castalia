@@ -220,21 +220,21 @@ static auto BuildGuidePanelJson(const LaunchIntent& intent) -> std::string {
 }
 
 static auto BuildCoopPlayBlockerJson() -> std::string {
-	// Pixel-exact overlay over MainMenuPanel's QuickPlayButton (fitToParent=true, anchor x=0.5,
-	// onlinePlayButtonPosition x=-624, y=1865 when D2RLoader's TCP/Multiplayer button is beside it).
-	// Intercepts accidental muscle-memory clicks on Play and opens D2RLoaderMultiplayerPanel instead.
+	// Pixel-exact overlay over MainMenuPanel's QuickPlayButton (verified runtime rect: -710,1865 609x145).
+	// Priority 10 sits above MainMenuPanel (0) and below modal panels (D2RLoaderMultiplayerPanel),
+	// so it stays active even if the player opens and closes Multiplayer, and closes when entering a game.
 	return R"json({
 	"type": "Panel", "name": "castalia/CoopPlayBlocker",
 	"fields": {
 		"fitToParent": true,
-		"priority": 999998
+		"priority": 10
 	},
 	"children": [
 		{
 			"type": "ButtonWidget", "name": "CoopRedirectButton",
 			"fields": {
 				"anchor": { "x": 0.5 },
-				"rect": { "x": -624, "y": 1865 },
+				"rect": { "x": -710, "y": 1865 },
 				"filename": "FrontEnd\\HD\\Final\\FrontEnd_ButtonLarge",
 				"textString": "CO-OP ONLY",
 				"onClickMessage": "PanelManager:OpenPanel:D2RLoaderMultiplayerPanel",
@@ -312,8 +312,7 @@ static void EnforceMainMenuModeButtons(const D2RL::PluginContext* ctx, bool mpVi
 
 	if (isCoop) {
 		if (gPanels != nullptr && gBlockerPanel != D2RL::Panels::InvalidHandle) {
-			const bool wantBlocker = mainMenuOpen && !mpVisible;
-			if (wantBlocker && !gBlockerShown.load()) {
+			if (mainMenuOpen && !gBlockerShown.load()) {
 				const auto r = gPanels->openPanel(ctx, gBlockerPanel);
 				if (r == D2RL::Panels::Result::Success) gBlockerShown.store(true);
 				if (!gMenuBtnLogged.exchange(true)) {
@@ -326,7 +325,7 @@ static void EnforceMainMenuModeButtons(const D2RL::PluginContext* ctx, bool mpVi
 					D2RL::LogInfoF(ctx, "[castalia-autohost] MainMenuPanel mode='%s': opened CoopPlayBlocker -> %u (QuickPlayButton rect=%d,%d %dx%d)",
 						gIntent.mode.c_str(), static_cast<unsigned>(r), pr.x, pr.y, pr.width, pr.height);
 				}
-			} else if (!wantBlocker && gBlockerShown.load()) {
+			} else if (!mainMenuOpen && gBlockerShown.load()) {
 				gPanels->closePanel(ctx, gBlockerPanel);
 				gBlockerShown.store(false);
 			}

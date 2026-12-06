@@ -579,11 +579,11 @@ class TestCampaignHub(unittest.TestCase):
         post["quest_position"] = "N A1Q1 Den of Evil"
         post["quests_completed"] = 1
 
-        # 2. Submit Solo session with incremental timeline & 2 deaths
+        # 2. Submit Solo session with incremental timeline & 2 deaths (>= 5 min non-town time -> shows feedback banner)
         sample_tl = [
             {"t": 30, "lvl": 1, "wp": "a1n", "q": "Start", "gold": 3500, "deaths": 0},
-            {"t": 210, "lvl": 3, "wp": "a1n", "q": "Start", "gold": 2100, "deaths": 1},
-            {"t": 540, "lvl": 4, "wp": "a1n", "q": "N A1Q1 Den of Evil", "gold": 2800, "deaths": 2},
+            {"t": 210, "zone": "Blood Moor", "sec": 180, "lvl": 3, "wp": "a1n", "q": "Start", "gold": 2100, "deaths": 1},
+            {"t": 540, "zone": "Den of Evil", "sec": 160, "lvl": 4, "wp": "a1n", "q": "N A1Q1 Den of Evil", "gold": 2800, "deaths": 2},
         ]
         r1 = self.hub.report_anonymous_session(
             mode="solo",
@@ -642,6 +642,17 @@ class TestCampaignHub(unittest.TestCase):
         self.assertEqual(rec["start_level"], 1)
         self.assertEqual(rec["end_level"], 4)
         self.assertEqual(rec["start_gold"], 3500)
+
+        # 4. A session with < 5 min non-town time (even if long in town) must NOT queue feedback banner
+        r_short = self.hub.report_anonymous_session(
+            mode="solo",
+            session_seconds=400,
+            pre_char=pre,
+            post_char=post,
+            timeline=[{"t": 400, "zone": "Rogue Encampment", "sec": 350}, {"t": 400, "zone": "Blood Moor", "sec": 45}],
+        )
+        self.assertTrue(r_short and r_short.get("ok"))
+        self.assertIsNone(self.hub.get_pending_feedback())
         self.assertEqual(rec["session_deaths"], 2)
         self.assertEqual(len(rec["timeline"]), 3)
         self.assertEqual(rec["timeline"][1]["deaths"], 1)

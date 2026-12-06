@@ -2176,8 +2176,22 @@ class CastaliaHub:
             })
         try:
             res = self._api("POST", "/api/telemetry/session", body=payload)
-            min_sec = int(os.environ.get("CASTALIA_FEEDBACK_MIN_SECONDS", "60") or "60")
-            if res and res.get("ok") and res.get("id") and session_seconds >= min_sec:
+            town_zones = {
+                "rogue encampment",
+                "lut gholein",
+                "kurast docks",
+                "the pandemonium fortress",
+                "harrogath",
+            }
+            non_town_sec = sum(
+                max(0, int(e.get("sec") or 0))
+                for e in (timeline or [])
+                if isinstance(e, dict)
+                and e.get("sec") is not None
+                and str(e.get("zone") or "").strip().lower() not in town_zones
+            )
+            min_sec = int(os.environ.get("CASTALIA_FEEDBACK_MIN_SECONDS", "300") or "300")
+            if res and res.get("ok") and res.get("id") and non_town_sec >= min_sec:
                 self._pending_feedback = {
                     "id": str(res["id"]),
                     "mode": payload["mode"],

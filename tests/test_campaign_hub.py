@@ -801,12 +801,12 @@ class TestCampaignHub(unittest.TestCase):
         with open(state_path, "w", encoding="utf-8") as sf:
             json.dump(orig_state, sf)
 
+        self.hub.swap_to_profile("solo", shared_stash=True, selected_char="HeroA")
         self.hub.write_launch_intent(camp["campaign"], is_host=True)
         with open(state_path, "r", encoding="utf-8") as sf:
             cur_st = json.load(sf)
-        self.assertTrue(cur_st["multiplayer"]["gameName"].startswith("Cas-"))
-
-        self.hub.swap_to_profile("solo", shared_stash=True, selected_char="HeroA")
+        self.assertEqual(cur_st["multiplayer"]["gameName"], "")
+        self.assertTrue(cur_st["multiplayer"]["unlisted"])
         self.assertTrue(os.path.isfile(self.hub.active_profile_path))
         recovered = self.hub.recover_if_dirty()
         self.assertEqual(recovered, "solo")

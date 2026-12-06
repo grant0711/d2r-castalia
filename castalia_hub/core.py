@@ -3288,7 +3288,7 @@ class CastaliaHub:
                 if not isinstance(mp, dict):
                     mp = {}
                 if is_host:
-                    mp["gameName"] = game_name
+                    mp["gameName"] = "" if payload["unlisted"] else game_name
                     mp["password"] = ""
                     mp["description"] = payload["description"]
                     mp["difficulty"] = diff_idx
@@ -3682,13 +3682,13 @@ class CastaliaHub:
             tcp_guard.start()
 
         try:
+            swap_target, use_shared_stash = self.resolve_profile_for_target(target, campaign=campaign)
+            pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash, selected_char=chosen_char)
             intent_path = self.write_launch_intent(campaign, is_host)
             if campaign and is_host and intent_path:
                 intent_data = self._load_json(intent_path, {})
                 if intent_data.get("game_name"):
                     self.copy_to_clipboard(intent_data["game_name"])
-            swap_target, use_shared_stash = self.resolve_profile_for_target(target, campaign=campaign)
-            pid = self.swap_to_profile(swap_target, shared_stash=use_shared_stash, selected_char=chosen_char)
             if campaign and not dry_run:
                 launch_rules_snapshot = self.apply_launch_rules(
                     campaign,

@@ -215,11 +215,11 @@ def package_release_zip(version: str):
                 zf.write(full, f"{prefix}/{rel}")
 
         # Bundle unified Castalia D2RLoader plugin & third-party MIT plugins next to castalia.mpq
+        # (Vendor Stock Refresh is now native in D2RLoader 1.4.0+ via [d2rcore.shop].)
         mod_d2rl = os.path.join(os.path.dirname(real_castalia), "d2rloader")
         active_plugins = (
             "castalia.dll",
             "d2rl-horror-night.dll",
-            "d2rl-ruffneckk-vendor-stock-refresh.dll",
         )
         for dll_name in active_plugins:
             for sub in ("plugins", "plugins_disabled"):

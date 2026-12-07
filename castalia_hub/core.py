@@ -494,6 +494,50 @@ class CastaliaHub:
                 return c
         return candidates[0]
 
+    MIN_D2RLOADER_VERSION = (1, 4, 0)
+
+    @staticmethod
+    def detect_d2rloader_version(game_dir: str) -> Optional[str]:
+        """Read D2RLoader version (e.g. '1.4.1-beta') from D2RLoader.exe PE ProductVersion (or d2rloader.log fallback)."""
+        if not game_dir:
+            return None
+        exe_path = os.path.join(game_dir, "D2RLoader.exe")
+        if os.path.isfile(exe_path):
+            try:
+                with open(exe_path, "rb") as f:
+                    data = f.read()
+                m = re.search(
+                    rb"P\x00r\x00o\x00d\x00u\x00c\x00t\x00V\x00e\x00r\x00s\x00i\x00o\x00n\x00.{0,12}?((?:\d\x00|\.\x00|-\x00|[a-zA-Z]\x00)+)",
+                    data,
+                    re.S,
+                )
+                if m:
+                    ver = m.group(1).decode("utf-16le", errors="ignore").strip()
+                    if re.match(r"^\d+\.\d+\.\d+", ver):
+                        return ver
+            except Exception:
+                pass
+        log_path = os.path.join(game_dir, "d2rloader", "logs", "d2rloader.log")
+        if os.path.isfile(log_path):
+            try:
+                with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+                    head = f.read(1024)
+                m = re.search(r"D2RLoader\s+v(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)", head)
+                if m:
+                    return m.group(1)
+            except Exception:
+                pass
+        return None
+
+    @classmethod
+    def is_d2rloader_outdated(cls, ver_str: Optional[str]) -> bool:
+        if not ver_str:
+            return False
+        m = re.match(r"^(\d+)\.(\d+)\.(\d+)", ver_str.strip())
+        if not m:
+            return False
+        return (int(m.group(1)), int(m.group(2)), int(m.group(3))) < cls.MIN_D2RLOADER_VERSION
+
     def detect_d2r_env(self) -> Dict[str, Any]:
         game_dir = self.config.get("d2r_game_dir", "")
         save_dir = self.config.get("d2r_save_dir", "")
@@ -511,11 +555,14 @@ class CastaliaHub:
             except Exception:
                 installed_save_schema = 1
         self.check_save_schema_migration(installed_version=installed_version, installed_save_schema=installed_save_schema)
+        loader_ver = self.detect_d2rloader_version(game_dir)
         return {
             "d2r_game_dir": game_dir,
             "d2r_save_dir": save_dir,
             "game_dir_exists": os.path.isdir(game_dir),
             "d2rloader_found": os.path.isfile(loader_exe),
+            "d2rloader_version": loader_ver,
+            "d2rloader_outdated": self.is_d2rloader_outdated(loader_ver),
             "d2rloader_toml_found": os.path.isfile(loader_toml),
             "installed_mod_version": installed_version,
             "installed_save_schema": installed_save_schema,
@@ -4095,6 +4142,15 @@ class CastaliaHub:
         chosen_char: Optional[str] = None
         chosen_char_telem: Optional[Dict[str, Any]] = None
         session_password: Optional[str] = None
+
+        if not dry_run:
+            loader_ver = self.detect_d2rloader_version(self.config.get("d2r_game_dir", ""))
+            if self.is_d2rloader_outdated(loader_ver):
+                raise RuntimeError(
+                    f"Castalia requires D2RLoader 1.4.0-beta or newer (detected {loader_ver}). "
+                    "Please download the latest D2RLoader from https://d2rloader.net/ and extract it "
+                    "into your Diablo II Resurrected folder."
+                )
 
         if target != "solo":
             chosen_char = self.resolve_launch_char(target, selected_char=selected_char)

@@ -617,6 +617,13 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
                 "ÿc87. Unlock: ÿc4Lockbox ÿc0+ Matching Key (Sold in Town)",
             ])),
         ),
+        (
+            63512,
+            "ModSummonStoneDesc",
+            # D2R renders \n-delimited spelldescstr lines bottom-to-top, so reverse visual order.
+            "ÿc0Bind Summon Ally to your skill bar to cast.\n"
+            "ÿc5Opens a one-way passage from town to draw allies back to the front.",
+        ),
         (60021, "ModKeyDesc1", "Unlocks Crude Wooden Lockbox"),
         (60022, "ModKeyDesc2", "Unlocks Reinforced Iron Lockbox"),
         (60023, "ModKeyDesc3", "Unlocks Ornate Gilded Lockbox"),

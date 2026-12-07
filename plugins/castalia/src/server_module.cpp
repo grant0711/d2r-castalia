@@ -21,7 +21,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -611,6 +613,12 @@ struct StatProbeVals {
 	int32_t hp = -1, maxHp = -1;
 	int32_t mp = -1, maxMp = -1;
 	int32_t st = -1, maxSt = -1;
+	int32_t str = 0, ene = 0, dex = 0, vit = 0;
+	int32_t level = 0, def = 0;
+	int32_t fres = 0, lres = 0, cres = 0, pres = 0;
+	bool hasStr = false, hasEne = false, hasDex = false, hasVit = false;
+	bool hasLevel = false, hasDef = false;
+	bool hasFres = false, hasLres = false, hasCres = false, hasPres = false;
 };
 
 static bool ScanStatArrayEx(uintptr_t statListPtr, int32_t arrOff, int32_t stride, int32_t idOff, int32_t valOff, int32_t idShift, StatProbeVals* out) {
@@ -628,12 +636,22 @@ static bool ScanStatArrayEx(uintptr_t statListPtr, int32_t arrOff, int32_t strid
 		const uint16_t statId = static_cast<uint16_t>((head >> idShift) & 0xFFFF);
 		const int32_t val = static_cast<int32_t>(valU);
 		switch (statId) {
+			case 0:  out->str   = val; out->hasStr   = true; break;
+			case 1:  out->ene   = val; out->hasEne   = true; break;
+			case 2:  out->dex   = val; out->hasDex   = true; break;
+			case 3:  out->vit   = val; out->hasVit   = true; break;
 			case 6:  out->hp    = val; break;
 			case 7:  out->maxHp = val; break;
 			case 8:  out->mp    = val; break;
 			case 9:  out->maxMp = val; break;
 			case 10: out->st    = val; break;
 			case 11: out->maxSt = val; break;
+			case 12: out->level = val; out->hasLevel = true; break;
+			case 31: out->def   = val; out->hasDef   = true; break;
+			case 39: out->fres  = val; out->hasFres  = true; break;
+			case 41: out->lres  = val; out->hasLres  = true; break;
+			case 43: out->cres  = val; out->hasCres  = true; break;
+			case 45: out->pres  = val; out->hasPres  = true; break;
 			default: break;
 		}
 	}
@@ -760,6 +778,16 @@ static bool ReadPlayerPools(Unit* player, StatProbeVals* out) {
 			if (out->hp < 0 && full.hp >= 0) out->hp = full.hp;
 			if (out->mp < 0 && full.mp >= 0) out->mp = full.mp;
 			if (out->st < 0 && full.st >= 0) out->st = full.st;
+			if (full.hasStr)   { out->str   = full.str;   out->hasStr   = true; }
+			if (full.hasEne)   { out->ene   = full.ene;   out->hasEne   = true; }
+			if (full.hasDex)   { out->dex   = full.dex;   out->hasDex   = true; }
+			if (full.hasVit)   { out->vit   = full.vit;   out->hasVit   = true; }
+			if (full.hasLevel && full.level > 0) { out->level = full.level; out->hasLevel = true; }
+			if (full.hasDef)   { out->def   = full.def;   out->hasDef   = true; }
+			if (full.hasFres)  { out->fres  = full.fres;  out->hasFres  = true; }
+			if (full.hasLres)  { out->lres  = full.lres;  out->hasLres  = true; }
+			if (full.hasCres)  { out->cres  = full.cres;  out->hasCres  = true; }
+			if (full.hasPres)  { out->pres  = full.pres;  out->hasPres  = true; }
 		}
 	}
 	return out->maxHp > 0;
@@ -866,6 +894,306 @@ static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) 
 	}
 }
 
+// ── Playtest Notes: Rolling 3-Minute Encounter Buffer & /n Command ──────────
+static const D2RL::ChatCommandService* gChatCommands = nullptr;
+static std::mutex                      gPlaytestMutex;
+static constexpr uint64_t              kEncounterWindowMs = 180000ULL;
+
+struct LivePlayerSnap {
+	bool     valid      = false;
+	uint64_t tsMs       = 0;
+	uint32_t classId    = 0;
+	int32_t  zone       = 0;
+	int32_t  level      = 0;
+	int32_t  hp = 0, maxHp = 0, hpPct = 100;
+	int32_t  mp = 0, maxMp = 0, mpPct = 100;
+	int32_t  st = 0, maxSt = 0, stPct = 100;
+	int32_t  str = 0, dex = 0, vit = 0, ene = 0;
+	int32_t  def = 0;
+	int32_t  fres = 0, lres = 0, cres = 0, pres = 0;
+	uint16_t leftSkill  = 0;
+	uint16_t rightSkill = 0;
+};
+
+struct SecSample {
+	uint64_t tsMs   = 0;
+	int32_t  zone   = 0;
+	int      hpPct  = 100;
+	int      mpPct  = 100;
+	int      stPct  = 100;
+	bool     isDead = false;
+};
+
+struct MonsterSighting {
+	uint32_t guid        = 0;
+	uint32_t classId     = 0;
+	int32_t  zone        = 0;
+	uint64_t firstSeenMs = 0;
+	uint64_t lastSeenMs  = 0;
+	bool     dead        = false;
+};
+
+static LivePlayerSnap               gLiveSnap {};
+static std::vector<SecSample>       gSecSamples;
+static std::vector<MonsterSighting> gMonsterSightings;
+static uint64_t                     gLastEncounterSampleMs = 0;
+
+static void ResetPlaytestBuffers() {
+	std::lock_guard<std::mutex> lk(gPlaytestMutex);
+	gLiveSnap = {};
+	gSecSamples.clear();
+	gMonsterSightings.clear();
+	gLastEncounterSampleMs = 0;
+}
+
+static void RecordMonsterSightingLocked(uint32_t guid, uint32_t classId, int32_t zone, bool dead, uint64_t nowMs) {
+	for (auto& s : gMonsterSightings) {
+		if (s.guid == guid) {
+			s.lastSeenMs = nowMs;
+			s.zone = zone;
+			if (dead) s.dead = true;
+			return;
+		}
+	}
+	if (gMonsterSightings.size() >= 512) {
+		gMonsterSightings.erase(gMonsterSightings.begin());
+	}
+	gMonsterSightings.push_back({ guid, classId, zone, nowMs, nowMs, dead });
+}
+
+static void ScanRoomMonsters(Room* targetRoom, RoomLevelFn roomLevel, uint64_t nowMs) {
+	if (!targetRoom) return;
+	const int32_t lvl = roomLevel(targetRoom);
+	if (lvl <= 0 || IsTownLevel(lvl)) return;
+
+	uintptr_t cur = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(targetRoom) + kRoomUnitFirstOff, &cur)) return;
+	struct SeenMob { uint32_t guid; uint32_t cls; bool dead; };
+	SeenMob local[64];
+	int localCount = 0;
+
+	int guard = 0;
+	while (cur > 0x10000 && guard++ < 256) {
+		uint32_t uType = 0xFFFFFFFF;
+		if (SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x00, &uType) && uType == 1) {
+			uint32_t uClass = 0xFFFFFFFF, uGuid = 0, uMode = 0;
+			SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x04, &uClass);
+			SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x08, &uGuid);
+			SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x0C, &uMode);
+			if (uGuid != 0 && uClass < 2048 && localCount < 64) {
+				// D2R MONMODE_DEATH == 0, MONMODE_DEAD == 12
+				const bool dead = (uMode == 0 || uMode == 12);
+				local[localCount++] = { uGuid, uClass, dead };
+			}
+		}
+		uintptr_t nxt = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(cur) + kUnitRoomNextOff, &nxt)) break;
+		cur = nxt;
+	}
+
+	if (localCount > 0) {
+		std::lock_guard<std::mutex> lk(gPlaytestMutex);
+		for (int i = 0; i < localCount; ++i) {
+			RecordMonsterSightingLocked(local[i].guid, local[i].cls, lvl, local[i].dead, nowMs);
+		}
+	}
+}
+
+static std::string EscapeJsonStr(const char* s) {
+	std::string out;
+	if (!s) return out;
+	for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p; ++p) {
+		const unsigned char c = *p;
+		if (c == '"')       out += "\\\"";
+		else if (c == '\\') out += "\\\\";
+		else if (c == '\n') out += "\\n";
+		else if (c == '\r') out += "\\r";
+		else if (c == '\t') out += "\\t";
+		else if (c < 0x20)  continue;
+		else                out.push_back(static_cast<char>(c));
+	}
+	return out;
+}
+
+static std::string FormatUtcIso8601() {
+	std::time_t t = std::time(nullptr);
+	std::tm utc {};
+	gmtime_s(&utc, &t);
+	char buf[32];
+	std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02dZ",
+		utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
+		utc.tm_hour, utc.tm_min, utc.tm_sec);
+	return std::string(buf);
+}
+
+static void __cdecl OnNoteCommand(const D2RL::PluginContext* ctx, const char* arguments, void* /*userData*/) noexcept {
+	std::string note = arguments ? std::string(arguments) : std::string();
+	while (!note.empty() && (note.front() == ' ' || note.front() == '\t')) note.erase(note.begin());
+	while (!note.empty() && (note.back() == ' ' || note.back() == '\t' || note.back() == '\r' || note.back() == '\n')) note.pop_back();
+
+	if (note.empty()) {
+		if (gChatCommands && gChatCommands->reply) {
+			gChatCommands->reply(ctx, "[Castalia] Usage: /n <playtest note>  (captures last 3m encounters & live stats)");
+		}
+		return;
+	}
+
+	const uint64_t nowMs = GetTickCount64();
+	const uint64_t cutoffMs = (nowMs > kEncounterWindowMs) ? (nowMs - kEncounterWindowMs) : 0;
+
+	LivePlayerSnap snap {};
+	std::vector<SecSample> samples;
+	std::vector<MonsterSighting> sightings;
+	{
+		std::lock_guard<std::mutex> lk(gPlaytestMutex);
+		snap = gLiveSnap;
+		for (const auto& s : gSecSamples) {
+			if (s.tsMs >= cutoffMs) samples.push_back(s);
+		}
+		for (const auto& m : gMonsterSightings) {
+			if (m.lastSeenMs >= cutoffMs) sightings.push_back(m);
+		}
+	}
+
+	std::vector<SkillCount> recentSkills;
+	{
+		std::lock_guard<std::mutex> lk(gVisitMutex);
+		recentSkills = gVisit.skills;
+	}
+
+	// Aggregate per-zone stats over the rolling 3m window
+	struct ZoneAgg { int32_t id; int sec; int minHp; int minMp; int deaths; bool prevDead; };
+	std::vector<ZoneAgg> zoneAggs;
+	int minHpField = 101, minMpField = 101;
+	int minHpAny = 101, minMpAny = 101;
+	for (const auto& s : samples) {
+		if (s.hpPct < minHpAny) minHpAny = s.hpPct;
+		if (s.mpPct < minMpAny) minMpAny = s.mpPct;
+		if (!IsTownLevel(s.zone)) {
+			if (s.hpPct < minHpField) minHpField = s.hpPct;
+			if (s.mpPct < minMpField) minMpField = s.mpPct;
+		}
+		ZoneAgg* za = nullptr;
+		for (auto& z : zoneAggs) {
+			if (z.id == s.zone) { za = &z; break; }
+		}
+		if (!za) {
+			zoneAggs.push_back({ s.zone, 0, 100, 100, 0, false });
+			za = &zoneAggs.back();
+		}
+		++za->sec;
+		if (s.hpPct < za->minHp) za->minHp = s.hpPct;
+		if (s.mpPct < za->minMp) za->minMp = s.mpPct;
+		if (s.isDead && !za->prevDead) ++za->deaths;
+		za->prevDead = s.isDead;
+	}
+	const int minHpOut = (minHpField <= 100) ? minHpField : (minHpAny <= 100 ? minHpAny : snap.hpPct);
+	const int minMpOut = (minMpField <= 100) ? minMpField : (minMpAny <= 100 ? minMpAny : snap.mpPct);
+
+	// Aggregate monsters by (zone, classId)
+	struct MobAgg { uint32_t classId; int32_t zone; int seen; int killed; };
+	std::vector<MobAgg> mobAggs;
+	int totalSeen = 0, totalKilled = 0;
+	for (const auto& m : sightings) {
+		++totalSeen;
+		if (m.dead) ++totalKilled;
+		MobAgg* ma = nullptr;
+		for (auto& x : mobAggs) {
+			if (x.classId == m.classId && x.zone == m.zone) { ma = &x; break; }
+		}
+		if (!ma) {
+			mobAggs.push_back({ m.classId, m.zone, 0, 0 });
+			ma = &mobAggs.back();
+		}
+		++ma->seen;
+		if (m.dead) ++ma->killed;
+	}
+	std::sort(mobAggs.begin(), mobAggs.end(), [](const MobAgg& a, const MobAgg& b) {
+		return a.seen > b.seen;
+	});
+	if (mobAggs.size() > 24) mobAggs.resize(24);
+
+	std::sort(recentSkills.begin(), recentSkills.end(), [](const SkillCount& a, const SkillCount& b) {
+		return a.count > b.count;
+	});
+	if (recentSkills.size() > 12) recentSkills.resize(12);
+
+	const bool hasHostTelemetry = snap.valid && (nowMs - snap.tsMs) < 10000ULL;
+	const std::string tsIso = FormatUtcIso8601();
+
+	std::string json;
+	json.reserve(1024);
+	char tmp[512];
+	json += "{\"ts\":\"";
+	json += tsIso;
+	json += "\",\"note\":\"";
+	json += EscapeJsonStr(note.c_str());
+	json += "\",\"host_telemetry\":";
+	json += hasHostTelemetry ? "true" : "false";
+
+	if (hasHostTelemetry) {
+		std::snprintf(tmp, sizeof(tmp),
+			",\"zone\":%d,\"window_sec\":180,\"min_hp_pct\":%d,\"min_mp_pct\":%d"
+			",\"player\":{\"class_id\":%u,\"level\":%d,\"hp\":%d,\"max_hp\":%d,\"hp_pct\":%d"
+			",\"mp\":%d,\"max_mp\":%d,\"mp_pct\":%d,\"st\":%d,\"max_st\":%d,\"st_pct\":%d"
+			",\"str\":%d,\"dex\":%d,\"vit\":%d,\"ene\":%d,\"def\":%d"
+			",\"fres\":%d,\"cres\":%d,\"lres\":%d,\"pres\":%d"
+			",\"left_skill\":%u,\"right_skill\":%u}",
+			snap.zone, minHpOut, minMpOut,
+			snap.classId, snap.level, snap.hp, snap.maxHp, snap.hpPct,
+			snap.mp, snap.maxMp, snap.mpPct, snap.st, snap.maxSt, snap.stPct,
+			snap.str, snap.dex, snap.vit, snap.ene, snap.def,
+			snap.fres, snap.cres, snap.lres, snap.pres,
+			static_cast<unsigned>(snap.leftSkill), static_cast<unsigned>(snap.rightSkill));
+		json += tmp;
+
+		json += ",\"zones\":[";
+		for (size_t i = 0; i < zoneAggs.size(); ++i) {
+			if (i) json += ',';
+			std::snprintf(tmp, sizeof(tmp), "{\"id\":%d,\"sec\":%d,\"min_hp\":%d,\"min_mp\":%d,\"deaths\":%d}",
+				zoneAggs[i].id, zoneAggs[i].sec, zoneAggs[i].minHp, zoneAggs[i].minMp, zoneAggs[i].deaths);
+			json += tmp;
+		}
+		json += "],\"monsters\":[";
+		for (size_t i = 0; i < mobAggs.size(); ++i) {
+			if (i) json += ',';
+			std::snprintf(tmp, sizeof(tmp), "{\"class_id\":%u,\"zone\":%d,\"seen\":%d,\"killed\":%d}",
+				mobAggs[i].classId, mobAggs[i].zone, mobAggs[i].seen, mobAggs[i].killed);
+			json += tmp;
+		}
+		json += "],\"skills\":[";
+		for (size_t i = 0; i < recentSkills.size(); ++i) {
+			if (i) json += ',';
+			std::snprintf(tmp, sizeof(tmp), "{\"id\":%u,\"n\":%u}",
+				static_cast<unsigned>(recentSkills[i].skillId), recentSkills[i].count);
+			json += tmp;
+		}
+		json += "]";
+	}
+	json += "}\n";
+
+	FILE* nf = std::fopen("mods/castalia/d2rloader/logs/playtest-notes.jsonl", "a");
+	if (!nf) nf = std::fopen("playtest-notes.jsonl", "a");
+	if (nf) {
+		std::fwrite(json.data(), 1, json.size(), nf);
+		std::fflush(nf);
+		std::fclose(nf);
+	}
+
+	if (gChatCommands && gChatCommands->reply) {
+		char reply[384];
+		if (hasHostTelemetry) {
+			std::snprintf(reply, sizeof(reply),
+				"[Note saved] z=%d lv=%d | 3m: %d mobs (%d dead), minHP %d%% — \"%.140s\"",
+				snap.zone, snap.level, totalSeen, totalKilled, minHpOut, note.c_str());
+		} else {
+			std::snprintf(reply, sizeof(reply),
+				"[Note saved (client-only)] \"%.180s\"", note.c_str());
+		}
+		gChatCommands->reply(ctx, reply);
+	}
+}
+
 static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	if (!player || !gBase) return;
 	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
@@ -901,6 +1229,96 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 						gVisit.hp.Sample(ComputePct(pools.hp, pools.maxHp));
 						gVisit.mp.Sample(ComputePct(pools.mp, pools.maxMp));
 						gVisit.st.Sample(ComputePct(pools.st, pools.maxSt));
+					}
+				}
+			}
+
+			// Update live point-in-time snapshot + 1 Hz rolling 3-minute encounter buffer
+			const uint64_t nowMs = GetTickCount64();
+			uint32_t pClass = 0;
+			SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x04, &pClass);
+			uint16_t curLeft = 0, curRight = 0;
+			if (gInfoOff >= 0) {
+				uintptr_t infoPtr = 0;
+				if (SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gInfoOff, &infoPtr) && infoPtr > 0x10000) {
+					uintptr_t pL = 0, pR = 0;
+					if (SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x08, &pL)) ReadSkillNodeId(pL, &curLeft);
+					if (SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x10, &pR)) ReadSkillNodeId(pR, &curRight);
+				}
+			}
+			const int hpPct = hasPools ? ComputePct(pools.hp, pools.maxHp) : 100;
+			const int mpPct = hasPools ? ComputePct(pools.mp, pools.maxMp) : 100;
+			const int stPct = hasPools ? ComputePct(pools.st, pools.maxSt) : 100;
+			const bool do1HzSample = (nowMs - gLastEncounterSampleMs) >= 1000ULL;
+			{
+				std::lock_guard<std::mutex> lk(gPlaytestMutex);
+				gLiveSnap.valid      = true;
+				gLiveSnap.tsMs       = nowMs;
+				gLiveSnap.classId    = pClass;
+				gLiveSnap.zone       = lvl;
+				if (hasPools) {
+					if (pools.hasLevel && pools.level > 0) gLiveSnap.level = pools.level;
+					gLiveSnap.hp    = pools.hp >> 8;
+					gLiveSnap.maxHp = pools.maxHp >> 8;
+					gLiveSnap.hpPct = hpPct;
+					gLiveSnap.mp    = pools.mp >> 8;
+					gLiveSnap.maxMp = pools.maxMp >> 8;
+					gLiveSnap.mpPct = mpPct;
+					gLiveSnap.st    = pools.st >> 8;
+					gLiveSnap.maxSt = pools.maxSt >> 8;
+					gLiveSnap.stPct = stPct;
+					gLiveSnap.str   = pools.str;
+					gLiveSnap.dex   = pools.dex;
+					gLiveSnap.vit   = pools.vit;
+					gLiveSnap.ene   = pools.ene;
+					gLiveSnap.def   = pools.def;
+					gLiveSnap.fres  = pools.fres;
+					gLiveSnap.lres  = pools.lres;
+					gLiveSnap.cres  = pools.cres;
+					gLiveSnap.pres  = pools.pres;
+				}
+				gLiveSnap.leftSkill  = curLeft;
+				gLiveSnap.rightSkill = curRight;
+
+				if (do1HzSample) {
+					gLastEncounterSampleMs = nowMs;
+					const uint64_t cutoff = (nowMs > kEncounterWindowMs) ? (nowMs - kEncounterWindowMs) : 0;
+					gSecSamples.push_back({ nowMs, lvl, hpPct, mpPct, stPct, hasPools && pools.hp <= 0 });
+					if (gSecSamples.size() > 210) {
+						gSecSamples.erase(
+							std::remove_if(gSecSamples.begin(), gSecSamples.end(),
+								[cutoff](const SecSample& s) { return s.tsMs < cutoff; }),
+							gSecSamples.end());
+					}
+					if (!gMonsterSightings.empty() && gMonsterSightings.size() > 128) {
+						gMonsterSightings.erase(
+							std::remove_if(gMonsterSightings.begin(), gMonsterSightings.end(),
+								[cutoff](const MonsterSighting& m) { return m.lastSeenMs < cutoff; }),
+							gMonsterSightings.end());
+					}
+				}
+			}
+
+			if (!gNearProbed) {
+				DiscoverRoomsNearLayout(room, roomLevel);
+			}
+			if (do1HzSample && !IsTownLevel(lvl)) {
+				ScanRoomMonsters(room, roomLevel, nowMs);
+				if (gNearPtrOff >= 0 && gNearCntOff >= 0) {
+					uintptr_t arr = 0;
+					uint32_t cnt = 0;
+					if (SafeReadPtr(reinterpret_cast<const uint8_t*>(room) + gNearPtrOff, &arr) &&
+						SafeReadU32(reinterpret_cast<const uint8_t*>(room) + gNearCntOff, &cnt) &&
+						arr > 0x10000 && cnt > 0 && cnt <= 25) {
+						for (uint32_t i = 0; i < cnt; ++i) {
+							uintptr_t nearPtr = 0;
+							if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(arr) + i * sizeof(uintptr_t), &nearPtr)) break;
+							Room* nearRoom = reinterpret_cast<Room*>(nearPtr);
+							if (!nearRoom || nearRoom == room) continue;
+							if (IsValidRoomPtr(nearPtr, roomLevel)) {
+								ScanRoomMonsters(nearRoom, roomLevel, nowMs);
+							}
+						}
 					}
 				}
 			}
@@ -984,6 +1402,7 @@ static void FrameHook(Game* game) {
 		gLastLoggedLvl = -1;
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
+		ResetPlaytestBuffers();
 		LogLine("[Expedition] New server game=%p", game);
 	}
 	++gTickCount;
@@ -1020,11 +1439,29 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	}
 	gWatchdogRunning.store(true, std::memory_order_relaxed);
 	gWatchdogThread = std::thread(IdleFlushWatchdog);
-	LogLine("[Castalia] Server module active (zone telemetry=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
+
+	if (gCtx->QueryService(&gChatCommands) == D2RL::ServiceQueryResult::Success &&
+		D2RL::HasChatCommandServiceField(gChatCommands, D2RL::ChatCommandServiceRequiredSize)) {
+		const auto r1 = gChatCommands->registerCommand(gCtx, "n", &OnNoteCommand, nullptr);
+		const auto r2 = gChatCommands->registerCommand(gCtx, "note", &OnNoteCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2));
+	} else {
+		LogLine("[Castalia] ChatCommandService unavailable (headless or older loader).");
+	}
+
+	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
 	return true;
 }
 
 static void ShutdownPlugin() {
+	if (gChatCommands && gCtx) {
+		if (gChatCommands->unregisterCommand) {
+			gChatCommands->unregisterCommand(gCtx, "n");
+			gChatCommands->unregisterCommand(gCtx, "note");
+		}
+		gChatCommands = nullptr;
+	}
 	gWatchdogRunning.store(false, std::memory_order_relaxed);
 	if (gWatchdogThread.joinable()) gWatchdogThread.join();
 	FlushZoneVisit();

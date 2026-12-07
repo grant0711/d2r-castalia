@@ -1748,7 +1748,8 @@ def build_monstats(cfg: dict) -> str:
             if base_id == "zombie1" and parse_int(row.get("Run", "0")) > 0:
                 row["Run"] = str(min(parse_int(row["Run"]), 2))
             row["Crit"] = "15"
-            hp_mult, dmg_mult, ar_mult, sk_bonus = 3.40, 1.70, 1.50, 4
+            hp_mult, dmg_mult, ar_mult = 3.40, 1.70, 1.50
+            sk_base, sk_slope = 1.0, 0.125  # +1 at Lvl 1 -> +6 at Lvl 40
         elif base_id in SWARMER_BASES:
             # Lively Swarmer packs (4-6 mobs for non-party swarmers like Skeletons, Quill Rats, Foul Crows;
             # Fallen already spawn 2-3 + 2-3 party = 4-6) so swarmers contrast sharply with 1-2 Heavy Brutes!
@@ -1759,7 +1760,8 @@ def build_monstats(cfg: dict) -> str:
             if parse_int(row.get("Run", "")) > 0:
                 row["Run"] = str(min(18, parse_int(row["Run"]) + 2))
             row["Crit"] = "10"
-            hp_mult, dmg_mult, ar_mult, sk_bonus = 1.30, 1.20, 1.25, 2
+            hp_mult, dmg_mult, ar_mult = 1.30, 1.20, 1.25
+            sk_base, sk_slope = 1.0, 0.075  # +1 at Lvl 1 -> +4 at Lvl 40
         elif base_id in ARCANE_CASTER_BASES:
             # Preserve full vanilla Shaman minion retinues on Fallen/Fetish Shamans; cap other casters
             if base_id not in ("fallenshaman1", "fetishshaman1"):
@@ -1771,7 +1773,8 @@ def build_monstats(cfg: dict) -> str:
                     row["PartyMin"] = str(min(van_p_min, 2))
                     row["PartyMax"] = str(min(van_p_max, 3))
             row["Crit"] = "12"
-            hp_mult, dmg_mult, ar_mult, sk_bonus = 2.15, 1.50, 1.35, 6
+            hp_mult, dmg_mult, ar_mult = 2.15, 1.50, 1.35
+            sk_base, sk_slope = 2.0, 0.15   # +2 at Lvl 1 -> +8 at Lvl 40
         else:
             # Elite Infantry
             if row.get("MinGrp", ""):
@@ -1782,13 +1785,34 @@ def build_monstats(cfg: dict) -> str:
                 row["PartyMin"] = str(min(van_p_min, 1))
                 row["PartyMax"] = str(min(van_p_max, 2))
             row["Crit"] = "12"
-            hp_mult, dmg_mult, ar_mult, sk_bonus = 2.50, 1.45, 1.40, 4
+            hp_mult, dmg_mult, ar_mult = 2.50, 1.45, 1.40
+            sk_base, sk_slope = 1.0, 0.125  # +1 at Lvl 1 -> +6 at Lvl 40
 
-        # Boost monster skill levels by archetype (+2 Swarmers, +4 Infantry/Brutes, +6 Arcane Casters)
+        # Scale monster skill levels smoothly by Normal Level (1..40) & archetype
+        # (Swarmers +1..+4, Brutes/Infantry +1..+6, Arcane Casters +2..+8);
+        # difficultylevels.txt adds +0 N / +5 NM / +10 H on top.
+        n_lvl = max(1, min(40, parse_int(row.get("Level", "1"), 1)))
+        sk_bonus = int(round(sk_base + n_lvl * sk_slope))
         for i in range(1, 9):
             sk_lvl = parse_int(row.get(f"Sk{i}lvl", "0"))
             if sk_lvl > 0:
                 row[f"Sk{i}lvl"] = str(sk_lvl + sk_bonus)
+
+        # Venom-tipped Flayer Blowguns (fetishblow1..8): vanilla left Normal El1 poison blank
+        # and gave tiny A1 (15-33) in 2-2 packs. Restore thematic poison darts, sharper Crit (20%),
+        # +1.75x dart base damage, and 3-5 dart-volley packs so Flayer Jungle & Dungeon bite.
+        if mon_id.startswith("fetishblow"):
+            row["Crit"] = "20"
+            row["MinGrp"] = "3"
+            row["MaxGrp"] = "5"
+            for col in ("A1MinD", "A1MaxD", "A1MinD(N)", "A1MaxD(N)", "A1MinD(H)", "A1MaxD(H)"):
+                if row.get(col, "").strip():
+                    row[col] = scale_int(row[col], 1.75)
+            row["El1Mode"] = "A1"
+            row["El1Type"] = "pois"
+            row["El1Pct"], row["El1MinD"], row["El1MaxD"], row["El1Dur"] = "40", "25", "35", "75"
+            row["El1Pct(N)"], row["El1MinD(N)"], row["El1MaxD(N)"], row["El1Dur(N)"] = "55", "35", "50", "100"
+            row["El1Pct(H)"], row["El1MinD(H)"], row["El1MaxD(H)"], row["El1Dur(H)"] = "70", "45", "65", "125"
 
         # Dedicated SuperUnique monster classes (Council Members, Infector/Seis/Vizier,
         # Shenk, Pindleskin, Frozenstein, etc.) get heightened Crit, off-screen aggro, and +2 extra skill levels
@@ -2249,6 +2273,7 @@ def build_difficultylevels(cfg: dict) -> str:
     headers, rows = read_tsv("difficultylevels.txt")
     static_mins = {"Normal": "25", "Nightmare": "33", "Hell": "50"}
     elite_dmg_bonus = {"Normal": "100", "Nightmare": "110", "Hell": "120"}
+    monster_skill_bonus = {"Normal": "0", "Nightmare": "5", "Hell": "10"}
     for row in rows:
         name = row.get("Name", "").strip()
         if name not in static_mins:
@@ -2259,6 +2284,7 @@ def build_difficultylevels(cfg: dict) -> str:
         row["StaticFieldMin"] = static_mins[name]
         row["UniqueDamageBonus"] = elite_dmg_bonus[name]
         row["ChampionDamageBonus"] = elite_dmg_bonus[name]
+        row["MonsterSkillBonus"] = monster_skill_bonus[name]
         # Ensure Blacksmith's Malus (bml) in the co-opted Gambling UI always spawns as Magic (0% Rare/Set/Unique)
         row["GambleRare"] = "0"
         row["GambleSet"] = "0"

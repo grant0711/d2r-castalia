@@ -2151,12 +2151,12 @@ def build_charstats(cfg: dict) -> str:
             row["StrSkillTab2"] = "StrSklTabItem13"  # Page 2 = Cold Skills
             row["StrSkillTab3"] = "StrSklTabItem15"  # Page 3 = Fire Skills
 
-        # Remove starting Scroll of Town Portal (tsc) from all classes
+        # Replace starting Scroll of Town Portal (tsc) with the Welcome to Castalia scroll (cwg)
         for i in range(1, 11):
             if row.get(f"item{i}", "").strip() == "tsc":
-                row[f"item{i}"] = "0"
+                row[f"item{i}"] = "cwg"
                 row[f"item{i}loc"] = ""
-                row[f"item{i}count"] = "0"
+                row[f"item{i}count"] = "1"
 
         if cls not in playable:
             continue

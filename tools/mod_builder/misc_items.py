@@ -583,6 +583,7 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
 
     # 2. item-modifiers.json
     mod_updates = [
+        (0, "Charmdes", ""),
         (60010, "ModHpPotDesc1", "Restores 120 Life over 3 Seconds (3s Cooldown)"),
         (60011, "ModHpPotDesc2", "Restores 250 Life over 3 Seconds (3s Cooldown)"),
         (60012, "ModHpPotDesc3", "Restores 400 Life over 3 Seconds (3s Cooldown)"),

@@ -464,7 +464,7 @@ def build_misc(cfg: dict) -> str:
     # pocket reference spawned in every fresh Level-1 inventory via charstats.txt.
     wrow = dict(rows_by_code["isc"])
     _clear_vendors(wrow)
-    wrow["name"] = "Letter of the Departed Magister"
+    wrow["name"] = "A Letter From the Departed Magister"
     wrow["code"] = "cwg"
     wrow["namestr"] = "cwg"
     wrow["type"] = "ques"
@@ -573,7 +573,7 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
         (61981, "m2b", "Light Mana Potion"),
         (61982, "m2c", "Light Mana Potion"),
         (61983, "m2d", "Light Mana Potion"),
-        (63510, "cwg", "ÿc4Letter of the Departed Magister"),
+        (63510, "cwg", "ÿc4A Letter From the Departed Magister"),
     ]
     next_lb_id = 62000
     for entry in get_lockbox_registry():
@@ -603,7 +603,7 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
                 " ",
                 "ÿc0To the initiate entering where I have at last stepped free:",
                 "ÿc5This Sanctuary is darker, yet every pattern speaks in the open.",
-                "ÿc5Your arts unfold twice as fast; let each discipline answer the next.",
+                "ÿc5Your arts grow twice as swiftly; weave two paths rather than one.",
                 "ÿc5Town merchants grant a foothold; true spoils fall from foes in the field.",
                 "ÿc5Every foe wears its strengths and frailties in plain sight; strike true.",
                 "ÿc5No Magister plays alone - walk the road with companions.",

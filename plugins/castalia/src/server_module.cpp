@@ -454,7 +454,10 @@ static void FlushZoneVisit() {
 	FlushZoneVisitLocked();
 }
 
+static void WriteLiveContextSnapshot();
+
 static void IdleFlushWatchdog() {
+	int liveSnapTicks = 0;
 	while (gWatchdogRunning.load(std::memory_order_relaxed)) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(500));
 		if (!gWatchdogRunning.load(std::memory_order_relaxed)) break;
@@ -466,6 +469,9 @@ static void IdleFlushWatchdog() {
 			if (gVisit.lvl > 0) {
 				FlushZoneVisitLocked();
 			}
+		} else if (++liveSnapTicks >= 4) {
+			liveSnapTicks = 0;
+			WriteLiveContextSnapshot();
 		}
 	}
 }
@@ -1026,18 +1032,7 @@ static std::string FormatUtcIso8601() {
 	return std::string(buf);
 }
 
-static void __cdecl OnNoteCommand(const D2RL::PluginContext* ctx, const char* arguments, void* /*userData*/) noexcept {
-	std::string note = arguments ? std::string(arguments) : std::string();
-	while (!note.empty() && (note.front() == ' ' || note.front() == '\t')) note.erase(note.begin());
-	while (!note.empty() && (note.back() == ' ' || note.back() == '\t' || note.back() == '\r' || note.back() == '\n')) note.pop_back();
-
-	if (note.empty()) {
-		if (gChatCommands && gChatCommands->reply) {
-			gChatCommands->reply(ctx, "[Castalia] Usage: /n <playtest note>  (captures last 3m encounters & live stats)");
-		}
-		return;
-	}
-
+static bool BuildPlaytestSnapshotJson(const std::string& note, std::string* outJson, std::string* outReply) {
 	const uint64_t nowMs = GetTickCount64();
 	const uint64_t cutoffMs = (nowMs > kEncounterWindowMs) ? (nowMs - kEncounterWindowMs) : 0;
 
@@ -1172,15 +1167,8 @@ static void __cdecl OnNoteCommand(const D2RL::PluginContext* ctx, const char* ar
 	}
 	json += "}\n";
 
-	FILE* nf = std::fopen("mods/castalia/d2rloader/logs/playtest-notes.jsonl", "a");
-	if (!nf) nf = std::fopen("playtest-notes.jsonl", "a");
-	if (nf) {
-		std::fwrite(json.data(), 1, json.size(), nf);
-		std::fflush(nf);
-		std::fclose(nf);
-	}
-
-	if (gChatCommands && gChatCommands->reply) {
+	if (outJson) *outJson = std::move(json);
+	if (outReply) {
 		char reply[384];
 		if (hasHostTelemetry) {
 			std::snprintf(reply, sizeof(reply),
@@ -1190,8 +1178,69 @@ static void __cdecl OnNoteCommand(const D2RL::PluginContext* ctx, const char* ar
 			std::snprintf(reply, sizeof(reply),
 				"[Note saved (client-only)] \"%.180s\"", note.c_str());
 		}
-		gChatCommands->reply(ctx, reply);
+		*outReply = reply;
 	}
+	return hasHostTelemetry;
+}
+
+static void AppendPlaytestNote(const std::string& json) {
+	FILE* nf = std::fopen("mods/castalia/d2rloader/logs/playtest-notes.jsonl", "a");
+	if (!nf) nf = std::fopen("playtest-notes.jsonl", "a");
+	if (nf) {
+		std::fwrite(json.data(), 1, json.size(), nf);
+		std::fflush(nf);
+		std::fclose(nf);
+	}
+}
+
+static void WriteLiveContextSnapshot() {
+	std::string json;
+	if (!BuildPlaytestSnapshotJson("", &json, nullptr)) return;
+	FILE* lf = std::fopen("mods/castalia/d2rloader/logs/live-context.json.tmp", "w");
+	if (lf) {
+		std::fwrite(json.data(), 1, json.size(), lf);
+		std::fflush(lf);
+		std::fclose(lf);
+		MoveFileExA("mods/castalia/d2rloader/logs/live-context.json.tmp",
+		            "mods/castalia/d2rloader/logs/live-context.json",
+		            MOVEFILE_REPLACE_EXISTING);
+	}
+}
+
+static std::string TrimNoteArgs(const char* arguments) {
+	std::string note = arguments ? std::string(arguments) : std::string();
+	while (!note.empty() && (note.front() == ' ' || note.front() == '\t')) note.erase(note.begin());
+	while (!note.empty() && (note.back() == ' ' || note.back() == '\t' || note.back() == '\r' || note.back() == '\n')) note.pop_back();
+	return note;
+}
+
+static void __cdecl OnNoteCommand(const D2RL::PluginContext* ctx, const char* arguments, void* /*userData*/) noexcept {
+	const std::string note = TrimNoteArgs(arguments);
+	if (note.empty()) {
+		if (gChatCommands && gChatCommands->reply) {
+			gChatCommands->reply(ctx, "[Castalia] Usage: /n <playtest note>  (captures last 3m encounters & live stats)");
+		}
+		return;
+	}
+	std::string json, reply;
+	BuildPlaytestSnapshotJson(note, &json, &reply);
+	AppendPlaytestNote(json);
+	if (gChatCommands && gChatCommands->reply) {
+		gChatCommands->reply(ctx, reply.c_str());
+	}
+}
+
+static auto __cdecl OnConsoleNoteCommand(D2R::Game::Client* /*client*/, const D2RL::ConsoleCommandContext* cmd, void* /*userData*/) noexcept -> D2RL::ConsoleCommandResult {
+	const std::string note = (cmd && cmd->args) ? TrimNoteArgs(cmd->args) : std::string();
+	if (note.empty()) {
+		if (gCtx) gCtx->LogInfo("[Castalia] Usage: n <playtest note>");
+		return D2RL::ConsoleCommandResult::InvalidArguments;
+	}
+	std::string json, reply;
+	BuildPlaytestSnapshotJson(note, &json, &reply);
+	AppendPlaytestNote(json);
+	if (gCtx) gCtx->LogInfo(reply.c_str());
+	return D2RL::ConsoleCommandResult::Handled;
 }
 
 static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
@@ -1447,8 +1496,10 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u)",
 			static_cast<unsigned>(r1), static_cast<unsigned>(r2));
 	} else {
-		LogLine("[Castalia] ChatCommandService unavailable (headless or older loader).");
+		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
+	(void)gCtx->RegisterConsoleCommand("n", &OnConsoleNoteCommand, "Save a Castalia playtest note with live 3m encounter context.");
+	(void)gCtx->RegisterConsoleCommand("note", &OnConsoleNoteCommand, "Save a Castalia playtest note with live 3m encounter context.");
 
 	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
 	return true;

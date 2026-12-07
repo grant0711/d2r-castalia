@@ -1,0 +1,594 @@
+#!/usr/bin/env python3
+"""
+Castalia Playtest Notes & Ticketing CLI (bin/d2r-notes)
+
+5-Stage anti-context-overload workflow:
+  1. Capture (in-game `/n <text>` via castalia.dll -> playtest-notes.jsonl)
+  2. Ingest  (`d2r-notes ingest` -> ~/.local/share/castalia-hub/playtest_tickets.json)
+  3. Analyze (`d2r-notes list` / `d2r-notes show T-001` / `d2r-notes update T-001 --status analyzed --diagnosis "..."`)
+  4. Prioritize (`d2r-notes update T-001 --priority P1 --status queued --category balance`)
+  5. Execute & Close (`d2r-notes close T-001 --resolution "..."`)
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+HUB_DIR = Path.home() / ".local" / "share" / "castalia-hub"
+DEFAULT_LEDGER = HUB_DIR / "playtest_tickets.json"
+MOD_EXCEL = REPO_ROOT / "game" / "Diablo II Resurrected" / "mods" / "castalia" / "castalia.mpq" / "data" / "global" / "excel"
+VANILLA_EXCEL = REPO_ROOT / "vanilla-reference" / "data" / "global" / "excel"
+
+CLASS_NAMES = {
+    0: "Amazon",
+    1: "Sorceress",
+    2: "Necromancer",
+    3: "Paladin",
+    4: "Barbarian",
+    5: "Druid",
+    6: "Assassin",
+}
+
+SWARMER_BASES: set[str]
+HEAVY_BRUTE_BASES: set[str]
+ARCANE_CASTER_BASES: set[str]
+try:
+    sys.path.insert(0, str(REPO_ROOT))
+    from tools.mod_builder.monsters import (
+        ARCANE_CASTER_BASES as _MON_CASTERS,
+        HEAVY_BRUTE_BASES as _MON_BRUTES,
+        SWARMER_BASES as _MON_SWARMERS,
+    )
+    SWARMER_BASES = {s.lower() for s in _MON_SWARMERS}
+    HEAVY_BRUTE_BASES = {s.lower() for s in _MON_BRUTES}
+    ARCANE_CASTER_BASES = {s.lower() for s in _MON_CASTERS}
+except Exception:
+    HEAVY_BRUTE_BASES = {
+        "brute2", "arach1", "blunderbore1", "thornhulk1",
+        "regurgitator1", "megademon1", "siegebeast1",
+        "snowyeti1", "frozenhorror1", "bloodlord1", "hellbovine",
+    }
+    SWARMER_BASES = {
+        "fallen1", "quillrat1", "foulcrow1", "sandleaper1", "swarm1",
+        "mosquito1", "fetish1", "fetishblow1",
+        "bonefetish1", "vilechild1", "painworm1", "imp1",
+    }
+    ARCANE_CASTER_BASES = {
+        "fallenshaman1", "wraith1", "unraveler1", "willowisp1", "vampire1",
+        "cantor1", "fetishshaman1", "skmage_pois1", "skmage_cold1",
+        "skmage_fire1", "skmage_ltng1", "fingermage1", "vilemother1",
+        "succubus1", "succubuswitch1", "putriddefiler1", "doomknight3",
+    }
+ALLY_OR_NPC_IDS = {
+    "rogue2", "act2hire", "ironwolf", "act5hire1", "act5hire2",
+    "valkyrie", "decoy", "claygolem", "bloodgolem", "irongolem", "firegolem",
+    "necroskeleton", "necromage", "shadowwarrior", "shadowmaster",
+    "druidbear", "druidwolf", "druidfenris", "spiritwolf", "oaksage",
+    "heartofwolverine", "spiritofbarbs", "plaguepoppy", "cycleoflife", "vinecreature",
+    "raven", "hydra", "assassinsentry", "lightningsentry", "deathsentry",
+}
+
+VALID_STATUSES = ("new", "analyzed", "queued", "in_progress", "done", "deferred", "wontfix")
+VALID_PRIORITIES = ("P0", "P1", "P2")
+VALID_CATEGORIES = ("balance", "pacing", "bug", "ux", "audio", "itemization", "other")
+
+
+def resolve_default_log() -> Path:
+    cfg_path = HUB_DIR / "config.json"
+    if cfg_path.exists():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            game_dir = cfg.get("d2r_game_dir")
+            if game_dir:
+                return Path(game_dir) / "mods" / "castalia" / "d2rloader" / "logs" / "playtest-notes.jsonl"
+        except Exception:
+            pass
+    return REPO_ROOT / "game" / "Diablo II Resurrected" / "mods" / "castalia" / "d2rloader" / "logs" / "playtest-notes.jsonl"
+
+
+def resolve_live_context_path(log_override: str | None = None) -> Path:
+    log_path = Path(log_override) if log_override else resolve_default_log()
+    return log_path.parent / "live-context.json"
+
+
+def load_tsv(name: str) -> list[dict[str, str]]:
+    p = MOD_EXCEL / name
+    if not p.exists():
+        p = VANILLA_EXCEL / name
+    if not p.exists():
+        return []
+    with p.open("r", encoding="utf-8", errors="replace") as f:
+        return list(csv.DictReader(f, delimiter="\t"))
+
+
+class GameTables:
+    def __init__(self) -> None:
+        self.levels: dict[int, dict[str, Any]] = {}
+        self.monsters: dict[int, dict[str, Any]] = {}
+        self.skills: dict[int, str] = {}
+        self._load()
+
+    def _load(self) -> None:
+        for row in load_tsv("levels.txt"):
+            zid = (row.get("Id") or "").strip()
+            if not zid.isdigit():
+                continue
+            name = (row.get("LevelName") or row.get("Name") or f"Zone {zid}").strip()
+            act = int(row["Act"]) + 1 if (row.get("Act") or "").strip().isdigit() else 0
+            alvl = int(row["MonLvlEx"]) if (row.get("MonLvlEx") or "").strip().isdigit() else 0
+            self.levels[int(zid)] = {"name": name, "act": act, "alvl": alvl}
+
+        for row in load_tsv("monstats.txt"):
+            hc = (row.get("*hcIdx") or row.get("hcIdx") or "").strip()
+            if not hc.isdigit():
+                continue
+            mid = (row.get("Id") or "").strip()
+            base_id = (row.get("BaseId") or "").strip().lower()
+            is_npc = (row.get("npc") or "").strip() == "1"
+            is_killable = (row.get("killable") or "").strip() != "0"
+            is_align_ally = (row.get("Align") or "").strip() == "1"
+            is_ally = is_npc or is_align_ally or not is_killable or (mid.lower() in ALLY_OR_NPC_IDS)
+
+            if is_ally:
+                arch = "Ally/NPC"
+            elif base_id in HEAVY_BRUTE_BASES:
+                arch = "Brute"
+            elif base_id in SWARMER_BASES:
+                arch = "Swarmer"
+            elif base_id in ARCANE_CASTER_BASES:
+                arch = "Caster"
+            else:
+                arch = "Infantry"
+
+            self.monsters[int(hc)] = {
+                "id": mid,
+                "name": (row.get("NameStr") or mid or f"mob_{hc}").strip(),
+                "base": base_id,
+                "archetype": arch,
+                "is_ally": is_ally,
+            }
+
+        for row in load_tsv("skills.txt"):
+            sid = (row.get("*Id") or row.get("Id") or "").strip()
+            if sid.isdigit():
+                self.skills[int(sid)] = (row.get("skill") or f"skill_{sid}").strip()
+
+    def zone_name(self, zid: int) -> str:
+        return self.levels.get(zid, {}).get("name", f"Zone {zid}")
+
+    def zone_act(self, zid: int) -> int:
+        return self.levels.get(zid, {}).get("act", 0)
+
+    def zone_alvl(self, zid: int) -> int:
+        return self.levels.get(zid, {}).get("alvl", 0)
+
+    def skill_name(self, sid: int) -> str:
+        if sid == 0:
+            return "Attack"
+        return self.skills.get(sid, f"skill_{sid}")
+
+
+def load_ledger(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {"next_id": 1, "ingested_hashes": [], "tickets": []}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save_ledger(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def enrich_raw_note(raw: dict[str, Any], tables: GameTables) -> dict[str, Any]:
+    zone_id = int(raw.get("zone") or 0)
+    player_raw = raw.get("player") or {}
+    class_id = int(player_raw.get("class_id", -1))
+
+    player = None
+    if player_raw:
+        player = dict(player_raw)
+        player["class_name"] = CLASS_NAMES.get(class_id, f"Class {class_id}")
+        player["left_skill_name"] = tables.skill_name(int(player_raw.get("left_skill", 0)))
+        player["right_skill_name"] = tables.skill_name(int(player_raw.get("right_skill", 0)))
+
+    zones = []
+    for z in raw.get("zones") or []:
+        zid = int(z.get("id", 0))
+        zones.append({
+            "id": zid,
+            "name": tables.zone_name(zid),
+            "act": tables.zone_act(zid),
+            "sec": int(z.get("sec", 0)),
+            "min_hp": int(z.get("min_hp", 100)),
+            "min_mp": int(z.get("min_mp", 100)),
+            "deaths": int(z.get("deaths", 0)),
+        })
+
+    enemies = []
+    allies = []
+    for m in raw.get("monsters") or []:
+        cid = int(m.get("class_id", -1))
+        mz = int(m.get("zone", zone_id))
+        info = tables.monsters.get(cid, {"id": f"mob_{cid}", "name": f"mob_{cid}", "archetype": "Unknown", "is_ally": False})
+        entry = {
+            "class_id": cid,
+            "id": info["id"],
+            "name": info["name"],
+            "archetype": info["archetype"],
+            "zone": mz,
+            "zone_name": tables.zone_name(mz),
+            "seen": int(m.get("seen", 0)),
+            "killed": int(m.get("killed", 0)),
+        }
+        if info["is_ally"]:
+            allies.append(entry)
+        else:
+            enemies.append(entry)
+
+    skills = []
+    for s in raw.get("skills") or []:
+        sid = int(s.get("id", 0))
+        skills.append({"id": sid, "name": tables.skill_name(sid), "n": int(s.get("n", 0))})
+
+    return {
+        "ts": raw.get("ts") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "note": (raw.get("note") or "").strip(),
+        "host_telemetry": bool(raw.get("host_telemetry", False)),
+        "zone": zone_id,
+        "zone_name": tables.zone_name(zone_id) if zone_id else "Unknown",
+        "act": tables.zone_act(zone_id) if zone_id else 0,
+        "alvl": tables.zone_alvl(zone_id) if zone_id else 0,
+        "window_sec": int(raw.get("window_sec", 180)),
+        "min_hp_pct": raw.get("min_hp_pct"),
+        "min_mp_pct": raw.get("min_mp_pct"),
+        "player": player,
+        "zones": zones,
+        "monsters": enemies,
+        "allies": allies,
+        "skills": skills,
+    }
+
+
+def cmd_add(args: argparse.Namespace) -> int:
+    note_text = " ".join(args.text).strip()
+    if not note_text:
+        print("Note text cannot be empty.", file=sys.stderr)
+        return 1
+
+    live_path = Path(args.live) if args.live else resolve_live_context_path()
+    log_path = resolve_default_log()
+    ledger_path = Path(args.ledger) if args.ledger else DEFAULT_LEDGER
+
+    raw: dict[str, Any] = {}
+    if live_path.exists():
+        try:
+            raw = json.loads(live_path.read_text(encoding="utf-8"))
+        except Exception as e:
+            print(f"[warn] could not parse {live_path}: {e}", file=sys.stderr)
+    else:
+        print(f"[warn] no live-context.json found at {live_path}; saving note without telemetry.", file=sys.stderr)
+
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    raw["ts"] = now_iso
+    raw["note"] = note_text
+    if "host_telemetry" not in raw:
+        raw["host_telemetry"] = False
+
+    # Archive raw entry to playtest-notes.jsonl as well
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(raw) + "\n")
+    except Exception:
+        pass
+
+    tables = GameTables()
+    ledger = load_ledger(ledger_path)
+    seen_hashes = set(ledger.get("ingested_hashes") or [])
+    digest = hashlib.sha1(f"{now_iso}|{note_text}".encode("utf-8")).hexdigest()[:16]
+    seen_hashes.add(digest)
+    tid = f"T-{ledger['next_id']:03d}"
+    ledger["next_id"] += 1
+    ticket = {
+        "id": tid,
+        "hash": digest,
+        "status": "new",
+        "priority": None,
+        "category": None,
+        "diagnosis": None,
+        "plan": None,
+        "resolution": None,
+        "closed_at": None,
+        **enrich_raw_note(raw, tables),
+    }
+    ledger["tickets"].append(ticket)
+    ledger["ingested_hashes"] = sorted(seen_hashes)
+    save_ledger(ledger_path, ledger)
+
+    print(f"Saved {tid} from live snapshot:")
+    print_ticket_table([ticket])
+    return 0
+
+
+def cmd_ingest(args: argparse.Namespace) -> int:
+    log_path = Path(args.log) if args.log else resolve_default_log()
+    ledger_path = Path(args.ledger) if args.ledger else DEFAULT_LEDGER
+    if not log_path.exists():
+        print(f"No playtest notes log found at: {log_path}")
+        return 0
+
+    tables = GameTables()
+    ledger = load_ledger(ledger_path)
+    seen_hashes = set(ledger.get("ingested_hashes") or [])
+    new_tickets = []
+
+    with log_path.open("r", encoding="utf-8", errors="replace") as f:
+        for line_no, line in enumerate(f, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                raw = json.loads(line)
+            except json.JSONDecodeError as e:
+                print(f"[warn] skipping malformed line {line_no}: {e}", file=sys.stderr)
+                continue
+            key = f"{raw.get('ts', '')}|{raw.get('note', '')}"
+            digest = hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
+            if digest in seen_hashes:
+                continue
+            seen_hashes.add(digest)
+            tid = f"T-{ledger['next_id']:03d}"
+            ledger["next_id"] += 1
+            enriched = enrich_raw_note(raw, tables)
+            ticket = {
+                "id": tid,
+                "hash": digest,
+                "status": "new",
+                "priority": None,
+                "category": None,
+                "diagnosis": None,
+                "plan": None,
+                "resolution": None,
+                "closed_at": None,
+                **enriched,
+            }
+            ledger["tickets"].append(ticket)
+            new_tickets.append(ticket)
+
+    ledger["ingested_hashes"] = sorted(seen_hashes)
+    save_ledger(ledger_path, ledger)
+
+    if not new_tickets:
+        print(f"No new notes to ingest (total tickets: {len(ledger['tickets'])}).")
+        return 0
+
+    print(f"Ingested {len(new_tickets)} new ticket(s) into {ledger_path}:")
+    print_ticket_table(new_tickets)
+    return 0
+
+
+def format_top_mobs(monsters: list[dict[str, Any]], limit: int = 2) -> str:
+    if not monsters:
+        return "-"
+    parts = []
+    for m in monsters[:limit]:
+        parts.append(f"{m['id']}({m['archetype'][0]}:{m['seen']})")
+    return ", ".join(parts)
+
+
+def print_ticket_table(tickets: list[dict[str, Any]]) -> None:
+    if not tickets:
+        print("(no matching tickets)")
+        return
+    print(f"{'ID':6s} | {'St':8s} | {'Pri':3s} | {'Act/Zone':24s} | {'Char':10s} | {'mHP':4s} | {'Top Mobs (3m)':26s} | Note")
+    print("-" * 124)
+    for t in tickets:
+        st = (t.get("status") or "new")[:8]
+        pri = t.get("priority") or "-"
+        act = t.get("act") or 0
+        zlabel = f"A{act} {t.get('zone_name', '?')}" if act else t.get("zone_name", "?")
+        p = t.get("player") or {}
+        clabel = f"{p.get('class_name', '?')[:3]} Lv{p.get('level', '?')}" if p else "-"
+        mhp = f"{t['min_hp_pct']}%" if t.get("min_hp_pct") is not None else "-"
+        mobs = format_top_mobs(t.get("monsters") or [])
+        note = (t.get("note") or "")[:48]
+        print(f"{t['id']:6s} | {st:8s} | {pri:3s} | {zlabel[:24]:24s} | {clabel[:10]:10s} | {mhp:4s} | {mobs[:26]:26s} | {note}")
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    ledger_path = Path(args.ledger) if args.ledger else DEFAULT_LEDGER
+    ledger = load_ledger(ledger_path)
+    tickets = ledger.get("tickets") or []
+
+    out = []
+    for t in tickets:
+        st = t.get("status") or "new"
+        if args.status == "active":
+            if st in ("done", "wontfix"):
+                continue
+        elif args.status != "all":
+            if st != args.status:
+                continue
+        if args.priority and t.get("priority") != args.priority:
+            continue
+        if args.act and int(t.get("act") or 0) != args.act:
+            continue
+        out.append(t)
+
+    # Sort queued/active by priority (P0 -> P1 -> P2 -> None), then ID
+    pri_rank = {"P0": 0, "P1": 1, "P2": 2, None: 3}
+    out.sort(key=lambda x: (pri_rank.get(x.get("priority"), 3), x.get("id", "")))
+    print_ticket_table(out)
+    return 0
+
+
+def find_ticket(ledger: dict[str, Any], tid: str) -> dict[str, Any] | None:
+    tid_up = tid.upper()
+    if tid_up.isdigit():
+        tid_up = f"T-{int(tid_up):03d}"
+    for t in ledger.get("tickets") or []:
+        if (t.get("id") or "").upper() == tid_up:
+            return t
+    return None
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    ledger_path = Path(args.ledger) if args.ledger else DEFAULT_LEDGER
+    ledger = load_ledger(ledger_path)
+    t = find_ticket(ledger, args.ticket_id)
+    if not t:
+        print(f"Ticket not found: {args.ticket_id}", file=sys.stderr)
+        return 1
+
+    print(f"=== {t['id']} [{t.get('status')}] (Priority: {t.get('priority') or '-'}, Category: {t.get('category') or '-'}) ===")
+    print(f"Time:     {t.get('ts')}")
+    print(f"Note:     {t.get('note')}")
+    print(f"Location: Act {t.get('act')} — {t.get('zone_name')} (id={t.get('zone')}, aLv={t.get('alvl')})")
+
+    p = t.get("player")
+    if p:
+        print(
+            f"Player:   {p.get('class_name')} Lv {p.get('level')} | "
+            f"HP {p.get('hp')}/{p.get('max_hp')} ({p.get('hp_pct')}%, 3m min {t.get('min_hp_pct')}%) | "
+            f"MP {p.get('mp')}/{p.get('max_mp')} ({p.get('mp_pct')}%, 3m min {t.get('min_mp_pct')}%)"
+        )
+        print(
+            f"Stats:    STR {p.get('str')} DEX {p.get('dex')} VIT {p.get('vit')} ENE {p.get('ene')} | "
+            f"Def {p.get('def')} | Res F:{p.get('fres')} C:{p.get('cres')} L:{p.get('lres')} P:{p.get('pres')}"
+        )
+        print(f"Equipped: L={p.get('left_skill_name')} | R={p.get('right_skill_name')}")
+    else:
+        print("Player:   (client-only note; no host telemetry)")
+
+    zones = t.get("zones") or []
+    if zones:
+        print("\nRecent Zones (last 3m):")
+        for z in zones:
+            print(f"  - {z['name']} (id={z['id']}): {z['sec']}s | minHP {z['min_hp']}% | minMP {z['min_mp']}% | deaths={z['deaths']}")
+
+    mobs = t.get("monsters") or []
+    if mobs:
+        print("\nMonsters Encountered (last 3m):")
+        for m in mobs:
+            print(f"  - {m['id']:20s} [{m['archetype']:8s}] in {m['zone_name']:22s}: seen={m['seen']:2d}, killed={m['killed']:2d}")
+
+    skills = t.get("skills") or []
+    if skills:
+        s_str = ", ".join(f"{s['name']}({s['n']})" for s in skills[:8])
+        print(f"\nRecent Skills: {s_str}")
+
+    if t.get("diagnosis"):
+        print(f"\nDiagnosis:  {t['diagnosis']}")
+    if t.get("plan"):
+        print(f"Plan:       {t['plan']}")
+    if t.get("resolution"):
+        print(f"Resolution: {t['resolution']} (closed {t.get('closed_at')})")
+    return 0
+
+
+def cmd_update(args: argparse.Namespace) -> int:
+    ledger_path = Path(args.ledger) if args.ledger else DEFAULT_LEDGER
+    ledger = load_ledger(ledger_path)
+    t = find_ticket(ledger, args.ticket_id)
+    if not t:
+        print(f"Ticket not found: {args.ticket_id}", file=sys.stderr)
+        return 1
+
+    if args.status:
+        t["status"] = args.status
+    if args.priority:
+        t["priority"] = args.priority
+    if args.category:
+        t["category"] = args.category
+    if args.diagnosis is not None:
+        t["diagnosis"] = args.diagnosis
+    if args.plan is not None:
+        t["plan"] = args.plan
+    if args.resolution is not None:
+        t["resolution"] = args.resolution
+    if t["status"] in ("done", "wontfix") and not t.get("closed_at"):
+        t["closed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    save_ledger(ledger_path, ledger)
+    print(f"Updated {t['id']}: status={t['status']} priority={t['priority']} category={t['category']}")
+    return 0
+
+
+def cmd_close(args: argparse.Namespace) -> int:
+    ledger_path = Path(args.ledger) if args.ledger else DEFAULT_LEDGER
+    ledger = load_ledger(ledger_path)
+    t = find_ticket(ledger, args.ticket_id)
+    if not t:
+        print(f"Ticket not found: {args.ticket_id}", file=sys.stderr)
+        return 1
+    t["status"] = "wontfix" if args.wontfix else "done"
+    if args.resolution:
+        t["resolution"] = args.resolution
+    t["closed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    save_ledger(ledger_path, ledger)
+    print(f"Closed {t['id']} as {t['status']}.")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="d2r-notes", description="Castalia Playtest Notes & Ticketing CLI")
+    p.add_argument("--ledger", help="Override ticket ledger path (default: ~/.local/share/castalia-hub/playtest_tickets.json)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    p_add = sub.add_parser("add", help="Capture a playtest note now using live-context.json from running D2R")
+    p_add.add_argument("text", nargs="+", help="Playtest note text")
+    p_add.add_argument("--live", help="Override live-context.json path")
+    p_add.set_defaults(func=cmd_add)
+
+    p_ing = sub.add_parser("ingest", help="Ingest new /n notes from playtest-notes.jsonl into tickets")
+    p_ing.add_argument("--log", help="Override playtest-notes.jsonl path")
+    p_ing.set_defaults(func=cmd_ingest)
+
+    p_ls = sub.add_parser("list", help="List tickets in compact 1-line-per-ticket view")
+    p_ls.add_argument("--status", default="active", choices=("active", "all") + VALID_STATUSES)
+    p_ls.add_argument("--priority", choices=VALID_PRIORITIES)
+    p_ls.add_argument("--act", type=int, choices=(1, 2, 3, 4, 5))
+    p_ls.set_defaults(func=cmd_list)
+
+    p_sh = sub.add_parser("show", help="Show full encounter details & point-in-time stats for a ticket")
+    p_sh.add_argument("ticket_id", help="Ticket ID (e.g. T-001 or 1)")
+    p_sh.set_defaults(func=cmd_show)
+
+    p_up = sub.add_parser("update", help="Update ticket status, priority, category, diagnosis, or plan")
+    p_up.add_argument("ticket_id", help="Ticket ID (e.g. T-001 or 1)")
+    p_up.add_argument("--status", choices=VALID_STATUSES)
+    p_up.add_argument("--priority", choices=VALID_PRIORITIES)
+    p_up.add_argument("--category", choices=VALID_CATEGORIES)
+    p_up.add_argument("--diagnosis")
+    p_up.add_argument("--plan")
+    p_up.add_argument("--resolution")
+    p_up.set_defaults(func=cmd_update)
+
+    p_cl = sub.add_parser("close", help="Close a ticket as done or wontfix")
+    p_cl.add_argument("ticket_id", help="Ticket ID (e.g. T-001 or 1)")
+    p_cl.add_argument("--resolution", "-r", help="Short summary of the fix or commit")
+    p_cl.add_argument("--wontfix", action="store_true")
+    p_cl.set_defaults(func=cmd_close)
+
+    return p
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

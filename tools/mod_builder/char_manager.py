@@ -525,7 +525,7 @@ def inject_welcome_scroll_file(d2s_path: str) -> bool:
 def inject_summoning_stone(raw: bytearray) -> bool:
     """
     Splice the engine-generated 40-byte Expedition `Summoning Stone` (1x2 Unique Large Charm,
-    7/7 Summon Ally charges, placed at inventory upper-right x=9, y=0) into a .d2s bytearray.
+    7/7 Summon Ally charges, placed at inventory col 4, rows 3-4 -> x=3, y=2) into a .d2s bytearray.
     Updates JM item count, file size (offset 8), and checksum (offset 12).
     Returns True if injected, False if already present or fixture missing.
     """

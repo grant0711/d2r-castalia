@@ -600,6 +600,7 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
             "ModWelcomeScrollDesc",
             # D2R renders \n-delimited spelldescstr lines bottom-to-top, so reverse the visual order.
             "\n".join(reversed([
+                " ",
                 "ÿc0To the initiate entering where I have at last stepped free:",
                 "ÿc5This Sanctuary is darker, yet every pattern speaks in the open.",
                 "ÿc5Your arts unfold twice as fast; let each discipline answer the next.",

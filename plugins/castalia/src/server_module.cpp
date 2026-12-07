@@ -1058,7 +1058,7 @@ static void __cdecl OnNoteCommand(const D2RL::PluginContext* ctx, const char* ar
 	std::vector<SkillCount> recentSkills;
 	{
 		std::lock_guard<std::mutex> lk(gVisitMutex);
-		recentSkills = gVisit.skills;
+		recentSkills = gVisit.skillCounts;
 	}
 
 	// Aggregate per-zone stats over the rolling 3m window

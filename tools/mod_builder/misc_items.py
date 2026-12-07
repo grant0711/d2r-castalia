@@ -613,7 +613,7 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
                 "ÿc83. Socket: ÿc0Gear + ÿc3Blacksmith's Malus ÿc0+ Perfect Skull",
                 "ÿc84. Purge: ÿc0Socketed Gear + ÿc3Blacksmith's Malus ÿc0+ Perfect Skull",
                 "ÿc85. Upgrade: ÿc0Gear + ÿc9Tempered Malus ÿc0(Charsi's Forge)",
-                "ÿc86. Transmute: ÿc02x Same = Up | Rune + Gem = Split",
+                "ÿc86. Transmute: ÿc02x Same Gem/Rune = Up | Rune + Gem = Split",
                 "ÿc87. Unlock: ÿc4Lockbox ÿc0+ Matching Key (Sold in Town)",
             ])),
         ),

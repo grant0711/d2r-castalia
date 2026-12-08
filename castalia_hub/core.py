@@ -3279,6 +3279,15 @@ class CastaliaHub:
             return {"prev_toml_overrides": {}, "prev_settings_overrides": {}}
 
         mode = str(campaign.get("campaign_mode") or "open").strip().lower()
+        # Only overwrite game_port for a Joiner if no local Host is already listening on 4001
+        # (prevents same-machine 2-client testing from moving the Host's Recreate Game listener off 4001).
+        local_host_active = False
+        if not is_host:
+            try:
+                with socket.create_connection(("127.0.0.1", RESERVED_HOST_PORT), timeout=0.15):
+                    local_host_active = True
+            except OSError:
+                local_host_active = False
         target_port = RESERVED_HOST_PORT if is_host else (int(join_port) if join_port else RESERVED_PUBLIC_PORT)
 
         # Reliability guards (both modes, Host & Joiner)
@@ -3287,7 +3296,7 @@ class CastaliaHub:
                 "default_mod": "castalia",
                 "show_tcpip_button": True,
             },
-            "d2rloader.advanced": {
+            "d2rloader.advanced": {} if local_host_active else {
                 "game_port": target_port,
             },
         }

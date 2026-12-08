@@ -316,11 +316,15 @@ static void ApplyIntentOnUiThread(const D2RL::PluginContext* ctx, void*) noexcep
 
 	if (gIntent.mode != "host" && gIntent.mode != "join") return;
 
-	// Auto-close the guide panel as soon as Multiplayer closes or player enters game
+	// Auto-close the guide panel as soon as Multiplayer closes or player enters game,
+	// and reset gApplied so manually reopening Multiplayer after a DC/Recreate shows the guide again.
 	if (!mpVisible) {
 		if (gGuideShown.load() && gPanels != nullptr && gGuidePanel != D2RL::Panels::InvalidHandle) {
 			gPanels->closePanel(ctx, gGuidePanel);
 			gGuideShown.store(false);
+		}
+		if (gApplied.load()) {
+			gApplied.store(false);
 		}
 		return;
 	}

@@ -19,7 +19,7 @@ static constexpr D2RL::PluginInfo PluginMetadata {
 	.abiVersion  = D2RL_PLUGIN_ABI_VERSION,
 	.id          = "castalia",
 	.name        = "Castalia Core",
-	.version     = "1.1.2",
+	.version     = "1.1.3",
 	.author      = "Castalia",
 	.description = "Unified Castalia plugin: live zone telemetry, Auto-Host guide, and configurable Expedition Mode.",
 	.flags       = D2RL::PluginFlags::Client | D2RL::PluginFlags::Server | D2RL::PluginFlags::NativeHooks,
@@ -58,7 +58,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderGetPluginInfo() noexcept -> const D2RL::PluginI
 D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context) noexcept -> bool {
 	if (context == nullptr) return false;
 	const bool expeditionEnabled = ReadExpeditionModeFlag();
-	D2RL::LogInfoF(context, "[castalia] Core v1.1.2 loading (expedition_mode=%s)", expeditionEnabled ? "true" : "false");
+	D2RL::LogInfoF(context, "[castalia] Core v1.1.3 loading (expedition_mode=%s)", expeditionEnabled ? "true" : "false");
 	castalia::AutoHost_Load(context);
 	castalia::Server_Load(context, expeditionEnabled);
 	return true;

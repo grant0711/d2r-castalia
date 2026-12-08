@@ -2032,6 +2032,15 @@ class CastaliaHub:
                             shutil.copy2(src_p, other_p)
                         else:
                             shutil.copy2(src_p, os.path.join(dst_sub, fn))
+        # Clean up retired plugins from pre-1.4.1 installs (now native in D2RLoader 1.4.1+)
+        for retired_dll in ("d2rl-ruffneckk-vendor-stock-refresh.dll",):
+            for sub in ("plugins", "plugins_disabled"):
+                old_p = os.path.join(game_dir, "mods", "castalia", "d2rloader", sub, retired_dll)
+                if os.path.isfile(old_p):
+                    try:
+                        os.remove(old_p)
+                    except OSError:
+                        pass
         cache_cfg = os.path.join(cache_dir, "mods", "castalia", "d2rloader", "config")
         if os.path.isdir(cache_cfg):
             dst_cfg = os.path.join(game_dir, "mods", "castalia", "d2rloader", "config")
@@ -2039,8 +2048,15 @@ class CastaliaHub:
             for fn in os.listdir(cache_cfg):
                 src_p = os.path.join(cache_cfg, fn)
                 dst_p = os.path.join(dst_cfg, fn)
-                if os.path.isfile(src_p) and not os.path.isfile(dst_p):
+                # Always refresh Castalia's mod-local d2rloader.toml; preserve user-toggled configs
+                if os.path.isfile(src_p) and (fn == "d2rloader.toml" or not os.path.isfile(dst_p)):
                     shutil.copy2(src_p, dst_p)
+            old_vr_cfg = os.path.join(dst_cfg, "ruffneckk-vendor-stock-refresh.toml")
+            if os.path.isfile(old_vr_cfg):
+                try:
+                    os.remove(old_vr_cfg)
+                except OSError:
+                    pass
         cache_atmo = os.path.join(cache_dir, "mods", "castalia", "atmosphere_addon")
         if os.path.isdir(cache_atmo):
             dst_atmo = os.path.join(game_dir, "mods", "castalia", "atmosphere_addon")

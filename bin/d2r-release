@@ -52,11 +52,13 @@ Solo / Offline Install:
 2. Launch D2R with command-line arguments:
      -mod castalia -txt
 
-Co-Op (TCP/IP) Install via D2RLoader:
+Co-Op (TCP/IP) & Enhanced Solo Install via D2RLoader:
 1. Extract this archive into your `Diablo II Resurrected/` folder as above.
-2. Ensure D2RLoader (https://d2rloader.net) is installed and select `castalia`
-   in the in-game Mod Selector (or set `default_mod = "castalia"` in
-   `d2rloader/config/d2rloader.toml`).
+2. Ensure D2RLoader 1.4.1-beta (1.4.1–1.4.x) is installed:
+     https://github.com/D2RLoader/D2RLoader/releases/download/v1.4.1-beta/D2RLoader-1.4.1-beta.zip
+   Select `castalia` in the in-game Mod Selector (or set `default_mod = "castalia"`
+   in `d2rloader/config/d2rloader.toml`). On first launch, approve the mod-plugin
+   trust prompt for `castalia` if shown.
 3. Verify all players are on `{tag}` before joining the TCP/IP lobby.
 
 Strategy Guide, Skill Calculator & .d2s Builder:

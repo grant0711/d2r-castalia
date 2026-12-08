@@ -331,6 +331,39 @@ static void ApplyIntentOnUiThread(const D2RL::PluginContext* ctx, void*) noexcep
 	D2RL::LogInfoF(ctx, "[castalia-autohost] D2RLoaderMultiplayerPanel open! mode='%s' canAutoFill=%d serviceSize=%u",
 		gIntent.mode.c_str(), canAutoFill ? 1 : 0, gWidgets->serviceSize);
 
+	// Always navigate Multiplayer panel to the right tab/modal first (for both 1.3.x and 1.4.x)
+	if (gIntent.mode == "host") {
+		const D2RL::Widgets::UiAction showHost {
+			.structSize = D2RL::Widgets::UiActionSize,
+			.flags      = 0,
+			.target     = "D2RLoaderMultiplayerPanelMessage",
+			.command    = "ShowHost",
+			.text       = "",
+		};
+		const auto rh = gWidgets->dispatchUiAction(ctx, &showHost);
+		D2RL::LogInfoF(ctx, "[castalia-autohost] Dispatched ShowHost -> %u", static_cast<unsigned>(rh));
+	} else if (gIntent.mode == "join") {
+		const D2RL::Widgets::UiAction showBrowse {
+			.structSize = D2RL::Widgets::UiActionSize,
+			.flags      = 0,
+			.target     = "D2RLoaderMultiplayerPanelMessage",
+			.command    = "ShowBrowse",
+			.text       = "",
+		};
+		const D2RL::Widgets::UiAction openDirect {
+			.structSize = D2RL::Widgets::UiActionSize,
+			.flags      = 0,
+			.target     = "D2RLoaderMultiplayerPanelMessage",
+			.command    = "OpenDirectJoin",
+			.text       = "",
+		};
+		const auto rb = gWidgets->dispatchUiAction(ctx, &showBrowse);
+		const auto rd = gWidgets->dispatchUiAction(ctx, &openDirect);
+		D2RL::LogInfoF(ctx, "[castalia-autohost] Dispatched ShowBrowse (%u) + OpenDirectJoin (%u)",
+			static_cast<unsigned>(rb), static_cast<unsigned>(rd));
+	}
+
+	// Best-effort auto-fill when WidgetService setters are available (D2RLoader 1.4.x+)
 	if (canAutoFill) {
 		if (gIntent.mode == "host") {
 			TrySetToggle(ctx, mpPanel, "LanOnly", { "LanOnly", "LanOnlyToggle", "LanOnlyCheckbox", "LocalOnly" }, gIntent.lanOnly);
@@ -344,38 +377,10 @@ static void ApplyIntentOnUiThread(const D2RL::PluginContext* ctx, void*) noexcep
 		} else if (gIntent.mode == "join") {
 			TrySetInput(ctx, mpPanel, "GameId", { "GameId", "GameIdInput", "DirectJoinInput", "JoinGameId" }, gIntent.gameId);
 		}
-	} else if (gPanels != nullptr && gGuidePanel != D2RL::Panels::InvalidHandle) {
-		// Navigate Multiplayer panel to the right tab/modal automatically
-		if (gIntent.mode == "host") {
-			const D2RL::Widgets::UiAction showHost {
-				.structSize = D2RL::Widgets::UiActionSize,
-				.flags      = 0,
-				.target     = "D2RLoaderMultiplayerPanelMessage",
-				.command    = "ShowHost",
-				.text       = "",
-			};
-			const auto rh = gWidgets->dispatchUiAction(ctx, &showHost);
-			D2RL::LogInfoF(ctx, "[castalia-autohost] Dispatched ShowHost -> %u", static_cast<unsigned>(rh));
-		} else if (gIntent.mode == "join") {
-			const D2RL::Widgets::UiAction showBrowse {
-				.structSize = D2RL::Widgets::UiActionSize,
-				.flags      = 0,
-				.target     = "D2RLoaderMultiplayerPanelMessage",
-				.command    = "ShowBrowse",
-				.text       = "",
-			};
-			const D2RL::Widgets::UiAction openDirect {
-				.structSize = D2RL::Widgets::UiActionSize,
-				.flags      = 0,
-				.target     = "D2RLoaderMultiplayerPanelMessage",
-				.command    = "OpenDirectJoin",
-				.text       = "",
-			};
-			const auto rb = gWidgets->dispatchUiAction(ctx, &showBrowse);
-			const auto rd = gWidgets->dispatchUiAction(ctx, &openDirect);
-			D2RL::LogInfoF(ctx, "[castalia-autohost] Dispatched ShowBrowse (%u) + OpenDirectJoin (%u)",
-				static_cast<unsigned>(rb), static_cast<unsigned>(rd));
-		}
+	}
+
+	// Always open the in-game Host/Join Guide panel so players can verify fields & copy details
+	if (gPanels != nullptr && gGuidePanel != D2RL::Panels::InvalidHandle) {
 		const auto r = gPanels->openPanel(ctx, gGuidePanel);
 		if (r == D2RL::Panels::Result::Success) gGuideShown.store(true);
 		D2RL::LogInfoF(ctx, "[castalia-autohost] Opened in-game Host/Join Guide panel -> %u", static_cast<unsigned>(r));

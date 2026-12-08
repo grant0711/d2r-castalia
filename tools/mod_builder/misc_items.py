@@ -460,6 +460,38 @@ def build_misc(cfg: dict) -> str:
         _clear_vendors(qrow)
         _set_vendor_stock(qrow, quiver_vendors, "1", "2")
 
+    # Welcome to Castalia starter scroll (cwg): 1x1 non-consumable, droppable, stashable
+    # pocket reference spawned in every fresh Level-1 inventory via charstats.txt.
+    wrow = dict(rows_by_code["isc"])
+    _clear_vendors(wrow)
+    wrow["name"] = "A Letter From the Departed Magister"
+    wrow["code"] = "cwg"
+    wrow["namestr"] = "cwg"
+    wrow["type"] = "ques"
+    wrow["version"] = "100"
+    wrow["compactsave"] = "1"
+    wrow["rarity"] = "0"
+    wrow["spawnable"] = "0"
+    wrow["level"] = "1"
+    wrow["levelreq"] = "0"
+    wrow["nodurability"] = "1"
+    wrow["cost"] = "0"
+    wrow["useable"] = "0"
+    wrow["pSpell"] = ""
+    wrow["quest"] = ""
+    wrow["questdiffcheck"] = ""
+    wrow["invwidth"] = "2"
+    wrow["invheight"] = "2"
+    wrow["dropsound"] = "item_book"
+    wrow["usesound"] = "item_book"
+    wrow["PermStoreItem"] = "0"
+    wrow["NightmareUpgrade"] = "xxx"
+    wrow["HellUpgrade"] = "xxx"
+    wrow["spelldesc"] = "1"
+    wrow["spelldescstr"] = "ModWelcomeScrollDesc"
+    wrow["spelldesccolor"] = "0"
+    new_rows.append(wrow)
+
     rows.extend(new_rows)
     return write_excel_tsv("misc.txt", headers, rows)
 
@@ -497,6 +529,7 @@ def build_hd_items_json(cfg: dict) -> str:
         ("ky1", LOCKBOX_TIER_INFO[1]["key_asset"]),
         ("ky2", LOCKBOX_TIER_INFO[2]["key_asset"]),
         ("ky3", LOCKBOX_TIER_INFO[3]["key_asset"]),
+        ("cwg", "quest/scroll_of_horadric_quest_info"),
     ]
     for entry in get_lockbox_registry():
         additions.append((str(entry["code"]), str(entry["box_asset"])))
@@ -540,6 +573,7 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
         (61981, "m2b", "Light Mana Potion"),
         (61982, "m2c", "Light Mana Potion"),
         (61983, "m2d", "Light Mana Potion"),
+        (63510, "cwg", "ÿc4A Letter From the Departed Magister"),
     ]
     next_lb_id = 62000
     for entry in get_lockbox_registry():
@@ -549,6 +583,7 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
 
     # 2. item-modifiers.json
     mod_updates = [
+        (0, "Charmdes", ""),
         (60010, "ModHpPotDesc1", "Restores 120 Life over 3 Seconds (3s Cooldown)"),
         (60011, "ModHpPotDesc2", "Restores 250 Life over 3 Seconds (3s Cooldown)"),
         (60012, "ModHpPotDesc3", "Restores 400 Life over 3 Seconds (3s Cooldown)"),
@@ -560,6 +595,37 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
         (60018, "ModMpPotDesc4", "Restores 530 Mana over 3 Seconds (3s Cooldown)"),
         (60019, "ModMpPotDesc5", "Restores 1000 Mana over 3 Seconds (3s Cooldown)"),
         (60020, "ModMalusDesc1", "Transmute with Gear + Perfect Skull to Add Sockets (Magic 2-3, Rare/Craft 1-2, Unique/Set 1)"),
+        (
+            63511,
+            "ModWelcomeScrollDesc",
+            # D2R renders \n-delimited spelldescstr lines bottom-to-top, so reverse the visual order.
+            "\n".join(reversed([
+                " ",
+                "ÿc0To the initiate entering where I have at last stepped free:",
+                "ÿc5This Sanctuary is darker, yet every pattern speaks in the open.",
+                "ÿc5Your arts grow twice as swiftly; weave two paths rather than one.",
+                "ÿc5Town merchants grant a foothold; true spoils fall from foes in the field.",
+                "ÿc5Every foe wears its strengths and frailties in plain sight; strike true.",
+                "ÿc5No Magister plays alone - walk the road with companions.",
+                "ÿc0There is no throne beyond Arreat. The journey is the Game.",
+                " ",
+                "ÿc4-- THE SEVEN HORADRIC RECIPES --",
+                "ÿc81. Forge: ÿc3Magic Gear ÿc0+ Gem/Skull + 2 Runes",
+                "ÿc82. Distill: ÿc4Unique ÿc0or ÿc2Set ÿc0+ ÿc3Blacksmith's Malus ÿc0+ ÿc3Jewel",
+                "ÿc83. Socket: ÿc0Gear + ÿc3Blacksmith's Malus ÿc0+ Perfect Skull",
+                "ÿc84. Purge: ÿc0Socketed Gear + ÿc3Blacksmith's Malus ÿc0+ Perfect Skull",
+                "ÿc85. Upgrade: ÿc0Gear + ÿc9Tempered Malus ÿc0(Charsi's Forge)",
+                "ÿc86. Transmute: ÿc02x Same Gem/Rune = Up | Rune + Gem = Split",
+                "ÿc87. Unlock: ÿc4Lockbox ÿc0+ Matching Key (Sold in Town)",
+            ])),
+        ),
+        (
+            63512,
+            "ModSummonStoneDesc",
+            # D2R renders \n-delimited spelldescstr lines bottom-to-top, so reverse visual order.
+            "ÿc0Bind Summon Ally to your skill bar to cast.\n"
+            "ÿc5Opens a one-way passage from town to draw allies back to the front.",
+        ),
         (60021, "ModKeyDesc1", "Unlocks Crude Wooden Lockbox"),
         (60022, "ModKeyDesc2", "Unlocks Reinforced Iron Lockbox"),
         (60023, "ModKeyDesc3", "Unlocks Ornate Gilded Lockbox"),

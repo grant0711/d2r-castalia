@@ -1836,6 +1836,9 @@ def build_superuniques(cfg: dict) -> str:
                 elif (not row.get("Mod3") or row.get("Mod3") == "0") and row.get("Mod1") != new_mod and row.get("Mod2") != new_mod:
                     row["Mod3"] = new_mod
 
+            if su == "Corpsefire":
+                row["TC"] = "Corpsefire"
+
             # Disambiguate Non-Optional vs Optional Dungeon SuperUnique Classes & TCs:
             if su == "Treehead WoodFist":
                 row["Class"] = "brute3"
@@ -2151,12 +2154,33 @@ def build_charstats(cfg: dict) -> str:
             row["StrSkillTab2"] = "StrSklTabItem13"  # Page 2 = Cold Skills
             row["StrSkillTab3"] = "StrSklTabItem15"  # Page 3 = Fire Skills
 
-        # Remove starting Scroll of Town Portal (tsc) from all classes
+        # Starter Expedition Pack for fresh Level-1 characters:
+        # - Replace Scroll of Town Portal (tsc) with Letter of the Departed Magister (cwg)
+        # - 6 Minor Healing Potions (4 belt + 2 inv), 4 Scrolls of Identify,
+        #   2 Minor Mana Potions (mp1), and 2 Minor Stamina Elixirs (vps)
         for i in range(1, 11):
-            if row.get(f"item{i}", "").strip() == "tsc":
-                row[f"item{i}"] = "0"
+            code = row.get(f"item{i}", "").strip()
+            if code == "tsc":
+                row[f"item{i}"] = "cwg"
                 row[f"item{i}loc"] = ""
-                row[f"item{i}count"] = "0"
+                row[f"item{i}count"] = "1"
+            elif code == "hp1":
+                row[f"item{i}count"] = "6"
+            elif code == "isc":
+                row[f"item{i}count"] = "4"
+
+        if cls in playable:
+            existing_codes = {row.get(f"item{i}", "").strip() for i in range(1, 11)}
+            for extra_code, extra_cnt in (("mp1", "2"), ("vps", "2")):
+                if extra_code in existing_codes:
+                    continue
+                for i in range(1, 11):
+                    if row.get(f"item{i}", "").strip() in ("", "0"):
+                        row[f"item{i}"] = extra_code
+                        row[f"item{i}loc"] = ""
+                        row[f"item{i}count"] = extra_cnt
+                        existing_codes.add(extra_code)
+                        break
 
         if cls not in playable:
             continue

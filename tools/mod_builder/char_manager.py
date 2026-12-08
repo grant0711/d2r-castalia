@@ -476,12 +476,56 @@ def apply_waypoints_and_quests(raw: bytearray, wp_target: str) -> None:
 
 
 SUMMONING_STONE_ITEM_PATH = os.path.join(TEMPLATE_DIR, "summoning_stone.item")
+WELCOME_SCROLL_ITEM_PATH = os.path.join(TEMPLATE_DIR, "welcome_scroll.item")
+
+
+def inject_welcome_scroll(raw: bytearray) -> bool:
+    """
+    Splice the engine-generated 25-byte `Letter of the Departed Magister` (`cwg`,
+    2x2 scroll placed at inventory upper-right x=7, y=0 — directly left of the
+    Expedition Summoning Stone at x=9, y=0) into a .d2s bytearray.
+    Updates JM item count, file size (offset 8), and checksum (offset 12).
+    Returns True if injected, False if already present or fixture missing.
+    """
+    if not os.path.isfile(WELCOME_SCROLL_ITEM_PATH):
+        return False
+    with open(WELCOME_SCROLL_ITEM_PATH, "rb") as f:
+        scroll_bytes = f.read()
+    if len(scroll_bytes) != 25:
+        return False
+
+    jm = raw.find(b"JM")
+    if jm == -1:
+        return False
+    jm2 = raw.find(b"JM", jm + 4)
+    if jm2 == -1:
+        return False
+    if scroll_bytes in raw[jm + 4 : jm2]:
+        return False
+
+    cnt = struct.unpack_from("<H", raw, jm + 2)[0]
+    struct.pack_into("<H", raw, jm + 2, cnt + 1)
+    raw[jm2:jm2] = scroll_bytes
+    struct.pack_into("<I", raw, 8, len(raw))
+    struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
+    return True
+
+
+def inject_welcome_scroll_file(d2s_path: str) -> bool:
+    """Inject the `Letter of the Departed Magister` welcome scroll into a .d2s file in-place."""
+    with open(d2s_path, "rb") as f:
+        raw = bytearray(f.read())
+    if not inject_welcome_scroll(raw):
+        return False
+    with open(d2s_path, "wb") as f:
+        f.write(raw)
+    return True
 
 
 def inject_summoning_stone(raw: bytearray) -> bool:
     """
     Splice the engine-generated 40-byte Expedition `Summoning Stone` (1x2 Unique Large Charm,
-    7/7 Summon Ally charges, placed at inventory upper-right x=9, y=0) into a .d2s bytearray.
+    7/7 Summon Ally charges, placed at inventory col 4, rows 3-4 -> x=3, y=2) into a .d2s bytearray.
     Updates JM item count, file size (offset 8), and checksum (offset 12).
     Returns True if injected, False if already present or fixture missing.
     """

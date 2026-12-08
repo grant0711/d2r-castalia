@@ -44,6 +44,8 @@ class TestCampaignHub(unittest.TestCase):
             d2r_game_dir=self.game_dir,
             d2r_save_dir=self.save_dir,
         )
+        # Never allow unit tests to make live external HTTP calls to GitHub Releases.
+        self.hub.fetch_github_releases = lambda *a, **k: []
 
     def tearDown(self):
         self.srv.shutdown()
@@ -524,7 +526,7 @@ class TestCampaignHub(unittest.TestCase):
             "campaign_mode": "open",
             "shared_stash": True,
             "expedition_mode": False,
-            "castalia_version": "1.0.5",
+            "castalia_version": "0.3.0",
         })
         cid_std = open_std["campaign"]["id"]
         self.assertIn("MySoloPal", {c["char_name"] for c in self.hub.list_profile_chars(cid_std)})
@@ -539,7 +541,7 @@ class TestCampaignHub(unittest.TestCase):
             "campaign_mode": "open",
             "shared_stash": True,
             "expedition_mode": True,
-            "castalia_version": "1.0.5",
+            "castalia_version": "0.3.0",
         })
         cid_exp = open_exp["campaign"]["id"]
         self.assertEqual(self.hub.list_profile_chars(cid_exp), [])
@@ -556,7 +558,7 @@ class TestCampaignHub(unittest.TestCase):
             "campaign_mode": "pilgrimage",
             "shared_stash": False,
             "expedition_mode": False,
-            "castalia_version": "1.0.5",
+            "castalia_version": "0.3.0",
         })
         cid_pilg = pilg["campaign"]["id"]
         self.assertEqual(self.hub.list_profile_chars(cid_pilg), [])

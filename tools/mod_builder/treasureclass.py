@@ -575,6 +575,19 @@ def build_treasureclass(cfg: dict) -> str:
                 r["NoDrop"] = "0"
                 _set_items(r, [(uitem, "1"), (cpot, "1"), (act_gold, "1")])
 
+    # Corpsefire (Normal Den of Evil): guaranteed Act 1 Super A + 1 Chipped Gem + 1 Low Rune (Runes 1)
+    # so brand-new players immediately discover Castalia's semantic Gems & Runes in their first 5 minutes.
+    if "Corpsefire" not in by_tc and "Act 1 Super A" in by_tc:
+        cf_row = {h: "" for h in headers}
+        cf_row["Treasure Class"] = "Corpsefire"
+        cf_row["Picks"] = "-3"
+        cf_row["NoDrop"] = "0"
+        _set_items(cf_row, [("Act 1 Super A", "1"), ("Chipped Gem", "1"), ("Runes 1", "1")])
+        if "*eol" in cf_row:
+            cf_row["*eol"] = "0"
+        rows.append(cf_row)
+        by_tc["Corpsefire"] = cf_row
+
     # 9. Tier 4 — Act Bosses (Andariel, Duriel, Mephisto, Diablo, Baal + q & Desecrated):
     # 3 Guaranteed Rolls + 1 Bonus (50%) Roll + 1 Unique Boss Charm roll + 1 Guaranteed Gold Pile
     boss_configs = [

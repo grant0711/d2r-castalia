@@ -494,6 +494,64 @@ class CastaliaHub:
                 return c
         return candidates[0]
 
+    MIN_D2RLOADER_VERSION = (1, 4, 1)
+    MAX_D2RLOADER_EXCLUSIVE = (1, 5, 0)
+    D2RLOADER_DOWNLOAD_URL = (
+        "https://github.com/D2RLoader/D2RLoader/releases/download/v1.4.1-beta/D2RLoader-1.4.1-beta.zip"
+    )
+
+    @staticmethod
+    def detect_d2rloader_version(game_dir: str) -> Optional[str]:
+        """Read D2RLoader version (e.g. '1.4.1-beta') from D2RLoader.exe PE ProductVersion (or d2rloader.log fallback)."""
+        if not game_dir:
+            return None
+        exe_path = os.path.join(game_dir, "D2RLoader.exe")
+        if os.path.isfile(exe_path):
+            try:
+                with open(exe_path, "rb") as f:
+                    data = f.read()
+                m = re.search(
+                    rb"P\x00r\x00o\x00d\x00u\x00c\x00t\x00V\x00e\x00r\x00s\x00i\x00o\x00n\x00.{0,12}?((?:\d\x00|\.\x00|-\x00|[a-zA-Z]\x00)+)",
+                    data,
+                    re.S,
+                )
+                if m:
+                    ver = m.group(1).decode("utf-16le", errors="ignore").strip()
+                    if re.match(r"^\d+\.\d+\.\d+", ver):
+                        return ver
+            except Exception:
+                pass
+        log_path = os.path.join(game_dir, "d2rloader", "logs", "d2rloader.log")
+        if os.path.isfile(log_path):
+            try:
+                with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+                    head = f.read(1024)
+                m = re.search(r"D2RLoader\s+v(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)", head)
+                if m:
+                    return m.group(1)
+            except Exception:
+                pass
+        return None
+
+    @classmethod
+    def check_d2rloader_compat(cls, ver_str: Optional[str]) -> str:
+        """Return 'ok', 'too_old', 'too_new', or 'unknown' for 1.4.1 <= version < 1.5.0."""
+        if not ver_str:
+            return "unknown"
+        m = re.match(r"^(\d+)\.(\d+)\.(\d+)", ver_str.strip())
+        if not m:
+            return "unknown"
+        v = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        if v < cls.MIN_D2RLOADER_VERSION:
+            return "too_old"
+        if v >= cls.MAX_D2RLOADER_EXCLUSIVE:
+            return "too_new"
+        return "ok"
+
+    @classmethod
+    def is_d2rloader_outdated(cls, ver_str: Optional[str]) -> bool:
+        return cls.check_d2rloader_compat(ver_str) in ("too_old", "too_new")
+
     def detect_d2r_env(self) -> Dict[str, Any]:
         game_dir = self.config.get("d2r_game_dir", "")
         save_dir = self.config.get("d2r_save_dir", "")
@@ -511,11 +569,17 @@ class CastaliaHub:
             except Exception:
                 installed_save_schema = 1
         self.check_save_schema_migration(installed_version=installed_version, installed_save_schema=installed_save_schema)
+        loader_ver = self.detect_d2rloader_version(game_dir)
+        loader_compat = self.check_d2rloader_compat(loader_ver)
         return {
             "d2r_game_dir": game_dir,
             "d2r_save_dir": save_dir,
             "game_dir_exists": os.path.isdir(game_dir),
             "d2rloader_found": os.path.isfile(loader_exe),
+            "d2rloader_version": loader_ver,
+            "d2rloader_compat": loader_compat,
+            "d2rloader_outdated": loader_compat in ("too_old", "too_new"),
+            "d2rloader_download_url": self.D2RLOADER_DOWNLOAD_URL,
             "d2rloader_toml_found": os.path.isfile(loader_toml),
             "installed_mod_version": installed_version,
             "installed_save_schema": installed_save_schema,
@@ -1968,6 +2032,15 @@ class CastaliaHub:
                             shutil.copy2(src_p, other_p)
                         else:
                             shutil.copy2(src_p, os.path.join(dst_sub, fn))
+        # Clean up retired plugins from pre-1.4.1 installs (now native in D2RLoader 1.4.1+)
+        for retired_dll in ("d2rl-ruffneckk-vendor-stock-refresh.dll",):
+            for sub in ("plugins", "plugins_disabled"):
+                old_p = os.path.join(game_dir, "mods", "castalia", "d2rloader", sub, retired_dll)
+                if os.path.isfile(old_p):
+                    try:
+                        os.remove(old_p)
+                    except OSError:
+                        pass
         cache_cfg = os.path.join(cache_dir, "mods", "castalia", "d2rloader", "config")
         if os.path.isdir(cache_cfg):
             dst_cfg = os.path.join(game_dir, "mods", "castalia", "d2rloader", "config")
@@ -1975,8 +2048,15 @@ class CastaliaHub:
             for fn in os.listdir(cache_cfg):
                 src_p = os.path.join(cache_cfg, fn)
                 dst_p = os.path.join(dst_cfg, fn)
-                if os.path.isfile(src_p) and not os.path.isfile(dst_p):
+                # Always refresh Castalia's mod-local d2rloader.toml; preserve user-toggled configs
+                if os.path.isfile(src_p) and (fn == "d2rloader.toml" or not os.path.isfile(dst_p)):
                     shutil.copy2(src_p, dst_p)
+            old_vr_cfg = os.path.join(dst_cfg, "ruffneckk-vendor-stock-refresh.toml")
+            if os.path.isfile(old_vr_cfg):
+                try:
+                    os.remove(old_vr_cfg)
+                except OSError:
+                    pass
         cache_atmo = os.path.join(cache_dir, "mods", "castalia", "atmosphere_addon")
         if os.path.isdir(cache_atmo):
             dst_atmo = os.path.join(game_dir, "mods", "castalia", "atmosphere_addon")
@@ -4095,6 +4175,22 @@ class CastaliaHub:
         chosen_char: Optional[str] = None
         chosen_char_telem: Optional[Dict[str, Any]] = None
         session_password: Optional[str] = None
+
+        if not dry_run:
+            loader_ver = self.detect_d2rloader_version(self.config.get("d2r_game_dir", ""))
+            compat = self.check_d2rloader_compat(loader_ver)
+            if compat == "too_old":
+                raise RuntimeError(
+                    f"Castalia requires D2RLoader 1.4.1-beta – 1.4.x (detected {loader_ver}). "
+                    f"Download D2RLoader 1.4.1-beta here: {self.D2RLOADER_DOWNLOAD_URL} "
+                    "and extract it into your Diablo II Resurrected folder."
+                )
+            if compat == "too_new":
+                raise RuntimeError(
+                    f"Castalia currently supports D2RLoader 1.4.1-beta – 1.4.x (detected {loader_ver}, "
+                    "which is not yet supported). Until Castalia updates for 1.5.x, download D2RLoader 1.4.1-beta "
+                    f"here: {self.D2RLOADER_DOWNLOAD_URL} and extract it into your Diablo II Resurrected folder."
+                )
 
         if target != "solo":
             chosen_char = self.resolve_launch_char(target, selected_char=selected_char)

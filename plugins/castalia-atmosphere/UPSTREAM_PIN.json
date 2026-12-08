@@ -8,13 +8,13 @@
   "upstream_commit": "561dedc06be9db245239646550aa9fc9d9a81454",
   "upstream_license": "MIT",
   "sdk_repo": "D2RLoader/PluginSDK",
-  "sdk_commit": "a8bdb409db325b41b0f376a9fbe633f3c6d040db",
+  "sdk_commit": "8d6bf3633554800f0f870d9ae84fc1935ce223a3",
   "patches": [
     "heart_of_darkness.patch"
   ],
   "patch_sha256": "a7db3d92e9c247cabc51948786cd6454b3559f53e4b075193a8ea5dee1421a9d",
   "output_dll": "d2rl-horror-night.dll",
-  "dll_sha256": "bc704bfd1a73dbd218b2a57e66f16fa0e78b1c6589f7c99b076a7204501e3711",
+  "dll_sha256": "31bc68cdcd5da0ee16c45d897e78411d381a9814faec73a2d012a4df8edfbf83",
   "companion_assets_subdir": null,
   "notes": "Castalia Heart of Darkness per-zone lighting & storm scaling adapter."
 }

@@ -143,6 +143,9 @@ def _ensure_summoning_stone_tables(
             est["nodurability"] = "1"
             est["invwidth"] = "1"
             est["invheight"] = "2"
+            est["spelldesc"] = "1"
+            est["spelldescstr"] = "ModSummonStoneDesc"
+            est["spelldesccolor"] = "5"
             m_rows.append(est)
             stone_added = 1
     _write_tsv_path(misc_path, m_headers, m_rows)

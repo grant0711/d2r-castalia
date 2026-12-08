@@ -16,6 +16,7 @@
   "patch_sha256": "b52c368743d382121ca674972c6ae52d5d35c5ed6368df8afa250181f8b6f259",
   "output_dll": "d2rl-ruffneckk-vendor-stock-refresh.dll",
   "dll_sha256": "2b94ecc54d696a0bba59152385a1c94d631e6af8853b9a17184e4a262d2397f6",
+  "retired": true,
   "companion_assets_subdir": "plugins/vendor-stock-refresh/assets/mod-data",
-  "notes": "Castalia pinned interface to RuffnecKk's MIT-licensed Vendor Stock Refresh plugin (instant refresh, bundled inside castalia.mpq)."
+  "notes": "Retired in v1.0.15 (D2RLoader 1.4.1-beta includes native [d2rcore.shop] Vendor Stock Refresh based on RuffnecKk's MIT plugin)."
 }

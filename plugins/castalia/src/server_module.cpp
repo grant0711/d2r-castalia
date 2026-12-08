@@ -1113,7 +1113,7 @@ static bool BuildPlaytestSnapshotJson(const std::string& note, std::string* outJ
 	});
 	if (recentSkills.size() > 12) recentSkills.resize(12);
 
-	const bool hasHostTelemetry = snap.valid && (nowMs - snap.tsMs) < 10000ULL;
+	const bool hasHostTelemetry = snap.valid && (nowMs <= snap.tsMs || (nowMs - snap.tsMs) < 10000ULL);
 	const std::string tsIso = FormatUtcIso8601();
 
 	std::string json;

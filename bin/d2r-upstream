@@ -133,7 +133,7 @@ def verify_pin(plugin_name: str, pin_path: str, pin: Dict[str, Any], require_dll
                 f"(pin={str(pin.get('dll_sha256'))[:12]}, disk={actual_dll_sha[:12]}). "
                 "Drop in the matching CI artifact or run `bin/d2r-upstream sync-hashes`."
             )
-    elif require_dll:
+    elif require_dll and not pin.get("retired"):
         errors.append(f"{plugin_name}: shipped DLL {dll_name!r} not found under {MOD_D2RL_DIR}")
 
     return errors

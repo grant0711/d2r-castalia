@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.15] - 2026-12-08
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Starter onboarding (Letter From the Departed Magister, expanded Lv1 kit, Corpsefire guaranteed drop), D2RLoader 1.4.1-beta ABI 5 upgrade (native 10g/lvl Vendor Refresh, 12% stationary gold pickup, Launcher 1.4.1-1.4.x safeguard), and in-game /n playtest notes.
+
 ## [v1.0.14] - 2026-12-06
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

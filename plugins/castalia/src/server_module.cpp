@@ -179,24 +179,48 @@ static bool IsPortalTracked(uint32_t guid) {
 	return false;
 }
 
+static bool IsQuestExitPortalLevel(int32_t lvl) {
+	// Only Catacombs Level 4 (Andariel) and Duriel's Lair (Tyrael) spawn one-sided Object 59 quest exit portals.
+	return lvl == 37 || lvl == 73;
+}
+
+static bool IsTownPortalAlreadyTracked(uint32_t townGuid) {
+	for (const auto& tp : gTimedPortals) {
+		if (tp.townGuid == townGuid) return true;
+	}
+	return false;
+}
+
 static uint32_t FindTwinTownPortal(Game* game, uint32_t fieldGuid) {
 	auto findUnit  = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
 	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
 	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
-	const int32_t deltas[4] = { -1, 1, -2, 2 };
-	for (int32_t d : deltas) {
-		if (d < 0 && fieldGuid <= static_cast<uint32_t>(-d)) continue;
-		const uint32_t candGuid = static_cast<uint32_t>(static_cast<int32_t>(fieldGuid) + d);
+
+	auto checkCand = [&](uint32_t candGuid) -> bool {
+		if (candGuid == 0 || candGuid == fieldGuid || IsTownPortalAlreadyTracked(candGuid)) return false;
 		Unit* cand = findUnit(game, 2, candGuid);
-		if (!cand) continue;
+		if (!cand) return false;
 		uint32_t cType = 0xFFFFFFFF, cClass = 0xFFFFFFFF;
 		SafeReadU32(reinterpret_cast<const uint8_t*>(cand) + 0x00, &cType);
 		SafeReadU32(reinterpret_cast<const uint8_t*>(cand) + 0x04, &cClass);
 		if (cType == 2 && cClass == 59) {
 			Room* r = unitRoom(cand);
 			int32_t lvl = r ? roomLevel(r) : -1;
-			if (IsTownLevel(lvl)) return candGuid;
+			if (IsTownLevel(lvl)) return true;
 		}
+		return false;
+	};
+
+	// First check nearby GUIDs (+1/-1 .. +64/-64) — handles dungeon object spawns between field & town portals.
+	for (uint32_t d = 1; d <= 64; ++d) {
+		if (checkCand(fieldGuid + d)) return fieldGuid + d;
+		if (fieldGuid > d && checkCand(fieldGuid - d)) return fieldGuid - d;
+	}
+	// Fallback: player may have reused an older town portal GUID from earlier in the game.
+	const uint32_t minScan = (fieldGuid > 512) ? (fieldGuid - 512) : 1;
+	for (uint32_t g = (fieldGuid > 65 ? fieldGuid - 65 : 0); g >= minScan; --g) {
+		if (checkCand(g)) return g;
+		if (g == 1) break;
 	}
 	return 0;
 }
@@ -874,17 +898,19 @@ static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) 
 				}
 			} else if (uClass == 59 && !IsPortalTracked(uGuid)) {
 				const uint32_t townGuid = FindTwinTownPortal(game, uGuid);
-				if (townGuid == 0) {
+				if (townGuid == 0 && IsQuestExitPortalLevel(lvl)) {
 					// One-sided quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
 					// has no Town twin -> leave clickable and never vanish!
 					gIgnoredQuestPortals.push_back(uGuid);
 					LogLine("[Expedition] Ignoring one-sided quest portal guid=%u (lvl=%d, town=0)",
 						uGuid, lvl);
 				} else {
+					// Every Object 59 portal outside Catacombs 4 / Duriel's Lair (or with a town twin)
+					// is a Summoning Stone portal: lock one-way immediately even if town twin spawns a tick later.
 					MakeFieldPortalOneWay(reinterpret_cast<Unit*>(cur), uGuid, lvl);
 					gTimedPortals.push_back({ uGuid, townGuid, gTickCount + kPortalDurationFrames });
-					LogLine("[Expedition] Tracked Summoning Stone portal pair field=%u town=%u (expires in 15s at tick %u)",
-						uGuid, townGuid, gTickCount + kPortalDurationFrames);
+					LogLine("[Expedition] Tracked Summoning Stone portal pair field=%u town=%u (lvl=%d, expires at tick %u)",
+						uGuid, townGuid, lvl, gTickCount + kPortalDurationFrames);
 				}
 			}
 		}
@@ -1421,6 +1447,14 @@ static void ExpireTimedPortals(Game* game) {
 			}
 			gTimedPortals.erase(gTimedPortals.begin() + static_cast<ptrdiff_t>(i));
 		} else {
+			// Lazily link town twin if it spawned after the field portal or had a wide GUID gap
+			if (gTimedPortals[i].townGuid == 0 && gTimedPortals[i].fieldGuid != 0) {
+				const uint32_t lateTown = FindTwinTownPortal(game, gTimedPortals[i].fieldGuid);
+				if (lateTown != 0) {
+					gTimedPortals[i].townGuid = lateTown;
+					LogLine("[Expedition] Linked late town twin field=%u -> town=%u", gTimedPortals[i].fieldGuid, lateTown);
+				}
+			}
 			// Keep field portal at dwMode=1 (non-clickable) in case opening animation transitions it to 2
 			if (gTimedPortals[i].fieldGuid != 0) {
 				Unit* fu = findUnit(game, 2, gTimedPortals[i].fieldGuid);

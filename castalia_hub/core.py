@@ -494,7 +494,8 @@ class CastaliaHub:
                 return c
         return candidates[0]
 
-    MIN_D2RLOADER_VERSION = (1, 4, 0)
+    MIN_D2RLOADER_VERSION = (1, 4, 1)
+    D2RLOADER_DOWNLOAD_URL = "https://d2rloader.net/downloads/latest"
 
     @staticmethod
     def detect_d2rloader_version(game_dir: str) -> Optional[str]:
@@ -563,6 +564,7 @@ class CastaliaHub:
             "d2rloader_found": os.path.isfile(loader_exe),
             "d2rloader_version": loader_ver,
             "d2rloader_outdated": self.is_d2rloader_outdated(loader_ver),
+            "d2rloader_download_url": self.D2RLOADER_DOWNLOAD_URL,
             "d2rloader_toml_found": os.path.isfile(loader_toml),
             "installed_mod_version": installed_version,
             "installed_save_schema": installed_save_schema,
@@ -4147,9 +4149,9 @@ class CastaliaHub:
             loader_ver = self.detect_d2rloader_version(self.config.get("d2r_game_dir", ""))
             if self.is_d2rloader_outdated(loader_ver):
                 raise RuntimeError(
-                    f"Castalia requires D2RLoader 1.4.0-beta or newer (detected {loader_ver}). "
-                    "Please download the latest D2RLoader from https://d2rloader.net/ and extract it "
-                    "into your Diablo II Resurrected folder."
+                    f"Castalia requires D2RLoader 1.4.1-beta or newer (detected {loader_ver}). "
+                    f"Download the latest release here: {self.D2RLOADER_DOWNLOAD_URL} "
+                    "and extract it into your Diablo II Resurrected folder."
                 )
 
         if target != "solo":

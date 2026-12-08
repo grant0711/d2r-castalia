@@ -346,10 +346,17 @@ async function refreshState() {
   const lu = STATE.launcherUpdate;
   const latestRel = (STATE.versions || []).find(v => v && v.zip_url);
   const needsUpdate = Boolean(latestRel && latestRel.version && _isNewerSemver(latestRel.version, e.installed_mod_version));
+  const loaderUrl = esc(e.d2rloader_download_url || "https://d2rloader.net/downloads/latest");
+  const loaderStatusHtml = !e.d2rloader_found
+    ? '<a href="#" onclick="showTab(\'settings\');return false;" class="warn" style="text-decoration:underline;" title="Click to set your D2R folder in Settings">Missing (Set Folder)</a>'
+    : e.d2rloader_outdated
+      ? `<a href="${loaderUrl}" target="_blank" rel="noopener" class="warn" style="text-decoration:underline;" title="Castalia requires D2RLoader 1.4.1+ — click to download latest">Update Required (${esc(e.d2rloader_version || "old")})</a>`
+      : `<span class="ok">Ready &#10003;${e.d2rloader_version ? ` (${esc(e.d2rloader_version)})` : ""}</span>`;
   document.getElementById("status-box").innerHTML =
-    `<div>D2RLoader: ${e.d2rloader_found ? '<span class="ok">Ready &#10003;</span>' : '<a href="#" onclick="showTab(\'settings\');return false;" class="warn" style="text-decoration:underline;" title="Click to set your D2R folder in Settings">Missing (Set Folder)</a>'}</div>` +
+    `<div>D2RLoader: ${loaderStatusHtml}</div>` +
     `<div>Installed: <b>v${esc(e.installed_mod_version || "none")}</b></div>` +
     `<div>Name: <b>${esc(STATE.config.display_name || "Wanderer")}</b></div>` +
+    (e.d2rloader_outdated ? `<a class="btn primary" href="${loaderUrl}" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;width:100%;box-sizing:border-box;margin-top:8px;font-size:11px;background:#8c2d19;border-color:#e06c50;">&#11015; Download D2RLoader 1.4.1+</a>` : "") +
     (lu && lu.available ? `<button class="btn primary" style="width:100%;margin-top:8px;font-size:11px;background:#7a4e12;border-color:#d49a3a;" onclick="updateLauncherApp('${esc(lu.latest_version)}')">&#11015; Update Launcher to v${esc(lu.latest_version)}</button>` : "") +
     (needsUpdate ? `<button class="btn primary" style="width:100%;margin-top:8px;font-size:11px;" onclick="installModVersion('${esc(latestRel.version)}')">&#11015; Update Mod to v${esc(latestRel.version)}</button>` : "") +
     `<button id="btn-quit-launcher" class="btn" style="width:100%;margin-top:8px;font-size:11px;opacity:0.8;" onclick="quitLauncher()">Quit Launcher</button>`;

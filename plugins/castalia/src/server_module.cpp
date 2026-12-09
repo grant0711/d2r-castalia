@@ -1508,51 +1508,26 @@ static void FrameHook(Game* game) {
 	}
 }
 
+static void DumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
+	if (!gBase) return;
+	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
+	for (uint32_t off = 0; off < len; off += 32) {
+		char line[160] = {};
+		size_t pos = 0;
+		const uint32_t n = std::min<uint32_t>(32u, len - off);
+		for (uint32_t i = 0; i < n; ++i) {
+			uint8_t b = 0;
+			SafeReadU8(p + startRva + off + i, &b);
+			pos += static_cast<size_t>(std::snprintf(line + pos, sizeof(line) - pos, "%02x ", b));
+		}
+		LogLine("[MercProbe] %s +0x%06x: %s", label, startRva + off, line);
+	}
+}
+
 static void ScanResurrectMercCandidates() {
 	if (!gBase || gMercProbeScanned.exchange(true)) return;
-	// Scan unpacked D2R.exe D2Game .text range for packet handlers reading offsets +1, +5, +9
-	// (matching C2S op=0x52 ResurrectMerc: [52][npcGuid@+1][mercId@+5][mercSeed@+9], size=13).
-	const uint8_t* basePtr = reinterpret_cast<const uint8_t*>(gBase);
-	int hits = 0;
-	for (uint32_t rva = 0x350000; rva < 0x550000; ++rva) {
-		uint8_t op = 0;
-		if (!SafeReadU8(basePtr + rva, &op) || op != 0x8B) continue;
-		uint8_t modrm = 0, disp = 0;
-		if (!SafeReadU8(basePtr + rva + 1, &modrm) || !SafeReadU8(basePtr + rva + 2, &disp)) continue;
-		if ((modrm & 0xC0u) != 0x40u || disp != 0x01u) continue;
-		const uint8_t rm = modrm & 0x07u;
-		// Check within +1..+80 bytes for reads of [same_rm + 5] and [same_rm + 9]
-		bool has5 = false, has9 = false;
-		for (uint32_t j = 3; j < 80; ++j) {
-			uint8_t b0 = 0, b1 = 0, b2 = 0;
-			if (!SafeReadU8(basePtr + rva + j, &b0) || b0 != 0x8B) continue;
-			if (!SafeReadU8(basePtr + rva + j + 1, &b1) || !SafeReadU8(basePtr + rva + j + 2, &b2)) continue;
-			if ((b1 & 0xC0u) == 0x40u && (b1 & 0x07u) == rm) {
-				if (b2 == 0x05u) has5 = true;
-				if (b2 == 0x09u) has9 = true;
-			}
-		}
-		if (has5 && has9) {
-			++hits;
-			// Collect E8 calls in [rva - 16 .. rva + 220]
-			char calls[256] = {};
-			size_t pos = 0;
-			for (int32_t k = -16; k < 220; ++k) {
-				uint8_t cop = 0;
-				if (!SafeReadU8(basePtr + rva + k, &cop) || cop != 0xE8) continue;
-				uint32_t relU = 0;
-				if (!SafeReadU32(basePtr + rva + k + 1, &relU)) continue;
-				const int64_t tgt = static_cast<int64_t>(rva) + k + 5 + static_cast<int32_t>(relU);
-				if (tgt >= 0x1000 && tgt < 0x15db000) {
-					pos += static_cast<size_t>(std::snprintf(calls + pos, sizeof(calls) - pos, "0x%llx ", (unsigned long long)tgt));
-					if (pos + 16 >= sizeof(calls)) break;
-				}
-			}
-			LogLine("[MercProbe] pkt(+1,+5,+9) candidate RVA=0x%06x calls=[%s]", rva, calls);
-			rva += 64; // skip rest of this function
-		}
-	}
-	LogLine("[MercProbe] Runtime .text (+1,+5,+9) scan done: hits=%d", hits);
+	// Dump D2Game C2S packet dispatcher around verified backtrace RVA 0x51a1c8
+	DumpHexRva("C2SDispatch", 0x51a0e0, 0x140);
 }
 
 static void __cdecl OnMercProbeClientCmd(const D2RL::PluginContext*, const D2RL::Network::ClientCommandEvent* ev, void*) noexcept {

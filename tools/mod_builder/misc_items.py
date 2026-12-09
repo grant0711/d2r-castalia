@@ -517,6 +517,8 @@ def build_misc(cfg: dict) -> str:
         erow["cost"] = e_cost
         erow["useable"] = "1"
         erow["pSpell"] = ""
+        erow["belt"] = "0"
+        erow["UICatOverride"] = ""
         erow["quest"] = ""
         erow["questdiffcheck"] = ""
         erow["invwidth"] = "1"

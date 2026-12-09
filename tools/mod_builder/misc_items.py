@@ -496,9 +496,9 @@ def build_misc(cfg: dict) -> str:
     # Sold permanently by town healers/casters; right-click activation is handled by castalia.dll.
     effigy_vendors = ("Akara", "Drognan", "Ormus", "Jamella", "Malah")
     effigy_specs = [
-        ("mer1", "Lesser Soul Effigy", "3000", "1", "invjbi", "flpjbi", "ModMercEffigyDesc1"),
-        ("mer2", "Soul Effigy", "10000", "31", "invgbi", "flpgbi", "ModMercEffigyDesc2"),
-        ("mer3", "Greater Soul Effigy", "25000", "61", "invgbi", "flpgbi", "ModMercEffigyDesc3"),
+        ("me1", "Lesser Soul Effigy", "3000", "1", "invjbi", "flpjbi", "ModMercEffigyDesc1"),
+        ("me2", "Soul Effigy", "10000", "31", "invgbi", "flpgbi", "ModMercEffigyDesc2"),
+        ("me3", "Greater Soul Effigy", "25000", "61", "invgbi", "flpgbi", "ModMercEffigyDesc3"),
     ]
     for e_code, e_name, e_cost, e_lvl, e_inv, e_flip, e_desc in effigy_specs:
         erow = dict(rows_by_code["isc"])
@@ -506,16 +506,16 @@ def build_misc(cfg: dict) -> str:
         erow["name"] = e_name
         erow["code"] = e_code
         erow["namestr"] = e_code
-        erow["type"] = "ques"
+        erow["type"] = "key"
         erow["version"] = "100"
         erow["compactsave"] = "1"
         erow["rarity"] = "0"
-        erow["spawnable"] = "0"
+        erow["spawnable"] = "1"
         erow["level"] = e_lvl
         erow["levelreq"] = "0"
         erow["nodurability"] = "1"
         erow["cost"] = e_cost
-        erow["useable"] = "1"
+        erow["useable"] = "0"
         erow["pSpell"] = ""
         erow["quest"] = ""
         erow["questdiffcheck"] = ""
@@ -572,9 +572,9 @@ def build_hd_items_json(cfg: dict) -> str:
         ("ky2", LOCKBOX_TIER_INFO[2]["key_asset"]),
         ("ky3", LOCKBOX_TIER_INFO[3]["key_asset"]),
         ("cwg", "quest/scroll_of_horadric_quest_info"),
-        ("mer1", "quest/jade_figurine"),
-        ("mer2", "quest/gold_bird"),
-        ("mer3", "quest/gold_bird"),
+        ("me1", "quest/jade_figurine"),
+        ("me2", "quest/gold_bird"),
+        ("me3", "quest/gold_bird"),
     ]
     for entry in get_lockbox_registry():
         additions.append((str(entry["code"]), str(entry["box_asset"])))
@@ -619,9 +619,9 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
         (61982, "m2c", "Light Mana Potion"),
         (61983, "m2d", "Light Mana Potion"),
         (63510, "cwg", "ÿc4A Letter From the Departed Magister"),
-        (63520, "mer1", "ÿc2Lesser Soul Effigy"),
-        (63521, "mer2", "ÿc4Soul Effigy"),
-        (63522, "mer3", "ÿc8Greater Soul Effigy"),
+        (63520, "me1", "ÿc2Lesser Soul Effigy"),
+        (63521, "me2", "ÿc4Soul Effigy"),
+        (63522, "me3", "ÿc8Greater Soul Effigy"),
     ]
     next_lb_id = 62000
     for entry in get_lockbox_registry():

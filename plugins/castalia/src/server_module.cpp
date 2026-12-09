@@ -1510,41 +1510,49 @@ static void FrameHook(Game* game) {
 
 static void ScanResurrectMercCandidates() {
 	if (!gBase || gMercProbeScanned.exchange(true)) return;
-	// Scan unpacked D2R.exe D2Game .text range for E8 rel32 calls to FindUnit (kRvaFindUnit)
-	// that pass edx=1 (UNIT_MONSTER) and read packet+1 (e.g. C2S ResurrectMerc / NPC actions).
+	// Scan unpacked D2R.exe D2Game .text range for packet handlers reading offsets +1, +5, +9
+	// (matching C2S op=0x52 ResurrectMerc: [52][npcGuid@+1][mercId@+5][mercSeed@+9], size=13).
 	const uint8_t* basePtr = reinterpret_cast<const uint8_t*>(gBase);
-	int totalCalls = 0, pktHits = 0;
+	int hits = 0;
 	for (uint32_t rva = 0x350000; rva < 0x550000; ++rva) {
 		uint8_t op = 0;
-		if (!SafeReadU8(basePtr + rva, &op) || op != 0xE8) continue;
-		uint32_t relU = 0;
-		if (!SafeReadU32(basePtr + rva + 1, &relU)) continue;
-		const int32_t rel = static_cast<int32_t>(relU);
-		if (static_cast<uint32_t>(static_cast<int64_t>(rva) + 5 + rel) != kRvaFindUnit) continue;
-		++totalCalls;
-		bool hasEdx1 = false;
-		bool hasOff1 = false;
-		for (int back = 48; back >= 5; --back) {
-			uint32_t w = 0;
-			if (!SafeReadU32(basePtr + rva - back, &w)) continue;
-			// BA 01 00 00 00 -> mov edx, 1
-			if (w == 0x000001BAu) {
-				uint8_t b4 = 0;
-				if (SafeReadU8(basePtr + rva - back + 4, &b4) && b4 == 0x00) hasEdx1 = true;
-			}
-			// 8B [40..4F] 01 -> mov r32, [reg+1]
-			if ((w & 0xFFu) == 0x8Bu) {
-				const uint8_t modrm = static_cast<uint8_t>((w >> 8) & 0xFFu);
-				const uint8_t disp  = static_cast<uint8_t>((w >> 16) & 0xFFu);
-				if ((modrm & 0xC0u) == 0x40u && disp == 0x01u) hasOff1 = true;
+		if (!SafeReadU8(basePtr + rva, &op) || op != 0x8B) continue;
+		uint8_t modrm = 0, disp = 0;
+		if (!SafeReadU8(basePtr + rva + 1, &modrm) || !SafeReadU8(basePtr + rva + 2, &disp)) continue;
+		if ((modrm & 0xC0u) != 0x40u || disp != 0x01u) continue;
+		const uint8_t rm = modrm & 0x07u;
+		// Check within +1..+80 bytes for reads of [same_rm + 5] and [same_rm + 9]
+		bool has5 = false, has9 = false;
+		for (uint32_t j = 3; j < 80; ++j) {
+			uint8_t b0 = 0, b1 = 0, b2 = 0;
+			if (!SafeReadU8(basePtr + rva + j, &b0) || b0 != 0x8B) continue;
+			if (!SafeReadU8(basePtr + rva + j + 1, &b1) || !SafeReadU8(basePtr + rva + j + 2, &b2)) continue;
+			if ((b1 & 0xC0u) == 0x40u && (b1 & 0x07u) == rm) {
+				if (b2 == 0x05u) has5 = true;
+				if (b2 == 0x09u) has9 = true;
 			}
 		}
-		if (hasEdx1 && hasOff1) {
-			++pktHits;
-			LogLine("[MercProbe] FindUnit(game,1,pkt+1) caller RVA=0x%06x", rva);
+		if (has5 && has9) {
+			++hits;
+			// Collect E8 calls in [rva - 16 .. rva + 220]
+			char calls[256] = {};
+			size_t pos = 0;
+			for (int32_t k = -16; k < 220; ++k) {
+				uint8_t cop = 0;
+				if (!SafeReadU8(basePtr + rva + k, &cop) || cop != 0xE8) continue;
+				uint32_t relU = 0;
+				if (!SafeReadU32(basePtr + rva + k + 1, &relU)) continue;
+				const int64_t tgt = static_cast<int64_t>(rva) + k + 5 + static_cast<int32_t>(relU);
+				if (tgt >= 0x1000 && tgt < 0x15db000) {
+					pos += static_cast<size_t>(std::snprintf(calls + pos, sizeof(calls) - pos, "0x%llx ", (unsigned long long)tgt));
+					if (pos + 16 >= sizeof(calls)) break;
+				}
+			}
+			LogLine("[MercProbe] pkt(+1,+5,+9) candidate RVA=0x%06x calls=[%s]", rva, calls);
+			rva += 64; // skip rest of this function
 		}
 	}
-	LogLine("[MercProbe] Runtime .text scan done: total FindUnit calls=%d, pkt+1 monster hits=%d", totalCalls, pktHits);
+	LogLine("[MercProbe] Runtime .text (+1,+5,+9) scan done: hits=%d", hits);
 }
 
 static void __cdecl OnMercProbeClientCmd(const D2RL::PluginContext*, const D2RL::Network::ClientCommandEvent* ev, void*) noexcept {
@@ -1573,9 +1581,9 @@ static D2RL::ItemInteractions::Decision __cdecl OnEffigyActivated(
 	if (gItems->getItemInfo(ctx, ev->item, &info) != D2RL::Items::Result::Success) {
 		return D2RL::ItemInteractions::Decision::Continue;
 	}
-	const uint32_t c1 = D2RL::Items::MakeItemCode("mer1");
-	const uint32_t c2 = D2RL::Items::MakeItemCode("mer2");
-	const uint32_t c3 = D2RL::Items::MakeItemCode("mer3");
+	const uint32_t c1 = D2RL::Items::MakeItemCode("me1");
+	const uint32_t c2 = D2RL::Items::MakeItemCode("me2");
+	const uint32_t c3 = D2RL::Items::MakeItemCode("me3");
 	int tier = 0;
 	if (info.code == c1) tier = 1;
 	else if (info.code == c2) tier = 2;
@@ -1586,7 +1594,7 @@ static D2RL::ItemInteractions::Decision __cdecl OnEffigyActivated(
 		tier, info.code, info.runtimeId, ev->inventoryPage, ev->cellX, ev->cellY);
 	if (gChatCommands && gChatCommands->postLocalLine) {
 		char msg[160];
-		std::snprintf(msg, sizeof(msg), "[Castalia] Soul Effigy (Tier %d) activated — probe ready (click Resurrect at Kashya to capture RVA).", tier);
+		std::snprintf(msg, sizeof(msg), "[Castalia] Soul Effigy (Tier %d) activated cleanly!", tier);
 		gChatCommands->postLocalLine(ctx, msg);
 	}
 	return D2RL::ItemInteractions::Decision::Consume;

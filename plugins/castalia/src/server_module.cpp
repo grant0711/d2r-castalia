@@ -1526,46 +1526,44 @@ static void DumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
 
 static void ScanResurrectMercCandidates() {
 	if (!gBase || gMercProbeScanned.exchange(true)) return;
-	// Find D2Game's exact C2S packet handler table by matching verified packet sizes:
-	//   0x2F = 5, 0x30 = 5, 0x36 = 17, 0x38 = 9, 0x52 = 13
+	// Find D2Game::DispatchClientPacket in 0x50a000..0x525000 by its opcode bounds check
+	// (cmp al/r8/cl/dl/eax, 0x6A..0x75) and dump its dispatch table reference.
 	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
-	auto isTextPtr = [&](uint64_t v) -> bool {
-		return v >= gBase + 0x1000ULL && v < gBase + 0x15db000ULL;
-	};
-	for (uint32_t rva = 0x15dc000; rva < 0x2600000; rva += 8) {
-		for (uint32_t stride : { 16u, 24u, 32u }) {
-			if (rva + 0x53u * stride >= 0x2600000) continue;
-			// Check both layouts: { fnPtr@0, size@8 } and { size@0, fnPtr@8 }
-			for (uint32_t szOff : { 0u, 8u, 16u }) {
-				if (szOff + 4 > stride) continue;
-				uint32_t s2f = 0, s30 = 0, s36 = 0, s38 = 0, s52 = 0;
-				if (!SafeReadU32(p + rva + 0x2Fu * stride + szOff, &s2f) || s2f != 5u) continue;
-				if (!SafeReadU32(p + rva + 0x30u * stride + szOff, &s30) || s30 != 5u) continue;
-				if (!SafeReadU32(p + rva + 0x36u * stride + szOff, &s36) || s36 != 17u) continue;
-				if (!SafeReadU32(p + rva + 0x38u * stride + szOff, &s38) || s38 != 9u) continue;
-				if (!SafeReadU32(p + rva + 0x52u * stride + szOff, &s52) || s52 != 13u) continue;
-				uint32_t fnOff = (szOff == 0u) ? 8u : 0u;
-				uintptr_t f2f = 0, f52 = 0;
-				SafeReadPtr(p + rva + 0x2Fu * stride + fnOff, &f2f);
-				SafeReadPtr(p + rva + 0x52u * stride + fnOff, &f52);
-				LogLine("[MercProbe] EXACT C2S TABLE! tbl=0x%06x stride=%u szOff=%u fnOff=%u f2f=0x%llx f52=0x%llx",
-					rva, stride, szOff, fnOff,
-					(unsigned long long)(isTextPtr(f2f) ? (f2f - gBase) : f2f),
-					(unsigned long long)(isTextPtr(f52) ? (f52 - gBase) : f52));
-				if (isTextPtr(f52)) {
-					DumpHexRva("REAL_C2S_0x52", static_cast<uint32_t>(f52 - gBase), 0x180);
-				}
-				return;
+	int hits = 0;
+	for (uint32_t rva = 0x50a000; rva < 0x525000; ++rva) {
+		uint8_t b0 = 0, b1 = 0, b2 = 0;
+		if (!SafeReadU8(p + rva, &b0) || !SafeReadU8(p + rva + 1, &b1) || !SafeReadU8(p + rva + 2, &b2)) continue;
+		bool match = false;
+		// cmp al, imm8 (3C imm8) where imm8 in 0x68..0x78
+		if (b0 == 0x3Cu && b1 >= 0x68u && b1 <= 0x78u) match = true;
+		// cmp r/m8, imm8 (80 F8..FF imm8) or cmp r/m32, imm8 (83 F8..FF imm8)
+		if ((b0 == 0x80u || b0 == 0x83u) && (b1 >= 0xF8u) && b2 >= 0x68u && b2 <= 0x78u) match = true;
+		if (!match) continue;
+		// Check if there is a RIP-relative LEA (48/4C 8D ?5) within the next 48 bytes
+		bool hasLea = false;
+		for (uint32_t j = 2; j < 48; ++j) {
+			uint8_t l0 = 0, l1 = 0, l2 = 0;
+			if (SafeReadU8(p + rva + j, &l0) && (l0 == 0x48u || l0 == 0x4Cu) &&
+				SafeReadU8(p + rva + j + 1, &l1) && l1 == 0x8Du &&
+				SafeReadU8(p + rva + j + 2, &l2) && (l2 & 0xC7u) == 0x05u) {
+				hasLea = true;
+				break;
 			}
 		}
+		if (!hasLea) continue;
+		++hits;
+		LogLine("[MercProbe] Dispatch candidate @ 0x%06x", rva);
+		DumpHexRva("Disp", rva - 16, 96);
+		if (hits >= 5) break;
+		rva += 64;
 	}
-	LogLine("[MercProbe] Exact C2S size-table scan found 0 matches.");
+	LogLine("[MercProbe] Dispatch bounds scan done: hits=%d", hits);
 }
 
 static void __cdecl OnMercProbeClientCmd(const D2RL::PluginContext*, const D2RL::Network::ClientCommandEvent* ev, void*) noexcept {
 	if (!ev || !ev->bytes || ev->size == 0) return;
-	// Ignore high-frequency movement/skill opcodes; log NPC / Mercenary opcodes (0x2F..0x6F)
-	if (ev->opcode < 0x2Fu || ev->opcode > 0x6Fu) return;
+	// Log UseItem (0x20) + NPC / Mercenary opcodes (0x2F..0x6F)
+	if (ev->opcode != 0x20u && (ev->opcode < 0x2Fu || ev->opcode > 0x6Fu)) return;
 	char hex[128] = {};
 	size_t pos = 0;
 	const uint32_t n = std::min<uint32_t>(ev->size, 24u);
@@ -1673,22 +1671,13 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	(void)gCtx->RegisterConsoleCommand("n", &OnConsoleNoteCommand, "Save a Castalia playtest note with live 3m encounter context.");
 	(void)gCtx->RegisterConsoleCommand("note", &OnConsoleNoteCommand, "Save a Castalia playtest note with live 3m encounter context.");
 
-	// Mercenary Field Revival prototype: ItemInteractions + C2S command observer + runtime .text scan
+	// Mercenary Field Revival prototype: observe C2S 0x20 (UseItem) & NPC opcodes + Dispatch table scan
 	(void)gCtx->QueryService(&gItems);
-	if (gCtx->QueryService(&gItemInteractions) == D2RL::ServiceQueryResult::Success &&
-		gItemInteractions && gItemInteractions->registerListener) {
-		D2RL::ItemInteractions::ItemInteractionListener l{};
-		l.structSize = D2RL::ItemInteractions::ItemInteractionListenerSize;
-		l.priority = 100;
-		l.callback = &OnEffigyActivated;
-		const auto ir = gItemInteractions->registerListener(gCtx, &l, &gEffigyListener);
-		LogLine("[MercRevive] ItemInteractions registered (res=%u, handle=%llu)",
-			static_cast<unsigned>(ir), static_cast<unsigned long long>(gEffigyListener));
-	}
 	if (gCtx->QueryService(&gNetwork) == D2RL::ServiceQueryResult::Success &&
 		gNetwork && gNetwork->observeClientCommands) {
 		D2RL::Network::ClientCommandObserverRegistration reg{};
 		reg.structSize = sizeof(reg);
+		D2RL::ClientCommands::SetOpcode(&reg.opcodes, 0x20u);
 		for (uint8_t op = 0x2Fu; op <= 0x6Fu; ++op) {
 			D2RL::ClientCommands::SetOpcode(&reg.opcodes, op);
 		}

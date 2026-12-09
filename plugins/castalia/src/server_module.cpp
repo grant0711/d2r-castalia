@@ -1526,44 +1526,54 @@ static void DumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
 
 static void ScanResurrectMercCandidates() {
 	if (!gBase || gMercProbeScanned.exchange(true)) return;
-	// Find D2Game::DispatchClientPacket in 0x50a000..0x525000 by its opcode bounds check
-	// (cmp al/r8/cl/dl/eax, 0x6A..0x75) and dump its dispatch table reference.
+	// Scan D2Game .text (0x350000..0x600000) for opcode bounds check (0x64..0x7F)
+	// followed by a RIP-relative LEA to a C2S handler table whose entries 0x2F, 0x30, 0x36, 0x52 are valid .text ptrs.
 	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
+	auto isTextPtr = [&](uint64_t v) -> bool {
+		return v >= gBase + 0x1000ULL && v < gBase + 0x15db000ULL;
+	};
 	int hits = 0;
-	for (uint32_t rva = 0x50a000; rva < 0x525000; ++rva) {
+	for (uint32_t rva = 0x350000; rva < 0x600000; ++rva) {
 		uint8_t b0 = 0, b1 = 0, b2 = 0;
 		if (!SafeReadU8(p + rva, &b0) || !SafeReadU8(p + rva + 1, &b1) || !SafeReadU8(p + rva + 2, &b2)) continue;
 		bool match = false;
-		// cmp al, imm8 (3C imm8) where imm8 in 0x68..0x78
-		if (b0 == 0x3Cu && b1 >= 0x68u && b1 <= 0x78u) match = true;
-		// cmp r/m8, imm8 (80 F8..FF imm8) or cmp r/m32, imm8 (83 F8..FF imm8)
-		if ((b0 == 0x80u || b0 == 0x83u) && (b1 >= 0xF8u) && b2 >= 0x68u && b2 <= 0x78u) match = true;
+		if (b0 == 0x3Cu && b1 >= 0x64u && b1 <= 0x7Fu) match = true;
+		if ((b0 == 0x80u || b0 == 0x83u) && (b1 >= 0xF8u) && b2 >= 0x64u && b2 <= 0x7Fu) match = true;
 		if (!match) continue;
-		// Check if there is a RIP-relative LEA (48/4C 8D ?5) within the next 48 bytes
-		bool hasLea = false;
-		for (uint32_t j = 2; j < 48; ++j) {
+		for (uint32_t j = 2; j < 64; ++j) {
 			uint8_t l0 = 0, l1 = 0, l2 = 0;
-			if (SafeReadU8(p + rva + j, &l0) && (l0 == 0x48u || l0 == 0x4Cu) &&
-				SafeReadU8(p + rva + j + 1, &l1) && l1 == 0x8Du &&
-				SafeReadU8(p + rva + j + 2, &l2) && (l2 & 0xC7u) == 0x05u) {
-				hasLea = true;
-				break;
+			if (!SafeReadU8(p + rva + j, &l0) || (l0 != 0x48u && l0 != 0x4Cu)) continue;
+			if (!SafeReadU8(p + rva + j + 1, &l1) || l1 != 0x8Du) continue;
+			if (!SafeReadU8(p + rva + j + 2, &l2) || (l2 & 0xC7u) != 0x05u) continue;
+			uint32_t dispU = 0;
+			if (!SafeReadU32(p + rva + j + 3, &dispU)) continue;
+			const int64_t tblRva = static_cast<int64_t>(rva + j) + 7 + static_cast<int32_t>(dispU);
+			if (tblRva < 0x15dc000 || tblRva >= 0x2600000) continue;
+			for (uint32_t stride : { 8u, 16u, 24u, 32u }) {
+				uintptr_t f2f = 0, f30 = 0, f36 = 0, f52 = 0;
+				if (!SafeReadPtr(p + tblRva + 0x2Fu * stride, &f2f) || !isTextPtr(f2f)) continue;
+				if (!SafeReadPtr(p + tblRva + 0x30u * stride, &f30) || !isTextPtr(f30)) continue;
+				if (!SafeReadPtr(p + tblRva + 0x36u * stride, &f36) || !isTextPtr(f36)) continue;
+				if (!SafeReadPtr(p + tblRva + 0x52u * stride, &f52) || !isTextPtr(f52)) continue;
+				++hits;
+				LogLine("[MercProbe] C2S Table #%d! cmp@0x%06x lea@0x%06x tbl=0x%llx stride=%u f2f=0x%llx f36=0x%llx f52=0x%llx",
+					hits, rva, rva + j, (unsigned long long)tblRva, stride,
+					(unsigned long long)(f2f - gBase),
+					(unsigned long long)(f36 - gBase),
+					(unsigned long long)(f52 - gBase));
+				if (hits <= 3) {
+					DumpHexRva("C2S52", static_cast<uint32_t>(f52 - gBase), 0x120);
+				}
 			}
 		}
-		if (!hasLea) continue;
-		++hits;
-		LogLine("[MercProbe] Dispatch candidate @ 0x%06x", rva);
-		DumpHexRva("Disp", rva - 16, 96);
-		if (hits >= 5) break;
-		rva += 64;
 	}
-	LogLine("[MercProbe] Dispatch bounds scan done: hits=%d", hits);
+	LogLine("[MercProbe] Wide C2S dispatch scan done: hits=%d", hits);
 }
 
 static void __cdecl OnMercProbeClientCmd(const D2RL::PluginContext*, const D2RL::Network::ClientCommandEvent* ev, void*) noexcept {
 	if (!ev || !ev->bytes || ev->size == 0) return;
-	// Log UseItem (0x20) + NPC / Mercenary opcodes (0x2F..0x6F)
-	if (ev->opcode != 0x20u && (ev->opcode < 0x2Fu || ev->opcode > 0x6Fu)) return;
+	// Log Inventory/UseItem (0x18..0x2E) + NPC/Mercenary opcodes (0x2F..0x6F)
+	if (ev->opcode < 0x18u || ev->opcode > 0x6Fu) return;
 	char hex[128] = {};
 	size_t pos = 0;
 	const uint32_t n = std::min<uint32_t>(ev->size, 24u);
@@ -1677,8 +1687,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		gNetwork && gNetwork->observeClientCommands) {
 		D2RL::Network::ClientCommandObserverRegistration reg{};
 		reg.structSize = sizeof(reg);
-		D2RL::ClientCommands::SetOpcode(&reg.opcodes, 0x20u);
-		for (uint8_t op = 0x2Fu; op <= 0x6Fu; ++op) {
+		for (uint8_t op = 0x18u; op <= 0x6Fu; ++op) {
 			D2RL::ClientCommands::SetOpcode(&reg.opcodes, op);
 		}
 		reg.callback = &OnMercProbeClientCmd;

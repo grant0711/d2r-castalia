@@ -13,6 +13,9 @@
 #include <windows.h>
 #include "castalia_modules.h"
 #include <D2RLPlugin/api.h>
+#include <D2RLPlugin/item.h>
+#include <D2RLPlugin/item_interactions.h>
+#include <D2RLPlugin/network.h>
 
 #include <algorithm>
 #include <atomic>
@@ -79,6 +82,14 @@ static uint32_t                   gTrackedPlayerGuid = 0;
 static int32_t                    gLastLoggedLvl = -1;
 static std::vector<TimedPortal>   gTimedPortals;
 static std::vector<uint32_t>      gIgnoredQuestPortals;
+
+// Mercenary Field Revival prototype services & handles
+static const D2RL::ItemInteractionService*       gItemInteractions = nullptr;
+static const D2RL::ItemService*                  gItems = nullptr;
+static const D2RL::NetworkService*               gNetwork = nullptr;
+static D2RL::ItemInteractions::ListenerHandle    gEffigyListener = D2RL::ItemInteractions::InvalidHandle;
+static D2RL::Network::ClientCommandObserverHandle gMercCmdObserver = D2RL::Network::InvalidClientCommandObserverHandle;
+static std::atomic<bool>                         gMercProbeScanned{ false };
 
 static void LogLine(const char* fmt, ...) {
 	char buf[512];
@@ -1497,6 +1508,90 @@ static void FrameHook(Game* game) {
 	}
 }
 
+static void ScanResurrectMercCandidates() {
+	if (!gBase || gMercProbeScanned.exchange(true)) return;
+	// Scan unpacked D2R.exe D2Game .text range for E8 rel32 calls to FindUnit (kRvaFindUnit)
+	// that pass edx=1 (UNIT_MONSTER) and read packet+1 (e.g. C2S ResurrectMerc / NPC actions).
+	const uint8_t* basePtr = reinterpret_cast<const uint8_t*>(gBase);
+	int totalCalls = 0, pktHits = 0;
+	for (uint32_t rva = 0x350000; rva < 0x550000; ++rva) {
+		uint8_t op = 0;
+		if (!SafeReadU8(basePtr + rva, &op) || op != 0xE8) continue;
+		uint32_t relU = 0;
+		if (!SafeReadU32(basePtr + rva + 1, &relU)) continue;
+		const int32_t rel = static_cast<int32_t>(relU);
+		if (static_cast<uint32_t>(static_cast<int64_t>(rva) + 5 + rel) != kRvaFindUnit) continue;
+		++totalCalls;
+		bool hasEdx1 = false;
+		bool hasOff1 = false;
+		for (int back = 48; back >= 5; --back) {
+			uint32_t w = 0;
+			if (!SafeReadU32(basePtr + rva - back, &w)) continue;
+			// BA 01 00 00 00 -> mov edx, 1
+			if (w == 0x000001BAu) {
+				uint8_t b4 = 0;
+				if (SafeReadU8(basePtr + rva - back + 4, &b4) && b4 == 0x00) hasEdx1 = true;
+			}
+			// 8B [40..4F] 01 -> mov r32, [reg+1]
+			if ((w & 0xFFu) == 0x8Bu) {
+				const uint8_t modrm = static_cast<uint8_t>((w >> 8) & 0xFFu);
+				const uint8_t disp  = static_cast<uint8_t>((w >> 16) & 0xFFu);
+				if ((modrm & 0xC0u) == 0x40u && disp == 0x01u) hasOff1 = true;
+			}
+		}
+		if (hasEdx1 && hasOff1) {
+			++pktHits;
+			LogLine("[MercProbe] FindUnit(game,1,pkt+1) caller RVA=0x%06x", rva);
+		}
+	}
+	LogLine("[MercProbe] Runtime .text scan done: total FindUnit calls=%d, pkt+1 monster hits=%d", totalCalls, pktHits);
+}
+
+static void __cdecl OnMercProbeClientCmd(const D2RL::PluginContext*, const D2RL::Network::ClientCommandEvent* ev, void*) noexcept {
+	if (!ev || !ev->bytes || ev->size == 0) return;
+	// Ignore high-frequency movement/skill opcodes; log NPC / Mercenary opcodes (0x2F..0x6F)
+	if (ev->opcode < 0x2Fu || ev->opcode > 0x6Fu) return;
+	char hex[128] = {};
+	size_t pos = 0;
+	const uint32_t n = std::min<uint32_t>(ev->size, 24u);
+	for (uint32_t i = 0; i < n && pos + 4 < sizeof(hex); ++i) {
+		pos += static_cast<size_t>(std::snprintf(hex + pos, sizeof(hex) - pos, "%02x ", ev->bytes[i]));
+	}
+	LogLine("[MercProbe] C2S op=0x%02x size=%u res=%lld flags=%u bytes=[%s]",
+		ev->opcode, ev->size, static_cast<long long>(ev->result),
+		static_cast<unsigned>(ev->flags), hex);
+}
+
+static D2RL::ItemInteractions::Decision __cdecl OnEffigyActivated(
+	const D2RL::PluginContext* ctx,
+	const D2RL::ItemInteractions::ItemInteractionEvent* ev,
+	void*) noexcept
+{
+	if (!ctx || !ev || !gItems || !gItems->getItemInfo) return D2RL::ItemInteractions::Decision::Continue;
+	D2RL::Items::ItemInfo info{};
+	info.structSize = D2RL::Items::ItemInfoSize;
+	if (gItems->getItemInfo(ctx, ev->item, &info) != D2RL::Items::Result::Success) {
+		return D2RL::ItemInteractions::Decision::Continue;
+	}
+	const uint32_t c1 = D2RL::Items::MakeItemCode("mer1");
+	const uint32_t c2 = D2RL::Items::MakeItemCode("mer2");
+	const uint32_t c3 = D2RL::Items::MakeItemCode("mer3");
+	int tier = 0;
+	if (info.code == c1) tier = 1;
+	else if (info.code == c2) tier = 2;
+	else if (info.code == c3) tier = 3;
+	if (tier == 0) return D2RL::ItemInteractions::Decision::Continue;
+
+	LogLine("[MercRevive] Activated Soul Effigy tier=%d (code=0x%08x, runtimeId=%u, page=%d, x=%d, y=%d)",
+		tier, info.code, info.runtimeId, ev->inventoryPage, ev->cellX, ev->cellY);
+	if (gChatCommands && gChatCommands->postLocalLine) {
+		char msg[160];
+		std::snprintf(msg, sizeof(msg), "[Castalia] Soul Effigy (Tier %d) activated — probe ready (click Resurrect at Kashya to capture RVA).", tier);
+		gChatCommands->postLocalLine(ctx, msg);
+	}
+	return D2RL::ItemInteractions::Decision::Consume;
+}
+
 static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	gExpeditionEnabled = expeditionEnabled;
 	gCtx = ctx;
@@ -1535,11 +1630,52 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	(void)gCtx->RegisterConsoleCommand("n", &OnConsoleNoteCommand, "Save a Castalia playtest note with live 3m encounter context.");
 	(void)gCtx->RegisterConsoleCommand("note", &OnConsoleNoteCommand, "Save a Castalia playtest note with live 3m encounter context.");
 
+	// Mercenary Field Revival prototype: ItemInteractions + C2S command observer + runtime .text scan
+	(void)gCtx->QueryService(&gItems);
+	if (gCtx->QueryService(&gItemInteractions) == D2RL::ServiceQueryResult::Success &&
+		gItemInteractions && gItemInteractions->registerListener) {
+		D2RL::ItemInteractions::ItemInteractionListener l{};
+		l.structSize = D2RL::ItemInteractions::ItemInteractionListenerSize;
+		l.priority = 100;
+		l.callback = &OnEffigyActivated;
+		const auto ir = gItemInteractions->registerListener(gCtx, &l, &gEffigyListener);
+		LogLine("[MercRevive] ItemInteractions registered (res=%u, handle=%llu)",
+			static_cast<unsigned>(ir), static_cast<unsigned long long>(gEffigyListener));
+	}
+	if (gCtx->QueryService(&gNetwork) == D2RL::ServiceQueryResult::Success &&
+		gNetwork && gNetwork->observeClientCommands) {
+		D2RL::Network::ClientCommandObserverRegistration reg{};
+		reg.structSize = sizeof(reg);
+		for (uint8_t op = 0x2Fu; op <= 0x6Fu; ++op) {
+			D2RL::ClientCommands::SetOpcode(&reg.opcodes, op);
+		}
+		reg.callback = &OnMercProbeClientCmd;
+		const auto nr = gNetwork->observeClientCommands(gCtx, &reg, &gMercCmdObserver);
+		LogLine("[MercProbe] ClientCommandObserver registered (res=%u, handle=%llu)",
+			static_cast<unsigned>(nr), static_cast<unsigned long long>(gMercCmdObserver));
+	}
+	ScanResurrectMercCandidates();
+
 	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
 	return true;
 }
 
 static void ShutdownPlugin() {
+	if (gItemInteractions && gCtx && gEffigyListener != D2RL::ItemInteractions::InvalidHandle) {
+		if (gItemInteractions->unregisterListener) {
+			gItemInteractions->unregisterListener(gCtx, gEffigyListener);
+		}
+		gEffigyListener = D2RL::ItemInteractions::InvalidHandle;
+	}
+	if (gNetwork && gCtx && gMercCmdObserver != D2RL::Network::InvalidClientCommandObserverHandle) {
+		if (gNetwork->unobserveClientCommands) {
+			gNetwork->unobserveClientCommands(gCtx, gMercCmdObserver);
+		}
+		gMercCmdObserver = D2RL::Network::InvalidClientCommandObserverHandle;
+	}
+	gItemInteractions = nullptr;
+	gItems = nullptr;
+	gNetwork = nullptr;
 	if (gChatCommands && gCtx) {
 		if (gChatCommands->unregisterCommand) {
 			gChatCommands->unregisterCommand(gCtx, "n");

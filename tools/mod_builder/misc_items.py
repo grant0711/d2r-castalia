@@ -492,6 +492,48 @@ def build_misc(cfg: dict) -> str:
     wrow["spelldesccolor"] = "0"
     new_rows.append(wrow)
 
+    # Consumable In-Field Mercenary Revival Effigies (mer1 / mer2 / mer3):
+    # Sold permanently by town healers/casters; right-click activation is handled by castalia.dll.
+    effigy_vendors = ("Akara", "Drognan", "Ormus", "Jamella", "Malah")
+    effigy_specs = [
+        ("mer1", "Lesser Soul Effigy", "3000", "1", "invjbi", "flpjbi", "ModMercEffigyDesc1"),
+        ("mer2", "Soul Effigy", "10000", "31", "invgbi", "flpgbi", "ModMercEffigyDesc2"),
+        ("mer3", "Greater Soul Effigy", "25000", "61", "invgbi", "flpgbi", "ModMercEffigyDesc3"),
+    ]
+    for e_code, e_name, e_cost, e_lvl, e_inv, e_flip, e_desc in effigy_specs:
+        erow = dict(rows_by_code["isc"])
+        _clear_vendors(erow)
+        erow["name"] = e_name
+        erow["code"] = e_code
+        erow["namestr"] = e_code
+        erow["type"] = "ques"
+        erow["version"] = "100"
+        erow["compactsave"] = "1"
+        erow["rarity"] = "0"
+        erow["spawnable"] = "0"
+        erow["level"] = e_lvl
+        erow["levelreq"] = "0"
+        erow["nodurability"] = "1"
+        erow["cost"] = e_cost
+        erow["useable"] = "1"
+        erow["pSpell"] = ""
+        erow["quest"] = ""
+        erow["questdiffcheck"] = ""
+        erow["invwidth"] = "1"
+        erow["invheight"] = "2"
+        erow["invfile"] = e_inv
+        erow["flippyfile"] = e_flip
+        erow["dropsound"] = "item_gem"
+        erow["usesound"] = "item_gem"
+        erow["PermStoreItem"] = "1"
+        erow["NightmareUpgrade"] = "xxx"
+        erow["HellUpgrade"] = "xxx"
+        erow["spelldesc"] = "1"
+        erow["spelldescstr"] = e_desc
+        erow["spelldesccolor"] = "0"
+        _set_vendor_stock(erow, effigy_vendors, "1", "1")
+        new_rows.append(erow)
+
     rows.extend(new_rows)
     return write_excel_tsv("misc.txt", headers, rows)
 
@@ -530,6 +572,9 @@ def build_hd_items_json(cfg: dict) -> str:
         ("ky2", LOCKBOX_TIER_INFO[2]["key_asset"]),
         ("ky3", LOCKBOX_TIER_INFO[3]["key_asset"]),
         ("cwg", "quest/scroll_of_horadric_quest_info"),
+        ("mer1", "quest/jade_figurine"),
+        ("mer2", "quest/gold_bird"),
+        ("mer3", "quest/gold_bird"),
     ]
     for entry in get_lockbox_registry():
         additions.append((str(entry["code"]), str(entry["box_asset"])))
@@ -574,6 +619,9 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
         (61982, "m2c", "Light Mana Potion"),
         (61983, "m2d", "Light Mana Potion"),
         (63510, "cwg", "ÿc4A Letter From the Departed Magister"),
+        (63520, "mer1", "ÿc2Lesser Soul Effigy"),
+        (63521, "mer2", "ÿc4Soul Effigy"),
+        (63522, "mer3", "ÿc8Greater Soul Effigy"),
     ]
     next_lb_id = 62000
     for entry in get_lockbox_registry():
@@ -625,6 +673,24 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
             # D2R renders \n-delimited spelldescstr lines bottom-to-top, so reverse visual order.
             "ÿc0Bind Summon Ally to your skill bar to cast.\n"
             "ÿc5Opens a one-way passage from town to draw allies back to the front.",
+        ),
+        (
+            63523,
+            "ModMercEffigyDesc1",
+            "ÿc5Consumed on use. Does nothing if your Mercenary is alive.\n"
+            "ÿc0Right-click in the field to revive a fallen Mercenary (Lvl 1-30).",
+        ),
+        (
+            63524,
+            "ModMercEffigyDesc2",
+            "ÿc5Consumed on use. Does nothing if your Mercenary is alive.\n"
+            "ÿc0Right-click in the field to revive a fallen Mercenary (Lvl 1-60).",
+        ),
+        (
+            63525,
+            "ModMercEffigyDesc3",
+            "ÿc5Consumed on use. Does nothing if your Mercenary is alive.\n"
+            "ÿc0Right-click in the field to revive a fallen Mercenary (Any Level).",
         ),
         (60021, "ModKeyDesc1", "Unlocks Crude Wooden Lockbox"),
         (60022, "ModKeyDesc2", "Unlocks Reinforced Iron Lockbox"),

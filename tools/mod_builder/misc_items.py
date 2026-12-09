@@ -501,12 +501,12 @@ def build_misc(cfg: dict) -> str:
         ("me3", "Greater Soul Effigy", "12500", "61", "invgbi", "flpgbi", "ModMercEffigyDesc3"),
     ]
     for e_code, e_name, e_cost, e_lvl, e_inv, e_flip, e_desc in effigy_specs:
-        erow = dict(rows_by_code["isc"])
+        erow = dict(rows_by_code["yps"])
         _clear_vendors(erow)
         erow["name"] = e_name
         erow["code"] = e_code
         erow["namestr"] = e_code
-        erow["type"] = "key"
+        erow["type"] = "poti"
         erow["version"] = "100"
         erow["compactsave"] = "1"
         erow["rarity"] = "0"
@@ -519,6 +519,16 @@ def build_misc(cfg: dict) -> str:
         erow["pSpell"] = "5"
         erow["belt"] = "0"
         erow["UICatOverride"] = ""
+        erow["stat1"] = ""
+        erow["calc1"] = ""
+        erow["stat2"] = ""
+        erow["calc2"] = ""
+        erow["stat3"] = ""
+        erow["calc3"] = ""
+        erow["len"] = ""
+        erow["state"] = ""
+        erow["cstate1"] = ""
+        erow["cstate2"] = ""
         erow["quest"] = ""
         erow["questdiffcheck"] = ""
         erow["invwidth"] = "1"

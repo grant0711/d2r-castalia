@@ -1526,37 +1526,40 @@ static void DumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
 
 static void ScanResurrectMercCandidates() {
 	if (!gBase || gMercProbeScanned.exchange(true)) return;
-	// Find D2Game's C2S packet handler table by scanning RIP-relative LEAs in 0x510000..0x525000
-	// for a table whose entries at 0x2F, 0x30, 0x36, 0x52 are valid .text pointers.
+	// Find D2Game's exact C2S packet handler table by matching verified packet sizes:
+	//   0x2F = 5, 0x30 = 5, 0x36 = 17, 0x38 = 9, 0x52 = 13
 	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
 	auto isTextPtr = [&](uint64_t v) -> bool {
 		return v >= gBase + 0x1000ULL && v < gBase + 0x15db000ULL;
 	};
-	for (uint32_t rva = 0x510000; rva < 0x525000; ++rva) {
-		uint8_t b0 = 0, b1 = 0, b2 = 0;
-		if (!SafeReadU8(p + rva, &b0) || (b0 != 0x48 && b0 != 0x4C)) continue;
-		if (!SafeReadU8(p + rva + 1, &b1) || b1 != 0x8D) continue;
-		if (!SafeReadU8(p + rva + 2, &b2) || (b2 & 0xC7u) != 0x05u) continue;
-		uint32_t dispU = 0;
-		if (!SafeReadU32(p + rva + 3, &dispU)) continue;
-		const int64_t tblRva = static_cast<int64_t>(rva) + 7 + static_cast<int32_t>(dispU);
-		if (tblRva < 0x15dc000 || tblRva >= 0x2600000) continue;
-		for (uint32_t stride : { 8u, 16u, 24u, 32u }) {
-			uintptr_t f2f = 0, f30 = 0, f36 = 0, f52 = 0;
-			if (!SafeReadPtr(p + tblRva + 0x2Fu * stride, &f2f) || !isTextPtr(f2f)) continue;
-			if (!SafeReadPtr(p + tblRva + 0x30u * stride, &f30) || !isTextPtr(f30)) continue;
-			if (!SafeReadPtr(p + tblRva + 0x36u * stride, &f36) || !isTextPtr(f36)) continue;
-			if (!SafeReadPtr(p + tblRva + 0x52u * stride, &f52) || !isTextPtr(f52)) continue;
-			LogLine("[MercProbe] FOUND C2S Table! lea@0x%06x tbl=0x%llx stride=%u f2f=0x%llx f36=0x%llx f52=0x%llx",
-				rva, (unsigned long long)tblRva, stride,
-				(unsigned long long)(f2f - gBase),
-				(unsigned long long)(f36 - gBase),
-				(unsigned long long)(f52 - gBase));
-			DumpHexRva("C2S_0x52", static_cast<uint32_t>(f52 - gBase), 0x160);
-			return;
+	for (uint32_t rva = 0x15dc000; rva < 0x2600000; rva += 8) {
+		for (uint32_t stride : { 16u, 24u, 32u }) {
+			if (rva + 0x53u * stride >= 0x2600000) continue;
+			// Check both layouts: { fnPtr@0, size@8 } and { size@0, fnPtr@8 }
+			for (uint32_t szOff : { 0u, 8u, 16u }) {
+				if (szOff + 4 > stride) continue;
+				uint32_t s2f = 0, s30 = 0, s36 = 0, s38 = 0, s52 = 0;
+				if (!SafeReadU32(p + rva + 0x2Fu * stride + szOff, &s2f) || s2f != 5u) continue;
+				if (!SafeReadU32(p + rva + 0x30u * stride + szOff, &s30) || s30 != 5u) continue;
+				if (!SafeReadU32(p + rva + 0x36u * stride + szOff, &s36) || s36 != 17u) continue;
+				if (!SafeReadU32(p + rva + 0x38u * stride + szOff, &s38) || s38 != 9u) continue;
+				if (!SafeReadU32(p + rva + 0x52u * stride + szOff, &s52) || s52 != 13u) continue;
+				uint32_t fnOff = (szOff == 0u) ? 8u : 0u;
+				uintptr_t f2f = 0, f52 = 0;
+				SafeReadPtr(p + rva + 0x2Fu * stride + fnOff, &f2f);
+				SafeReadPtr(p + rva + 0x52u * stride + fnOff, &f52);
+				LogLine("[MercProbe] EXACT C2S TABLE! tbl=0x%06x stride=%u szOff=%u fnOff=%u f2f=0x%llx f52=0x%llx",
+					rva, stride, szOff, fnOff,
+					(unsigned long long)(isTextPtr(f2f) ? (f2f - gBase) : f2f),
+					(unsigned long long)(isTextPtr(f52) ? (f52 - gBase) : f52));
+				if (isTextPtr(f52)) {
+					DumpHexRva("REAL_C2S_0x52", static_cast<uint32_t>(f52 - gBase), 0x180);
+				}
+				return;
+			}
 		}
 	}
-	LogLine("[MercProbe] C2S Table LEA scan in 0x510000..0x525000 found 0 matches.");
+	LogLine("[MercProbe] Exact C2S size-table scan found 0 matches.");
 }
 
 static void __cdecl OnMercProbeClientCmd(const D2RL::PluginContext*, const D2RL::Network::ClientCommandEvent* ev, void*) noexcept {

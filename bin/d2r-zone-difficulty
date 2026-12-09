@@ -11,9 +11,12 @@ Usage:
 """
 import argparse
 import csv
+import json
 import math
 import os
 import sys
+import urllib.error
+import urllib.request
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
@@ -661,6 +664,94 @@ def compute_zone_metrics(
     }
 
 
+# Map levels.txt LevelName -> additional D2R telemetry display aliases used in ZONE_ALVL / d2s_telemetry
+ZONE_DISPLAY_ALIASES: dict[str, list[str]] = {
+    "Chaos Sanctum": ["Chaos Sanctuary"],
+    "Rigid Highlands": ["Frigid Highlands"],
+    "Crystalized Cavern Level 1": ["Crystalline Passage"],
+    "Cellar of Pity": ["Frozen River"],
+    "Crystalized Cavern Level 2": ["Glacial Trail"],
+    "Echo Chamber": ["Drifter Cavern"],
+    "Tundra Wastelands": ["Frozen Tundra"],
+    "Glacial Caves Level 1": ["Ancients' Way"],
+    "Glacial Caves Level 2": ["Icy Cellar"],
+    "Nihlathaks Temple": ["Nihlathak's Temple"],
+    "Halls of Death's Calling": ["Halls of Pain"],
+    "Hell1": ["Abaddon"],
+    "Hell2": ["Pit of Acheron"],
+    "Hell3": ["Infernal Pit"],
+    "The Worldstone Keep Level 1": ["Worldstone Keep Level 1"],
+    "The Worldstone Keep Level 2": ["Worldstone Keep Level 2"],
+    "The Worldstone Keep Level 3": ["Worldstone Keep Level 3"],
+    "Duriel's Lair": ["Tal Rasha's Chamber"],
+    "Spider Cave": ["Arachnid Lair"],
+}
+
+
+def build_export_payload(mod_version: str) -> dict:
+    """Compute all 5 Acts across N/NM/H into a JSON payload for D1 difficulty_index_snapshots."""
+    levels = load_tsv("levels.txt")
+    lvlmaze_by_id = {r["Level"]: r for r in load_tsv("lvlmaze.txt", prefer_mod=False) if r.get("Level")}
+    van_levels_by_id = {r["Id"]: r for r in load_tsv("levels.txt", prefer_mod=False) if r.get("Id")}
+    mons_by_id = {r["Id"]: r for r in load_tsv("monstats.txt") if r.get("Id")}
+    van_mons_by_id = {r["Id"]: r for r in load_tsv("monstats.txt", prefer_mod=False) if r.get("Id")}
+    monlvl_by_lvl = {parse_int(r["Level"]): r for r in load_tsv("monlvl.txt", prefer_mod=False) if (r.get("Level") or "").isdigit()}
+    mprop_by_id = {r["Id"]: r for r in load_tsv("monprop.txt") if r.get("Id")}
+    skill_rows = load_tsv("skills.txt")
+    skill_id_to_name = {r["*Id"]: r["skill"] for r in skill_rows if r.get("*Id") and r.get("skill")}
+    skills_by_name = {r["skill"]: r for r in skill_rows if r.get("skill")}
+    missiles_by_name = {r["Missile"]: r for r in load_tsv("missiles.txt") if r.get("Missile")}
+    umod_consts = {r["id"]: parse_int(r.get("constants", "0")) for r in load_tsv("monumod.txt") if r.get("id")}
+    skip_ids = {"0", "1", "20", "39", "40", "75", "103", "109", "133", "134", "135", "136", "137"}
+    target_acts = {str(a) for a in range(5)}
+
+    zones_out = []
+    seen_keys: set[tuple[str, str]] = set()
+    for diff in ("N", "NM", "H"):
+        diff_key = diff.lower()
+        uniq_key = {"N": "7", "NM": "8", "H": "9"}[diff]
+        uniq_hp_mult = 1.0 + umod_consts.get(uniq_key, 320) / 100.0
+        md_col = "MonDen" if diff == "N" else f"MonDen({'N' if diff == 'NM' else 'H'})"
+        for lvl in levels:
+            zid = (lvl.get("Id") or "").strip()
+            if lvl.get("Act") not in target_acts or zid in skip_ids or not lvl.get("Name"):
+                continue
+            if parse_int(lvl.get(md_col, "0")) <= 0 and zid not in ZONE_SUPERUNIQUE_MONS:
+                continue
+            van_lvl = van_levels_by_id.get(zid, {})
+            m = compute_zone_metrics(
+                lvl, van_lvl, lvlmaze_by_id, mons_by_id, van_mons_by_id,
+                monlvl_by_lvl, mprop_by_id, skill_id_to_name, skills_by_name,
+                missiles_by_name, uniq_hp_mult, diff,
+            )
+            names = [m["name"]] + ZONE_DISPLAY_ALIASES.get(m["name"], [])
+            for nm in names:
+                if not nm or (diff_key, nm) in seen_keys:
+                    continue
+                seen_keys.add((diff_key, nm))
+                zones_out.append({
+                    "diff": diff_key,
+                    "zone_name": nm,
+                    "idx": round(float(m["index"]), 3),
+                    "burst": round(float(m["burst_score"]), 3),
+                    "attr": round(float(m["attr_score"]), 3),
+                    "endur": round(float(m["endur_score"]), 3),
+                    "mix": round(float(m["mix_score"]), 3),
+                    "alvl": int(m["alvl"]),
+                    "clvl": int(m["clvl"]),
+                })
+    return {"mod_version": mod_version.lstrip("v"), "zones": zones_out}
+
+
+def detect_mod_version() -> str:
+    cfg_p = os.path.join(REPO_ROOT, "tools", "mod_builder", "mod_config.json")
+    try:
+        with open(cfg_p, "r", encoding="utf-8") as f:
+            return str(json.load(f).get("version") or "dev").lstrip("v")
+    except Exception:
+        return "dev"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Physics-grounded 0.00-1.00 Zone Difficulty Index.")
     ap.add_argument("act", nargs="?", type=int, default=1, help="Act number 1..5 (default: 1)")
@@ -668,7 +759,44 @@ def main() -> None:
     ap.add_argument("--diff", choices=("N", "NM", "H"), default="N", help="Difficulty N|NM|H (default: N)")
     ap.add_argument("--all", action="store_true", help="Show all 5 Acts")
     ap.add_argument("--sort-alvl", action="store_true", help="Sort zones by area level (default: playthrough order)")
+    ap.add_argument("--export-json", dest="export_json", default=None, help="Export N/NM/H difficulty index JSON to path")
+    ap.add_argument("--upload", action="store_true", help="POST exported N/NM/H difficulty index to Worker D1")
+    ap.add_argument("--version", dest="mod_version", default=None, help="Override mod_version for --export-json / --upload")
+    ap.add_argument("--api", dest="api_url", default=os.environ.get("CASTALIA_API_URL", "https://castalia-campaign-hub.d2rcastalia.workers.dev"), help="Worker base URL for --upload")
     args = ap.parse_args()
+
+    if args.export_json or args.upload:
+        ver = (args.mod_version or detect_mod_version()).lstrip("v")
+        payload = build_export_payload(ver)
+        if args.export_json:
+            out_dir = os.path.dirname(os.path.abspath(args.export_json))
+            if out_dir:
+                os.makedirs(out_dir, exist_ok=True)
+            with open(args.export_json, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+                f.write("\n")
+            print(f"[d2r-zone-difficulty] Exported {len(payload['zones'])} zone-diff rows (v{ver}) -> {args.export_json}")
+        if args.upload:
+            key = os.environ.get("TELEMETRY_ADMIN_KEY", "").strip()
+            if not key:
+                print("[d2r-zone-difficulty] ERROR: TELEMETRY_ADMIN_KEY env var is required for --upload", file=sys.stderr)
+                sys.exit(1)
+            url = args.api_url.rstrip("/") + "/api/telemetry/difficulty-index"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    body = resp.read().decode("utf-8", errors="replace")
+                    print(f"[d2r-zone-difficulty] Uploaded v{ver} ({len(payload['zones'])} rows) -> {url}: {resp.status} {body}")
+            except urllib.error.HTTPError as e:
+                print(f"[d2r-zone-difficulty] Upload failed: HTTP {e.code} {e.read().decode('utf-8', errors='replace')}", file=sys.stderr)
+                sys.exit(1)
+        return
+
     act_num = args.act_flag if args.act_flag is not None else args.act
 
     levels = load_tsv("levels.txt")

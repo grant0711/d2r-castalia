@@ -92,3 +92,19 @@ CREATE TABLE IF NOT EXISTS telemetry_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_telem_install ON telemetry_sessions(install_id);
 CREATE INDEX IF NOT EXISTS idx_telem_created ON telemetry_sessions(created_at);
+
+CREATE TABLE IF NOT EXISTS difficulty_index_snapshots (
+  mod_version TEXT NOT NULL,
+  diff        TEXT NOT NULL,
+  zone_name   TEXT NOT NULL,
+  idx         REAL NOT NULL,
+  burst       REAL NOT NULL,
+  attr        REAL NOT NULL,
+  endur       REAL NOT NULL,
+  mix         REAL NOT NULL,
+  alvl        INTEGER NOT NULL DEFAULT 0,
+  clvl        INTEGER NOT NULL DEFAULT 0,
+  updated_at  TEXT NOT NULL,
+  PRIMARY KEY (mod_version, diff, zone_name)
+);
+CREATE INDEX IF NOT EXISTS idx_diff_snap_ver ON difficulty_index_snapshots(mod_version);

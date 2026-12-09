@@ -3,6 +3,144 @@
 
 const COOKIE_NAME = "castalia_admin_key";
 
+// Pure calibration helpers — exported for Node unit tests and embedded directly into the dashboard <script>.
+export function detectBuildProfile(cls, sk, buildSummary) {
+  const c = String(cls || "").toLowerCase();
+  const skObj = sk && typeof sk === "object" ? sk : {};
+  const skKeys = Object.keys(skObj);
+  const text = (skKeys.join(" ") + " " + String(buildSummary || "")).toLowerCase();
+  if (c === "sor") {
+    return { id: "sor", label: "Sorceress", wHp: 0.55, wMp: 0.35, wSt: 0.10, stMode: "normal", collapseBonus: 0.15, auraCheck: false };
+  }
+  if (c === "pal") {
+    return { id: "pal", label: "Paladin", wHp: 0.60, wMp: 0.30, wSt: 0.10, stMode: "normal", collapseBonus: 0, auraCheck: true };
+  }
+  if (c === "bar") {
+    const isDesp = /bloodlust|frenzy|berserk|double swing/.test(text);
+    if (isDesp) {
+      return { id: "bar_desp", label: "Barbarian (Desperation)", wHp: 0.78, wMp: 0.02, wSt: 0.20, stMode: "desperation", collapseBonus: 0, auraCheck: false };
+    }
+    return { id: "bar_def", label: "Barbarian (Martial)", wHp: 0.70, wMp: 0.05, wSt: 0.25, stMode: "normal", collapseBonus: 0, auraCheck: false };
+  }
+  if (c === "ass") {
+    let trapCasts = 0, totalCasts = 0;
+    for (const k of skKeys) {
+      const cnt = Number(skObj[k] || 0);
+      totalCasts += cnt;
+      if (/sentry|wake of|blade sentinel|fire blast|shock web/i.test(k)) trapCasts += cnt;
+    }
+    const isTrap = totalCasts > 0 ? (trapCasts / totalCasts >= 0.5) : /trap|sentry|wake of/.test(text);
+    if (isTrap) {
+      return { id: "ass_trap", label: "Assassin (Traps)", wHp: 0.60, wMp: 0.32, wSt: 0.08, stMode: "normal", collapseBonus: 0, auraCheck: false };
+    }
+    return { id: "ass_ma", label: "Assassin (Martial)", wHp: 0.62, wMp: 0.20, wSt: 0.18, stMode: "normal", collapseBonus: 0, auraCheck: false };
+  }
+  if (c === "ama") {
+    return { id: "ama", label: "Amazon", wHp: 0.65, wMp: 0.15, wSt: 0.20, stMode: "normal", collapseBonus: 0, auraCheck: false };
+  }
+  if (c === "nec" || c === "dru") {
+    return { id: c, label: c === "nec" ? "Necromancer" : "Druid", wHp: 0.60, wMp: 0.30, wSt: 0.10, stMode: "normal", collapseBonus: 0, auraCheck: false };
+  }
+  return { id: "default", label: "Generic", wHp: 0.65, wMp: 0.20, wSt: 0.15, stMode: "normal", collapseBonus: 0, auraCheck: false };
+}
+
+export function computeVisitStrain(pt, s) {
+  const poolStrain = (arr) => {
+    if (!arr || arr.length < 4) return 0;
+    return Math.min(1, (0.20 * (Number(arr[1]) || 0) + 0.60 * (Number(arr[2]) || 0) + 1.00 * (Number(arr[3]) || 0)) / 100);
+  };
+  const cls = (pt && pt.cls) || (s && s.char_class) || "";
+  const profile = detectBuildProfile(cls, pt && pt.sk, s && s.build_summary);
+  const hpS = poolStrain(pt && pt.hp);
+  const mpS = poolStrain(pt && pt.mp);
+  const stS = profile.stMode === "desperation"
+    ? Math.min(1, (Number((pt && pt.st && pt.st[3]) || 0)) / 100)
+    : poolStrain(pt && pt.st);
+  const basePool = profile.wHp * hpS + profile.wMp * mpS + profile.wSt * stS;
+  const mins = Math.max((Number((pt && pt.sec) || 0)) / 60, 0.25);
+  const dips50pm = (Number((pt && pt.hp && pt.hp[4]) || 0)) / mins;
+  const dips25pm = (Number((pt && pt.hp && pt.hp[5]) || 0)) / mins;
+  const burst = Math.min(1, dips25pm / 3.0 + dips50pm / 8.0);
+  const deaths = Number((pt && pt.zdeaths) || 0);
+  const deathTerm = deaths > 0 ? Math.min(1, 0.45 * deaths) : 0;
+  const collapse = Boolean(profile.collapseBonus && mpS >= 0.45 && stS >= 0.35 && hpS >= 0.30);
+  const auraStarved = Boolean(profile.auraCheck && Number((pt && pt.mp && pt.mp[3]) || 0) >= 35);
+  const oneShot = Boolean(Number((pt && pt.hp && pt.hp[0]) || 0) >= 85 && deaths > 0);
+  const strain = Math.min(1, 0.60 * basePool + 0.25 * burst + 0.15 * deathTerm + (collapse ? profile.collapseBonus : 0));
+  return { strain, hpS, mpS, stS, burst, deathTerm, profileId: profile.id, profileLabel: profile.label, collapse, auraStarved, oneShot };
+}
+
+export function computeEngagement(es, sw, alvl, diff) {
+  if (es == null && sw == null) return null;
+  const esTarget = (diff === "n" && Number(alvl || 0) > 0 && Number(alvl || 0) <= 12) ? 2.2 : 3.2;
+  const esNorm = Math.min(1, Math.max(0, ((Number(es) || 1) - 1.0) / (esTarget - 1.0)));
+  const swNorm = Math.min(1, Math.max(0, (Number(sw) || 0) / 55.0));
+  return 0.65 * esNorm + 0.35 * swNorm;
+}
+
+export function lookupZoneDiff(diffIndex, latestVer, zoneName, diff, sessionVer, baselineMode) {
+  if (!diffIndex || !zoneName) return null;
+  const sv = String(sessionVer || "").replace(/^v/i, "");
+  const svBase = sv.replace(/-dev$/, "");
+  const candidates = baselineMode === "latest"
+    ? [latestVer, sv, svBase]
+    : [sv, svBase, latestVer];
+  const seen = new Set();
+  for (const v of candidates) {
+    if (!v || seen.has(v)) continue;
+    seen.add(v);
+    const byZone = diffIndex[v];
+    if (byZone && byZone[zoneName] && byZone[zoneName][diff]) {
+      return { ...byZone[zoneName][diff], version: v, exactMatch: (v === sv || v === svBase) };
+    }
+  }
+  return null;
+}
+
+export function classifyFlowQuadrant(strain, eng, role, flags) {
+  const f = flags || {};
+  if (f.oneShot) return { label: "One-Shot Risk", cls: "p-warn" };
+  if (f.collapse) return { label: "Resource Collapse", cls: "p-bad" };
+  if (f.auraStarved) return { label: "Aura Starved", cls: "p-blue" };
+  if (strain == null || Number.isNaN(strain)) return { label: "No Data", cls: "" };
+  if (role === "Breather" && strain >= 0.45) return { label: "Too Spiky (Breather)", cls: "p-bad" };
+  if (strain < 0.25) {
+    if (role === "Climax") return { label: "Too Soft (Climax)", cls: "p-warn" };
+    return { label: "Breather", cls: "p-ok" };
+  }
+  if (strain > 0.72) {
+    if (role === "Climax") return { label: "Boss Climax", cls: "p-warn" };
+    return { label: "Unfair Spike", cls: "p-bad" };
+  }
+  if (eng == null) return { label: "On Target", cls: "p-ok" };
+  if (eng >= 0.45) return { label: "Tactical Flow", cls: "p-ok" };
+  if (strain >= 0.45) return { label: "Stat-Check", cls: "p-warn" };
+  return { label: "Cruising", cls: "p-blue" };
+}
+
+function compareSemverDesc(a, b) {
+  const parse = (v) => {
+    const s = String(v || "").replace(/^v/i, "");
+    const [core, pre = ""] = s.split("-", 2);
+    const nums = core.split(".").map((n) => parseInt(n, 10) || 0);
+    return { nums: [nums[0] || 0, nums[1] || 0, nums[2] || 0], isDev: Boolean(pre), raw: s };
+  };
+  const pa = parse(a), pb = parse(b);
+  for (let i = 0; i < 3; i++) {
+    if (pa.nums[i] !== pb.nums[i]) return pb.nums[i] - pa.nums[i];
+  }
+  if (pa.isDev !== pb.isDev) return pa.isDev ? 1 : -1;
+  return pb.raw.localeCompare(pa.raw);
+}
+
+const EMBEDDED_CALIBRATION_JS = [
+  detectBuildProfile,
+  computeVisitStrain,
+  computeEngagement,
+  lookupZoneDiff,
+  classifyFlowQuadrant,
+].map((fn) => fn.toString()).join("\n");
+
 function timingSafeEqualStr(a, b) {
   const sa = String(a || "");
   const sb = String(b || "");
@@ -152,6 +290,10 @@ function renderDashboardHtml() {
   .legend{display:flex;gap:12px;font-size:11px;color:var(--muted);margin-bottom:8px;flex-wrap:wrap;}
   .dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle;}
   .empty{color:var(--muted);padding:18px;text-align:center;}
+  .scatter-wrap{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-bottom:14px;}
+  .scatter-svg{background:#120f0c;border:1px solid var(--border);border-radius:6px;max-width:100%;height:auto;}
+  .scatter-meta{flex:1;min-width:220px;font-size:12px;color:var(--muted);line-height:1.6;}
+  .scatter-meta b{color:var(--txt);}
 </style>
 </head>
 <body>
@@ -218,6 +360,12 @@ function renderDashboardHtml() {
         <option value="all">All Levels</option>
       </select>
     </label>
+    <label>Idx Baseline:
+      <select id="f-idxbase" onchange="renderAll()">
+        <option value="matched" selected>Matched Version</option>
+        <option value="latest">Latest Index (Backtest)</option>
+      </select>
+    </label>
   </div>
 
   <div class="kpis" id="kpis"></div>
@@ -235,8 +383,12 @@ function renderDashboardHtml() {
 
 <script>
 let RAW_SESSIONS = [];
+let DIFF_INDEX = {};
+let LATEST_DIFF_VERSION = null;
 let CURRENT_TAB = "zones";
 let BUILD_CHANNEL = "release"; // "release" | "dev"
+
+${EMBEDDED_CALIBRATION_JS}
 
 function setChannel(ch){
   BUILD_CHANNEL = ch;
@@ -399,6 +551,78 @@ function diagnoseZone(role, hp, mp, dpm25, zdeathsPerVisit){
   return '<span class="pill p-ok">On Target</span>';
 }
 
+function renderCalibrationScatter(zoneRows, baselineMode, latestVer){
+  const pts = zoneRows.filter(z => z.hasCombat && z.medIdx != null && z.medStrain != null);
+  const modeTxt = baselineMode === "latest"
+    ? \`Latest Index (\${esc(latestVer || "none")})\`
+    : "Matched Session Version";
+  if(!pts.length){
+    const hint = latestVer
+      ? "No combat zone visits match a stored Difficulty Index snapshot under the current filters."
+      : "No Difficulty Index snapshots uploaded yet. Run <code>./bin/d2r-zone-difficulty --upload --version 1.1.0-dev</code> (or publish a release) to populate.";
+    return \`<div class="card"><h2>Difficulty Index Calibration (Predicted Idx vs. Observed Strain S)</h2>
+      <div style="font-size:12px;color:var(--muted);">Baseline: <b>\${modeTxt}</b> &middot; \${hint}</div></div>\`;
+  }
+  const W = 520, H = 260, padL = 42, padR = 16, padT = 14, padB = 30;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const sx = (v) => padL + Math.max(0, Math.min(1, v)) * pw;
+  const sy = (v) => padT + (1 - Math.max(0, Math.min(1, v))) * ph;
+  // Shaded calibration corridor: 0.75 * x <= y <= 1.25 * x (clamped to [0,1])
+  const polyPts = [
+    [0,0],[0.8,1],[1,1],[1,0.75],[0,0]
+  ].map(([x,y]) => \`\${sx(x).toFixed(1)},\${sy(y).toFixed(1)}\`).join(" ");
+  let grid = "";
+  for(const t of [0.25, 0.5, 0.75, 1.0]){
+    const gx = sx(t).toFixed(1), gy = sy(t).toFixed(1);
+    grid += \`<line x1="\${gx}" y1="\${padT}" x2="\${gx}" y2="\${padT+ph}" stroke="#272017" stroke-width="1"/>\`;
+    grid += \`<line x1="\${padL}" y1="\${gy}" x2="\${padL+pw}" y2="\${gy}" stroke="#272017" stroke-width="1"/>\`;
+    grid += \`<text x="\${gx}" y="\${H-10}" fill="#9a8e7a" font-size="10" text-anchor="middle">\${t.toFixed(2)}</text>\`;
+    grid += \`<text x="\${padL-6}" y="\${Number(gy)+3}" fill="#9a8e7a" font-size="10" text-anchor="end">\${t.toFixed(2)}</text>\`;
+  }
+  const dots = pts.map(z => {
+    const cx = sx(z.medIdx).toFixed(1), cy = sy(z.medStrain).toFixed(1);
+    const r = Math.min(8, 3.8 + Math.sqrt(z.players));
+    const fill = z.medEng == null ? "#9a8e7a" : (z.medEng >= 0.45 ? "#4caf6e" : (z.medEng >= 0.25 ? "#d9a93c" : "#4a90d9"));
+    const stroke = (z.anyOneShot || z.anyCollapse) ? "#d94c4c" : "#120f0c";
+    const sw = (z.anyOneShot || z.anyCollapse) ? 2 : 1;
+    const ratioStr = z.calibR != null ? z.calibR.toFixed(2) : "—";
+    const tip = \`\${z.name} | Idx=\${z.medIdx.toFixed(2)} | Strain=\${z.medStrain.toFixed(2)} | R=\${ratioStr} | \${z.flow.label}\${z.idxVer ? " (v"+z.idxVer+")" : ""}\`;
+    return \`<circle cx="\${cx}" cy="\${cy}" r="\${r.toFixed(1)}" fill="\${fill}" stroke="\${stroke}" stroke-width="\${sw}" opacity="0.9"><title>\${esc(tip)}</title></circle>\`;
+  }).join("");
+  const ratios = pts.filter(z => z.calibR != null).map(z => z.calibR);
+  const medR = ratios.length ? median(ratios) : null;
+  const inBand = ratios.filter(r => r >= 0.75 && r <= 1.25).length;
+  const hotZones = pts.filter(z => z.calibR != null && z.calibR > 1.25).sort((a,b)=>b.calibR - a.calibR).slice(0,3);
+  const coldZones = pts.filter(z => z.calibR != null && z.calibR < 0.75).sort((a,b)=>a.calibR - b.calibR).slice(0,3);
+  return \`<div class="card">
+    <h2>Difficulty Index Calibration &mdash; Predicted Idx vs. Observed Strain (S)</h2>
+    <div class="scatter-wrap">
+      <svg class="scatter-svg" viewBox="0 0 \${W} \${H}" width="\${W}" height="\${H}" role="img" aria-label="Predicted Difficulty Index vs Observed Strain">
+        \${grid}
+        <polygon points="\${polyPts}" fill="rgba(76,175,110,0.12)" />
+        <line x1="\${sx(0)}" y1="\${sy(0)}" x2="\${sx(1)}" y2="\${sy(1)}" stroke="#4caf6e" stroke-dasharray="4,4" stroke-width="1" opacity="0.65"/>
+        <line x1="\${padL}" y1="\${sy(0.25)}" x2="\${padL+pw}" y2="\${sy(0.25)}" stroke="#3a2f21" stroke-dasharray="2,3" stroke-width="1"/>
+        <line x1="\${padL}" y1="\${sy(0.72)}" x2="\${padL+pw}" y2="\${sy(0.72)}" stroke="#6b2d2d" stroke-dasharray="2,3" stroke-width="1"/>
+        <text x="\${padL+pw/2}" y="\${H-1}" fill="#9a8e7a" font-size="10" text-anchor="middle">Predicted Difficulty Index (0–1)</text>
+        <text x="11" y="\${padT+ph/2}" fill="#9a8e7a" font-size="10" text-anchor="middle" transform="rotate(-90 11 \${padT+ph/2})">Observed Strain S (0–1)</text>
+        \${dots}
+      </svg>
+      <div class="scatter-meta">
+        <div><b>Baseline:</b> \${modeTxt} &middot; <b>\${pts.length}</b> calibrated zones</div>
+        <div><b>Corridor (0.75&le;R&le;1.25):</b> \${inBand}/\${ratios.length} zones &middot; Median R = <b>\${medR != null ? medR.toFixed(2) : "—"}</b></div>
+        <div style="margin-top:6px;">
+          <span style="color:var(--g)">&#9679;</span> High Engagement (&ge;0.45) &nbsp;
+          <span style="color:var(--y)">&#9679;</span> Mid Engagement &nbsp;
+          <span style="color:var(--b)">&#9679;</span> Low Engagement &nbsp;
+          <span style="color:var(--r)">&#9675;</span> Collapse / One-Shot
+        </div>
+        \${hotZones.length ? \`<div style="margin-top:6px;"><b style="color:var(--r)">Harder than predicted (R&gt;1.25):</b> \${hotZones.map(z=>\`\${esc(z.name)} (\${z.calibR.toFixed(2)})\`).join(", ")}</div>\` : ""}
+        \${coldZones.length ? \`<div><b style="color:var(--b)">Softer than predicted (R&lt;0.75):</b> \${coldZones.map(z=>\`\${esc(z.name)} (\${z.calibR.toFixed(2)})\`).join(", ")}</div>\` : ""}
+      </div>
+    </div>
+  </div>\`;
+}
+
 function getFilteredSessions(){
   const diff = document.getElementById("f-diff").value;
   const cls = document.getElementById("f-cls").value;
@@ -474,6 +698,7 @@ function renderAll(){
 
   // 2. Zone Heatmap (per-install median aggregation; combat stats kept clean, transit & level band tracked explicitly)
   const lvlBand = document.getElementById("f-lvlband").value || "within";
+  const idxBase = document.getElementById("f-idxbase").value || "matched";
   const bandLabel = lvlBand === "within" ? "&plusmn;10 (Within Band)" : (lvlBand === "above" ? "&gt;+10 (Above Band)" : (lvlBand === "below" ? "&lt;-10 (Below Band)" : "All Levels"));
   let totalOutOfBand = 0;
   const zoneBuckets = {}; // zoneName -> { combatByInst: {}, transitVisits: 0, transitSec: 0, allInsts: Set }
@@ -496,7 +721,10 @@ function renderAll(){
         zoneBuckets[pt.zone].transitSec += Math.max(0, Number(pt.sec)||0);
       } else {
         if(!zoneBuckets[pt.zone].combatByInst[s.install_tag]) zoneBuckets[pt.zone].combatByInst[s.install_tag] = [];
-        zoneBuckets[pt.zone].combatByInst[s.install_tag].push(pt);
+        const stInfo = computeVisitStrain(pt, s);
+        const engVal = computeEngagement(pt.es, pt.sw, ld.alvl, ptDiff);
+        const idxInfo = lookupZoneDiff(DIFF_INDEX, LATEST_DIFF_VERSION, pt.zone, ptDiff, s.mod_version, idxBase);
+        zoneBuckets[pt.zone].combatByInst[s.install_tag].push({ pt, stInfo, engVal, idxInfo });
       }
     }
   }
@@ -507,21 +735,35 @@ function renderAll(){
     const instTags = Object.keys(byInst);
     let combatVisits = 0;
     const perInstSec = [], perInstDeaths = [], perInstEs = [], perInstSw = [];
+    const perInstStrain = [], perInstEng = [], perInstIdx = [];
     const perInstHp = [[],[],[],[],[],[]], perInstMp = [[],[],[],[],[],[]], perInstSt = [[],[],[],[],[],[]];
+    let anyCollapse = false, anyAuraStarved = false, anyOneShot = false;
+    let sampleIdxInfo = null;
     for(const tag of instTags){
       const vs = byInst[tag];
       combatVisits += vs.length;
-      perInstSec.push(avg(vs.map(v => Number(v.sec)||0)));
-      perInstDeaths.push(avg(vs.map(v => Number(v.zdeaths)||0)));
-      const esVs = vs.filter(v => v.es != null);
+      perInstSec.push(avg(vs.map(x => Number(x.pt.sec)||0)));
+      perInstDeaths.push(avg(vs.map(x => Number(x.pt.zdeaths)||0)));
+      perInstStrain.push(avg(vs.map(x => x.stInfo.strain)));
+      if(vs.some(x => x.stInfo.collapse)) anyCollapse = true;
+      if(vs.some(x => x.stInfo.auraStarved)) anyAuraStarved = true;
+      if(vs.some(x => x.stInfo.oneShot)) anyOneShot = true;
+      const esVs = vs.filter(x => x.pt.es != null);
       if(esVs.length){
-        perInstEs.push(avg(esVs.map(v => Number(v.es)||0)));
-        perInstSw.push(avg(esVs.map(v => Number(v.sw)||0)));
+        perInstEs.push(avg(esVs.map(x => Number(x.pt.es)||0)));
+        perInstSw.push(avg(esVs.map(x => Number(x.pt.sw)||0)));
+      }
+      const engVs = vs.filter(x => x.engVal != null);
+      if(engVs.length) perInstEng.push(avg(engVs.map(x => x.engVal)));
+      const idxVs = vs.filter(x => x.idxInfo != null);
+      if(idxVs.length){
+        perInstIdx.push(avg(idxVs.map(x => Number(x.idxInfo.idx)||0)));
+        if(!sampleIdxInfo) sampleIdxInfo = idxVs[0].idxInfo;
       }
       for(let i=0;i<6;i++){
-        perInstHp[i].push(avg(vs.map(v => Number((v.hp||[])[i])||0)));
-        perInstMp[i].push(avg(vs.map(v => Number((v.mp||[])[i])||0)));
-        perInstSt[i].push(avg(vs.map(v => Number((v.st||[])[i])||0)));
+        perInstHp[i].push(avg(vs.map(x => Number((x.pt.hp||[])[i])||0)));
+        perInstMp[i].push(avg(vs.map(x => Number((x.pt.mp||[])[i])||0)));
+        perInstSt[i].push(avg(vs.map(x => Number((x.pt.st||[])[i])||0)));
       }
     }
     const hasCombat = combatVisits > 0;
@@ -532,17 +774,42 @@ function renderAll(){
     const medSt = hasCombat ? perInstSt.map(a => Math.round(median(a))) : null;
     const medEs = perInstEs.length ? median(perInstEs) : null;
     const medSw = perInstSw.length ? Math.round(median(perInstSw)) : null;
+    const medStrain = perInstStrain.length ? median(perInstStrain) : null;
+    const medEng = perInstEng.length ? median(perInstEng) : null;
+    const medIdx = perInstIdx.length ? median(perInstIdx) : null;
+    const calibR = (medStrain != null && medIdx != null && medIdx >= 0.05) ? (medStrain / medIdx) : null;
+    const flow = hasCombat
+      ? classifyFlowQuadrant(medStrain, medEng, meta.role, { oneShot: anyOneShot, collapse: anyCollapse, auraStarved: anyAuraStarved })
+      : { label: "Transit Only", cls: "" };
     return {
       ...meta,
       players: bkt.allInsts.size,
       combatVisits,
       transitVisits: bkt.transitVisits,
       transitSec: bkt.transitSec,
-      hasCombat, medSec, medDeaths, medHp, medMp, medSt, medEs, medSw
+      hasCombat, medSec, medDeaths, medHp, medMp, medSt, medEs, medSw,
+      medStrain, medEng, medIdx, calibR, flow,
+      anyCollapse, anyAuraStarved, anyOneShot,
+      idxVer: sampleIdxInfo ? sampleIdxInfo.version : null,
+      idxPillars: sampleIdxInfo || null,
     };
   }).sort((a,b) => a.act - b.act || a.idx - b.idx);
 
-  let zHtml = \`<div class="card">
+  // Append 6th KPI card: Model Calibration (median R = S / Idx + % Tactical Flow)
+  const calRatios = zoneRows.filter(z => z.calibR != null).map(z => z.calibR);
+  const medCalR = calRatios.length ? median(calRatios) : null;
+  const combatZones = zoneRows.filter(z => z.hasCombat);
+  const flowZones = combatZones.filter(z => z.flow && (z.flow.label === "Tactical Flow" || z.flow.label === "Breather" || z.flow.label === "On Target")).length;
+  const pctFlow = combatZones.length ? Math.round(flowZones * 100 / combatZones.length) : 0;
+  const calColor = medCalR == null ? "var(--muted)" : ((medCalR >= 0.75 && medCalR <= 1.25) ? "var(--g)" : ((medCalR >= 0.50 && medCalR <= 1.60) ? "var(--y)" : "var(--r)"));
+  document.getElementById("kpis").insertAdjacentHTML("beforeend", \`
+    <div class="kpi"><div class="lbl">Model Calibration (S/Idx)</div>
+      <div class="val" style="color:\${calColor}">\${medCalR != null ? medCalR.toFixed(2) : "—"}</div>
+      <div class="sub">\${calRatios.length ? \`\${pctFlow}% in flow &middot; \${calRatios.length} zones\` : (LATEST_DIFF_VERSION ? \`Snapshot v\${esc(LATEST_DIFF_VERSION)}\` : "No index snapshot")}</div>
+    </div>\`);
+
+  let zHtml = renderCalibrationScatter(zoneRows, idxBase, LATEST_DIFF_VERSION);
+  zHtml += \`<div class="card">
     <div class="legend">
       <span><span class="dot b0"></span>75–100%</span>
       <span><span class="dot b1"></span>50–74%</span>
@@ -553,19 +820,33 @@ function renderAll(){
   if(!zoneRows.length){
     zHtml += '<div class="empty">No field zone-visit resource telemetry matches the current filters yet. (Try switching to <b>--dev Only</b> to preview your own dev sessions!)</div>';
   } else {
-    zHtml += '<table><thead><tr><th>Zone</th><th>Role</th><th>Combat</th><th>Transit</th><th>Med Combat</th><th>Deaths/V</th><th>Health</th><th>Mana</th><th>Stamina</th><th>Flow (2<sup>H</sup>)</th><th>Signal</th></tr></thead><tbody>';
+    zHtml += '<table><thead><tr><th>Zone</th><th>Role</th><th>Combat</th><th>Transit</th><th>Med Combat</th><th>Deaths/V</th><th>Health</th><th>Mana</th><th>Stamina</th><th>Pred Idx</th><th>Strain (S)</th><th>Calib (R)</th><th>Flow (2<sup>H</sup>)</th><th>Flow / Signal</th></tr></thead><tbody>';
     let curAct = -1;
     for(const z of zoneRows){
       if(z.act !== curAct){
         curAct = z.act;
-        zHtml += \`<tr class="act-hdr"><td colspan="11">\${curAct <= 5 ? "Act " + curAct : "Other Zones"}</td></tr>\`;
+        zHtml += \`<tr class="act-hdr"><td colspan="14">\${curAct <= 5 ? "Act " + curAct : "Other Zones"}</td></tr>\`;
       }
       const trCell = z.transitVisits
         ? \`<span style="color:var(--y)">\${z.transitVisits}v</span> <span style="color:var(--muted)">(\${fmtDur(z.transitSec)})</span>\`
         : '<span style="color:var(--muted)">—</span>';
       const sigCell = z.hasCombat
-        ? diagnoseZone(z.role, z.medHp, z.medMp, z.medHp[5]||0, z.medDeaths)
+        ? \`<span class="pill \${z.flow.cls}">\${esc(z.flow.label)}</span>\`
         : '<span class="pill" style="color:var(--y)">Transit Only</span>';
+      const idxTip = z.idxPillars
+        ? \`v\${z.idxVer} | HP:\${Number(z.idxPillars.hp||0).toFixed(2)} Dmg:\${Number(z.idxPillars.dmg||0).toFixed(2)} Pres:\${Number(z.idxPillars.pres||0).toFixed(2)} Dens:\${Number(z.idxPillars.dens||0).toFixed(2)}\${z.idxPillars.tags ? " | " + z.idxPillars.tags : ""}\`
+        : "";
+      const idxCell = z.medIdx != null
+        ? \`<span title="\${esc(idxTip)}" style="font-weight:600;color:var(--gold)">\${z.medIdx.toFixed(2)}</span>\`
+        : '<span style="color:var(--muted)">—</span>';
+      const strainColor = z.medStrain == null ? "var(--muted)" : (z.medStrain > 0.72 ? "var(--r)" : (z.medStrain >= 0.45 ? "var(--y)" : "var(--g)"));
+      const strainCell = z.medStrain != null
+        ? \`<span style="font-weight:600;color:\${strainColor}">\${z.medStrain.toFixed(2)}</span>\`
+        : '<span style="color:var(--muted)">—</span>';
+      const rColor = z.calibR == null ? "var(--muted)" : ((z.calibR >= 0.75 && z.calibR <= 1.25) ? "var(--g)" : ((z.calibR >= 0.50 && z.calibR <= 1.60) ? "var(--y)" : "var(--r)"));
+      const rCell = z.calibR != null
+        ? \`<span style="font-weight:700;color:\${rColor}">\${z.calibR.toFixed(2)}</span>\`
+        : '<span style="color:var(--muted)">—</span>';
       zHtml += \`<tr>
         <td><b>\${esc(z.name)}</b></td>
         <td class="role">\${esc(z.role)}</td>
@@ -576,6 +857,9 @@ function renderAll(){
         <td>\${z.hasCombat ? renderPoolBar(z.medHp, z.medSec) : '<span style="color:var(--muted)">—</span>'}</td>
         <td>\${z.hasCombat ? renderPoolBar(z.medMp, z.medSec) : '<span style="color:var(--muted)">—</span>'}</td>
         <td>\${z.hasCombat ? renderPoolBar(z.medSt, z.medSec) : '<span style="color:var(--muted)">—</span>'}</td>
+        <td>\${idxCell}</td>
+        <td>\${strainCell}</td>
+        <td>\${rCell}</td>
         <td>\${z.medEs != null ? \`<span style="color:\${z.medEs>=2.2?'var(--g)':(z.medEs>=1.5?'var(--y)':'var(--r)')};font-weight:600">\${z.medEs.toFixed(2)}</span> <span style="color:var(--muted);font-size:10.5px;">(\${z.medSw}%)</span>\` : '<span style="color:var(--muted)">—</span>'}</td>
         <td>\${sigCell}</td>
       </tr>\`;
@@ -699,7 +983,10 @@ async function loadData(){
     if(r.status === 401){ location.reload(); return; }
     const d = await r.json();
     RAW_SESSIONS = d.sessions || [];
-    document.getElementById("status-txt").textContent = RAW_SESSIONS.length + " sessions loaded";
+    DIFF_INDEX = d.difficulty_index || {};
+    LATEST_DIFF_VERSION = d.latest_diff_version || null;
+    const snapTxt = LATEST_DIFF_VERSION ? (" · idx v" + LATEST_DIFF_VERSION) : "";
+    document.getElementById("status-txt").textContent = RAW_SESSIONS.length + " sessions loaded" + snapTxt;
     renderAll();
   } catch(e){
     document.getElementById("status-txt").textContent = "Error: " + e;
@@ -750,6 +1037,60 @@ export async function handleTelemetryAdmin(req, env, url, parts) {
     return adminHtml(renderDashboardHtml(), 200);
   }
 
+  // POST /api/telemetry/difficulty-index (protected — CI release upload or manual --upload)
+  if (parts.length === 3 && parts[0] === "api" && parts[1] === "telemetry" && parts[2] === "difficulty-index" && req.method === "POST") {
+    if (!isAdminAuthorized(req, env)) {
+      return adminJson({ error: "unauthorized" }, 401);
+    }
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return adminJson({ error: "invalid_json" }, 400);
+    }
+    const modVer = String(body.mod_version || "").trim().replace(/^v/i, "").slice(0, 32);
+    const zones = Array.isArray(body.zones) ? body.zones : [];
+    if (!modVer || !zones.length) {
+      return adminJson({ error: "mod_version and non-empty zones[] required" }, 400);
+    }
+    const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    const genAt = String(body.generated_at || nowIso).slice(0, 40);
+    const stmt = env.DB.prepare(
+      `INSERT OR REPLACE INTO difficulty_index_snapshots (
+        mod_version, diff, zone_name, act, alvl, idx,
+        hp_score, dmg_score, pressure_score, density_score,
+        pack_count, archetype_tags, generated_at, uploaded_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const binds = [];
+    for (const z of zones) {
+      if (!z || !z.zone_name || !z.diff) continue;
+      const diff = String(z.diff).toLowerCase();
+      if (diff !== "n" && diff !== "nm" && diff !== "h") continue;
+      binds.push(
+        stmt.bind(
+          modVer,
+          diff,
+          String(z.zone_name).slice(0, 80),
+          Number(z.act || 0),
+          Number(z.alvl || 0),
+          Number(z.idx || 0),
+          Number(z.hp_score || 0),
+          Number(z.dmg_score || 0),
+          Number(z.pressure_score || 0),
+          Number(z.density_score || 0),
+          Number(z.pack_count || 0),
+          String(z.archetype_tags || "").slice(0, 120),
+          genAt,
+          nowIso
+        )
+      );
+    }
+    const CHUNK = 100;
+    for (let i = 0; i < binds.length; i += CHUNK) {
+      await env.DB.batch(binds.slice(i, i + CHUNK));
+    }
+    return adminJson({ ok: true, mod_version: modVer, count: binds.length });
+  }
+
   // GET /api/telemetry/analytics (protected)
   if (parts.length === 3 && parts[0] === "api" && parts[1] === "telemetry" && parts[2] === "analytics" && req.method === "GET") {
     if (!isAdminAuthorized(req, env)) {
@@ -795,7 +1136,39 @@ export async function handleTelemetryAdmin(req, env, url, parts) {
         created_at: r.created_at,
       };
     });
-    return adminJson({ sessions });
+
+    // Load stored Difficulty Index snapshots (gracefully degrade if table not migrated yet)
+    const difficulty_index = {};
+    const verSet = new Set();
+    try {
+      const snapRes = await env.DB.prepare(
+        `SELECT mod_version, diff, zone_name, act, alvl, idx,
+                hp_score, dmg_score, pressure_score, density_score,
+                pack_count, archetype_tags
+         FROM difficulty_index_snapshots`
+      ).all();
+      for (const row of (snapRes.results || [])) {
+        const ver = String(row.mod_version || "").trim();
+        if (!ver || !row.zone_name || !row.diff) continue;
+        verSet.add(ver);
+        if (!difficulty_index[ver]) difficulty_index[ver] = {};
+        if (!difficulty_index[ver][row.zone_name]) difficulty_index[ver][row.zone_name] = {};
+        difficulty_index[ver][row.zone_name][row.diff] = {
+          idx: Number(row.idx || 0),
+          hp: Number(row.hp_score || 0),
+          dmg: Number(row.dmg_score || 0),
+          pres: Number(row.pressure_score || 0),
+          dens: Number(row.density_score || 0),
+          alvl: Number(row.alvl || 0),
+          tags: row.archetype_tags || "",
+        };
+      }
+    } catch {
+      // Table may not exist yet before D1 migration
+    }
+    const diff_versions = [...verSet].sort(compareSemverDesc);
+    const latest_diff_version = diff_versions.find((v) => !v.includes("-dev")) || diff_versions[0] || null;
+    return adminJson({ sessions, difficulty_index, diff_versions, latest_diff_version });
   }
 
   return null;

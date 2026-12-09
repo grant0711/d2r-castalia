@@ -346,6 +346,12 @@ def cmd_prepare(args):
     run(["python3", "-m", "unittest", "-v"])
 
     zip_path, sha_path, digest = package_release_zip(new_version)
+    diff_idx_path = os.path.join(DIST_DIR, f"difficulty-index-{tag}.json")
+    print(f"[d2r-release] Exporting Difficulty Index snapshot -> {diff_idx_path} ...")
+    run([
+        "python3", os.path.join(REPO_ROOT, "bin", "d2r-zone-difficulty"),
+        "--export-json", diff_idx_path, "--version", new_version,
+    ])
     write_latest_json(cfg, digest)
 
     if args.dry_run:
@@ -359,15 +365,18 @@ def cmd_prepare(args):
 
     try:
         # Stage or refresh Draft GitHub Release
+        release_assets = [zip_path, sha_path]
+        if os.path.isfile(diff_idx_path):
+            release_assets.append(diff_idx_path)
         check_rel = run(["gh", "release", "view", tag], check=False, capture=True)
         if check_rel.returncode == 0:
             print(f"[d2r-release] Updating existing Draft Release {tag} assets ...")
-            run(["gh", "release", "upload", tag, zip_path, sha_path, "--clobber"])
+            run(["gh", "release", "upload", tag, *release_assets, "--clobber"])
             run(["gh", "release", "edit", tag, "--notes-file", notes_file])
         else:
             print(f"[d2r-release] Creating Draft GitHub Release {tag} ...")
             run([
-                "gh", "release", "create", tag, zip_path, sha_path,
+                "gh", "release", "create", tag, *release_assets,
                 "--draft", "--target", "release",
                 "--title", f"Castalia {tag}",
                 "--notes-file", notes_file,

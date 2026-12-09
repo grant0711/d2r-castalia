@@ -179,6 +179,8 @@ class CastaliaHub:
         self._active_sessions = 0
         self._active_sessions_lock = threading.Lock()
         self._pending_feedback: Optional[Dict[str, Any]] = None
+        self._api_url_override: Optional[str] = None
+        self._telemetry_api_url: Optional[str] = None
 
     def _sync_mod_excel_env(self) -> None:
         gdir = (self.config.get("d2r_game_dir") or "").strip()
@@ -2081,8 +2083,9 @@ class CastaliaHub:
         path: str,
         body: Optional[Dict[str, Any]] = None,
         token: Optional[str] = None,
+        base_url: Optional[str] = None,
     ) -> Any:
-        base = self.config["api_url"].rstrip("/")
+        base = (base_url or self._api_url_override or self.config["api_url"]).rstrip("/")
         url = f"{base}{path}"
         headers = {"Accept": "application/json", "User-Agent": "CastaliaHub/1.0"}
         data = None
@@ -2511,7 +2514,7 @@ class CastaliaHub:
                 "build_summary": str(post_char.get("build_summary") or ""),
             })
         try:
-            res = self._api("POST", "/api/telemetry/session", body=payload)
+            res = self._api("POST", "/api/telemetry/session", body=payload, base_url=self._telemetry_api_url)
             town_zones = {
                 "rogue encampment",
                 "lut gholein",
@@ -2566,6 +2569,7 @@ class CastaliaHub:
                 "rating": str(rating or "").strip().lower(),
                 "note": str(note or "").strip()[:500],
             },
+            base_url=self._telemetry_api_url,
         )
         self._pending_feedback = None
         return res

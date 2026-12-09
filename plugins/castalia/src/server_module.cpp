@@ -1527,20 +1527,45 @@ static void DumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
 
 static void ScanResurrectMercCandidates() {
 	if (!gBase || gMercProbeScanned.exchange(true)) return;
-	// Verified C2S switch jump table @ 0x51aee0 (from 0x51a489: mov ecx, [gBase + rax*4 + 0x51aee0])
-	// Dump jump-table header around 0x51a450 to verify switch base offset, plus entries 0x50..0x53 and case 0x52 code!
-	DumpHexRva("SwHdr", 0x51a440, 0x40);
+	// Find D2Game's main ~100-case C2S switch in 0x350000..0x580000:
+	// Look for `cmp r32/r8, 0x55..0x75` followed within 64 bytes by `add reg64, reg64; jmp reg64`.
 	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
-	for (uint32_t idx = 0x50u; idx <= 0x53u; ++idx) {
-		uint32_t caseRva = 0;
-		SafeReadU32(p + 0x51aee0u + idx * 4u, &caseRva);
-		LogLine("[MercProbe] jmptbl[0x%02x] -> RVA=0x%06x", idx, caseRva);
-		if (caseRva >= 0x51a000u && caseRva < 0x51b800u && (idx == 0x51u || idx == 0x52u)) {
-			char lbl[16];
-			std::snprintf(lbl, sizeof(lbl), "Case%02x", idx);
-			DumpHexRva(lbl, caseRva, 0x80);
+	int hits = 0;
+	for (uint32_t rva = 0x350000; rva < 0x580000; ++rva) {
+		uint8_t b0 = 0, b1 = 0, b2 = 0;
+		if (!SafeReadU8(p + rva, &b0) || !SafeReadU8(p + rva + 1, &b1)) continue;
+		bool isJmpReg = false;
+		if (b0 == 0xFFu && b1 >= 0xE0u && b1 <= 0xE7u) isJmpReg = true;
+		if (b0 == 0x41u && b1 == 0xFFu && SafeReadU8(p + rva + 2, &b2) && b2 >= 0xE0u && b2 <= 0xE7u) isJmpReg = true;
+		if (!isJmpReg) continue;
+		bool hasAdd = false;
+		for (int back = 10; back >= 2; --back) {
+			uint8_t a0 = 0, a1 = 0;
+			if (SafeReadU8(p + rva - back, &a0) && (a0 == 0x48u || a0 == 0x49u || a0 == 0x4Cu || a0 == 0x4Du) &&
+				SafeReadU8(p + rva - back + 1, &a1) && (a1 == 0x03u || a1 == 0x01u)) {
+				hasAdd = true;
+				break;
+			}
 		}
+		if (!hasAdd) continue;
+		// Require a `cmp ..., imm8` with imm8 in 0x55..0x78 within -64..-12 bytes
+		uint8_t maxCase = 0;
+		for (int back = 64; back >= 12; --back) {
+			uint8_t c0 = 0, c1 = 0, c2 = 0;
+			if (!SafeReadU8(p + rva - back, &c0) || !SafeReadU8(p + rva - back + 1, &c1)) continue;
+			if (c0 == 0x3Cu && c1 >= 0x55u && c1 <= 0x78u) { maxCase = c1; break; }
+			if ((c0 == 0x80u || c0 == 0x83u) && c1 >= 0xF8u && SafeReadU8(p + rva - back + 2, &c2) && c2 >= 0x55u && c2 <= 0x78u) {
+				maxCase = c2; break;
+			}
+		}
+		if (!maxCase) continue;
+		++hits;
+		LogLine("[MercProbe] BigSwitch #%d @ 0x%06x maxCase=0x%02x", hits, rva, maxCase);
+		DumpHexRva("BigSw", rva - 56, 72);
+		if (hits >= 6) break;
+		rva += 32;
 	}
+	LogLine("[MercProbe] BigSwitch scan done: hits=%d", hits);
 }
 
 static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(

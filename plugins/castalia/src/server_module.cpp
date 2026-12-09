@@ -1568,6 +1568,22 @@ static void __cdecl OnMercProbeClientCmd(const D2RL::PluginContext*, const D2RL:
 	LogLine("[MercProbe] C2S op=0x%02x size=%u res=%lld flags=%u bytes=[%s]",
 		ev->opcode, ev->size, static_cast<long long>(ev->result),
 		static_cast<unsigned>(ev->flags), hex);
+	static std::atomic<bool> loggedStack{ false };
+	if ((ev->opcode == 0x52u || ev->opcode == 0x2Fu) && !loggedStack.exchange(true)) {
+		void* frames[16] = {};
+		const USHORT cnt = CaptureStackBackTrace(0, 16, frames, nullptr);
+		char stk[384] = {};
+		size_t sp = 0;
+		for (USHORT i = 0; i < cnt && sp + 24 < sizeof(stk); ++i) {
+			const uintptr_t addr = reinterpret_cast<uintptr_t>(frames[i]);
+			if (addr >= gBase && addr < gBase + 0x2800000ULL) {
+				sp += static_cast<size_t>(std::snprintf(stk + sp, sizeof(stk) - sp, "D2R+0x%llx ", (unsigned long long)(addr - gBase)));
+			} else {
+				sp += static_cast<size_t>(std::snprintf(stk + sp, sizeof(stk) - sp, "0x%llx ", (unsigned long long)addr));
+			}
+		}
+		LogLine("[MercProbe] C2S 0x%02x backtrace: %s", ev->opcode, stk);
+	}
 }
 
 static D2RL::ItemInteractions::Decision __cdecl OnEffigyActivated(
@@ -1575,12 +1591,26 @@ static D2RL::ItemInteractions::Decision __cdecl OnEffigyActivated(
 	const D2RL::ItemInteractions::ItemInteractionEvent* ev,
 	void*) noexcept
 {
-	if (!ctx || !ev || !gItems || !gItems->getItemInfo) return D2RL::ItemInteractions::Decision::Continue;
-	D2RL::Items::ItemInfo info{};
-	info.structSize = D2RL::Items::ItemInfoSize;
-	if (gItems->getItemInfo(ctx, ev->item, &info) != D2RL::Items::Result::Success) {
+	if (!ctx || !ev) return D2RL::ItemInteractions::Decision::Continue;
+	if (!gItems || !gItems->getItemInfo) {
+		LogLine("[MercRevive] OnEffigyActivated fired but gItems is null!");
 		return D2RL::ItemInteractions::Decision::Continue;
 	}
+	D2RL::Items::ItemInfo info{};
+	info.structSize = D2RL::Items::ItemInfoSize;
+	const auto gr = gItems->getItemInfo(ctx, ev->item, &info);
+	if (gr != D2RL::Items::Result::Success) {
+		LogLine("[MercRevive] getItemInfo failed res=%u", static_cast<unsigned>(gr));
+		return D2RL::ItemInteractions::Decision::Continue;
+	}
+	char codeStr[5] = {
+		static_cast<char>(info.code & 0xFFu),
+		static_cast<char>((info.code >> 8) & 0xFFu),
+		static_cast<char>((info.code >> 16) & 0xFFu),
+		static_cast<char>((info.code >> 24) & 0xFFu),
+		'\0'
+	};
+	LogLine("[MercRevive] ItemActivated code='%s' (0x%08x) page=%d x=%d y=%d", codeStr, info.code, ev->inventoryPage, ev->cellX, ev->cellY);
 	const uint32_t c1 = D2RL::Items::MakeItemCode("me1");
 	const uint32_t c2 = D2RL::Items::MakeItemCode("me2");
 	const uint32_t c3 = D2RL::Items::MakeItemCode("me3");
@@ -1590,8 +1620,6 @@ static D2RL::ItemInteractions::Decision __cdecl OnEffigyActivated(
 	else if (info.code == c3) tier = 3;
 	if (tier == 0) return D2RL::ItemInteractions::Decision::Continue;
 
-	LogLine("[MercRevive] Activated Soul Effigy tier=%d (code=0x%08x, runtimeId=%u, page=%d, x=%d, y=%d)",
-		tier, info.code, info.runtimeId, ev->inventoryPage, ev->cellX, ev->cellY);
 	if (gChatCommands && gChatCommands->postLocalLine) {
 		char msg[160];
 		std::snprintf(msg, sizeof(msg), "[Castalia] Soul Effigy (Tier %d) activated cleanly!", tier);

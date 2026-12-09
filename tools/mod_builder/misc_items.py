@@ -496,9 +496,9 @@ def build_misc(cfg: dict) -> str:
     # Sold permanently by town healers/casters; right-click activation is handled by castalia.dll.
     effigy_vendors = ("Akara", "Drognan", "Ormus", "Jamella", "Malah")
     effigy_specs = [
-        ("me1", "Lesser Soul Effigy", "3000", "1", "invjbi", "flpjbi", "ModMercEffigyDesc1"),
-        ("me2", "Soul Effigy", "10000", "31", "invgbi", "flpgbi", "ModMercEffigyDesc2"),
-        ("me3", "Greater Soul Effigy", "25000", "61", "invgbi", "flpgbi", "ModMercEffigyDesc3"),
+        ("me1", "Lesser Soul Effigy", "1500", "1", "invjbi", "flpjbi", "ModMercEffigyDesc1"),
+        ("me2", "Soul Effigy", "5000", "31", "invgbi", "flpgbi", "ModMercEffigyDesc2"),
+        ("me3", "Greater Soul Effigy", "12500", "61", "invgbi", "flpgbi", "ModMercEffigyDesc3"),
     ]
     for e_code, e_name, e_cost, e_lvl, e_inv, e_flip, e_desc in effigy_specs:
         erow = dict(rows_by_code["isc"])
@@ -515,7 +515,7 @@ def build_misc(cfg: dict) -> str:
         erow["levelreq"] = "0"
         erow["nodurability"] = "1"
         erow["cost"] = e_cost
-        erow["useable"] = "0"
+        erow["useable"] = "1"
         erow["pSpell"] = ""
         erow["quest"] = ""
         erow["questdiffcheck"] = ""
@@ -619,9 +619,9 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
         (61982, "m2c", "Light Mana Potion"),
         (61983, "m2d", "Light Mana Potion"),
         (63510, "cwg", "ÿc4A Letter From the Departed Magister"),
-        (63520, "me1", "ÿc2Lesser Soul Effigy"),
-        (63521, "me2", "ÿc4Soul Effigy"),
-        (63522, "me3", "ÿc8Greater Soul Effigy"),
+        (63530, "me1", "ÿc2Lesser Soul Effigy"),
+        (63531, "me2", "ÿc4Soul Effigy"),
+        (63532, "me3", "ÿc8Greater Soul Effigy"),
     ]
     next_lb_id = 62000
     for entry in get_lockbox_registry():

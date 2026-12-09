@@ -1527,34 +1527,20 @@ static void DumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
 
 static void ScanResurrectMercCandidates() {
 	if (!gBase || gMercProbeScanned.exchange(true)) return;
-	// MSVC x64 compiles switch(opcode) as: movsxd/mov reg, [base + idx*4 + jmptbl]; add reg, base; jmp reg.
-	// Scan 0x515000..0x525000 for `add reg64, reg64` followed within 6 bytes by `jmp reg64` (FF E0..E7 / 41 FF E0..E7).
+	// Verified C2S switch jump table @ 0x51aee0 (from 0x51a489: mov ecx, [gBase + rax*4 + 0x51aee0])
+	// Dump jump-table header around 0x51a450 to verify switch base offset, plus entries 0x50..0x53 and case 0x52 code!
+	DumpHexRva("SwHdr", 0x51a440, 0x40);
 	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
-	int hits = 0;
-	for (uint32_t rva = 0x515000; rva < 0x525000; ++rva) {
-		uint8_t b0 = 0, b1 = 0, b2 = 0;
-		if (!SafeReadU8(p + rva, &b0) || !SafeReadU8(p + rva + 1, &b1)) continue;
-		bool isJmpReg = false;
-		if (b0 == 0xFFu && b1 >= 0xE0u && b1 <= 0xE7u) isJmpReg = true;
-		if (b0 == 0x41u && b1 == 0xFFu && SafeReadU8(p + rva + 2, &b2) && b2 >= 0xE0u && b2 <= 0xE7u) isJmpReg = true;
-		if (!isJmpReg) continue;
-		// Check for REX.W ADD (48/49/4C/4D 03) within -12..-2 bytes
-		bool hasAdd = false;
-		for (int back = 12; back >= 2; --back) {
-			uint8_t a0 = 0, a1 = 0;
-			if (SafeReadU8(p + rva - back, &a0) && (a0 == 0x48u || a0 == 0x49u || a0 == 0x4Cu || a0 == 0x4Du) &&
-				SafeReadU8(p + rva - back + 1, &a1) && (a1 == 0x03u || a1 == 0x01u)) {
-				hasAdd = true;
-				break;
-			}
+	for (uint32_t idx = 0x50u; idx <= 0x53u; ++idx) {
+		uint32_t caseRva = 0;
+		SafeReadU32(p + 0x51aee0u + idx * 4u, &caseRva);
+		LogLine("[MercProbe] jmptbl[0x%02x] -> RVA=0x%06x", idx, caseRva);
+		if (caseRva >= 0x51a000u && caseRva < 0x51b800u && (idx == 0x51u || idx == 0x52u)) {
+			char lbl[16];
+			std::snprintf(lbl, sizeof(lbl), "Case%02x", idx);
+			DumpHexRva(lbl, caseRva, 0x80);
 		}
-		if (!hasAdd) continue;
-		++hits;
-		LogLine("[MercProbe] Switch jmp-table #%d @ 0x%06x", hits, rva);
-		DumpHexRva("Sw", rva - 32, 48);
-		if (hits >= 8) break;
 	}
-	LogLine("[MercProbe] Switch scan in 0x515000..0x525000 done: hits=%d", hits);
 }
 
 static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
@@ -1575,7 +1561,16 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 		if (item) {
 			uint32_t txtFileNo = 0;
 			SafeReadU32(reinterpret_cast<const uint8_t*>(item) + 0x04, &txtFileNo);
-			LogLine("[MercRevive] C2S 0x26 UseItem itemGuid=%u txtFileNo=%u", itemGuid, txtFileNo);
+			if (txtFileNo >= 1672u && txtFileNo <= 1674u) {
+				const int tier = static_cast<int>(txtFileNo - 1671u);
+				LogLine("[MercRevive] Intercepted right-click Soul Effigy tier=%d (guid=%u, txt=%u)", tier, itemGuid, txtFileNo);
+				if (gChatCommands && gChatCommands->postLocalLine) {
+					char msg[160];
+					std::snprintf(msg, sizeof(msg), "[Castalia] Right-clicked Soul Effigy (Tier %d) — ready to wire ResurrectMerc!", tier);
+					gChatCommands->postLocalLine(ctx, msg);
+				}
+				return D2RL::Network::ClientCommandOutcome::Done;
+			}
 		}
 	}
 	if (req->callNext) (void)req->callNext(req);

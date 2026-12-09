@@ -89,7 +89,8 @@ static const D2RL::ItemService*                  gItems = nullptr;
 static const D2RL::NetworkService*               gNetwork = nullptr;
 static D2RL::ItemInteractions::ListenerHandle    gEffigyListener = D2RL::ItemInteractions::InvalidHandle;
 static D2RL::Network::ClientCommandObserverHandle gMercCmdObserver = D2RL::Network::InvalidClientCommandObserverHandle;
-static std::atomic<bool>                         gMercProbeScanned{ false };
+static D2RL::Network::ClientCommandWrapperHandle  gUseItemWrapper  = D2RL::Network::InvalidClientCommandWrapperHandle;
+static std::atomic<bool>                          gMercProbeScanned{ false };
 
 static void LogLine(const char* fmt, ...) {
 	char buf[512];
@@ -1526,48 +1527,59 @@ static void DumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
 
 static void ScanResurrectMercCandidates() {
 	if (!gBase || gMercProbeScanned.exchange(true)) return;
-	// Scan D2Game .text (0x350000..0x600000) for opcode bounds check (0x64..0x7F)
-	// followed by a RIP-relative LEA to a C2S handler table whose entries 0x2F, 0x30, 0x36, 0x52 are valid .text ptrs.
+	// MSVC x64 compiles switch(opcode) as: movsxd/mov reg, [base + idx*4 + jmptbl]; add reg, base; jmp reg.
+	// Scan 0x515000..0x525000 for `add reg64, reg64` followed within 6 bytes by `jmp reg64` (FF E0..E7 / 41 FF E0..E7).
 	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
-	auto isTextPtr = [&](uint64_t v) -> bool {
-		return v >= gBase + 0x1000ULL && v < gBase + 0x15db000ULL;
-	};
 	int hits = 0;
-	for (uint32_t rva = 0x350000; rva < 0x600000; ++rva) {
+	for (uint32_t rva = 0x515000; rva < 0x525000; ++rva) {
 		uint8_t b0 = 0, b1 = 0, b2 = 0;
-		if (!SafeReadU8(p + rva, &b0) || !SafeReadU8(p + rva + 1, &b1) || !SafeReadU8(p + rva + 2, &b2)) continue;
-		bool match = false;
-		if (b0 == 0x3Cu && b1 >= 0x64u && b1 <= 0x7Fu) match = true;
-		if ((b0 == 0x80u || b0 == 0x83u) && (b1 >= 0xF8u) && b2 >= 0x64u && b2 <= 0x7Fu) match = true;
-		if (!match) continue;
-		for (uint32_t j = 2; j < 64; ++j) {
-			uint8_t l0 = 0, l1 = 0, l2 = 0;
-			if (!SafeReadU8(p + rva + j, &l0) || (l0 != 0x48u && l0 != 0x4Cu)) continue;
-			if (!SafeReadU8(p + rva + j + 1, &l1) || l1 != 0x8Du) continue;
-			if (!SafeReadU8(p + rva + j + 2, &l2) || (l2 & 0xC7u) != 0x05u) continue;
-			uint32_t dispU = 0;
-			if (!SafeReadU32(p + rva + j + 3, &dispU)) continue;
-			const int64_t tblRva = static_cast<int64_t>(rva + j) + 7 + static_cast<int32_t>(dispU);
-			if (tblRva < 0x15dc000 || tblRva >= 0x2600000) continue;
-			for (uint32_t stride : { 8u, 16u, 24u, 32u }) {
-				uintptr_t f2f = 0, f30 = 0, f36 = 0, f52 = 0;
-				if (!SafeReadPtr(p + tblRva + 0x2Fu * stride, &f2f) || !isTextPtr(f2f)) continue;
-				if (!SafeReadPtr(p + tblRva + 0x30u * stride, &f30) || !isTextPtr(f30)) continue;
-				if (!SafeReadPtr(p + tblRva + 0x36u * stride, &f36) || !isTextPtr(f36)) continue;
-				if (!SafeReadPtr(p + tblRva + 0x52u * stride, &f52) || !isTextPtr(f52)) continue;
-				++hits;
-				LogLine("[MercProbe] C2S Table #%d! cmp@0x%06x lea@0x%06x tbl=0x%llx stride=%u f2f=0x%llx f36=0x%llx f52=0x%llx",
-					hits, rva, rva + j, (unsigned long long)tblRva, stride,
-					(unsigned long long)(f2f - gBase),
-					(unsigned long long)(f36 - gBase),
-					(unsigned long long)(f52 - gBase));
-				if (hits <= 3) {
-					DumpHexRva("C2S52", static_cast<uint32_t>(f52 - gBase), 0x120);
-				}
+		if (!SafeReadU8(p + rva, &b0) || !SafeReadU8(p + rva + 1, &b1)) continue;
+		bool isJmpReg = false;
+		if (b0 == 0xFFu && b1 >= 0xE0u && b1 <= 0xE7u) isJmpReg = true;
+		if (b0 == 0x41u && b1 == 0xFFu && SafeReadU8(p + rva + 2, &b2) && b2 >= 0xE0u && b2 <= 0xE7u) isJmpReg = true;
+		if (!isJmpReg) continue;
+		// Check for REX.W ADD (48/49/4C/4D 03) within -12..-2 bytes
+		bool hasAdd = false;
+		for (int back = 12; back >= 2; --back) {
+			uint8_t a0 = 0, a1 = 0;
+			if (SafeReadU8(p + rva - back, &a0) && (a0 == 0x48u || a0 == 0x49u || a0 == 0x4Cu || a0 == 0x4Du) &&
+				SafeReadU8(p + rva - back + 1, &a1) && (a1 == 0x03u || a1 == 0x01u)) {
+				hasAdd = true;
+				break;
 			}
 		}
+		if (!hasAdd) continue;
+		++hits;
+		LogLine("[MercProbe] Switch jmp-table #%d @ 0x%06x", hits, rva);
+		DumpHexRva("Sw", rva - 32, 48);
+		if (hits >= 8) break;
 	}
-	LogLine("[MercProbe] Wide C2S dispatch scan done: hits=%d", hits);
+	LogLine("[MercProbe] Switch scan in 0x515000..0x525000 done: hits=%d", hits);
+}
+
+static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Network::ClientCommandRequest* req,
+	void*) noexcept
+{
+	if (!ctx || !req || !req->bytes || req->size < 14) {
+		if (req && req->callNext) (void)req->callNext(req);
+		return D2RL::Network::ClientCommandOutcome::PassThrough;
+	}
+	uint32_t itemGuid = 0;
+	std::memcpy(&itemGuid, req->bytes + 10, sizeof(itemGuid));
+	Game* game = gLastGame;
+	if (game && gBase && itemGuid != 0) {
+		auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+		Unit* item = findUnit(game, 4 /* UNIT_ITEM */, itemGuid);
+		if (item) {
+			uint32_t txtFileNo = 0;
+			SafeReadU32(reinterpret_cast<const uint8_t*>(item) + 0x04, &txtFileNo);
+			LogLine("[MercRevive] C2S 0x26 UseItem itemGuid=%u txtFileNo=%u", itemGuid, txtFileNo);
+		}
+	}
+	if (req->callNext) (void)req->callNext(req);
+	return D2RL::Network::ClientCommandOutcome::PassThrough;
 }
 
 static void __cdecl OnMercProbeClientCmd(const D2RL::PluginContext*, const D2RL::Network::ClientCommandEvent* ev, void*) noexcept {
@@ -1694,6 +1706,15 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto nr = gNetwork->observeClientCommands(gCtx, &reg, &gMercCmdObserver);
 		LogLine("[MercProbe] ClientCommandObserver registered (res=%u, handle=%llu)",
 			static_cast<unsigned>(nr), static_cast<unsigned long long>(gMercCmdObserver));
+		if (gNetwork->wrapClientCommand) {
+			D2RL::Network::ClientCommandWrapperRegistration wreg{};
+			wreg.structSize = sizeof(wreg);
+			wreg.opcode = 0x26u;
+			wreg.callback = &OnWrapUseItem0x26;
+			const auto wr = gNetwork->wrapClientCommand(gCtx, &wreg, &gUseItemWrapper);
+			LogLine("[MercRevive] wrapClientCommand(0x26) res=%u handle=%llu",
+				static_cast<unsigned>(wr), static_cast<unsigned long long>(gUseItemWrapper));
+		}
 	}
 	ScanResurrectMercCandidates();
 
@@ -1707,6 +1728,12 @@ static void ShutdownPlugin() {
 			gItemInteractions->unregisterListener(gCtx, gEffigyListener);
 		}
 		gEffigyListener = D2RL::ItemInteractions::InvalidHandle;
+	}
+	if (gNetwork && gCtx && gUseItemWrapper != D2RL::Network::InvalidClientCommandWrapperHandle) {
+		if (gNetwork->unwrapClientCommand) {
+			gNetwork->unwrapClientCommand(gCtx, gUseItemWrapper);
+		}
+		gUseItemWrapper = D2RL::Network::InvalidClientCommandWrapperHandle;
 	}
 	if (gNetwork && gCtx && gMercCmdObserver != D2RL::Network::InvalidClientCommandObserverHandle) {
 		if (gNetwork->unobserveClientCommands) {

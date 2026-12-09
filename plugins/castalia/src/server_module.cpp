@@ -1526,8 +1526,37 @@ static void DumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
 
 static void ScanResurrectMercCandidates() {
 	if (!gBase || gMercProbeScanned.exchange(true)) return;
-	// Dump D2Game C2S packet dispatcher around verified backtrace RVA 0x51a1c8
-	DumpHexRva("C2SDispatch", 0x51a0e0, 0x140);
+	// Find D2Game's C2S packet handler table by scanning RIP-relative LEAs in 0x510000..0x525000
+	// for a table whose entries at 0x2F, 0x30, 0x36, 0x52 are valid .text pointers.
+	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
+	auto isTextPtr = [&](uint64_t v) -> bool {
+		return v >= gBase + 0x1000ULL && v < gBase + 0x15db000ULL;
+	};
+	for (uint32_t rva = 0x510000; rva < 0x525000; ++rva) {
+		uint8_t b0 = 0, b1 = 0, b2 = 0;
+		if (!SafeReadU8(p + rva, &b0) || (b0 != 0x48 && b0 != 0x4C)) continue;
+		if (!SafeReadU8(p + rva + 1, &b1) || b1 != 0x8D) continue;
+		if (!SafeReadU8(p + rva + 2, &b2) || (b2 & 0xC7u) != 0x05u) continue;
+		uint32_t dispU = 0;
+		if (!SafeReadU32(p + rva + 3, &dispU)) continue;
+		const int64_t tblRva = static_cast<int64_t>(rva) + 7 + static_cast<int32_t>(dispU);
+		if (tblRva < 0x15dc000 || tblRva >= 0x2600000) continue;
+		for (uint32_t stride : { 8u, 16u, 24u, 32u }) {
+			uintptr_t f2f = 0, f30 = 0, f36 = 0, f52 = 0;
+			if (!SafeReadPtr(p + tblRva + 0x2Fu * stride, &f2f) || !isTextPtr(f2f)) continue;
+			if (!SafeReadPtr(p + tblRva + 0x30u * stride, &f30) || !isTextPtr(f30)) continue;
+			if (!SafeReadPtr(p + tblRva + 0x36u * stride, &f36) || !isTextPtr(f36)) continue;
+			if (!SafeReadPtr(p + tblRva + 0x52u * stride, &f52) || !isTextPtr(f52)) continue;
+			LogLine("[MercProbe] FOUND C2S Table! lea@0x%06x tbl=0x%llx stride=%u f2f=0x%llx f36=0x%llx f52=0x%llx",
+				rva, (unsigned long long)tblRva, stride,
+				(unsigned long long)(f2f - gBase),
+				(unsigned long long)(f36 - gBase),
+				(unsigned long long)(f52 - gBase));
+			DumpHexRva("C2S_0x52", static_cast<uint32_t>(f52 - gBase), 0x160);
+			return;
+		}
+	}
+	LogLine("[MercProbe] C2S Table LEA scan in 0x510000..0x525000 found 0 matches.");
 }
 
 static void __cdecl OnMercProbeClientCmd(const D2RL::PluginContext*, const D2RL::Network::ClientCommandEvent* ev, void*) noexcept {

@@ -230,7 +230,7 @@ def apply_expedition_mode(
     enabled: bool = True,
     excel_dir: Optional[str] = None,
     vanilla_excel_dir: Optional[str] = None,
-    update_strings: bool = True,
+    update_strings: bool = False,
     seed_recipe: bool = False,
 ) -> Dict[str, int]:
     """
@@ -354,14 +354,8 @@ def apply_expedition_mode(
         update_mod_strings_json(
             "skills.json",
             [
-                (5008, "skillan219", "Summon Ally" if enabled else "Town Portal"),
-                (
-                    5007,
-                    "skillld219",
-                    "Opens a 15-second one-way portal from Town for fallen allies"
-                    if enabled
-                    else "create a magic portal to the nearest town",
-                ),
+                (5008, "skillan219", "Summon Ally"),
+                (5007, "skillld219", "Opens a 15-second one-way portal from Town for fallen allies"),
             ],
             mod_root=target_mpq_root,
         )

@@ -3496,7 +3496,7 @@ class CastaliaHub:
         if os.path.isfile(os.path.join(excel_dir, "levels.txt")) and os.path.isfile(os.path.join(excel_dir, "misc.txt")):
             try:
                 from mod_builder.expedition import apply_expedition_mode
-                apply_expedition_mode(enabled=enabled, excel_dir=excel_dir, update_strings=True)
+                apply_expedition_mode(enabled=enabled, excel_dir=excel_dir, update_strings=False)
             except Exception:
                 pass
 

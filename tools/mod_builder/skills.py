@@ -340,7 +340,12 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
 
 def build_skill_strings(cfg: dict) -> str:
     entries = read_strings_json("skills.json")
-    updates = []
+    updates = [
+        # Castalia has no Town Portals in Standard Mode; Townportal O Skill (*Id 411) is exclusively
+        # the Expedition Summoning Stone's `Summon Ally` skill, so bake its name & tooltip statically.
+        (5008, "skillan219", "Summon Ally"),
+        (5007, "skillld219", "Opens a 15-second one-way portal from Town for fallen allies"),
+    ]
     for eng in CLASS_ENGINES:
         updates.extend(eng.string_updates())
     entries = upsert_string_entries(entries, updates)

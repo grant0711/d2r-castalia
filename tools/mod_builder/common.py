@@ -7,6 +7,7 @@ to game/Diablo II Resurrected/mods/<mod_name>/<mod_name>.mpq/.
 """
 import json
 import os
+import shutil
 import sys
 from typing import Dict, List, Tuple
 
@@ -22,7 +23,12 @@ def load_config() -> dict:
         return json.load(f)
 
 
-MOD_NAME = os.environ.get("D2R_MOD_NAME") or load_config().get("mod_name", "castalia")
+# In local git dev checkouts, default builder/test output to `mods/castalia-dev/` so
+# `<D2R>/mods/castalia/` stays strictly owned by the Release Launcher (zero dirty files in Co-Op!).
+# Release packaging (`bin/d2r-release`) explicitly sets `D2R_MOD_NAME=castalia` + `D2R_MOD_ROOT`.
+_IS_DEV_CHECKOUT = (not getattr(sys, "frozen", False)) and os.path.isdir(os.path.join(REPO_ROOT, ".git"))
+_DEFAULT_MOD_NAME = "castalia-dev" if _IS_DEV_CHECKOUT else load_config().get("mod_name", "castalia")
+MOD_NAME = os.environ.get("D2R_MOD_NAME") or _DEFAULT_MOD_NAME
 MOD_ROOT = os.environ.get("D2R_MOD_ROOT") or os.path.join(GAME_DIR, f"mods/{MOD_NAME}/{MOD_NAME}.mpq")
 VANILLA_EXCEL = os.path.join(VANILLA_ROOT, "data/global/excel")
 MOD_EXCEL = os.path.join(MOD_ROOT, "data/global/excel")
@@ -51,6 +57,15 @@ def ensure_modinfo_json() -> str:
     with open(version_path, "w", encoding="utf-8") as f:
         json.dump(version_payload, f, indent=2)
         f.write("\n")
+
+    # On first dev build into mods/castalia-dev/, seed d2rloader/ (plugins & config) from mods/castalia/
+    # if present so castalia-dev launches with castalia.dll & d2rl-horror-night.dll out of the box.
+    if MOD_NAME != "castalia":
+        dev_d2rl = os.path.join(os.path.dirname(MOD_ROOT), "d2rloader")
+        rel_d2rl = os.path.join(GAME_DIR, "mods", "castalia", "d2rloader")
+        if not os.path.isdir(os.path.join(dev_d2rl, "plugins")) and os.path.isdir(rel_d2rl):
+            shutil.copytree(rel_d2rl, dev_d2rl, dirs_exist_ok=True)
+
     return modinfo_path
 
 

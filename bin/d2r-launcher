@@ -145,9 +145,13 @@ def main():
 
     if args.prefix:
         os.environ["D2R_PREFIX"] = args.prefix
-    hub = CastaliaHub(data_dir=args.data_dir, api_url=args.api)
+    hub = CastaliaHub(data_dir=args.data_dir, api_url=args.api, dev_mode=bool(args.dev or os.environ.get("CASTALIA_LAUNCHER_DEV") == "1"))
     if args.name:
         hub.update_config({"display_name": args.name})
+    if hub.is_dev_mode:
+        print(f"[d2r-launcher] DEV MODE: mod={hub.mod_name} | profiles={hub.profiles_dir} | saves={hub.config.get('d2r_save_dir')}")
+    else:
+        print(f"[d2r-launcher] RELEASE MODE: mod={hub.mod_name} (manifest-verified)")
     if args.dev and not args.api:
         # In --dev mode, automatically point at the local SQLite API (127.0.0.1:8787)
         # in-memory without overwriting the saved production api_url in config.json.

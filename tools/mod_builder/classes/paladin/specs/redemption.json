@@ -5,7 +5,7 @@
       "description": "layout only; vanilla Redemption behaviour"
     },
     "final": {
-      "description": "Dual-aura Redemption (T-007): Party Aura (srvdofunc=65, aurafilter=73731) grants Party LAEK (8..46, event 28) + Party MAEK (4..23, event 17) + inert marker source_unit_id=1, which activates the zero-overlay item_aura Pal Corpse Reap (srvdofunc=82, perdelay=75, blvl-scaled 23..75% redeem for 11..68 Life / 5..34 Mana) on Helms/Circlets.",
+      "description": "Dual-aura Redemption (T-007): Party Aura (srvdofunc=65, aurafilter=73731) grants Party LAEK (8..46, event 28) + Party MAEK (4..23, event 17) + inert marker source_unit_id=1, which activates the zero-overlay item_aura Pal Corpse Reap (srvdofunc=82, perdelay=75->50 w/ Conduction Arc, blvl-scaled 23..75% redeem for 11..68 Life / 5..34 Mana, radius synced with Redemption lvl + Conduction Expansion) on Helms/Circlets.",
       "tables": {
         "states.txt": {
           "pal_corpse_reap": {

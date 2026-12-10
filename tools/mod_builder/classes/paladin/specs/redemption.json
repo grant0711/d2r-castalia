@@ -5,7 +5,7 @@
       "description": "layout only; vanilla Redemption behaviour"
     },
     "final": {
-      "description": "Dual-aura Redemption (T-007): Party Aura (srvdofunc=65, aurafilter=73731) grants Party LAEK (event 28) + Party MAEK (event 17) + inert marker source_unit_id=1, activating zero-overlay item_aura Pal Corpse Reap (srvdofunc=82, perdelay=50->35 w/ Conduction Arc, radius synced w/ lvl + Expansion). Base 7..36 Life / 3..18 Mana synergized by Prayer (+4%/lvl Life) and Meditation (+4%/lvl Mana).",
+      "description": "Dual-aura Redemption (T-007): Party Aura (srvdofunc=65, aurafilter=73731) grants Party LAEK (event 28) + Party MAEK (event 17) + inert marker source_unit_id=1, activating zero-overlay item_aura Pal Corpse Reap (srvdofunc=82, perdelay=50->35 w/ Conduction Arc, radius synced w/ lvl + Expansion). Base 7..36 Life / 3..18 Mana synergized by Prayer (+7%/lvl Life) and Meditation (+7%/lvl Mana).",
       "tables": {
         "states.txt": {
           "pal_corpse_reap": {
@@ -47,9 +47,9 @@
             "calc3": "0",
             "Param2": "1",
             "Param3": "25",
-            "Param7": "4",
+            "Param7": "7",
             "*Param7 Description": "Life restored synergy % from Prayer",
-            "Param8": "4",
+            "Param8": "7",
             "*Param8 Description": "Mana restored synergy % from Meditation"
           }
         },

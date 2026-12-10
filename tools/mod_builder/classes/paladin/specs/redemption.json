@@ -5,7 +5,7 @@
       "description": "layout only; vanilla Redemption behaviour"
     },
     "final": {
-      "description": "Dual-aura Redemption (T-007): Party Aura (srvdofunc=65, aurafilter=73731) grants Party LAEK (8..46, event 28) + Party MAEK (4..23, event 17) + inert marker source_unit_id=1, which activates the zero-overlay item_aura Pal Corpse Reap (srvdofunc=82, perdelay=50->35 w/ Conduction Arc, blvl-scaled 38..90% redeem for 8..46 Life / 4..23 Mana, radius synced with Redemption lvl + Conduction Expansion) on Helms/Circlets.",
+      "description": "Dual-aura Redemption (T-007): Party Aura (srvdofunc=65, aurafilter=73731) grants Party LAEK (event 28) + Party MAEK (event 17) + inert marker source_unit_id=1, activating zero-overlay item_aura Pal Corpse Reap (srvdofunc=82, perdelay=50->35 w/ Conduction Arc, radius synced w/ lvl + Expansion). Base 7..36 Life / 3..18 Mana synergized by Prayer (+4%/lvl Life) and Meditation (+4%/lvl Mana).",
       "tables": {
         "states.txt": {
           "pal_corpse_reap": {
@@ -27,9 +27,9 @@
             "auratargetstate": "redemption",
             "aurarangecalc": "((ln12)*(100+((stat('target0'.accr)-(stat('target0'.accr)/1000)*1000)*2)/3))/100",
             "aurastat1": "item_healafterkill",
-            "aurastatcalc1": "8 + (lvl - 1) * 2",
+            "aurastatcalc1": "((6 + lvl * 3 / 2) * (100 + skill('Prayer'.blvl) * par7)) / 100",
             "aurastat2": "item_manaafterkill",
-            "aurastatcalc2": "(8 + (lvl - 1) * 2) / 2",
+            "aurastatcalc2": "((6 + lvl * 3 / 2) * (100 + skill('Meditation'.blvl) * par8)) / 200",
             "aurastat3": "source_unit_id",
             "aurastatcalc3": "1",
             "auraevent1": "kill",
@@ -46,7 +46,11 @@
             "calc2": "0",
             "calc3": "0",
             "Param2": "1",
-            "Param3": "25"
+            "Param3": "25",
+            "Param7": "4",
+            "*Param7 Description": "Life restored synergy % from Prayer",
+            "Param8": "4",
+            "*Param8 Description": "Mana restored synergy % from Meditation"
           }
         },
         "skilldesc.txt": {
@@ -55,17 +59,29 @@
             "desctexta1": "StrSkill109",
             "desccalca1": "min(90, 35 + blvl * 3)",
             "descline2": "74",
-            "desctexta2": "ModPalRedempCorpseHP",
-            "desccalca2": "6 + blvl * 2",
+            "desctexta2": "ModPalRedempLife",
+            "desccalca2": "((6 + lvl * 3 / 2) * (100 + skill('Prayer'.blvl) * par7)) / 100",
             "descline3": "74",
-            "desctexta3": "ModPalRedempCorpseMP",
-            "desccalca3": "(6 + blvl * 2) / 2",
-            "descline4": "74",
-            "desctexta4": "ModPalRedempPartyLAEK",
-            "desccalca4": "8 + (lvl - 1) * 2",
-            "descline5": "74",
-            "desctexta5": "ModPalRedempPartyMAEK",
-            "desccalca5": "(8 + (lvl - 1) * 2) / 2"
+            "desctexta3": "ModPalRedempMana",
+            "desccalca3": "((6 + lvl * 3 / 2) * (100 + skill('Meditation'.blvl) * par8)) / 200",
+            "descline4": "",
+            "desctexta4": "",
+            "desccalca4": "",
+            "descline5": "",
+            "desctexta5": "",
+            "desccalca5": "",
+            "dsc3line1": "40",
+            "dsc3texta1": "Sksyn",
+            "dsc3textb1": "skillname124",
+            "dsc3calca1": "2",
+            "dsc3line2": "76",
+            "dsc3texta2": "ModSynLifePerLev",
+            "dsc3textb2": "skillname99",
+            "dsc3calca2": "par7",
+            "dsc3line3": "76",
+            "dsc3texta3": "ModSynManaPerLev",
+            "dsc3textb3": "skillname120",
+            "dsc3calca3": "par8"
           }
         }
       },
@@ -77,23 +93,23 @@
         ],
         [
           61110,
-          "ModPalRedempCorpseHP",
-          "Life per Redeemed Corpse: +%d"
+          "ModPalRedempLife",
+          "Life Restored (Party Kill / Corpse): +%d"
         ],
         [
           61111,
-          "ModPalRedempCorpseMP",
-          "Mana per Redeemed Corpse: +%d"
+          "ModPalRedempMana",
+          "Mana Restored (Party Kill / Corpse): +%d"
         ],
         [
           61112,
-          "ModPalRedempPartyLAEK",
-          "Party Life After Each Kill: +%d"
+          "ModSynLifePerLev",
+          " +%d%% Life Restored per Level"
         ],
         [
           61113,
-          "ModPalRedempPartyMAEK",
-          "Party Mana After Each Kill: +%d"
+          "ModSynManaPerLev",
+          " +%d%% Mana Restored per Level"
         ]
       ]
     }

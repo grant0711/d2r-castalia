@@ -747,15 +747,22 @@ def build_automagic(cfg: dict) -> str:
     fixed_rows.append(
         _make_auto_row(
             headers, "320", "1", "", "1", "1",
-            [("light", "", "-4", "-4")],
+            [("light", "", "-4", "-4"), ("aura", "Pal Corpse Reap", "1", "1")],
             itype1="helm", itype2="",
         )
     )
     fixed_rows.append(
         _make_auto_row(
             headers, "321", "1", "", "1", "1",
-            [("light", "", "-6", "-6")],
+            [("light", "", "-6", "-6"), ("aura", "Pal Corpse Reap", "1", "1")],
             itype1="helm", itype2="",
+        )
+    )
+    fixed_rows.append(
+        _make_auto_row(
+            headers, "326", "1", "", "1", "1",
+            [("aura", "Pal Corpse Reap", "1", "1")],
+            itype1="helm", itype2="circ",
         )
     )
     fixed_rows.append(

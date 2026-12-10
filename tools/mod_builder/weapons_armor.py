@@ -1007,7 +1007,7 @@ def build_armor(cfg: dict) -> str:
             row["reqstr"] = h_str
             row["minac"] = str(h_minac)
             row["maxac"] = str(h_maxac)
-            row["auto prefix"] = h_auto
+            row["auto prefix"] = h_auto or "326"
 
         # Assign secondary Bone Caster Armor type tags via 'type2' ('bhlm' -> 'bcas', 'bshd' -> 'bcas')
         # while keeping primary 'type' as 'helm' / 'shie' so D2R's 3D shield/helm attachment orientation is untouched!

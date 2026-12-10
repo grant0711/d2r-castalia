@@ -333,6 +333,44 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         strst["*eol"] = "0"
         s_rows.append(strst)
 
+    # Append Paladin gated item-aura corpse-reap helper (*Id 439) for 1-variable dual-aura test:
+    if not any(r.get("skill") == "Pal Corpse Reap" for r in s_rows):
+        max_sid = max((int(r["*Id"]) for r in s_rows if (r.get("*Id") or "").isdigit()), default=438)
+        pcr = {h: "" for h in s_headers}
+        pcr["skill"] = "Pal Corpse Reap"
+        pcr["*Id"] = str(max_sid + 1)
+        pcr["aura"] = "1"
+        pcr["srvdofunc"] = "82"
+        pcr["srvmissilea"] = "redemption"
+        pcr["cltmissilea"] = "redemption"
+        pcr["aurafilter"] = "4354"
+        pcr["aurastate"] = "pal_corpse_reap"
+        pcr["aurarangecalc"] = "(stat('source_unit_id'.accr) > 0) ? 16 : 0"
+        pcr["perdelay"] = "75"
+        pcr["Param1"] = "16"
+        pcr["Param2"] = "0"
+        pcr["Param3"] = ""
+        pcr["Param4"] = ""
+        pcr["calc1"] = "(stat('source_unit_id'.accr) > 0) ? min(75, 20 + skill('Redemption'.blvl) * 3) : 0"
+        pcr["calc2"] = "(stat('source_unit_id'.accr) > 0) ? (8 + skill('Redemption'.blvl) * 3) : 0"
+        pcr["calc3"] = "(stat('source_unit_id'.accr) > 0) ? ((8 + skill('Redemption'.blvl) * 3) / 2) : 0"
+        pcr["enhanceable"] = "1"
+        pcr["attackrank"] = "0"
+        pcr["range"] = "none"
+        pcr["anim"] = "SC"
+        pcr["seqtrans"] = "SC"
+        pcr["monanim"] = "SC"
+        pcr["maxlvl"] = "20"
+        pcr["minmana"] = "0"
+        pcr["manashift"] = "8"
+        pcr["mana"] = "0"
+        pcr["lvlmana"] = "0"
+        pcr["InTown"] = "1"
+        pcr["InGame"] = "1"
+        pcr["HitShift"] = "8"
+        pcr["*eol"] = "0"
+        s_rows.append(pcr)
+
     p_skills = write_excel_tsv("skills.txt", s_headers, s_rows)
     p_desc = write_excel_tsv("skilldesc.txt", d_headers, d_rows)
     return p_skills, p_desc

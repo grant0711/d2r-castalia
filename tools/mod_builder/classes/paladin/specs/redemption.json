@@ -5,17 +5,43 @@
       "description": "layout only; vanilla Redemption behaviour"
     },
     "final": {
-      "description": "Redemption (Redemption)",
+      "description": "Dual-aura Redemption (T-007): Party Aura (srvdofunc=65, aurafilter=73731) grants Party LAEK (8..46, event 28) + Party MAEK (4..23, event 17) + inert marker source_unit_id=1, which activates the zero-overlay item_aura Pal Corpse Reap (srvdofunc=82, perdelay=75, blvl-scaled 23..75% redeem for 11..68 Life / 5..34 Mana) on Helms/Circlets.",
       "tables": {
+        "states.txt": {
+          "pal_corpse_reap": {
+            "_clone": "redemption",
+            "group": "",
+            "overlay1": "",
+            "overlay2": "",
+            "castoverlay": "",
+            "removerlay": "",
+            "onsound": "",
+            "offsound": ""
+          }
+        },
         "skills.txt": {
           "Redemption": {
+            "srvdofunc": "65",
+            "aurafilter": "73731",
+            "aurastate": "redemption",
+            "auratargetstate": "redemption",
             "aurarangecalc": "((ln12)*(100+((stat('target0'.accr)-(stat('target0'.accr)/1000)*1000)*2)/3))/100",
+            "aurastat1": "item_healafterkill",
+            "aurastatcalc1": "8 + (lvl - 1) * 2",
+            "aurastat2": "item_manaafterkill",
+            "aurastatcalc2": "(8 + (lvl - 1) * 2) / 2",
+            "aurastat3": "source_unit_id",
+            "aurastatcalc3": "1",
+            "auraevent1": "kill",
+            "auraeventfunc1": "28",
             "auraevent2": "kill",
-            "auraeventfunc2": "28",
-            "passivestat1": "item_healafterkill",
-            "passivecalc1": "21+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*75/310",
-            "passivestat2": "item_manaafterkill",
-            "passivecalc2": "(21+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*75/310)*2/3",
+            "auraeventfunc2": "17",
+            "auraevent3": "",
+            "auraeventfunc3": "",
+            "passivestat1": "",
+            "passivecalc1": "",
+            "passivestat2": "",
+            "passivecalc2": "",
             "immediate": "1",
             "calc2": "0",
             "calc3": "0",
@@ -25,13 +51,21 @@
         },
         "skilldesc.txt": {
           "redemption": {
+            "descline1": "74",
             "desctexta1": "StrSkill109",
-            "desccalca1": "dm34",
-            "desctexta2": "ModitemHPaK",
-            "desccalca2": "21+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*75/310",
+            "desccalca1": "min(75, 20 + blvl * 3)",
+            "descline2": "74",
+            "desctexta2": "ModPalRedempCorpseHP",
+            "desccalca2": "8 + blvl * 3",
             "descline3": "74",
-            "desctexta3": "ModStr5f",
-            "desccalca3": "(21+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*75/310)*2/3"
+            "desctexta3": "ModPalRedempCorpseMP",
+            "desccalca3": "(8 + blvl * 3) / 2",
+            "descline4": "74",
+            "desctexta4": "ModPalRedempPartyLAEK",
+            "desccalca4": "8 + (lvl - 1) * 2",
+            "descline5": "74",
+            "desctexta5": "ModPalRedempPartyMAEK",
+            "desccalca5": "(8 + (lvl - 1) * 2) / 2"
           }
         }
       },
@@ -39,7 +73,27 @@
         [
           0,
           "skillxld124",
-          "when active, aura restores life and mana after each kill\nwhile periodically redeeming nearby slain enemies"
+          "when active, aura restores life and mana after each kill for your party\nwhile periodically redeeming nearby corpses for you"
+        ],
+        [
+          61110,
+          "ModPalRedempCorpseHP",
+          "Life per Redeemed Corpse: +%d"
+        ],
+        [
+          61111,
+          "ModPalRedempCorpseMP",
+          "Mana per Redeemed Corpse: +%d"
+        ],
+        [
+          61112,
+          "ModPalRedempPartyLAEK",
+          "Party Life After Each Kill: +%d"
+        ],
+        [
+          61113,
+          "ModPalRedempPartyMAEK",
+          "Party Mana After Each Kill: +%d"
         ]
       ]
     }

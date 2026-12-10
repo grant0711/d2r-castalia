@@ -1210,7 +1210,8 @@ static bool BuildPlaytestSnapshotJson(const std::string& note, std::string* outJ
 }
 
 static void AppendPlaytestNote(const std::string& json) {
-	FILE* nf = std::fopen("mods/castalia/d2rloader/logs/playtest-notes.jsonl", "a");
+	const std::string notePath = castalia::GetModD2RLoaderDir() + "/logs/playtest-notes.jsonl";
+	FILE* nf = std::fopen(notePath.c_str(), "a");
 	if (!nf) nf = std::fopen("playtest-notes.jsonl", "a");
 	if (nf) {
 		std::fwrite(json.data(), 1, json.size(), nf);
@@ -1222,14 +1223,15 @@ static void AppendPlaytestNote(const std::string& json) {
 static void WriteLiveContextSnapshot() {
 	std::string json;
 	if (!BuildPlaytestSnapshotJson("", &json, nullptr)) return;
-	FILE* lf = std::fopen("mods/castalia/d2rloader/logs/live-context.json.tmp", "w");
+	const std::string baseLogs = castalia::GetModD2RLoaderDir() + "/logs";
+	const std::string tmpPath = baseLogs + "/live-context.json.tmp";
+	const std::string dstPath = baseLogs + "/live-context.json";
+	FILE* lf = std::fopen(tmpPath.c_str(), "w");
 	if (lf) {
 		std::fwrite(json.data(), 1, json.size(), lf);
 		std::fflush(lf);
 		std::fclose(lf);
-		MoveFileExA("mods/castalia/d2rloader/logs/live-context.json.tmp",
-		            "mods/castalia/d2rloader/logs/live-context.json",
-		            MOVEFILE_REPLACE_EXISTING);
+		MoveFileExA(tmpPath.c_str(), dstPath.c_str(), MOVEFILE_REPLACE_EXISTING);
 	}
 }
 
@@ -1502,7 +1504,8 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	gCtx = ctx;
 	gBase = ctx->exeBase ? static_cast<uintptr_t>(ctx->exeBase) : reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
 
-	gLogFile = std::fopen("mods/castalia/d2rloader/logs/castalia-expedition.log", "w");
+	const std::string logPath = castalia::GetModD2RLoaderDir() + "/logs/castalia-expedition.log";
+	gLogFile = std::fopen(logPath.c_str(), "w");
 	if (!gLogFile) {
 		gLogFile = std::fopen("castalia-expedition.log", "w");
 	}

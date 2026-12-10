@@ -8,9 +8,45 @@
 #include "castalia_modules.h"
 
 #include <D2RLPlugin/api.h>
+#include <windows.h>
 #include <fstream>
 #include <sstream>
 #include <string>
+
+namespace castalia {
+
+std::string GetModD2RLoaderDir() {
+	static std::string cached;
+	if (!cached.empty()) return cached;
+
+	HMODULE hMod = nullptr;
+	if (GetModuleHandleExA(
+			GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			reinterpret_cast<LPCSTR>(&GetModD2RLoaderDir),
+			&hMod) && hMod) {
+		char buf[MAX_PATH] = {};
+		DWORD len = GetModuleFileNameA(hMod, buf, MAX_PATH);
+		if (len > 0 && len < MAX_PATH) {
+			std::string p(buf, len);
+			// Strip filename (e.g. \castalia.dll) -> ...\d2rloader\plugins
+			size_t slash = p.find_last_of("\\/");
+			if (slash != std::string::npos) {
+				p.resize(slash);
+				// Strip \plugins (or \plugins_disabled) -> ...\d2rloader
+				slash = p.find_last_of("\\/");
+				if (slash != std::string::npos) {
+					p.resize(slash);
+					cached = p;
+					return cached;
+				}
+			}
+		}
+	}
+	cached = "mods/castalia/d2rloader";
+	return cached;
+}
+
+} // namespace castalia
 
 namespace {
 
@@ -26,11 +62,13 @@ static constexpr D2RL::PluginInfo PluginMetadata {
 };
 
 static bool ReadExpeditionModeFlag() {
-	const char* candidates[] = {
+	const std::string modCfg = castalia::GetModD2RLoaderDir() + "/config/castalia_plugin.json";
+	const std::string candidates[] = {
+		modCfg,
 		"mods/castalia/d2rloader/config/castalia_plugin.json",
 		"d2rloader/config/castalia_plugin.json",
 	};
-	for (const char* path : candidates) {
+	for (const std::string& path : candidates) {
 		std::ifstream in(path);
 		if (!in.is_open()) continue;
 		std::ostringstream ss;

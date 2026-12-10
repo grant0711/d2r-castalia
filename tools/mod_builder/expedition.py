@@ -330,9 +330,18 @@ def apply_expedition_mode(
                         automap_wps_cleared += 1
         _write_tsv_path(automap_path, a_headers, a_rows)
 
-    # 5. Strings & HD asset mapping
+    # 5. Strings & HD asset mapping (resolved relative to target_excel's <mod>.mpq root so
+    # Windows Launcher & Linux release-worktree always update the live <D2R>/mods/<mod>/ files!)
     if update_strings:
-        update_mod_hd_items_json([(SUMMON_STONE_CODE, "charm/charm_medium")])
+        norm_excel = os.path.normpath(os.path.abspath(target_excel))
+        # Expect .../castalia.mpq/data/global/excel -> 3 levels up is .../castalia.mpq
+        target_mpq_root = None
+        if os.path.basename(norm_excel).lower() == "excel":
+            d_global = os.path.dirname(norm_excel)
+            d_data = os.path.dirname(d_global)
+            if os.path.basename(d_global).lower() == "global" and os.path.basename(d_data).lower() == "data":
+                target_mpq_root = os.path.dirname(d_data)
+        update_mod_hd_items_json([(SUMMON_STONE_CODE, "charm/charm_medium")], mod_root=target_mpq_root)
         update_mod_strings_json(
             "item-names.json",
             [
@@ -340,6 +349,7 @@ def apply_expedition_mode(
                 (63500, SUMMON_STONE_CODE, "Stone"),
                 (63501, SUMMON_STONE_NAME, "Summoning"),
             ],
+            mod_root=target_mpq_root,
         )
         update_mod_strings_json(
             "skills.json",
@@ -353,6 +363,7 @@ def apply_expedition_mode(
                     else "create a magic portal to the nearest town",
                 ),
             ],
+            mod_root=target_mpq_root,
         )
 
     return {

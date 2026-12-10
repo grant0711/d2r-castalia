@@ -248,6 +248,46 @@ class TestExpeditionMode(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_expedition_updates_strings_in_target_mpq_not_global_mod_root(self):
+        """Regression for T-006: toggling Expedition Mode must update skills.json inside target excel_dir's mpq root."""
+        import json
+        from mod_builder.common import MOD_EXCEL, VANILLA_EXCEL
+
+        tmp = tempfile.mkdtemp(prefix="castalia_exp_str_test_")
+        try:
+            mpq = os.path.join(tmp, "mods", "castalia", "castalia.mpq")
+            excel = os.path.join(mpq, "data", "global", "excel")
+            strings = os.path.join(mpq, "data", "local", "lng", "strings")
+            hd_items = os.path.join(mpq, "data", "hd", "items")
+            os.makedirs(excel, exist_ok=True)
+            os.makedirs(strings, exist_ok=True)
+            os.makedirs(hd_items, exist_ok=True)
+
+            # Seed minimal required excel/string/hd files in isolated target mpq
+            for fn in ("levels.txt", "itemtypes.txt", "misc.txt", "uniqueitems.txt", "skills.txt", "objects.txt", "automap.txt"):
+                src = os.path.join(MOD_EXCEL, fn)
+                if not os.path.isfile(src):
+                    src = os.path.join(VANILLA_EXCEL, fn)
+                shutil.copy2(src, os.path.join(excel, fn))
+            with open(os.path.join(strings, "skills.json"), "w", encoding="utf-8-sig") as f:
+                json.dump([{"id": 5008, "Key": "skillan219", "enUS": "Town Portal"}], f)
+            with open(os.path.join(strings, "item-names.json"), "w", encoding="utf-8-sig") as f:
+                json.dump([{"id": 0, "Key": "tsc", "enUS": "Scroll of Town Portal"}], f)
+            with open(os.path.join(hd_items, "items.json"), "w", encoding="utf-8") as f:
+                json.dump([], f)
+
+            apply_expedition_mode(enabled=True, excel_dir=excel, update_strings=True)
+            with open(os.path.join(strings, "skills.json"), "r", encoding="utf-8-sig") as f:
+                entries = {e["Key"]: e["enUS"] for e in json.load(f)}
+            self.assertEqual(entries.get("skillan219"), "Summon Ally")
+
+            apply_expedition_mode(enabled=False, excel_dir=excel, update_strings=True)
+            with open(os.path.join(strings, "skills.json"), "r", encoding="utf-8-sig") as f:
+                entries = {e["Key"]: e["enUS"] for e in json.load(f)}
+            self.assertEqual(entries.get("skillan219"), "Town Portal")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

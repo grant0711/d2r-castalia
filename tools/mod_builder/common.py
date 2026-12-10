@@ -177,9 +177,10 @@ def read_strings_json(filename: str) -> List[dict]:
         return json.load(f)
 
 
-def write_strings_json(filename: str, entries: List[dict]) -> str:
-    """Write a modified string JSON file to MOD_STRINGS with UTF-8 BOM and CRLF endings."""
-    out_path = os.path.join(MOD_STRINGS, filename)
+def write_strings_json(filename: str, entries: List[dict], mod_root: str | None = None) -> str:
+    """Write a modified string JSON file to `<mod_root>/data/local/lng/strings` with UTF-8 BOM and CRLF endings."""
+    strings_dir = os.path.join(mod_root, "data", "local", "lng", "strings") if mod_root else MOD_STRINGS
+    out_path = os.path.join(strings_dir, filename)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     text = json.dumps(entries, ensure_ascii=False, indent=2)
     text = text.replace("\r\n", "\n").replace("\n", "\r\n") + "\r\n"
@@ -215,25 +216,34 @@ def upsert_string_entries(entries: List[dict], updates: List[Tuple[int, str, str
     return out
 
 
-def update_mod_strings_json(filename: str, updates: List[Tuple[int, str, str]]) -> str:
+def update_mod_strings_json(
+    filename: str,
+    updates: List[Tuple[int, str, str]],
+    mod_root: str | None = None,
+) -> str:
     """
-    Read from MOD_STRINGS (if already initialized earlier in the build run) or VANILLA_STRINGS,
-    upsert the given string entries, and write back to MOD_STRINGS.
+    Read from `<mod_root>/data/local/lng/strings` (if already initialized) or VANILLA_STRINGS,
+    upsert the given string entries, and write back to that target mod_root.
     """
-    mod_path = os.path.join(MOD_STRINGS, filename)
+    strings_dir = os.path.join(mod_root, "data", "local", "lng", "strings") if mod_root else MOD_STRINGS
+    mod_path = os.path.join(strings_dir, filename)
     src_path = mod_path if os.path.exists(mod_path) else os.path.join(VANILLA_STRINGS, filename)
     with open(src_path, "r", encoding="utf-8-sig") as f:
         entries = json.load(f)
     entries = upsert_string_entries(entries, updates)
-    return write_strings_json(filename, entries)
+    return write_strings_json(filename, entries, mod_root=mod_root)
 
 
-def update_mod_hd_items_json(additions: List[Tuple[str, str]]) -> str:
+def update_mod_hd_items_json(
+    additions: List[Tuple[str, str]],
+    mod_root: str | None = None,
+) -> str:
     """
-    Read data/hd/items/items.json from MOD_ROOT (if already initialized earlier in the build run)
-    or VANILLA_ROOT, upsert any (code, asset) pairs, and write back to MOD_ROOT.
+    Read data/hd/items/items.json from `<mod_root>` (if already initialized)
+    or VANILLA_ROOT, upsert any (code, asset) pairs, and write back to `<mod_root>`.
     """
-    mod_path = os.path.join(MOD_ROOT, "data/hd/items/items.json")
+    target_root = mod_root or MOD_ROOT
+    mod_path = os.path.join(target_root, "data/hd/items/items.json")
     src_path = mod_path if os.path.exists(mod_path) else os.path.join(VANILLA_ROOT, "data/hd/items/items.json")
     with open(src_path, "r", encoding="utf-8") as f:
         items_list = json.load(f)

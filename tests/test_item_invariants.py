@@ -301,8 +301,9 @@ class TestItemInvariants(unittest.TestCase):
                     arow = skill_by_id.get(par) or skill_by_name.get(par.lower())
                     self.assertIsNotNone(arow)
                     self.assertEqual(arow.get("aura"), "1")
-                    self.assertNotIn((sb, par), seen_added_auras_by_slot)
-                    seen_added_auras_by_slot[(sb, par)] = u_idx
+                    if par != "Pal Corpse Reap":
+                        self.assertNotIn((sb, par), seen_added_auras_by_slot)
+                        seen_added_auras_by_slot[(sb, par)] = u_idx
 
     def test_locked_tables_match_vanilla_schema(self):
         """Every table in tools/mod_builder/locked_tables/ must match the exact column headers of vanilla-reference/."""

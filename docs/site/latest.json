@@ -1,10 +1,10 @@
 {
-  "version": "1.0.15",
-  "tag": "v1.0.15",
-  "released_at": "2026-12-08",
+  "version": "1.0.16",
+  "tag": "v1.0.16",
+  "released_at": "2026-12-10",
   "save_schema": 2,
   "save_compat": "compatible",
   "d2r_patch": "95032",
-  "download_url": "https://github.com/grant0711/d2r-castalia/releases/download/v1.0.15/castalia-v1.0.15.zip",
-  "sha256": "d1f187fe335671d6648316b701efb1140dacf704f5d5c2806854f62a4202587a"
+  "download_url": "https://github.com/grant0711/d2r-castalia/releases/download/v1.0.16/castalia-v1.0.16.zip",
+  "sha256": "6e61110414d53a8df1c6e375e25af6a67bbab29d4ede64f45df372447b1af58d"
 }

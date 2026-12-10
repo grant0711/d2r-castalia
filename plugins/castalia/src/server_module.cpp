@@ -1548,20 +1548,13 @@ static void ScanResurrectMercCandidates() {
 
 static void __cdecl OnTooltipColorProbe(const D2RL::PluginContext*, D2RL::SharedEvents::ItemTooltipEvent* ev, void*) noexcept {
 	if (!ev || ev->structSize < D2RL::SharedEvents::ItemTooltipEventRequiredSize || !ev->text || ev->capacity < 512) return;
-	// Test candidate D2R inline color marker byte sequences for PluginSDK #7:
-	//   A: U+E07E + "c1"  (EE 81 BE 63 31)
-	//   B: U+E07E + "1"   (EE 81 BE 31)
-	//   C: U+E07E + "2"   (EE 81 BE 32)
-	//   D: U+E07E + "4"   (EE 81 BE 34)
-	//   E: U+E07E + "U"   (EE 81 BE 55)
-	//   F: UTF-8 "ÿc1"    (C3 BF 63 31)
 	static constexpr char kProbe[] =
-		"A: \xEE\x81\xBE" "c1Red?\n"
-		"B: \xEE\x81\xBE" "1Red?\n"
-		"C: \xEE\x81\xBE" "2Green?\n"
-		"D: \xEE\x81\xBE" "4Gold?\n"
-		"E: \xEE\x81\xBE" "UColorU?\n"
-		"F: \xC3\xBF" "c1Utf8Yc1";
+		"\xEE\x81\xBE" "1Red (EE 81 BE 31)\n"
+		"\xEE\x81\xBE" "2Green (EE 81 BE 32)\n"
+		"\xEE\x81\xBE" "3Blue (EE 81 BE 33)\n"
+		"\xEE\x81\xBE" "4Gold (EE 81 BE 34)\n"
+		"\xEE\x81\xBE" "8Orange (EE 81 BE 38)\n"
+		"\xEE\x81\xBE" "0White / Reset (EE 81 BE 30)";
 	const size_t n = sizeof(kProbe) - 1;
 	std::memcpy(ev->text, kProbe, n + 1);
 	ev->length = static_cast<uint32_t>(n);
@@ -1744,9 +1737,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		tl.region = D2RL::SharedEvents::ItemTooltipRegion::Description;
 		tl.position = D2RL::SharedEvents::ItemTooltipPosition::Bottom;
 		tl.callback = &OnTooltipColorProbe;
-		const auto tr = gSharedEvents->registerItemTooltipListener(gCtx, &tl, &gTooltipProbe);
-		LogLine("[TooltipProbe] registerItemTooltipListener res=%u handle=%llu",
-			static_cast<unsigned>(tr), static_cast<unsigned long long>(gTooltipProbe));
+		(void)gSharedEvents->registerItemTooltipListener(gCtx, &tl, &gTooltipProbe);
 	}
 
 	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");

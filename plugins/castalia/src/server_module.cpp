@@ -1761,8 +1761,8 @@ static void ShutdownPlugin() {
 		gEffigyListener = D2RL::ItemInteractions::InvalidHandle;
 	}
 	if (gSharedEvents && gCtx && gTooltipProbe != D2RL::SharedEvents::InvalidHandle) {
-		if (gSharedEvents->unregisterListener) {
-			gSharedEvents->unregisterListener(gCtx, gTooltipProbe);
+		if (gSharedEvents->unregisterItemTooltipListener) {
+			gSharedEvents->unregisterItemTooltipListener(gCtx, gTooltipProbe);
 		}
 		gTooltipProbe = D2RL::SharedEvents::InvalidHandle;
 	}

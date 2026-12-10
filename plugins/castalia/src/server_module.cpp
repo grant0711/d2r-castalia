@@ -16,6 +16,7 @@
 #include <D2RLPlugin/item.h>
 #include <D2RLPlugin/item_interactions.h>
 #include <D2RLPlugin/network.h>
+#include <D2RLPlugin/shared_events.h>
 
 #include <algorithm>
 #include <atomic>
@@ -90,6 +91,8 @@ static const D2RL::NetworkService*               gNetwork = nullptr;
 static D2RL::ItemInteractions::ListenerHandle    gEffigyListener = D2RL::ItemInteractions::InvalidHandle;
 static D2RL::Network::ClientCommandObserverHandle gMercCmdObserver = D2RL::Network::InvalidClientCommandObserverHandle;
 static D2RL::Network::ClientCommandWrapperHandle  gUseItemWrapper  = D2RL::Network::InvalidClientCommandWrapperHandle;
+static const D2RL::SharedEventService*            gSharedEvents    = nullptr;
+static D2RL::SharedEvents::ListenerHandle         gTooltipProbe    = D2RL::SharedEvents::InvalidHandle;
 static std::atomic<bool>                          gMercProbeScanned{ false };
 
 static void LogLine(const char* fmt, ...) {
@@ -1543,6 +1546,27 @@ static void ScanResurrectMercCandidates() {
 	}
 }
 
+static void __cdecl OnTooltipColorProbe(const D2RL::PluginContext*, D2RL::SharedEvents::ItemTooltipEvent* ev, void*) noexcept {
+	if (!ev || ev->structSize < D2RL::SharedEvents::ItemTooltipEventRequiredSize || !ev->text || ev->capacity < 512) return;
+	// Test candidate D2R inline color marker byte sequences for PluginSDK #7:
+	//   A: U+E07E + "c1"  (EE 81 BE 63 31)
+	//   B: U+E07E + "1"   (EE 81 BE 31)
+	//   C: U+E07E + "2"   (EE 81 BE 32)
+	//   D: U+E07E + "4"   (EE 81 BE 34)
+	//   E: U+E07E + "U"   (EE 81 BE 55)
+	//   F: UTF-8 "ÿc1"    (C3 BF 63 31)
+	static constexpr char kProbe[] =
+		"A: \xEE\x81\xBE" "c1Red?\n"
+		"B: \xEE\x81\xBE" "1Red?\n"
+		"C: \xEE\x81\xBE" "2Green?\n"
+		"D: \xEE\x81\xBE" "4Gold?\n"
+		"E: \xEE\x81\xBE" "UColorU?\n"
+		"F: \xC3\xBF" "c1Utf8Yc1";
+	const size_t n = sizeof(kProbe) - 1;
+	std::memcpy(ev->text, kProbe, n + 1);
+	ev->length = static_cast<uint32_t>(n);
+}
+
 static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Network::ClientCommandRequest* req,
@@ -1713,6 +1737,18 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	}
 	ScanResurrectMercCandidates();
 
+	if (gCtx->QueryService(&gSharedEvents) == D2RL::ServiceQueryResult::Success &&
+		gSharedEvents && D2RL::HasSharedEventServiceField(gSharedEvents, D2RL::SharedEventServiceRequiredSize)) {
+		D2RL::SharedEvents::ItemTooltipListener tl{};
+		tl.structSize = D2RL::SharedEvents::ItemTooltipListenerSize;
+		tl.region = D2RL::SharedEvents::ItemTooltipRegion::Description;
+		tl.position = D2RL::SharedEvents::ItemTooltipPosition::Bottom;
+		tl.callback = &OnTooltipColorProbe;
+		const auto tr = gSharedEvents->registerItemTooltipListener(gCtx, &tl, &gTooltipProbe);
+		LogLine("[TooltipProbe] registerItemTooltipListener res=%u handle=%llu",
+			static_cast<unsigned>(tr), static_cast<unsigned long long>(gTooltipProbe));
+	}
+
 	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
 	return true;
 }
@@ -1724,6 +1760,13 @@ static void ShutdownPlugin() {
 		}
 		gEffigyListener = D2RL::ItemInteractions::InvalidHandle;
 	}
+	if (gSharedEvents && gCtx && gTooltipProbe != D2RL::SharedEvents::InvalidHandle) {
+		if (gSharedEvents->unregisterListener) {
+			gSharedEvents->unregisterListener(gCtx, gTooltipProbe);
+		}
+		gTooltipProbe = D2RL::SharedEvents::InvalidHandle;
+	}
+	gSharedEvents = nullptr;
 	if (gNetwork && gCtx && gUseItemWrapper != D2RL::Network::InvalidClientCommandWrapperHandle) {
 		if (gNetwork->unwrapClientCommand) {
 			gNetwork->unwrapClientCommand(gCtx, gUseItemWrapper);

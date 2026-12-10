@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.16] - 2026-12-10
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Fix Co-Op Host playit.gg tunnel restarting every 5 minutes during live sessions (fixed datetime.datetime.strptime call and removed mid-game tunnel refresh from Host heartbeats).
+
 ## [v1.0.15] - 2026-12-08
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

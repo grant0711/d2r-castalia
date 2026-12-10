@@ -104,12 +104,12 @@
         [
           61112,
           "ModSynLifePerLev",
-          " +%d%% Life Restored per Level"
+          "%s: %+d%% Life Restored per Level"
         ],
         [
           61113,
           "ModSynManaPerLev",
-          " +%d%% Mana Restored per Level"
+          "%s: %+d%% Mana Restored per Level"
         ]
       ]
     }

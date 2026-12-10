@@ -5,7 +5,7 @@
       "description": "layout only; vanilla Redemption behaviour"
     },
     "final": {
-      "description": "Dual-aura Redemption (T-007): Party Aura (srvdofunc=65, aurafilter=73731) grants Party LAEK (8..46, event 28) + Party MAEK (4..23, event 17) + inert marker source_unit_id=1, which activates the zero-overlay item_aura Pal Corpse Reap (srvdofunc=82, perdelay=75->50 w/ Conduction Arc, blvl-scaled 23..75% redeem for 11..68 Life / 5..34 Mana, radius synced with Redemption lvl + Conduction Expansion) on Helms/Circlets.",
+      "description": "Dual-aura Redemption (T-007): Party Aura (srvdofunc=65, aurafilter=73731) grants Party LAEK (8..46, event 28) + Party MAEK (4..23, event 17) + inert marker source_unit_id=1, which activates the zero-overlay item_aura Pal Corpse Reap (srvdofunc=82, perdelay=50->35 w/ Conduction Arc, blvl-scaled 38..90% redeem for 8..46 Life / 4..23 Mana, radius synced with Redemption lvl + Conduction Expansion) on Helms/Circlets.",
       "tables": {
         "states.txt": {
           "pal_corpse_reap": {
@@ -53,13 +53,13 @@
           "redemption": {
             "descline1": "74",
             "desctexta1": "StrSkill109",
-            "desccalca1": "min(75, 20 + blvl * 3)",
+            "desccalca1": "min(90, 35 + blvl * 3)",
             "descline2": "74",
             "desctexta2": "ModPalRedempCorpseHP",
-            "desccalca2": "8 + blvl * 3",
+            "desccalca2": "6 + blvl * 2",
             "descline3": "74",
             "desctexta3": "ModPalRedempCorpseMP",
-            "desccalca3": "(8 + blvl * 3) / 2",
+            "desccalca3": "(6 + blvl * 2) / 2",
             "descline4": "74",
             "desctexta4": "ModPalRedempPartyLAEK",
             "desccalca4": "8 + (lvl - 1) * 2",

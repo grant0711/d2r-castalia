@@ -2266,17 +2266,19 @@ class CastaliaHub:
                 timeout=3,
             )
             ts_str = (prop.stdout or "").strip()
-            stale = True
+            stale = False
             if ts_str:
                 try:
                     # Format: "Thu 2026-11-26 18:16:02 UTC"
                     parts = ts_str.split()
                     if len(parts) >= 3:
-                        dt = datetime.strptime(f"{parts[1]} {parts[2]}", "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-                        age = (datetime.now(timezone.utc) - dt).total_seconds()
+                        dt = datetime.datetime.strptime(f"{parts[1]} {parts[2]}", "%Y-%m-%d %H:%M:%S").replace(
+                            tzinfo=datetime.timezone.utc
+                        )
+                        age = (datetime.datetime.now(datetime.timezone.utc) - dt).total_seconds()
                         stale = age > max_age_seconds
                 except Exception:
-                    stale = True
+                    stale = False
             if stale:
                 subprocess.run(
                     ["systemctl", "--user", "restart", "castalia-playit.service"],
@@ -2298,8 +2300,6 @@ class CastaliaHub:
         tok = self.get_token(campaign_id, "host_token")
         if not tok:
             raise RuntimeError(f"No local host_token found for campaign '{campaign_id}'")
-        if live_state != "lobby":
-            self._refresh_playit_tunnel_if_stale()
         body: Dict[str, Any] = {"live_join_info": game_id}
         if live_state in ("lobby", "in_game", "local_game"):
             body["live_state"] = live_state

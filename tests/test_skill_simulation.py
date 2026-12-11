@@ -721,37 +721,40 @@ class TestSkillSimulation(unittest.TestCase):
         self.assertEqual(cond.get("aurastat1", ""), "target0")
         self.assertEqual(cond.get("aurastat2", ""), "target1")
         self.assertEqual(cond.get("aurastat3", ""), "goldlost")
-        self.assertEqual(cond.get("aurastat4", ""), "modifierlist_skill")
-        self.assertEqual(cond.get("aurastat5", ""), "modifierlist_level")
+        self.assertEqual(cond.get("aurastat4", ""), "unsentparam1")
+        self.assertEqual(cond.get("aurastat5", ""), "")
         self.assertEqual(cond.get("aurastat6", ""), "manarecoverybonus")
         # Front-loaded Boon T (capped 100%) + uncapped DR Stance Dmg (29% @ L20, 34% @ L30)
-        boon_lv20 = eval_d2_expr(
+        # Packed in unsentparam1 = 1 + P_boon * 1000 + P_bust
+        pack_lv20 = eval_d2_expr(
             cond["aurastatcalc4"], cond, slvl=20,
             stats={"skill_handofathena": 1},
             skill_levels={"Enchant": 20},
             skills_by_name=skills_by_name,
-        ) - 1
-        boon_lv30 = eval_d2_expr(
+        )
+        pack_lv30 = eval_d2_expr(
             cond["aurastatcalc4"], cond, slvl=30,
             stats={"skill_handofathena": 1},
             skill_levels={"Enchant": 30},
             skills_by_name=skills_by_name,
-        ) - 1
-        self.assertEqual(boon_lv20, 29)
-        self.assertEqual(boon_lv30, 34)
+        )
+        self.assertEqual(pack_lv20 // 1000, 29)
+        self.assertEqual(pack_lv30 // 1000, 34)
         # Linear Bust B: 100% @ L1, 25% @ L20, 0% @ L27+
-        bust_lv1 = eval_d2_expr(
-            cond["aurastatcalc5"], cond, slvl=1,
+        pack_lv1 = eval_d2_expr(
+            cond["aurastatcalc4"], cond, slvl=1,
             stats={"skill_handofathena": 1},
             skill_levels={"Enchant": 20},
             skills_by_name=skills_by_name,
-        ) - 1
-        bust_lv27 = eval_d2_expr(
-            cond["aurastatcalc5"], cond, slvl=27,
+        )
+        pack_lv27 = eval_d2_expr(
+            cond["aurastatcalc4"], cond, slvl=27,
             stats={"skill_handofathena": 1},
             skill_levels={"Enchant": 20},
             skills_by_name=skills_by_name,
-        ) - 1
+        )
+        bust_lv1 = (pack_lv1 % 1000) - 1
+        bust_lv27 = (pack_lv27 % 1000) - 1
         self.assertEqual(bust_lv1, 29)
         self.assertEqual(bust_lv27, 0)
         # Independent encoding: Fire stance with 0 Expansion, 100 Stasis, 45 Arc at Conduction Lvl 20
@@ -764,13 +767,13 @@ class TestSkillSimulation(unittest.TestCase):
         ec = skills_by_name["Elemental Conduit"]
         vs = skills_by_name["Velocity Scalar"]
         # Rested, no Conduction -> exact 0% net (-1+1=0 mastery, -30+30=0 DR, -101+101=0 Def, -50+50=0 FRW/IAS/FCR)
-        idle_st = {"stamina": 100 * 256, "maxstamina": 100 * 256, "target0": 0, "modifierlist_skill": 0, "modifierlist_level": 0}
+        idle_st = {"stamina": 100 * 256, "maxstamina": 100 * 256, "target0": 0, "unsentparam1": 0}
         self.assertEqual(eval_d2_expr(ec["aurastatcalc1"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 1, 0)
         self.assertEqual(eval_d2_expr(ec["aurastatcalc4"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 30, 0)
         self.assertEqual(eval_d2_expr(ec["aurastatcalc5"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 101, 0)
         self.assertEqual(eval_d2_expr(vs["aurastatcalc1"], vs, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 50, 0)
         # Fire Conduction (P_boon=30, P_bust=18) -> +30% Fire, 0% Ltng/Cold, -15% DR, +40% FCR
-        fire_st = {**idle_st, "target0": 1020, "modifierlist_skill": 31, "modifierlist_level": 19}
+        fire_st = {**idle_st, "target0": 1020, "unsentparam1": 1 + 30 * 1000 + 18}
         self.assertEqual(eval_d2_expr(ec["aurastatcalc1"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 30)
         self.assertEqual(eval_d2_expr(ec["aurastatcalc2"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 0)
         self.assertEqual(eval_d2_expr(ec["aurastatcalc3"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 0)

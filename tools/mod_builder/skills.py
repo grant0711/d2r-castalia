@@ -418,9 +418,9 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
                 "*calc1 desc": "Live Stamina %",
                 "calc2": "((clc1<65)?min(45,max(0,1000/(clc1+13)-10)):0)*((stat('skill_chillingarmor'.accr)>0)?0:1)*((stat('maxstamina'.accr)<256)?0:1)",
                 "*calc2 desc": "Stamina exhaustion scalar E (0..45, Bloodlust & Merc exempt)",
-                "calc3": "max(0,stat('modifierlist_skill'.accr)-1)",
+                "calc3": "stat('unsentparam1'.accr)/1000",
                 "*calc3 desc": "Conduction P_boon",
-                "calc4": "max(0,stat('modifierlist_level'.accr)-1)",
+                "calc4": "max(0,stat('unsentparam1'.accr)-clc3*1000-1)",
                 "*calc4 desc": "Conduction P_bust",
             },
             [
@@ -456,9 +456,9 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
             {
                 "calc1": "stat('target0'.accr)/1000",
                 "*calc1 desc": "Conduction Stance (1=Fire, 2=Ltng, 3=Cold)",
-                "calc2": "max(0,stat('modifierlist_skill'.accr)-1)",
+                "calc2": "stat('unsentparam1'.accr)/1000",
                 "*calc2 desc": "Conduction P_boon",
-                "calc3": "max(0,stat('modifierlist_level'.accr)-1)",
+                "calc3": "max(0,stat('unsentparam1'.accr)-clc2*1000-1)",
                 "*calc3 desc": "Conduction P_bust",
             },
             [
@@ -473,12 +473,12 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
     # ── Summon Conduit (1 native sumskill aura per summon; writes 1 when inactive) ──
     _sc_calcs = {
         "calc1": "stat('target0'.accr)/1000",
-        "calc2": "max(0,stat('modifierlist_skill'.accr)-1)",
-        "calc3": "max(0,stat('modifierlist_level'.accr)-1)",
+        "calc2": "stat('unsentparam1'.accr)/1000",
+        "calc3": "max(0,stat('unsentparam1'.accr)-clc2*1000-1)",
     }
-    _sc_dr = "(clc1==3)?max(1,(clc2*5)/6):((clc1==1)?min(-1,0-(clc3*5)/6):1)"
-    _sc_ac = "(clc1==3)?max(1,(clc2*20)/3):((clc1==2)?min(-1,0-(clc3*10)/3):1)"
-    _sc_frw = "(clc1==2)?max(1,(clc2*4)/3):((clc1==3)?min(-1,0-clc3):1)"
+    _sc_dr = "(clc1==3)?max(1,(clc2*5)/6):((clc1==1)?min(0-1,0-(clc3*5)/6):1)"
+    _sc_ac = "(clc1==3)?max(1,(clc2*20)/3):((clc1==2)?min(0-1,0-(clc3*10)/3):1)"
+    _sc_frw = "(clc1==2)?max(1,(clc2*4)/3):((clc1==3)?min(0-1,0-clc3):1)"
     _sc_fhr = "(clc1==2)?max(1,(clc2*4)/3):1"
 
     if not any(r.get("skill") == "Summon Conduit Phys" for r in s_rows):

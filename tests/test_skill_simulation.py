@@ -723,7 +723,7 @@ class TestSkillSimulation(unittest.TestCase):
         self.assertEqual(cond.get("aurastat3", ""), "goldlost")
         self.assertEqual(cond.get("aurastat4", ""), "unsentparam1")
         self.assertEqual(cond.get("aurastat5", ""), "")
-        self.assertEqual(cond.get("aurastat6", ""), "manarecoverybonus")
+        self.assertEqual(cond.get("aurastat6", ""), "")
         # Front-loaded Boon T (capped 100%) + uncapped DR Stance Dmg (29% @ L20, 34% @ L30)
         # Packed in unsentparam1 = 1 + P_boon * 1000 + P_bust
         pack_lv20 = eval_d2_expr(
@@ -771,13 +771,15 @@ class TestSkillSimulation(unittest.TestCase):
         self.assertEqual(eval_d2_expr(ec["aurastatcalc1"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 1, 0)
         self.assertEqual(eval_d2_expr(ec["aurastatcalc4"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 30, 0)
         self.assertEqual(eval_d2_expr(ec["aurastatcalc5"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 101, 0)
+        self.assertEqual(eval_d2_expr(ec["aurastatcalc6"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 1, 0)
         self.assertEqual(eval_d2_expr(vs["aurastatcalc1"], vs, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 50, 0)
-        # Fire Conduction (P_boon=30, P_bust=18) -> +30% Fire, 0% Ltng/Cold, -15% DR, +40% FCR
+        # Fire Conduction (P_boon=30, P_bust=18) -> +30% Fire, 0% Ltng/Cold, -15% DR, +40% FCR, +110% Mana Regen
         fire_st = {**idle_st, "target0": 1020, "unsentparam1": 1 + 30 * 1000 + 18}
         self.assertEqual(eval_d2_expr(ec["aurastatcalc1"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 30)
         self.assertEqual(eval_d2_expr(ec["aurastatcalc2"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 0)
         self.assertEqual(eval_d2_expr(ec["aurastatcalc3"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 0)
         self.assertEqual(eval_d2_expr(ec["aurastatcalc4"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 30, -15)
+        self.assertEqual(eval_d2_expr(ec["aurastatcalc6"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 110)
         self.assertEqual(eval_d2_expr(vs["aurastatcalc3"], vs, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 50, 40)
 
         # Cross-class independent passive scaling (works regardless of Sorceress stance!)

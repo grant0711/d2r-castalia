@@ -429,6 +429,7 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
                 ("item_fastercastrate", "max(1,50-(clc2*4)/5+(((stat('target0'.accr)/1000)==1)?((clc3*4)/3):0)-(((stat('target0'.accr)/1000)==3)?((clc4*2)/3):0))"),
                 ("item_fastergethitrate", "max(1,50-(clc2*2)/5+(((stat('target0'.accr)/1000)==2)?((clc3*4)/3):0))"),
                 ("item_fasterblockrate", "max(1,50-(clc2*2)/5+(((stat('target0'.accr)/1000)==2)?((clc3*4)/3):0))"),
+                ("manarecoverybonus", "-1"),
             ],
         ))
 
@@ -467,6 +468,7 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
                 ("passive_cold_mastery", "1+((clc1==3)?clc2:0)"),
                 ("damageresist", "max(1,30+((clc1==3)?((clc2*5)/6):0)-((clc1==1)?((clc3*5)/6):0))"),
                 ("item_armor_percent", "max(1,101+((clc1==3)?((clc2*20)/3):0)-((clc1==2)?((clc3*10)/3):0))"),
+                ("manarecoverybonus", "1+((clc1==1)?((clc2*11)/3):0)"),
             ],
         ))
 

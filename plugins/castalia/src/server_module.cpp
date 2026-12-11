@@ -1273,6 +1273,11 @@ static auto __cdecl OnConsoleNoteCommand(D2R::Game::Client* /*client*/, const D2
 	return D2RL::ConsoleCommandResult::Handled;
 }
 
+static const D2RL::InventoryService* gInvSvc = nullptr;
+static const D2RL::ItemService*      gItemSvc = nullptr;
+static bool                          gCorePlayerWasDead = false;
+static uint32_t                      gPendingCoreRearmTick = 0;
+
 static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	if (!player || !gBase) return;
 	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
@@ -1438,11 +1443,6 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 		}
 	}
 }
-
-static const D2RL::InventoryService* gInvSvc = nullptr;
-static const D2RL::ItemService*      gItemSvc = nullptr;
-static bool                          gCorePlayerWasDead = false;
-static uint32_t                      gPendingCoreRearmTick = 0;
 
 struct CoreCharmMatch {
 	D2RL::ItemHandle handle;

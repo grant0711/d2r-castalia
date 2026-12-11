@@ -604,7 +604,7 @@ def sync_castalia_cores(raw: bytearray) -> bool:
                     raw[jm2:jm2] = player_bundle
                     changed = True
 
-    # 2. Mercenary hidden jewelry (mc1..mc3 in neck/rrin/lrin)
+    # 2. Mercenary hidden jewelry (mc1..mc3 in neck/rrin/lrin — reserved for Merc itemevents/pulses)
     if os.path.isfile(CASTALIA_CORE_MERC_PATH):
         with open(CASTALIA_CORE_MERC_PATH, "rb") as f:
             merc_bundle = f.read()
@@ -613,11 +613,13 @@ def sync_castalia_cores(raw: bytearray) -> bool:
             kf = raw.find(b"kf", jf) if jf != -1 else -1
             if jf != -1 and kf != -1 and kf - jf >= 6 and raw[jf + 2 : jf + 4] == b"JM":
                 if merc_bundle not in raw[jf + 6 : kf]:
-                    # Check if merc already has items in equipped_id 2 (neck), 6 (rrin), or 7 (lrin)
+                    # Check if merc already has items in equipped_id 2 (neck), 6 (rrin), or 7 (lrin).
+                    # Match D2R 3.4+ identified item flags regardless of bit 13 (0x2000 "new") or bit 21.
                     mbody = raw[jf + 6 : kf]
                     jewelry_hits = 0
                     for off in range(len(mbody) - 8):
-                        if mbody[off : off + 2] == b"\x10\x00" and mbody[off + 2 : off + 4] in (b"\x82\x00", b"\xa2\x00"):
+                        w = int.from_bytes(mbody[off : off + 4], "little")
+                        if (w & 0xFFDFDFFF) == 0x00800010:
                             v = int.from_bytes(mbody[off : off + 8], "little")
                             loc = (v >> 35) & 0x7
                             eq = (v >> 38) & 0xF

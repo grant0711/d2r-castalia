@@ -594,19 +594,9 @@ def build_uniqueitems(cfg: dict) -> Tuple[str, List[Tuple[int, str, str]]]:
             ("extra-cold", "", "-1", "-1"),
             ("red-dmg%", "", "-30", "-30"),
         ]),
-        ("Merc Core I", "mc1", [
-            ("aura", "Elemental Conduit", "1", "1"),
-            ("extra-fire", "", "-1", "-1"),
-            ("extra-ltng", "", "-1", "-1"),
-            ("extra-cold", "", "-1", "-1"),
-            ("red-dmg%", "", "-30", "-30"),
-        ]),
-        ("Merc Core II", "mc2", [
-            ("aura", "Velocity Scalar", "1", "1"),
-        ]),
-        ("Merc Core III", "mc3", [
-            ("aura", "Velocity Scalar Base", "1", "1"),
-        ]),
+        ("Merc Core I", "mc1", []),
+        ("Merc Core II", "mc2", []),
+        ("Merc Core III", "mc3", []),
     ]
     for cname, ccode, cprops in core_uniques:
         ur = {h: "" for h in headers}

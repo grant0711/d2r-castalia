@@ -487,6 +487,6 @@ Castalia Core I	483	100		1					1	1	1	1	cc1	Castalia Core I		1	1								aura	Velo
 Castalia Core II	484	100		1					1	1	1	1	cc2	Castalia Core II		1	1								aura	Pal Corpse Reap	1	1																																														0
 Castalia Core III	485	100		1					1	1	1	1	cc3	Castalia Core III		1	1								aura	Velocity Scalar Base	1	1																																														0
 Castalia Core IV	486	100		1					1	1	1	1	cc4	Castalia Core IV		1	1								aura	Elemental Conduit	1	1	extra-fire		-1	-1	extra-ltng		-1	-1	extra-cold		-1	-1	red-dmg%		-30	-30																														0
-Merc Core I	487	100		1					1	1	1	1	mc1	Merc Core I		1	1								aura	Elemental Conduit	1	1	extra-fire		-1	-1	extra-ltng		-1	-1	extra-cold		-1	-1	red-dmg%		-30	-30																														0
-Merc Core II	488	100		1					1	1	1	1	mc2	Merc Core II		1	1								aura	Velocity Scalar	1	1																																														0
-Merc Core III	489	100		1					1	1	1	1	mc3	Merc Core III		1	1								aura	Velocity Scalar Base	1	1																																														0
+Merc Core I	487	100		1					1	1	1	1	mc1	Merc Core I		1	1																																																									0
+Merc Core II	488	100		1					1	1	1	1	mc2	Merc Core II		1	1																																																									0
+Merc Core III	489	100		1					1	1	1	1	mc3	Merc Core III		1	1																																																									0

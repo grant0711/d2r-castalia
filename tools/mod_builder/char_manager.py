@@ -586,12 +586,14 @@ def sync_castalia_cores(raw: bytearray) -> bool:
             jm = raw.find(b"JM")
             jm2 = raw.find(b"JM", jm + 4) if jm != -1 else -1
             if jm != -1 and jm2 != -1 and player_bundle not in raw[jm + 4 : jm2]:
-                # Avoid double-inserting on fresh in-game chars whose cc1..cc4 have different random seeds:
-                # check if any 4 items in JM already sit at inv loc=0, x=10, pg=1.
+                # Avoid double-inserting on fresh in-game chars whose cc1..cc4 have different random seeds
+                # or flag bits (e.g. 0x00820010 vs 0x00802010 vs 0x00800010):
+                # check if any items in JM already sit at inv loc=0, x=10, pg=1.
                 body = raw[jm + 4 : jm2]
                 col10_hits = 0
                 for off in range(len(body) - 8):
-                    if body[off] == 0x10 and body[off + 2 : off + 4] == b"\x82\x00":
+                    w = int.from_bytes(body[off : off + 4], "little")
+                    if (w & 0xFFDDDFFF) == 0x00800010:
                         v = int.from_bytes(body[off : off + 8], "little")
                         loc = (v >> 35) & 0x7
                         x = (v >> 42) & 0xF

@@ -15,6 +15,8 @@
 #include <D2RLPlugin/api.h>
 #include <D2RLPlugin/inventory.h>
 #include <D2RLPlugin/item.h>
+#include <D2RLPlugin/lifecycle_events.h>
+#include <D2RLPlugin/network.h>
 #include <D2RLPlugin/threads.h>
 
 #include <algorithm>
@@ -28,6 +30,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -1277,8 +1280,21 @@ static auto __cdecl OnConsoleNoteCommand(D2R::Game::Client* /*client*/, const D2
 static const D2RL::InventoryService* gInvSvc = nullptr;
 static const D2RL::ItemService*      gItemSvc = nullptr;
 static const D2RL::ThreadService*    gThreadSvc = nullptr;
+static const D2RL::NetworkService*   gNetSvc = nullptr;
+static const D2RL::LifecycleService* gLifeSvc = nullptr;
+static D2RL::Network::ChannelHandle  gCoreNetChan = D2RL::Network::InvalidChannelHandle;
+static std::atomic<bool>             gCoreNetConnected{ false };
+static std::atomic<bool>             gCorePendingNetSend{ false };
 static bool                          gCorePlayerWasDead = false;
 static uint32_t                      gPendingCoreRearmTick = 0;
+
+struct PendingPeerRearm {
+	D2RL::Network::PeerHandle peer;
+	uint32_t                  dueTick;
+};
+static std::mutex                       gPeerRearmMutex;
+static std::vector<PendingPeerRearm>    gPendingPeerRearms;
+static std::unordered_map<uint64_t, uint64_t> gLastRearmMsByPlayer;
 
 static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	if (!player || !gBase) return;
@@ -1470,19 +1486,22 @@ static D2RL::Inventory::IterationAction __cdecl CollectCoreCharmsCb(
 	return D2RL::Inventory::IterationAction::Continue;
 }
 
-static void RearmCastaliaCoreCharms() {
+static void RearmCastaliaCoreCharmsForPlayer(D2RL::PlayerHandle player, const char* source) {
 	if (!gCtx || !gInvSvc || !gItemSvc) return;
-	if (!gInvSvc->getLocalPlayer || !gInvSvc->forEachInventoryItem || !gItemSvc->destroyItem || !gItemSvc->createItem) return;
+	if (player == D2RL::InvalidPlayerHandle) return;
+	if (!gInvSvc->forEachInventoryItem || !gItemSvc->destroyItem || !gItemSvc->createItem) return;
 
-	D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
-	if (gInvSvc->getLocalPlayer(gCtx, &player) != D2RL::Inventory::Result::Success || player == D2RL::InvalidPlayerHandle) {
-		LogLine("[CastaliaCore] Rearm skipped: getLocalPlayer unavailable");
+	const uint64_t nowMs = GetTickCount64();
+	auto it = gLastRearmMsByPlayer.find(static_cast<uint64_t>(player));
+	if (it != gLastRearmMsByPlayer.end() && (nowMs - it->second) < 1500ULL) {
+		LogLine("[CastaliaCore] Rearm deduped (%s, player=0x%llx)", source, (unsigned long long)player);
 		return;
 	}
+	gLastRearmMsByPlayer[static_cast<uint64_t>(player)] = nowMs;
 
 	std::vector<CoreCharmMatch> found;
 	auto iterRc = gInvSvc->forEachInventoryItem(gCtx, player, nullptr, &CollectCoreCharmsCb, &found);
-	LogLine("[CastaliaCore] forEachInventoryItem rc=%u found=%zu", static_cast<uint32_t>(iterRc), found.size());
+	LogLine("[CastaliaCore] forEachInventoryItem (%s) rc=%u found=%zu", source, static_cast<uint32_t>(iterRc), found.size());
 
 	uint32_t destroyed = 0;
 	for (const auto& m : found) {
@@ -1527,14 +1546,92 @@ static void RearmCastaliaCoreCharms() {
 		if (res == D2RL::Items::Result::Success) {
 			++created;
 		} else {
-			LogLine("[CastaliaCore] createItem y=%u failed rc=%u", c.y, static_cast<uint32_t>(res));
+			LogLine("[CastaliaCore] createItem (%s) y=%u failed rc=%u", source, c.y, static_cast<uint32_t>(res));
 		}
 	}
-	LogLine("[CastaliaCore] Respawn rearm complete: destroyed=%u created=%u/4", destroyed, created);
+	LogLine("[CastaliaCore] Respawn rearm complete (%s): destroyed=%u created=%u/4", source, destroyed, created);
 }
 
 static void __cdecl RearmCastaliaCoreCharmsCb(const D2RL::PluginContext* /*ctx*/, void* /*userData*/) noexcept {
-	RearmCastaliaCoreCharms();
+	if (!gCtx || !gInvSvc || !gInvSvc->getLocalPlayer) return;
+	D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
+	if (gInvSvc->getLocalPlayer(gCtx, &player) != D2RL::Inventory::Result::Success || player == D2RL::InvalidPlayerHandle) {
+		LogLine("[CastaliaCore] Rearm skipped: getLocalPlayer unavailable");
+		return;
+	}
+	RearmCastaliaCoreCharmsForPlayer(player, "local");
+}
+
+static void __cdecl RearmPeerCoreCharmsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	if (!ctx || !gNetSvc || !gNetSvc->getPeerPlayer || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	const auto peer = static_cast<D2RL::Network::PeerHandle>(reinterpret_cast<uintptr_t>(userData));
+	D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
+	auto rc = gNetSvc->getPeerPlayer(ctx, gCoreNetChan, peer, &player);
+	if (rc != D2RL::Network::Result::Success || player == D2RL::InvalidPlayerHandle) {
+		LogLine("[CastaliaCore] getPeerPlayer(peer=%llu) failed rc=%u", (unsigned long long)peer, static_cast<uint32_t>(rc));
+		return;
+	}
+	RearmCastaliaCoreCharmsForPlayer(player, "peer");
+}
+
+static void __cdecl OnCoreNetHostMessage(
+	const D2RL::PluginContext* /*ctx*/,
+	D2RL::Network::ChannelHandle /*channel*/,
+	D2RL::Network::PeerHandle peer,
+	uint16_t messageId,
+	const void* /*data*/,
+	uint32_t /*size*/,
+	void* /*userData*/
+) noexcept {
+	if (messageId != 1) return;
+	LogLine("[CastaliaCore] Host received respawn rearm request from peer=%llu", (unsigned long long)peer);
+	std::lock_guard<std::mutex> lk(gPeerRearmMutex);
+	gPendingPeerRearms.push_back({ peer, gTickCount + 10 });
+}
+
+static void __cdecl OnCoreNetConnectionState(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Network::ConnectionEvent* event,
+	void* /*userData*/
+) noexcept {
+	if (!event) return;
+	const bool connected = (event->state == D2RL::Network::ConnectionState::Connected);
+	gCoreNetConnected.store(connected, std::memory_order_relaxed);
+	LogLine("[CastaliaCore] Net channel state=%u reason=%u",
+		static_cast<unsigned>(event->state), static_cast<unsigned>(event->reason));
+	if (connected && gCorePendingNetSend.exchange(false, std::memory_order_acq_rel)) {
+		if (gNetSvc && gNetSvc->sendToHost && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+			auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 1, nullptr, 0);
+			LogLine("[CastaliaCore] Flushed pending respawn rearm to host rc=%u", static_cast<uint32_t>(sr));
+		}
+	}
+}
+
+static void __cdecl OnCoreGameplayEvent(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Lifecycle::GameplayEvent* event,
+	void* /*userData*/
+) noexcept {
+	if (!event || !gNetSvc || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady ||
+		event->kind == D2RL::Lifecycle::GameplayEventKind::TownChanged) {
+		if (!gCoreNetConnected.load(std::memory_order_relaxed) && gNetSvc->connectToHost) {
+			auto cr = gNetSvc->connectToHost(ctx, gCoreNetChan);
+			LogLine("[CastaliaCore] connectToHost(kind=%u) rc=%u",
+				static_cast<unsigned>(event->kind), static_cast<uint32_t>(cr));
+		}
+	} else if (event->kind == D2RL::Lifecycle::GameplayEventKind::PlayerResurrected) {
+		LogLine("[CastaliaCore] PlayerResurrected event fired (connected=%d)",
+			gCoreNetConnected.load(std::memory_order_relaxed) ? 1 : 0);
+		if (gCoreNetConnected.load(std::memory_order_relaxed) && gNetSvc->sendToHost) {
+			auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 1, nullptr, 0);
+			LogLine("[CastaliaCore] sendToHost(rearm) rc=%u", static_cast<uint32_t>(sr));
+		} else if (gNetSvc->connectToHost) {
+			gCorePendingNetSend.store(true, std::memory_order_release);
+			auto cr = gNetSvc->connectToHost(ctx, gCoreNetChan);
+			LogLine("[CastaliaCore] connectToHost(on-resurrect) rc=%u", static_cast<uint32_t>(cr));
+		}
+	}
 }
 
 static void ExpireTimedPortals(Game* game) {
@@ -1596,6 +1693,11 @@ static void FrameHook(Game* game) {
 		gLastLoggedLvl = -1;
 		gCorePlayerWasDead = false;
 		gPendingCoreRearmTick = 0;
+		{
+			std::lock_guard<std::mutex> lk(gPeerRearmMutex);
+			gPendingPeerRearms.clear();
+		}
+		gLastRearmMsByPlayer.clear();
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
 		ResetPlaytestBuffers();
@@ -1611,6 +1713,30 @@ static void FrameHook(Game* game) {
 			}
 		} else {
 			LogLine("[CastaliaCore] Rearm skipped: ThreadService unavailable");
+		}
+	}
+	{
+		std::vector<D2RL::Network::PeerHandle> readyPeers;
+		{
+			std::lock_guard<std::mutex> lk(gPeerRearmMutex);
+			for (size_t i = 0; i < gPendingPeerRearms.size(); ) {
+				if (gTickCount >= gPendingPeerRearms[i].dueTick) {
+					readyPeers.push_back(gPendingPeerRearms[i].peer);
+					gPendingPeerRearms.erase(gPendingPeerRearms.begin() + static_cast<ptrdiff_t>(i));
+				} else {
+					++i;
+				}
+			}
+		}
+		if (!readyPeers.empty() && gThreadSvc && gThreadSvc->runOnGameThread) {
+			for (auto peer : readyPeers) {
+				auto tr = gThreadSvc->runOnGameThread(gCtx, &RearmPeerCoreCharmsCb,
+					reinterpret_cast<void*>(static_cast<uintptr_t>(peer)));
+				if (tr != D2RL::Threads::Result::Success) {
+					LogLine("[CastaliaCore] runOnGameThread(peer=%llu) failed rc=%u",
+						(unsigned long long)peer, static_cast<uint32_t>(tr));
+				}
+			}
 		}
 	}
 	SamplePlayerSkills25Hz(game);
@@ -1647,7 +1773,53 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		if (querySvc(gCtx, D2RL::ThreadService::Id, D2RL::ThreadService::AbiVersion, &rawThread) == D2RL::ServiceQueryResult::Success) {
 			gThreadSvc = static_cast<const D2RL::ThreadService*>(rawThread);
 		}
-		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d", gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0);
+		const void* rawNet = nullptr;
+		if (querySvc(gCtx, D2RL::NetworkService::Id, D2RL::NetworkService::AbiVersion, &rawNet) == D2RL::ServiceQueryResult::Success) {
+			gNetSvc = static_cast<const D2RL::NetworkService*>(rawNet);
+		}
+		const void* rawLife = nullptr;
+		if (querySvc(gCtx, D2RL::LifecycleService::Id, D2RL::LifecycleService::AbiVersion, &rawLife) == D2RL::ServiceQueryResult::Success) {
+			gLifeSvc = static_cast<const D2RL::LifecycleService*>(rawLife);
+		}
+		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d net=%d life=%d",
+			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0, gLifeSvc ? 1 : 0);
+
+		if (gNetSvc && gNetSvc->registerChannel) {
+			D2RL::Network::ChannelRegistration reg{};
+			reg.structSize         = D2RL::Network::ChannelRegistrationSize;
+			reg.flags              = 0;
+			reg.localChannelId     = 1;
+			reg.reserved           = 0;
+			reg.reserved2          = 0;
+			reg.compatibilityToken = 0x43415354434F5245ULL;
+			reg.hostMessage        = &OnCoreNetHostMessage;
+			reg.clientMessage      = nullptr;
+			reg.connectionState    = &OnCoreNetConnectionState;
+			reg.userData           = nullptr;
+			auto cr = gNetSvc->registerChannel(gCtx, &reg, &gCoreNetChan);
+			LogLine("[CastaliaCore] registerChannel rc=%u chan=%llu",
+				static_cast<uint32_t>(cr), (unsigned long long)gCoreNetChan);
+		}
+		if (gLifeSvc && gLifeSvc->registerGameplayEventListener) {
+			static constexpr D2RL::Lifecycle::GameplayEventKind kKinds[3] = {
+				D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady,
+				D2RL::Lifecycle::GameplayEventKind::TownChanged,
+				D2RL::Lifecycle::GameplayEventKind::PlayerResurrected,
+			};
+			for (auto kind : kKinds) {
+				D2RL::Lifecycle::GameplayEventListener lst{};
+				lst.structSize = D2RL::Lifecycle::GameplayEventListenerSize;
+				lst.flags      = 0;
+				lst.kind       = kind;
+				lst.reserved   = 0;
+				lst.callback   = &OnCoreGameplayEvent;
+				lst.userData   = nullptr;
+				D2RL::Lifecycle::ListenerHandle h = D2RL::Lifecycle::InvalidHandle;
+				auto lr = gLifeSvc->registerGameplayEventListener(gCtx, &lst, &h);
+				LogLine("[CastaliaCore] registerGameplayEvent(kind=%u) rc=%u",
+					static_cast<unsigned>(kind), static_cast<uint32_t>(lr));
+			}
+		}
 	}
 	D2RL::InlineHookRegistration hook = D2RL::MakeInlineHook(
 		kRvaFrame,

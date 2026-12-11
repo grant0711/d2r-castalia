@@ -763,24 +763,8 @@ class TestSkillSimulation(unittest.TestCase):
         enc_gl = eval_d2_expr(cond["aurastatcalc3"], cond, slvl=20, stats={"skill_handofathena": 1, "lifetap_level": 45}, skills_by_name=skills_by_name)
         self.assertEqual((enc_t0, enc_t1, enc_gl), (1000, 101, 46))
 
-        # Castalia Core semantic channels: Elemental Conduit & Velocity Scalar decode cleanly with 0% bleed
-        ec = skills_by_name["Elemental Conduit"]
-        vs = skills_by_name["Velocity Scalar"]
-        # Rested, no Conduction -> exact 0% net (-1+1=0 mastery, -30+30=0 DR, -101+101=0 Def, -50+50=0 FRW/IAS/FCR)
-        idle_st = {"stamina": 100 * 256, "maxstamina": 100 * 256, "target0": 0, "unsentparam1": 0}
-        self.assertEqual(eval_d2_expr(ec["aurastatcalc1"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 1, 0)
-        self.assertEqual(eval_d2_expr(ec["aurastatcalc4"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 30, 0)
-        self.assertEqual(eval_d2_expr(ec["aurastatcalc5"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 101, 0)
-        self.assertEqual(eval_d2_expr(ec["aurastatcalc6"], ec, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 1, 0)
-        self.assertEqual(eval_d2_expr(vs["aurastatcalc1"], vs, slvl=1, stats=idle_st, skills_by_name=skills_by_name) - 50, 0)
-        # Fire Conduction (P_boon=30, P_bust=18) -> +30% Fire, 0% Ltng/Cold, -15% DR, +40% FCR, +110% Mana Regen
-        fire_st = {**idle_st, "target0": 1020, "unsentparam1": 1 + 30 * 1000 + 18}
-        self.assertEqual(eval_d2_expr(ec["aurastatcalc1"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 30)
-        self.assertEqual(eval_d2_expr(ec["aurastatcalc2"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 0)
-        self.assertEqual(eval_d2_expr(ec["aurastatcalc3"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 0)
-        self.assertEqual(eval_d2_expr(ec["aurastatcalc4"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 30, -15)
-        self.assertEqual(eval_d2_expr(ec["aurastatcalc6"], ec, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 1, 110)
-        self.assertEqual(eval_d2_expr(vs["aurastatcalc3"], vs, slvl=1, stats=fire_st, skills_by_name=skills_by_name) - 50, 40)
+        # Conduction Boons/Busts and Stamina Fatigue speeds are evaluated natively by D2RL::StatService
+        # in castalia.dll (RulePlayers | RuleMonsters) from target0 + unsentparam1 + stamina/maxstamina.
 
         # Cross-class independent passive scaling (works regardless of Sorceress stance!)
         full_st = {"stamina": 100 * 256, "maxstamina": 100 * 256, "mana": 100 * 256, "maxmana": 100 * 256}

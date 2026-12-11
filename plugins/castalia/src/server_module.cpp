@@ -1636,41 +1636,68 @@ static void __cdecl OnCoreGameplayEvent(
 	}
 }
 
-static void __cdecl OnMonsterConductionStatRule(
+static void __cdecl OnCastaliaStatRule(
 	const D2RL::PluginContext* ctx,
 	D2RL::Stats::StatRuleEvent* ev,
 	void* /*userData*/
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
-	int32_t target0 = 0;
-	int32_t packed  = 0;
-	if (gStatSvc->readUnitStat(ctx, ev->ownerUnit, 173, 0, D2RL::Stats::ValueKind::Effective, &target0) != D2RL::Stats::Result::Success) return;
-	const int32_t stance = target0 / 1000;
-	if (stance < 1 || stance > 3) return;
-	if (gStatSvc->readUnitStat(ctx, ev->ownerUnit, 84, 0, D2RL::Stats::ValueKind::Effective, &packed) != D2RL::Stats::Result::Success) return;
-	if (packed <= 0) return;
-
-	const int32_t pBoon = packed / 1000;
-	const int32_t pBust = std::max(0, (packed - pBoon * 1000) - 1);
 
 	int32_t delta = 0;
-	switch (ev->statId) {
-	case 329: if (stance == 1) delta = pBoon; break;                                        // passive_fire_mastery
-	case 330: if (stance == 2) delta = pBoon; break;                                        // passive_ltng_mastery
-	case 331: if (stance == 3) delta = pBoon; break;                                        // passive_cold_mastery
-	case 36:  if (stance == 3) delta = (pBoon * 5) / 6;
-	          else if (stance == 1) delta = -((pBust * 5) / 6); break;                      // damageresist
-	case 16:  if (stance == 3) delta = (pBoon * 20) / 3;
-	          else if (stance == 2) delta = -((pBust * 10) / 3); break;                     // item_armor_percent
-	case 27:  if (stance == 1) delta = (pBoon * 11) / 3; break;                             // manarecoverybonus
-	case 96:  if (stance == 2) delta = (pBoon * 4) / 3;
-	          else if (stance == 3) delta = -pBust; break;                                  // item_fastermovevelocity
-	case 105: if (stance == 1) delta = (pBoon * 4) / 3;
-	          else if (stance == 3) delta = -((pBust * 2) / 3); break;                      // item_fastercastrate
-	case 99:  if (stance == 2) delta = (pBoon * 4) / 3; break;                              // item_fastergethitrate
-	case 102: if (stance == 2) delta = (pBoon * 4) / 3; break;                              // item_fasterblockrate
-	default: break;
+
+	// 1. Stamina Fatigue speed penalties (Players only; Barbarian Bloodlust [skill_chillingarmor=168] exempt)
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player &&
+		(ev->statId == 96 || ev->statId == 93 || ev->statId == 105 || ev->statId == 99 || ev->statId == 102)) {
+		int32_t stam = 0, maxStam = 0, bloodlust = 0;
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 10, 0, D2RL::Stats::ValueKind::Effective, &stam);
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
+		if (maxStam >= 256 && bloodlust <= 0) {
+			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
+			if (stamPct < 65) {
+				const int32_t e = std::clamp(1000 / (stamPct + 13) - 10, 0, 45);
+				switch (ev->statId) {
+				case 96:  delta -= (e * 8) / 9; break; // item_fastermovevelocity
+				case 93:  delta -= (e * 3) / 4; break; // item_fasterattackrate
+				case 105: delta -= (e * 4) / 5; break; // item_fastercastrate
+				case 99:  delta -= (e * 2) / 5; break; // item_fastergethitrate
+				case 102: delta -= (e * 2) / 5; break; // item_fasterblockrate
+				default: break;
+				}
+			}
+		}
 	}
+
+	// 2. Sorceress Conduction Boons & Busts (Players, Mercenaries & Summons)
+	int32_t target0 = 0;
+	if (gStatSvc->readUnitStat(ctx, ev->ownerUnit, 173, 0, D2RL::Stats::ValueKind::Effective, &target0) == D2RL::Stats::Result::Success) {
+		const int32_t stance = target0 / 1000;
+		if (stance >= 1 && stance <= 3) {
+			int32_t packed = 0;
+			if (gStatSvc->readUnitStat(ctx, ev->ownerUnit, 84, 0, D2RL::Stats::ValueKind::Effective, &packed) == D2RL::Stats::Result::Success && packed > 0) {
+				const int32_t pBoon = packed / 1000;
+				const int32_t pBust = std::max(0, (packed - pBoon * 1000) - 1);
+				switch (ev->statId) {
+				case 329: if (stance == 1) delta += pBoon; break;                                     // passive_fire_mastery
+				case 330: if (stance == 2) delta += pBoon; break;                                     // passive_ltng_mastery
+				case 331: if (stance == 3) delta += pBoon; break;                                     // passive_cold_mastery
+				case 36:  if (stance == 3) delta += (pBoon * 5) / 6;
+				          else if (stance == 1) delta -= (pBust * 5) / 6; break;                      // damageresist
+				case 16:  if (stance == 3) delta += (pBoon * 20) / 3;
+				          else if (stance == 2) delta -= (pBust * 10) / 3; break;                     // item_armor_percent
+				case 27:  if (stance == 1) delta += (pBoon * 11) / 3; break;                          // manarecoverybonus
+				case 96:  if (stance == 2) delta += (pBoon * 4) / 3;
+				          else if (stance == 3) delta -= pBust; break;                                // item_fastermovevelocity
+				case 105: if (stance == 1) delta += (pBoon * 4) / 3;
+				          else if (stance == 3) delta -= (pBust * 2) / 3; break;                      // item_fastercastrate
+				case 99:  if (stance == 2) delta += (pBoon * 4) / 3; break;                           // item_fastergethitrate
+				case 102: if (stance == 2) delta += (pBoon * 4) / 3; break;                           // item_fasterblockrate
+				default: break;
+				}
+			}
+		}
+	}
+
 	if (delta != 0) {
 		ev->value += delta;
 	}
@@ -1831,26 +1858,47 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0, gLifeSvc ? 1 : 0, gStatSvc ? 1 : 0);
 
 		if (gStatSvc && gStatSvc->registerStatRule) {
-			static constexpr uint32_t kCondStats[10] = { 329, 330, 331, 36, 16, 27, 96, 105, 99, 102 };
+			static constexpr uint32_t kConductionOnlyStats[6] = { 329, 330, 331, 36, 16, 27 };
+			static constexpr uint32_t kSpeedAndCondStats[5]   = { 96, 93, 105, 99, 102 };
 			uint32_t ok = 0;
-			for (uint32_t sid : kCondStats) {
+			for (uint32_t sid : kConductionOnlyStats) {
 				D2RL::Stats::StatRule rule{};
 				rule.structSize      = D2RL::Stats::StatRuleSize;
 				rule.flags           = 0;
 				rule.priority        = 0;
 				rule.statId          = sid;
-				rule.unitMask        = D2RL::Stats::RuleMonsters;
+				rule.unitMask        = D2RL::Stats::RulePlayers | D2RL::Stats::RuleMonsters;
 				rule.dependencyCount = 2;
 				rule.dependencies[0] = 173; // target0
 				rule.dependencies[1] = 84;  // unsentparam1
-				rule.callback        = &OnMonsterConductionStatRule;
+				rule.callback        = &OnCastaliaStatRule;
 				rule.userData        = nullptr;
 				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
 				if (gStatSvc->registerStatRule(gCtx, &rule, &rh) == D2RL::Stats::Result::Success) {
 					++ok;
 				}
 			}
-			LogLine("[CastaliaCore] StatService RuleMonsters Conduction rules registered: %u/10", ok);
+			for (uint32_t sid : kSpeedAndCondStats) {
+				D2RL::Stats::StatRule rule{};
+				rule.structSize      = D2RL::Stats::StatRuleSize;
+				rule.flags           = 0;
+				rule.priority        = 0;
+				rule.statId          = sid;
+				rule.unitMask        = (sid == 93) ? D2RL::Stats::RulePlayers : (D2RL::Stats::RulePlayers | D2RL::Stats::RuleMonsters);
+				rule.dependencyCount = 5;
+				rule.dependencies[0] = 173; // target0
+				rule.dependencies[1] = 84;  // unsentparam1
+				rule.dependencies[2] = 10;  // stamina
+				rule.dependencies[3] = 11;  // maxstamina
+				rule.dependencies[4] = 168; // skill_chillingarmor (Bloodlust)
+				rule.callback        = &OnCastaliaStatRule;
+				rule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &rule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			LogLine("[CastaliaCore] StatService unified rules registered: %u/11", ok);
 		}
 
 		if (gNetSvc && gNetSvc->registerChannel) {

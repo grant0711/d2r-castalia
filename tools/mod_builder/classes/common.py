@@ -139,12 +139,6 @@ PALADIN_PASSIVE_STATES = [
 GLOBAL_STATES = [
     ("stamina_fatigue", {}),
     ("stun_fatigue", {}),
-    ("velocity_scalar", {"aura": "1", "plrstaydeath": "1", "monstaydeath": "1"}),
-    ("velocity_scalar_base", {"aura": "1", "plrstaydeath": "1", "monstaydeath": "1"}),
-    ("elemental_conduit", {"aura": "1", "plrstaydeath": "1", "monstaydeath": "1"}),
-    ("summon_conduit_phys", {"aura": "1"}),
-    ("summon_conduit_cold", {"aura": "1"}),
-    ("summon_conduit_mage", {"aura": "1"}),
 ]
 
 BARBARIAN_STATES = [

@@ -577,23 +577,13 @@ def build_uniqueitems(cfg: dict) -> Tuple[str, List[Tuple[int, str, str]]]:
     # spawnable="1" is required so charstats.txt (quality=7) and Cube minting instantiate them as Uniques.
     core_uniques = [
         ("Castalia Core I", "cc1", [
-            ("aura", "Velocity Scalar", "1", "1"),
+            ("aura", "Pal Corpse Reap", "1", "1"),
             ("stun-fatigue", "Stun Fatigue", "100", "1"),
             ("stun-reset", "Stun Reset", "100", "1"),
         ]),
-        ("Castalia Core II", "cc2", [
-            ("aura", "Pal Corpse Reap", "1", "1"),
-        ]),
-        ("Castalia Core III", "cc3", [
-            ("aura", "Velocity Scalar Base", "1", "1"),
-        ]),
-        ("Castalia Core IV", "cc4", [
-            ("aura", "Elemental Conduit", "1", "1"),
-            ("extra-fire", "", "-1", "-1"),
-            ("extra-ltng", "", "-1", "-1"),
-            ("extra-cold", "", "-1", "-1"),
-            ("red-dmg%", "", "-30", "-30"),
-        ]),
+        ("Castalia Core II", "cc2", []),
+        ("Castalia Core III", "cc3", []),
+        ("Castalia Core IV", "cc4", []),
         ("Merc Core I", "mc1", []),
         ("Merc Core II", "mc2", []),
         ("Merc Core III", "mc3", []),

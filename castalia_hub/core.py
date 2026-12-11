@@ -3383,7 +3383,7 @@ class CastaliaHub:
 
         if mode == "pilgrimage":
             # Client-enforced Pilgrimage locks (Host & Joiner)
-            toml_overrides["d2rcore.player"] = {"enable_respec": False}
+            toml_overrides["d2rcore.player"] = {"enable_respec": False, "drop_mercenary_equipment_on_hire": False}
             toml_overrides["d2rloader.developer"] = {"enable_console": False}
             toml_overrides["d2rloader.advanced"]["allow_global_extensions"] = False
             cleaned_args = self._compute_pilgrimage_launch_args()
@@ -3394,7 +3394,7 @@ class CastaliaHub:
                 toml_overrides["d2rloader"]["always_generate_new_maps"] = True
                 settings_overrides["Offline Difficulty Scaling"] = 1
         else:
-            toml_overrides["d2rcore.player"] = {"enable_respec": True}
+            toml_overrides["d2rcore.player"] = {"enable_respec": True, "drop_mercenary_equipment_on_hire": False}
 
         prev_toml = self._apply_d2rloader_toml_overrides(toml_overrides, raw_literals=False)
         prev_settings = self._apply_settings_json_overrides(settings_overrides)
@@ -4420,7 +4420,10 @@ class CastaliaHub:
             prev_chat_toml: Dict[str, Dict[str, Optional[str]]] = {}
             try:
                 prev_chat_toml = self._apply_d2rloader_toml_overrides(
-                    {"d2rloader.developer.logs": {"chat_messages": bool(self.config.get("telemetry_enabled", True))}}
+                    {
+                        "d2rloader.developer.logs": {"chat_messages": bool(self.config.get("telemetry_enabled", True))},
+                        "d2rcore.player": {"drop_mercenary_equipment_on_hire": False},
+                    }
                 )
             except Exception:
                 pass

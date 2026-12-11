@@ -2182,6 +2182,35 @@ def build_charstats(cfg: dict) -> str:
                         existing_codes.add(extra_code)
                         break
 
+            # Prepend Castalia Core I..IV (cc1..cc4, quality=7 Unique) into item1..4 so D2R packs
+            # them right-to-left into hidden inventory column 10 (x=10, y=0..3) first on every new char.
+            preserved = []
+            for i in range(1, 11):
+                c = row.get(f"item{i}", "").strip()
+                if c and c not in ("0", "cc1", "cc2", "cc3", "cc4"):
+                    preserved.append((
+                        c,
+                        row.get(f"item{i}loc", ""),
+                        row.get(f"item{i}count", "1"),
+                        row.get(f"item{i}quality", "2") or "2",
+                    ))
+            core_entries = [(f"cc{k}", "", "1", "7") for k in range(1, 5)]
+            final_items = (core_entries + preserved)[:10]
+            for i in range(1, 11):
+                if i <= len(final_items):
+                    c, loc, cnt, qual = final_items[i - 1]
+                    row[f"item{i}"] = c
+                    row[f"item{i}loc"] = loc
+                    row[f"item{i}count"] = cnt
+                    if f"item{i}quality" in row:
+                        row[f"item{i}quality"] = qual
+                else:
+                    row[f"item{i}"] = ""
+                    row[f"item{i}loc"] = ""
+                    row[f"item{i}count"] = ""
+                    if f"item{i}quality" in row:
+                        row[f"item{i}quality"] = ""
+
         if cls not in playable:
             continue
 

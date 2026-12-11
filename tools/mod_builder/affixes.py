@@ -416,15 +416,6 @@ def build_itemstatcost(cfg: dict) -> str:
             # descfunc=29 passes abs(val) to sprintf so Diamond crafting bust displays "Decrease Maximum Mana 9%"
             r["descfunc"] = "29"
             r["descstrneg"] = "ModStr2hNegative"
-        elif st == "item_aura":
-            # Clear item_aura tooltip globally so gated invisible utility auras (e.g. Paladin Redemption's
-            # Pal Corpse Reap on Helms/Circlets) stay 100% hidden & diegetic on gear.
-            r["descpriority"] = ""
-            r["descfunc"] = ""
-            r["descval"] = ""
-            r["descstrpos"] = ""
-            r["descstrneg"] = ""
-            r["advdisplay"] = ""
         elif st == "skill_channeling_tick":
             # Used by Frenzy (Id 147, aurastat3=skill_channeling_tick) so srvdofunc=9 registers
             # domeleeattack -> 36 (sWarHexOnAttack -> installs bar_stamina_reflex + Param1=3 Shiver Armor)

@@ -13,6 +13,8 @@
 #include <windows.h>
 #include "castalia_modules.h"
 #include <D2RLPlugin/api.h>
+#include <D2RLPlugin/inventory.h>
+#include <D2RLPlugin/item.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1294,6 +1296,15 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 					gVisit.Reset(lvl, !hasPools || pools.hp > 0);
 					LogLine("[Castalia] zone=%d", lvl);
 				}
+				if (hasPools) {
+					if (pools.hp <= 0) {
+						gCorePlayerWasDead = true;
+					} else if (gCorePlayerWasDead && IsTownLevel(lvl)) {
+						gCorePlayerWasDead = false;
+						gPendingCoreRearmTick = gTickCount + 10;
+						LogLine("[CastaliaCore] Respawn detected in town (lvl=%d) -> scheduling charm rearm", lvl);
+					}
+				}
 				if (hasPools && !IsTownLevel(lvl)) {
 					if (pools.hp <= 0) {
 						if (gVisit.wasAlive) {
@@ -1428,6 +1439,97 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	}
 }
 
+static const D2RL::InventoryService* gInvSvc = nullptr;
+static const D2RL::ItemService*      gItemSvc = nullptr;
+static bool                          gCorePlayerWasDead = false;
+static uint32_t                      gPendingCoreRearmTick = 0;
+
+struct CoreCharmMatch {
+	D2RL::ItemHandle handle;
+	uint32_t         code;
+	int32_t          y;
+};
+
+static D2RL::Inventory::IterationAction __cdecl CollectCoreCharmsCb(
+	const D2RL::PluginContext* /*context*/,
+	const D2RL::Items::ItemInfo* item,
+	void* userData
+) noexcept {
+	if (!item || !userData) return D2RL::Inventory::IterationAction::Continue;
+	static constexpr uint32_t kCC1 = D2RL::Items::MakeItemCode("cc1");
+	static constexpr uint32_t kCC2 = D2RL::Items::MakeItemCode("cc2");
+	static constexpr uint32_t kCC3 = D2RL::Items::MakeItemCode("cc3");
+	static constexpr uint32_t kCC4 = D2RL::Items::MakeItemCode("cc4");
+	if (item->container == D2RL::Items::ItemContainer::Inventory &&
+		(item->code == kCC1 || item->code == kCC2 || item->code == kCC3 || item->code == kCC4)) {
+		auto* out = static_cast<std::vector<CoreCharmMatch>*>(userData);
+		out->push_back({ item->handle, item->code, item->y });
+	}
+	return D2RL::Inventory::IterationAction::Continue;
+}
+
+static void RearmCastaliaCoreCharms() {
+	if (!gCtx || !gInvSvc || !gItemSvc) return;
+	if (!gInvSvc->getLocalPlayer || !gInvSvc->forEachInventoryItem || !gItemSvc->destroyItem || !gItemSvc->createItem) return;
+
+	D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
+	if (gInvSvc->getLocalPlayer(gCtx, &player) != D2RL::Inventory::Result::Success || player == D2RL::InvalidPlayerHandle) {
+		LogLine("[CastaliaCore] Rearm skipped: getLocalPlayer unavailable");
+		return;
+	}
+
+	std::vector<CoreCharmMatch> found;
+	gInvSvc->forEachInventoryItem(gCtx, player, nullptr, &CollectCoreCharmsCb, &found);
+
+	uint32_t destroyed = 0;
+	for (const auto& m : found) {
+		if (gItemSvc->destroyItem(gCtx, player, m.handle, D2RL::Items::SocketedItemPolicy::DestroyContents) == D2RL::Items::Result::Success) {
+			++destroyed;
+		}
+	}
+
+	struct CoreDef { uint32_t code; uint32_t y; };
+	static constexpr CoreDef kCores[4] = {
+		{ D2RL::Items::MakeItemCode("cc1"), 3 },
+		{ D2RL::Items::MakeItemCode("cc2"), 2 },
+		{ D2RL::Items::MakeItemCode("cc3"), 1 },
+		{ D2RL::Items::MakeItemCode("cc4"), 0 },
+	};
+
+	uint32_t created = 0;
+	for (const auto& c : kCores) {
+		D2RL::Items::ItemCreateSpec spec{};
+		spec.structSize      = D2RL::Items::ItemCreateSpecSize;
+		spec.flags           = static_cast<uint32_t>(D2RL::Items::ItemCreateFlag::AllowDuplicateUnique);
+		spec.code            = c.code;
+		spec.quality         = D2RL::Items::Quality::Unique;
+		spec.qualityRecordId = D2RL::Items::RandomQualityRecord;
+		spec.itemLevel       = 1;
+		spec.seedMode        = D2RL::Items::SeedMode::Random;
+		spec.quantity        = D2RL::Items::DefaultValue;
+		spec.durability      = D2RL::Items::DefaultValue;
+		spec.socketCount     = 0;
+		spec.stateFlags      = D2RL::Items::ItemStateIdentified;
+		spec.propertyCount   = 0;
+		spec.properties      = nullptr;
+		spec.destination.structSize = D2RL::Items::ItemDestinationSize;
+		spec.destination.flags      = 0;
+		spec.destination.container  = D2RL::Items::ItemContainer::Inventory;
+		spec.destination.placement  = D2RL::Items::Placement::Exact;
+		spec.destination.x          = 10;
+		spec.destination.y          = c.y;
+
+		D2RL::ItemHandle newItem = D2RL::InvalidItemHandle;
+		auto res = gItemSvc->createItem(gCtx, player, &spec, &newItem);
+		if (res == D2RL::Items::Result::Success) {
+			++created;
+		} else {
+			LogLine("[CastaliaCore] createItem y=%u failed rc=%u", c.y, static_cast<uint32_t>(res));
+		}
+	}
+	LogLine("[CastaliaCore] Respawn rearm complete: destroyed=%u created=%u/4", destroyed, created);
+}
+
 static void ExpireTimedPortals(Game* game) {
 	if (gTimedPortals.empty()) return;
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
@@ -1485,12 +1587,18 @@ static void FrameHook(Game* game) {
 		gTickCount = 0;
 		gTrackedPlayerGuid = 0;
 		gLastLoggedLvl = -1;
+		gCorePlayerWasDead = false;
+		gPendingCoreRearmTick = 0;
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
 		ResetPlaytestBuffers();
 		LogLine("[Expedition] New server game=%p", game);
 	}
 	++gTickCount;
+	if (gPendingCoreRearmTick != 0 && gTickCount >= gPendingCoreRearmTick) {
+		gPendingCoreRearmTick = 0;
+		RearmCastaliaCoreCharms();
+	}
 	SamplePlayerSkills25Hz(game);
 	if ((gTickCount % 5) == 0) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
@@ -1512,6 +1620,17 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	LogLine("castalia-expedition v0.5.2 init: D2R base=0x%llx", (unsigned long long)gBase);
 
 	const D2RL::PluginApi* api = gCtx->GetApi();
+	if (auto querySvc = D2RL::ApiQueryService(api)) {
+		const void* rawInv = nullptr;
+		if (querySvc(gCtx, D2RL::InventoryService::Id, D2RL::InventoryService::AbiVersion, &rawInv) == D2RL::ServiceQueryResult::Success) {
+			gInvSvc = static_cast<const D2RL::InventoryService*>(rawInv);
+		}
+		const void* rawItem = nullptr;
+		if (querySvc(gCtx, D2RL::ItemService::Id, D2RL::ItemService::AbiVersion, &rawItem) == D2RL::ServiceQueryResult::Success) {
+			gItemSvc = static_cast<const D2RL::ItemService*>(rawItem);
+		}
+		LogLine("[CastaliaCore] SDK services: inv=%d item=%d", gInvSvc ? 1 : 0, gItemSvc ? 1 : 0);
+	}
 	D2RL::InlineHookRegistration hook = D2RL::MakeInlineHook(
 		kRvaFrame,
 		kFrameEntry,

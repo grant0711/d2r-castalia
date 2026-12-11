@@ -492,6 +492,45 @@ def build_misc(cfg: dict) -> str:
     wrow["spelldesccolor"] = "0"
     new_rows.append(wrow)
 
+    # ── Castalia Core I..IV (cc1..cc4) — Hidden Column 10 Player Charms ──────
+    # Spawned auto-identified in column 10 (x=10, y=0..3) via charstats.txt (quality=7).
+    # misc.txt spawnable=0 prevents monster drops; uniqueitems.txt spawnable=1 allows charstats minting.
+    cm1_tpl = next(r for r in rows if r.get("code") == "cm1")
+    for idx, code in enumerate(("cc1", "cc2", "cc3", "cc4"), start=1):
+        cr = dict(cm1_tpl)
+        cr["name"] = f"Castalia Core {idx}"
+        cr["code"] = code
+        cr["namestr"] = "cm1"
+        cr["spawnable"] = "0"
+        cr["unique"] = "1"
+        cr["quest"] = ""
+        cr["nodurability"] = "1"
+        cr["cost"] = "0"
+        cr["invfile"] = "castalia_hidden"
+        cr["uniqueinvfile"] = "castalia_hidden"
+        new_rows.append(cr)
+
+    # ── Merc Core I..III (mc1..mc3) — Co-Opted Hidden Mercenary Jewelry ──────
+    # Equipped in hidden Mercenary neck/rrin/lrin via Launcher/d2r-char .d2s auto-sync.
+    # spawnable=1 allows Cube minting for fixture generation; absent from all TCs so monsters never drop them.
+    amu_tpl = next(r for r in rows if r.get("code") == "amu")
+    rin_tpl = next(r for r in rows if r.get("code") == "rin")
+    for code, tpl, label, nstr in (
+        ("mc1", amu_tpl, "Merc Core I", "amu"),
+        ("mc2", rin_tpl, "Merc Core II", "rin"),
+        ("mc3", rin_tpl, "Merc Core III", "rin"),
+    ):
+        mr = dict(tpl)
+        mr["name"] = label
+        mr["code"] = code
+        mr["namestr"] = nstr
+        mr["spawnable"] = "1"
+        mr["unique"] = "1"
+        mr["quest"] = ""
+        mr["nodurability"] = "1"
+        mr["cost"] = "0"
+        new_rows.append(mr)
+
     rows.extend(new_rows)
     return write_excel_tsv("misc.txt", headers, rows)
 
@@ -530,6 +569,13 @@ def build_hd_items_json(cfg: dict) -> str:
         ("ky2", LOCKBOX_TIER_INFO[2]["key_asset"]),
         ("ky3", LOCKBOX_TIER_INFO[3]["key_asset"]),
         ("cwg", "quest/scroll_of_horadric_quest_info"),
+        ("cc1", "misc/castalia_hidden"),
+        ("cc2", "misc/castalia_hidden"),
+        ("cc3", "misc/castalia_hidden"),
+        ("cc4", "misc/castalia_hidden"),
+        ("mc1", "amulet/amulet"),
+        ("mc2", "ring/ring"),
+        ("mc3", "ring/ring"),
     ]
     for entry in get_lockbox_registry():
         additions.append((str(entry["code"]), str(entry["box_asset"])))

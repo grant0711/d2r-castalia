@@ -564,6 +564,103 @@ def inject_summoning_stone_file(d2s_path: str) -> bool:
     return True
 
 
+CASTALIA_CORE_PLAYER_PATH = os.path.join(TEMPLATE_DIR, "castalia_core_player.bin")
+CASTALIA_CORE_MERC_PATH = os.path.join(TEMPLATE_DIR, "castalia_core_merc.bin")
+
+
+def sync_castalia_cores(raw: bytearray) -> bool:
+    """
+    Ensure a .d2s save carries:
+      1. Castalia Core I..IV (cc1..cc4, 4 hidden charms at inv x=10, y=0..3) in the player JM block, and
+      2. Merc Core I..III (mc1..mc3, 3 hidden jewelry items at neck/rrin/lrin) in the jf Mercenary block
+         whenever the character has a hired Mercenary and `castalia_core_merc.bin` is present.
+    Idempotent: skips splicing if the exact canonical bundle bytes are already present.
+    """
+    changed = False
+
+    # 1. Player hidden Column-10 charms (cc1..cc4)
+    if os.path.isfile(CASTALIA_CORE_PLAYER_PATH):
+        with open(CASTALIA_CORE_PLAYER_PATH, "rb") as f:
+            player_bundle = f.read()
+        if len(player_bundle) >= 120:
+            jm = raw.find(b"JM")
+            jm2 = raw.find(b"JM", jm + 4) if jm != -1 else -1
+            if jm != -1 and jm2 != -1 and player_bundle not in raw[jm + 4 : jm2]:
+                # Avoid double-inserting on fresh in-game chars whose cc1..cc4 have different random seeds:
+                # check if any 4 items in JM already sit at inv loc=0, x=10, pg=1.
+                body = raw[jm + 4 : jm2]
+                col10_hits = 0
+                for off in range(len(body) - 8):
+                    if body[off] == 0x10 and body[off + 2 : off + 4] == b"\x82\x00":
+                        v = int.from_bytes(body[off : off + 8], "little")
+                        loc = (v >> 35) & 0x7
+                        x = (v >> 42) & 0xF
+                        pg = (v >> 50) & 0x7
+                        if loc == 0 and x == 10 and pg == 1:
+                            col10_hits += 1
+                if col10_hits == 0:
+                    cnt = struct.unpack_from("<H", raw, jm + 2)[0]
+                    struct.pack_into("<H", raw, jm + 2, cnt + 4)
+                    raw[jm2:jm2] = player_bundle
+                    changed = True
+
+    # 2. Mercenary hidden jewelry (mc1..mc3 in neck/rrin/lrin)
+    if os.path.isfile(CASTALIA_CORE_MERC_PATH):
+        with open(CASTALIA_CORE_MERC_PATH, "rb") as f:
+            merc_bundle = f.read()
+        if len(merc_bundle) >= 90:
+            jf = raw.find(b"jf")
+            kf = raw.find(b"kf", jf) if jf != -1 else -1
+            if jf != -1 and kf != -1 and kf - jf >= 6 and raw[jf + 2 : jf + 4] == b"JM":
+                if merc_bundle not in raw[jf + 6 : kf]:
+                    # Check if merc already has items in equipped_id 2 (neck), 6 (rrin), or 7 (lrin)
+                    mbody = raw[jf + 6 : kf]
+                    jewelry_hits = 0
+                    for off in range(len(mbody) - 8):
+                        if mbody[off : off + 2] == b"\x10\x00" and mbody[off + 2 : off + 4] in (b"\x82\x00", b"\xa2\x00"):
+                            v = int.from_bytes(mbody[off : off + 8], "little")
+                            loc = (v >> 35) & 0x7
+                            eq = (v >> 38) & 0xF
+                            if loc == 1 and eq in (2, 6, 7):
+                                jewelry_hits += 1
+                    if jewelry_hits == 0:
+                        mcnt = struct.unpack_from("<H", raw, jf + 4)[0]
+                        struct.pack_into("<H", raw, jf + 4, mcnt + 3)
+                        raw[kf:kf] = merc_bundle
+                        changed = True
+
+    if changed:
+        struct.pack_into("<I", raw, 8, len(raw))
+        struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
+    return changed
+
+
+def sync_castalia_cores_file(d2s_path: str) -> bool:
+    """Sync Castalia Core player/merc bundles into an existing .d2s file in-place."""
+    with open(d2s_path, "rb") as f:
+        raw = bytearray(f.read())
+    if not sync_castalia_cores(raw):
+        return False
+    with open(d2s_path, "wb") as f:
+        f.write(raw)
+    return True
+
+
+def sync_castalia_cores_dir(save_dir: str) -> int:
+    """Sync Castalia Core bundles across every .d2s save in `save_dir`. Returns count updated."""
+    if not save_dir or not os.path.isdir(save_dir):
+        return 0
+    updated = 0
+    for fn in os.listdir(save_dir):
+        if fn.lower().endswith(".d2s"):
+            try:
+                if sync_castalia_cores_file(os.path.join(save_dir, fn)):
+                    updated += 1
+            except Exception:
+                pass
+    return updated
+
+
 def strip_summoning_stone(raw: bytearray) -> bool:
     """
     Remove an injected 40-byte Expedition Summoning Stone from a .d2s bytearray so
@@ -981,6 +1078,8 @@ def create_character_from_template(
         inv_gold=inv_gold,
         reroll_seed=True,
     )
+    if sync_castalia_cores_file(dst_d2s):
+        summary["items"] = int(summary.get("items", 0)) + 4
     if expedition_mode:
         if inject_summoning_stone_file(dst_d2s):
             summary["items"] = int(summary.get("items", 0)) + 1

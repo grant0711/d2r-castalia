@@ -668,8 +668,8 @@ def _build_distillation_rows(
             if qual_tag == "set" and raw_lvl >= 100:
                 continue
             bcode = row.get(code_col, "").strip()
-            if bcode in ("jew", "cjw", "cm1", "cm2", "cm3", "cs2"):
-                # Exclude Unique Jewels and Unique Charms from Jewel Distillation
+            if bcode in ("jew", "cjw", "cm1", "cm2", "cm3", "cs2", "cc1", "cc2", "cc3", "cc4", "mc1", "mc2", "mc3"):
+                # Exclude Unique Jewels, Unique Charms, and Hidden Castalia/Merc Cores from Jewel Distillation
                 continue
             if bcode:
                 code_counts[bcode] = code_counts.get(bcode, 0) + 1

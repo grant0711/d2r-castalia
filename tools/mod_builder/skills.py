@@ -371,6 +371,11 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         pcr["*eol"] = "0"
         s_rows.append(pcr)
 
+    # All dynamic Conduction Boons/Busts and Stamina Fatigue speed penalties are computed natively
+    # via D2RL::StatService (RulePlayers | RuleMonsters) in plugins/castalia/src/server_module.cpp,
+    # leaving Castalia Core charms (cc1..cc4), Merc Core slots (mc1..mc3), and Summon sumskill slots
+    # 100% free for parallel srvdofunc auras (e.g. Pal Corpse Reap on cc1) and combat itemevents.
+
     p_skills = write_excel_tsv("skills.txt", s_headers, s_rows)
     p_desc = write_excel_tsv("skilldesc.txt", d_headers, d_rows)
     return p_skills, p_desc

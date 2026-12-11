@@ -63,7 +63,7 @@
             "Param3": "3600",
             "Param4": "300",
             "HitShift": "7",
-            "calc1": "5+(lvl-1)*25/19",
+            "calc1": "5+(42*(lvl-1))/(lvl+12)",
             "*calc1 desc": "Fire Skill Damage % (5 -> 30 at lvl 20)",
             "calc2": "5+(lvl-1)*35/19",
             "*calc2 desc": "Faster Cast Rate % (5 -> 40 at lvl 20)",

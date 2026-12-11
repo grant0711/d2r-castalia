@@ -1797,8 +1797,14 @@ class CastaliaHub:
             host_progress_b64=host_progress_b64,
         )
         self.seed_char_keybinds(pdir, clean_name, overwrite=True)
+        d2s_path = res.get("d2s_path") or os.path.join(pdir, f"{char_name.strip()[:15]}.d2s")
+        if os.path.isfile(d2s_path):
+            try:
+                from mod_builder.char_manager import sync_castalia_cores_file
+                sync_castalia_cores_file(d2s_path)
+            except Exception:
+                pass
         if is_expedition:
-            d2s_path = res.get("d2s_path") or os.path.join(pdir, f"{char_name.strip()[:15]}.d2s")
             if os.path.isfile(d2s_path):
                 from mod_builder.char_manager import inject_summoning_stone_file
                 if inject_summoning_stone_file(d2s_path):
@@ -3377,7 +3383,7 @@ class CastaliaHub:
 
         if mode == "pilgrimage":
             # Client-enforced Pilgrimage locks (Host & Joiner)
-            toml_overrides["d2rcore.player"] = {"enable_respec": False}
+            toml_overrides["d2rcore.player"] = {"enable_respec": False, "drop_mercenary_equipment_on_hire": False}
             toml_overrides["d2rloader.developer"] = {"enable_console": False}
             toml_overrides["d2rloader.advanced"]["allow_global_extensions"] = False
             cleaned_args = self._compute_pilgrimage_launch_args()
@@ -3388,7 +3394,7 @@ class CastaliaHub:
                 toml_overrides["d2rloader"]["always_generate_new_maps"] = True
                 settings_overrides["Offline Difficulty Scaling"] = 1
         else:
-            toml_overrides["d2rcore.player"] = {"enable_respec": True}
+            toml_overrides["d2rcore.player"] = {"enable_respec": True, "drop_mercenary_equipment_on_hire": False}
 
         prev_toml = self._apply_d2rloader_toml_overrides(toml_overrides, raw_literals=False)
         prev_settings = self._apply_settings_json_overrides(settings_overrides)
@@ -4406,10 +4412,18 @@ class CastaliaHub:
                 )
                 tail_thread.start()
 
+            try:
+                from mod_builder.char_manager import sync_castalia_cores_dir
+                sync_castalia_cores_dir(self.config.get("d2r_save_dir", ""))
+            except Exception as _core_exc:
+                print(f"[CastaliaHub] Warning: sync_castalia_cores_dir failed: {_core_exc}")
             prev_chat_toml: Dict[str, Dict[str, Optional[str]]] = {}
             try:
                 prev_chat_toml = self._apply_d2rloader_toml_overrides(
-                    {"d2rloader.developer.logs": {"chat_messages": bool(self.config.get("telemetry_enabled", True))}}
+                    {
+                        "d2rloader.developer.logs": {"chat_messages": bool(self.config.get("telemetry_enabled", True))},
+                        "d2rcore.player": {"drop_mercenary_equipment_on_hire": False},
+                    }
                 )
             except Exception:
                 pass

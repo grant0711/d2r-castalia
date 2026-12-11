@@ -573,6 +573,42 @@ def build_uniqueitems(cfg: dict) -> Tuple[str, List[Tuple[int, str, str]]]:
         string_updates.append((next_str_id, sname, sname))
         next_str_id += 1
 
+    # ── Castalia Core I..IV (cc1..cc4) & Merc Core I..III (mc1..mc3) ─────────
+    # spawnable="1" is required so charstats.txt (quality=7) and Cube minting instantiate them as Uniques.
+    core_uniques = [
+        ("Castalia Core I", "cc1", [
+            ("aura", "Pal Corpse Reap", "1", "1"),
+            ("stun-fatigue", "Stun Fatigue", "100", "1"),
+            ("stun-reset", "Stun Reset", "100", "1"),
+        ]),
+        ("Castalia Core II", "cc2", []),
+        ("Castalia Core III", "cc3", []),
+        ("Castalia Core IV", "cc4", []),
+        ("Merc Core I", "mc1", []),
+        ("Merc Core II", "mc2", []),
+        ("Merc Core III", "mc3", []),
+    ]
+    for cname, ccode, cprops in core_uniques:
+        ur = {h: "" for h in headers}
+        ur["index"] = cname
+        ur["*ID"] = str(next_id)
+        next_id += 1
+        ur["version"] = "100"
+        ur["spawnable"] = "1"
+        ur["nolimit"] = "1"
+        ur["rarity"] = "1"
+        ur["lvl"] = "1"
+        ur["lvl req"] = "1"
+        ur["code"] = ccode
+        ur["*ItemName"] = cname
+        ur["cost mult"] = "1"
+        ur["cost add"] = "1"
+        ur["*eol"] = "0"
+        _set_props(ur, cprops, 12)
+        rows.append(ur)
+        string_updates.append((next_str_id, cname, cname))
+        next_str_id += 1
+
     print(
         f"[unique_sets] Uniques summary (aggregate only): nofreeze_removed={nofreeze_removed}, "
         f"floor_boosted={floor_boosted}, oskill_added={oskill_added}, aura_added={aura_added}, "
@@ -753,6 +789,14 @@ def _custom_unique_string_updates() -> List[Tuple[int, str, str]]:
         "Shadow Helm II",
         "Shadow Helm III",
         "Shadow Helm IV",
+        # 4 Hidden Player Core Charms (cc1..cc4) & 3 Hidden Mercenary Core Jewelry (mc1..mc3)
+        "Castalia Core I",
+        "Castalia Core II",
+        "Castalia Core III",
+        "Castalia Core IV",
+        "Merc Core I",
+        "Merc Core II",
+        "Merc Core III",
     ]
     return [(60100 + i, n, n) for i, n in enumerate(names)]
 

@@ -15,6 +15,7 @@
 #include <D2RLPlugin/api.h>
 #include <D2RLPlugin/inventory.h>
 #include <D2RLPlugin/item.h>
+#include <D2RLPlugin/threads.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1275,6 +1276,7 @@ static auto __cdecl OnConsoleNoteCommand(D2R::Game::Client* /*client*/, const D2
 
 static const D2RL::InventoryService* gInvSvc = nullptr;
 static const D2RL::ItemService*      gItemSvc = nullptr;
+static const D2RL::ThreadService*    gThreadSvc = nullptr;
 static bool                          gCorePlayerWasDead = false;
 static uint32_t                      gPendingCoreRearmTick = 0;
 
@@ -1479,7 +1481,8 @@ static void RearmCastaliaCoreCharms() {
 	}
 
 	std::vector<CoreCharmMatch> found;
-	gInvSvc->forEachInventoryItem(gCtx, player, nullptr, &CollectCoreCharmsCb, &found);
+	auto iterRc = gInvSvc->forEachInventoryItem(gCtx, player, nullptr, &CollectCoreCharmsCb, &found);
+	LogLine("[CastaliaCore] forEachInventoryItem rc=%u found=%zu", static_cast<uint32_t>(iterRc), found.size());
 
 	uint32_t destroyed = 0;
 	for (const auto& m : found) {
@@ -1528,6 +1531,10 @@ static void RearmCastaliaCoreCharms() {
 		}
 	}
 	LogLine("[CastaliaCore] Respawn rearm complete: destroyed=%u created=%u/4", destroyed, created);
+}
+
+static void __cdecl RearmCastaliaCoreCharmsCb(const D2RL::PluginContext* /*ctx*/, void* /*userData*/) noexcept {
+	RearmCastaliaCoreCharms();
 }
 
 static void ExpireTimedPortals(Game* game) {
@@ -1597,7 +1604,14 @@ static void FrameHook(Game* game) {
 	++gTickCount;
 	if (gPendingCoreRearmTick != 0 && gTickCount >= gPendingCoreRearmTick) {
 		gPendingCoreRearmTick = 0;
-		RearmCastaliaCoreCharms();
+		if (gThreadSvc && gThreadSvc->runOnGameThread) {
+			auto tr = gThreadSvc->runOnGameThread(gCtx, &RearmCastaliaCoreCharmsCb, nullptr);
+			if (tr != D2RL::Threads::Result::Success) {
+				LogLine("[CastaliaCore] runOnGameThread failed rc=%u", static_cast<uint32_t>(tr));
+			}
+		} else {
+			LogLine("[CastaliaCore] Rearm skipped: ThreadService unavailable");
+		}
 	}
 	SamplePlayerSkills25Hz(game);
 	if ((gTickCount % 5) == 0) {
@@ -1629,7 +1643,11 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		if (querySvc(gCtx, D2RL::ItemService::Id, D2RL::ItemService::AbiVersion, &rawItem) == D2RL::ServiceQueryResult::Success) {
 			gItemSvc = static_cast<const D2RL::ItemService*>(rawItem);
 		}
-		LogLine("[CastaliaCore] SDK services: inv=%d item=%d", gInvSvc ? 1 : 0, gItemSvc ? 1 : 0);
+		const void* rawThread = nullptr;
+		if (querySvc(gCtx, D2RL::ThreadService::Id, D2RL::ThreadService::AbiVersion, &rawThread) == D2RL::ServiceQueryResult::Success) {
+			gThreadSvc = static_cast<const D2RL::ThreadService*>(rawThread);
+		}
+		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d", gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0);
 	}
 	D2RL::InlineHookRegistration hook = D2RL::MakeInlineHook(
 		kRvaFrame,

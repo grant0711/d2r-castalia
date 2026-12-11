@@ -20,6 +20,11 @@
         "ModSorc_CondCold": "Cold Skill Damage Transferred: +%d%%"
       },
       "tables": {
+        "itemstatcost.txt": {
+          "unsentparam1": {
+            "Send Bits": "16"
+          }
+        },
         "states.txt": {
           "sorc_conduction": {
             "_clone": "frozenarmor",

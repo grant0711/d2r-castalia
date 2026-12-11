@@ -17,6 +17,7 @@
 #include <D2RLPlugin/item.h>
 #include <D2RLPlugin/lifecycle_events.h>
 #include <D2RLPlugin/network.h>
+#include <D2RLPlugin/stats.h>
 #include <D2RLPlugin/threads.h>
 
 #include <algorithm>
@@ -1282,6 +1283,7 @@ static const D2RL::ItemService*      gItemSvc = nullptr;
 static const D2RL::ThreadService*    gThreadSvc = nullptr;
 static const D2RL::NetworkService*   gNetSvc = nullptr;
 static const D2RL::LifecycleService* gLifeSvc = nullptr;
+static const D2RL::StatService*      gStatSvc = nullptr;
 static D2RL::Network::ChannelHandle  gCoreNetChan = D2RL::Network::InvalidChannelHandle;
 static std::atomic<bool>             gCoreNetConnected{ false };
 static std::atomic<bool>             gCorePendingNetSend{ false };
@@ -1634,6 +1636,46 @@ static void __cdecl OnCoreGameplayEvent(
 	}
 }
 
+static void __cdecl OnMonsterConductionStatRule(
+	const D2RL::PluginContext* ctx,
+	D2RL::Stats::StatRuleEvent* ev,
+	void* /*userData*/
+) noexcept {
+	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
+	int32_t target0 = 0;
+	int32_t packed  = 0;
+	if (gStatSvc->readUnitStat(ctx, ev->ownerUnit, 173, 0, D2RL::Stats::ValueKind::Effective, &target0) != D2RL::Stats::Result::Success) return;
+	const int32_t stance = target0 / 1000;
+	if (stance < 1 || stance > 3) return;
+	if (gStatSvc->readUnitStat(ctx, ev->ownerUnit, 84, 0, D2RL::Stats::ValueKind::Effective, &packed) != D2RL::Stats::Result::Success) return;
+	if (packed <= 0) return;
+
+	const int32_t pBoon = packed / 1000;
+	const int32_t pBust = std::max(0, (packed - pBoon * 1000) - 1);
+
+	int32_t delta = 0;
+	switch (ev->statId) {
+	case 329: if (stance == 1) delta = pBoon; break;                                        // passive_fire_mastery
+	case 330: if (stance == 2) delta = pBoon; break;                                        // passive_ltng_mastery
+	case 331: if (stance == 3) delta = pBoon; break;                                        // passive_cold_mastery
+	case 36:  if (stance == 3) delta = (pBoon * 5) / 6;
+	          else if (stance == 1) delta = -((pBust * 5) / 6); break;                      // damageresist
+	case 16:  if (stance == 3) delta = (pBoon * 20) / 3;
+	          else if (stance == 2) delta = -((pBust * 10) / 3); break;                     // item_armor_percent
+	case 27:  if (stance == 1) delta = (pBoon * 11) / 3; break;                             // manarecoverybonus
+	case 96:  if (stance == 2) delta = (pBoon * 4) / 3;
+	          else if (stance == 3) delta = -pBust; break;                                  // item_fastermovevelocity
+	case 105: if (stance == 1) delta = (pBoon * 4) / 3;
+	          else if (stance == 3) delta = -((pBust * 2) / 3); break;                      // item_fastercastrate
+	case 99:  if (stance == 2) delta = (pBoon * 4) / 3; break;                              // item_fastergethitrate
+	case 102: if (stance == 2) delta = (pBoon * 4) / 3; break;                              // item_fasterblockrate
+	default: break;
+	}
+	if (delta != 0) {
+		ev->value += delta;
+	}
+}
+
 static void ExpireTimedPortals(Game* game) {
 	if (gTimedPortals.empty()) return;
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
@@ -1781,8 +1823,35 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		if (querySvc(gCtx, D2RL::LifecycleService::Id, D2RL::LifecycleService::AbiVersion, &rawLife) == D2RL::ServiceQueryResult::Success) {
 			gLifeSvc = static_cast<const D2RL::LifecycleService*>(rawLife);
 		}
-		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d net=%d life=%d",
-			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0, gLifeSvc ? 1 : 0);
+		const void* rawStat = nullptr;
+		if (querySvc(gCtx, D2RL::StatService::Id, D2RL::StatService::AbiVersion, &rawStat) == D2RL::ServiceQueryResult::Success) {
+			gStatSvc = static_cast<const D2RL::StatService*>(rawStat);
+		}
+		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d net=%d life=%d stat=%d",
+			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0, gLifeSvc ? 1 : 0, gStatSvc ? 1 : 0);
+
+		if (gStatSvc && gStatSvc->registerStatRule) {
+			static constexpr uint32_t kCondStats[10] = { 329, 330, 331, 36, 16, 27, 96, 105, 99, 102 };
+			uint32_t ok = 0;
+			for (uint32_t sid : kCondStats) {
+				D2RL::Stats::StatRule rule{};
+				rule.structSize      = D2RL::Stats::StatRuleSize;
+				rule.flags           = 0;
+				rule.priority        = 0;
+				rule.statId          = sid;
+				rule.unitMask        = D2RL::Stats::RuleMonsters;
+				rule.dependencyCount = 2;
+				rule.dependencies[0] = 173; // target0
+				rule.dependencies[1] = 84;  // unsentparam1
+				rule.callback        = &OnMonsterConductionStatRule;
+				rule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &rule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			LogLine("[CastaliaCore] StatService RuleMonsters Conduction rules registered: %u/10", ok);
+		}
 
 		if (gNetSvc && gNetSvc->registerChannel) {
 			D2RL::Network::ChannelRegistration reg{};

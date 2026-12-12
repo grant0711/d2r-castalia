@@ -25,15 +25,15 @@ Whenever implementing a new skill, experimenting with an unverified D2R engine f
 
 | `*ID` | Stat Name | Owner in Castalia | Encoding / Events | Notes |
 | :---: | :--- | :--- | :--- | :--- |
-| `104` | `skill_bypass_demons` | Global **Stun Fatigue** (`automagic` Group `324`: Boots/Gloves) | `Encode=2`, `fCallback=1`, `itemevent1=domeleeattack (20)` | Casts `Stun Fatigue` (`*Id 437`). Zero tooltip. |
+| `104` | `skill_bypass_demons` | Global **Stun Fatigue** (`Castalia Core I`, `cc1`) | `Encode=2`, `fCallback=1`, `itemevent1=domeleeattack (20)` | Casts `Stun Fatigue` (`*Id 437`). Zero tooltip. |
 | `105` | `skill_bypass_undead` | Paladin **Sanctuary** (`passivestat3`) | Vanilla | **In use — do not repurpose.** |
-| `106` | `skill_bypass_beasts` | Global **Stamina Fatigue** ranged trigger (`automagic` Groups `324`/`325`) | `Encode=2`, `fCallback=1`, `damagerelated=1`, `itemevent1=damagedbymissile (21)`, `itemevent2=domissileattack (20)` | Casts `Stamina Fatigue`. Zero tooltip. |
+| `106` | `skill_bypass_beasts` | *(Retired — formerly Stamina Fatigue ranged trigger)* | `Encode=2`, `fCallback=1`, `damagerelated=1`, `itemevent1=damagedbymissile (21)`, `itemevent2=domissileattack (20)` | Available for future ranged `itemevent` hooks (Stamina Fatigue now lives in `D2RL::StatService`). |
 | `161` | `skill_handofathena` | Sorceress **Conflagration** (Fire Stance marker = `1`) | Vanilla (`Send Bits=12`) | **In use.** |
 | `162` | `skill_staminapercent` | Stamina Potion / Elixir (`misc.txt` `vps`) | Vanilla | **In use.** |
-| `163` | `skill_passive_staminapercent` | Global **Stun Reset** (`automagic` Group `325`: Armor/Belts) | `Encode=2`, `fCallback=1`, `op=""`, `itemevent1=attackedinmelee (21)` | Casts `Stun Reset` (`*Id 438`). Zero tooltip. *(Vanilla `op=1/maxstamina` cleared.)* |
+| `163` | `skill_passive_staminapercent` | Global **Stun Reset** (`Castalia Core I`, `cc1`) | `Encode=2`, `fCallback=1`, `op=""`, `itemevent1=attackedinmelee (21)` | Casts `Stun Reset` (`*Id 438`). Zero tooltip. *(Vanilla `op=1/maxstamina` cleared.)* |
 | `164` | `skill_concentration` | Paladin **Concentration** / Druid **Werebear** | Vanilla | **In use.** |
 | `166` | `skill_pierce` | Barbarian **Throwing Mastery** (`passivestat3`) | Vanilla | **In use.** |
-| `167` | `skill_conviction` | Global **Stamina Fatigue** melee trigger (`automagic` Groups `324`/`325`) | `Encode=2`, `fCallback=1`, `itemevent1=attackedinmelee (21)`, `itemevent2=domeleeattack (20)` | Casts `Stamina Fatigue`. Zero tooltip. |
+| `167` | `skill_conviction` | *(Retired — formerly Stamina Fatigue melee trigger)* | `Encode=2`, `fCallback=1`, `itemevent1=attackedinmelee (21)`, `itemevent2=domeleeattack (20)` | Available for future melee `itemevent` hooks (Stamina Fatigue now lives in `D2RL::StatService`). |
 | `168` | `skill_chillingarmor` | Barbarian **Bloodlust** active marker (`= 1`) | Vanilla | Exempts Bloodlust from `Stamina Fatigue` and drives Exhaustion bonus. |
 | `169` | `skill_frenzy` | Sorceress **Cryostasis** (Cold Stance marker = `1`) | Vanilla | **In use.** |
 | `170` | `skill_decrepify` | Sorceress **Overcharge** (Lightning Stance marker = `1`) | Vanilla | **In use.** |
@@ -44,8 +44,8 @@ Whenever implementing a new skill, experimenting with an unverified D2R engine f
 | `177` | `conversion_maxhp` | Sorceress **Stasis** passive (duration S-curve, up to `+100%`) | Vanilla (`Send Bits=16`) | **In use.** |
 | `184` | `create_season` | Inert non-zero `1`-frame state wipe marker (`= 1`) | Vanilla | Used by `Stamina Fatigue` and `Stun Reset` so `srvdofunc=18` always overwrites existing states. |
 | `355` | `shortparam1` | Global **Stun Fatigue** stack counter (`0..4`) | Vanilla (`Send Bits=16`, `Save Bits=""`) | Incremented by `Stun Fatigue` (`domeleeattack`), read by `Smite` / `Charge` / `Shield Slam`, wiped by `Stun Reset`. |
-| `84` | `unsentparam1` | Sorceress **Conduction** packed Boon+Bust (`1 + P_boon*1000 + P_bust`) | Vanilla (`Send Bits=""`, `Save Bits=""`, server-only 32-bit) | Decoded by `Elemental Conduit`, `Velocity Scalar`, and `Summon Conduit`; `+1` offset guarantees non-zero write. *(Replaced `modifierlist_skill` `*ID 350`, which D2R C++ overwrites with `(skillId << 5) \| ...`, causing `1765` on `Lightning Mastery` `*Id 55`!)* |
-| `354` | `source_unit_id` | Paladin **Redemption** active marker (`= 1`) | Vanilla (`Send Bits=32`, `Save Bits=""`) | Set by Party `Redemption` (`srvdofunc=65`); gates hidden `item_aura` `Pal Corpse Reap` (`srvdofunc=82`) on `Castalia Core II` (`cc2`). |
+| `84` | `unsentparam1` | Sorceress **Conduction** packed Boon+Bust (`1 + P_boon*1000 + P_bust`) | `Send Bits=16`, `Save Bits=""` (patched in `afterglow.json`) | Decoded by `D2RL::StatService` (`RulePlayers \| RuleMonsters`) on Server & Client; `+1` offset guarantees non-zero write. *(Replaced `modifierlist_skill` `*ID 350`, which D2R C++ overwrites with `(skillId << 5) \| ...`, causing `1765` on `Lightning Mastery` `*Id 55`!)* |
+| `354` | `source_unit_id` | Paladin **Redemption** active marker (`= 1`) | Vanilla (`Send Bits=32`, `Save Bits=""`) | Set by Party `Redemption` (`srvdofunc=65`); gates hidden `item_aura` `Pal Corpse Reap` (`srvdofunc=82`) on `Castalia Core I` (`cc1`). |
 | `151` | `item_aura` | Item-granted auras (visible Uniques like Azurewrath + hidden `Castalia Core`/`Merc Core`) | Vanilla (restored!) | Tooltips restored natively now that hidden utility auras live on unhoverable `cc1..cc4` / `mc1..mc3`. Limit: **1 `item_aura` per item**. |
 | — | `ironmaiden_level` | Sorceress **Expansion** passive (radius S-curve, up to `+50%`) | Vanilla | **In use.** |
 | — | `lifetap_level` | Sorceress **Arc** passive (range S-curve, up to `+75%`) | Vanilla | **In use.** |
@@ -55,7 +55,7 @@ Whenever implementing a new skill, experimenting with an unverified D2R engine f
 
 ### Reserved `states.txt`, `automagic.txt`, `itemtypes.txt` & `misc.txt` Slots
 - **`states.txt` `group` in use:** `1..13` (`10` = Barb Battle Orders vs Bloodlust; `11` = Barb Shout vs Enduring Cry; `13` = Sorc 3 Elemental Stances). **Next free group: `14`.** *(Note: Sorceress tri-elemental monster speed uses a single unified `sorc_tempo` state with `group = ""` and `curse = ""` so Cold/Lightning/Fire overwrite each other via `srvdofunc = 30` without colliding with Necromancer curses.)*
-- **`automagic.txt` custom groups:** `304..323` (shields, helms, staves/orbs, class helms/pelts), `324` (Boots/Gloves: Stamina Fatigue + Stun Fatigue), `325` (Armor/Belts: Stamina Fatigue + Stun Reset), `326` (Helms/Circlets: gated invisible `item_aura` `Pal Corpse Reap`, also attached to `320`/`321`). **Total rows must stay `< 2048`** (`.d2s` 11-bit auto-affix ID limit; enforced by `test_automagic_rows_fit_d2s_save_format`).
+- **`automagic.txt` custom groups:** `304..323` (shields, helms, staves/orbs, class helms/pelts; Groups `324/325/326` retired after migrating to `Castalia Core` + `D2RL::StatService`). **Total rows must stay `< 2048`** (`.d2s` 11-bit auto-affix ID limit; enforced by `test_automagic_rows_fit_d2s_save_format`).
 - **`itemtypes.txt` custom tags & subtypes:** `vshp` (Vendor Shop tag) + 26 4-char `v*` vendor subtypes (`Equiv1 = orig_type`, `Equiv2 = vshp`, `TreasureClass = 0`, `Rarity = 0`) + 4 vendor shield `type2` subtypes (`vlsh`/`vmsh`/`vhsh`/`vbsh`, `Equiv1 = lshi/mshi/hshi/bshd`, `Equiv2 = vshp`); `esum` (Expedition Summoning Stone, `Equiv1 = mcha`, `Repair = 1`); `ltor`/`mtor`/`htor`/`ctor`, `lshi`/`mshi`/`hshi`, `lash`/`mash`/`hash`, `lglv`/`mglv`/`hglv`, `lbot`/`mbot`/`hbot`, `1hml`/`2hml`, `bcas`/`bhlm`/`bshd`, `hlm1` (row 37 Merc Equip trick), `jwly`, `btbl`, `malu`, `umal`.
 - **`misc.txt` / `uniqueitems.txt` Expedition item:** `est` (`Summoning Stone`, Unique `*ID = 483`, `carry1 = 1099`, 1×2 Large Charm, 7/7 charges of `Townportal O Skill` `*Id = 411` renamed `Summon Ally`, `quest = 10` blocks Shared Stash).
 

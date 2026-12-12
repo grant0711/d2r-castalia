@@ -1,19 +1,19 @@
 # Castalia — Project Status & Next-Phase Roadmap
 
-Single source of truth for what is shipped in **`v1.0.9`** and the staged release roadmap (`v1.1` → `v1.5`) on `master`.
+Single source of truth for what is shipped in **`v1.0.17`** and the staged release roadmap (`v1.1` → `v1.5`) on `master`.
 
 ---
 
-## 1. Shipped & Live (`v1.0.9`)
+## 1. Shipped & Live (`v1.0.17`)
 
 ### Core Systems, Economy & Itemization
 - **Zero-White / Field-First Loot & Crafting:** 7 Gem/Skull families + 33 Semantic Runes + **7 Horadric Cube Recipes** (~394k rows; Runewords permanently disabled; zero player elemental/sunder pierce).
 - **Hidden Vendor-vs-Field Item Split & High Light Radius:** Town vendor stock uses hidden `vshp` clones keeping vendor odds balanced, while monster field drops receive a **200% quadratic boost** toward useful and top-tier affixes (`field_affix_boost_pct = 200`, including Light Radius, Stamina, and Half Freeze). Added `Luminous` (+3) / `Solar` (+4) prefixes and `of Radiance` (+3) / `of the Sun` (+5) suffixes on Shields & Body Armor.
-- **Global Martial Stamina, Stamina Fatigue & Stun Fatigue:** Physical skills cost 0 Mana and scale with Stamina (`50% → 100%`; `0` stun below `33%`). Hidden `automagic` Groups `324`/`325` drive Stamina Fatigue & Stun Fatigue/Reset.
-- **2-Step Monster Resistance Affinities:** Monsters shift by **`−70% / −35% / +35% / +70%`** off the `10%/20%/30%` baseline (capped at `99%`, `++` marker for `±70%`, `coldeffect = 0` on Cold-Resistant foes), paired with **10-Slot Mercenaries**.
-- **Expedition Mode & Summoning Stone (`castalia-expedition.dll` v0.5.1):** Optional Solo toggle or locked Campaign ruleset disabling all 34 field Waypoints (keeping 5 Town WPs) and granting every fresh character a 7-charge **Summoning Stone** (`est`, 15-second one-way Town → Field ally summon portal). Unlocks **Ascendant Expedition** (Full Pilgrimage + Expedition + Isolated Stash) as the top Hall of Heroes tier and grants completed-Act Waypoints when cloning to Solo.
+- **Global Martial Stamina, `D2RL::StatService` & Hidden `Castalia Core` (`cc1..cc4`):** Physical skills cost 0 Mana and scale with Stamina (`50% → 100%`; `0` stun below `33%`). `castalia.dll` (`D2RL::StatService`, `RulePlayers | RuleMonsters`) drives Stamina Fatigue speeds and Sorceress Conduction Boons/Busts natively on Players, Mercenaries, and Summons; hidden Column-10 `cc1` holds `Pal Corpse Reap` + `stun-fatigue`/`stun-reset` (auto-rearmed on Solo/Host/Co-Op respawn), leaving `cc2..cc4`, `mc1..mc3`, and Summon `sumskill` slots free.
+- **2-Step Monster Resistance Affinities:** Monsters shift by **`−70% / −35% / +35% / +70%`** off the `10%/20%/30%` baseline (capped at `99%`, `++` marker for `±70%`, `coldeffect = 0` on Cold-Resistant foes), paired with **7-Slot Mercenaries** (`mc1..mc3` hidden Core shells, `drop_mercenary_equipment_on_hire = false`).
+- **Expedition Mode & Summoning Stone (`castalia.dll`):** Optional Solo toggle or locked Campaign ruleset disabling all 34 field Waypoints (keeping 5 Town WPs) and granting every fresh character a 7-charge **Summoning Stone** (`est`, 15-second one-way Town → Field ally summon portal). Unlocks **Ascendant Expedition** (Full Pilgrimage + Expedition + Isolated Stash) as the top Hall of Heroes tier and grants completed-Act Waypoints when cloning to Solo.
 - **Heart of Darkness Ambience (`d2rl-horror-night.dll`):** Client-only optional 0–100% per-zone lighting & Act-specific storm progression adapted from [`latedozer/Horror-mod`](https://github.com/latedozer/Horror-mod) (MIT), with Launcher toggle and volume slider.
-- **Instant Town Vendor Stock Refresh (`d2rl-ruffneckk-vendor-stock-refresh.dll`):** Instant in-town vendor refresh button adapted from [`RuffDood/RuffnecKk-D2RLoader-Suite`](https://github.com/RuffDood/RuffnecKk-D2RLoader-Suite) (MIT).
+- **Native Town Vendor Stock Refresh:** Uses D2RLoader 1.4.1's built-in vendor stock refresh.
 - **Castalia Launcher, Campaign Hub & Gated Release Pipeline:** Python 3.12 `castalia_hub` + Windows `CastaliaLauncher-Setup.exe` + Cloudflare Worker/D1 (`castalia-campaign-hub.d2rcastalia.workers.dev`) + Discord `#lfg-sessions`/`#announcements`, featuring **🏆 Pilgrimage** (4 brackets + isolated saves/stash + Hall of Heroes), **⚔️ Open Party** (unified with Solo/Solo-Expedition profiles), **Solo Play** (custom Level 1–99 & Act/WP creator, 1-click Respec), **built-in automatic Host TCP Guard (`4000 → 4001`)**, **rolling `.d2s` backups & 1-click recovery**, **global keybinding inheritance**, **1-click Mod Updates + Solo auto-update**, **Save Schema v2 auto-archiving**, and **66+ automated invariant tests**.
 
 ### Class Overhauls

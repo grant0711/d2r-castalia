@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.18] - 2026-12-12
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Hotfix: restored Heart of Darkness per-zone weather & lighting table (levels.tsv) so towns stay calm and storms progress cleanly across each Act instead of falling back to default rain/thunder in Act 1 Town.
+
 ## [v1.0.17] - 2026-12-12
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

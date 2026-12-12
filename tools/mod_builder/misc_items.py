@@ -576,6 +576,8 @@ def build_hd_items_json(cfg: dict) -> str:
         ("mc1", "amulet/amulet"),
         ("mc2", "ring/ring"),
         ("mc3", "ring/ring"),
+        # Expedition Mode Summoning Stone (always shipped so toggling Expedition never leaves an invisible sprite)
+        ("est", "charm/charm_medium"),
     ]
     for entry in get_lockbox_registry():
         additions.append((str(entry["code"]), str(entry["box_asset"])))
@@ -620,6 +622,9 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
         (61982, "m2c", "Light Mana Potion"),
         (61983, "m2d", "Light Mana Potion"),
         (63510, "cwg", "ÿc4A Letter From the Departed Magister"),
+        # Expedition Mode Summoning Stone (always shipped so toggling Expedition never shows "An evil force")
+        (63500, "est", "Stone"),
+        (63501, "Summoning Stone", "Summoning"),
     ]
     next_lb_id = 62000
     for entry in get_lockbox_registry():

@@ -259,6 +259,25 @@ class TestExpeditionMode(unittest.TestCase):
         self.assertEqual(entries.get("skillan219"), "Summon Ally")
         self.assertIn("15-second one-way portal", entries.get("skillld219", ""))
 
+    def test_summoning_stone_name_and_hd_sprite_baked_statically(self):
+        """Regression for T-010: Summoning Stone ('est' / 'Summoning Stone') strings & HD sprite are baked at build time."""
+        import json
+        from mod_builder.common import MOD_ROOT, MOD_STRINGS
+
+        item_names_json = os.path.join(MOD_STRINGS, "item-names.json")
+        with open(item_names_json, "r", encoding="utf-8-sig") as f:
+            entries = {e["Key"]: e["enUS"] for e in json.load(f) if isinstance(e, dict) and "Key" in e}
+        self.assertEqual(entries.get("est"), "Stone")
+        self.assertEqual(entries.get("Summoning Stone"), "Summoning")
+
+        hd_items_json = os.path.join(MOD_ROOT, "data", "hd", "items", "items.json")
+        with open(hd_items_json, "r", encoding="utf-8-sig") as f:
+            hd_map = {}
+            for row in json.load(f):
+                if isinstance(row, dict):
+                    hd_map.update(row)
+        self.assertEqual(hd_map.get("est", {}).get("asset"), "charm/charm_medium")
+
 
 if __name__ == "__main__":
     unittest.main()

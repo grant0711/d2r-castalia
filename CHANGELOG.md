@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.20] - 2026-12-12
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Hotfix: Restores the Expedition Mode Summoning Stone's name and inventory sprite so it no longer appears invisible or labeled 'An evil force'.
+
 ## [v1.0.19] - 2026-12-12
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

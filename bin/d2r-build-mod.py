@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
 
 from build_site import build_site
 from mod_builder.affixes import build_affixes_all, print_affix_summary
+from mod_builder.atmosphere import build_atmosphere_addon
 from mod_builder.books_shrines import build_books, build_books_shrines, build_shrines
 from mod_builder.common import ensure_modinfo_json, load_config
 from mod_builder.cubemain import build_cubemain
@@ -48,6 +49,7 @@ STEPS = {
     "cubemain": build_cubemain,
     "monsters": build_monsters_all,
     "skills": build_skills_all,
+    "atmosphere": lambda _cfg: build_atmosphere_addon(),
 }
 
 

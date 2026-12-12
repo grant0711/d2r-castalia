@@ -254,6 +254,15 @@ def package_release_zip(version: str, source_mpq_dir: str | None = None):
                     zf.write(src, f"mods/castalia/d2rloader/config/{fn}")
         zf.writestr("mods/castalia/d2rloader/config/castalia_plugin.json", '{\n  "expedition_mode": false\n}\n')
 
+        # Hard invariant: Heart of Darkness levels.tsv MUST be present in the staged MPQ
+        # so d2rl-horror-night.dll never falls back to vanilla defaults (e.g. storms in Act 1 Town).
+        levels_tsv = os.path.join(real_castalia, "data", "global", "excel", "d2rloader", "horror-night", "levels.tsv")
+        if not os.path.isfile(levels_tsv):
+            raise RuntimeError(
+                f"Missing required atmosphere level table: {levels_tsv}. "
+                "Ensure 'atmosphere' step ran in d2r-build-mod.py!"
+            )
+
         # Bundle optional Atmosphere HD lighting vis pack so players can toggle it cleanly on/off
         atmo_vis = os.path.join(os.path.dirname(real_castalia), "atmosphere_addon", "data", "hd", "env", "vis")
         if os.path.isdir(atmo_vis):

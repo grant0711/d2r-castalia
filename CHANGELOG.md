@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.19] - 2026-12-12
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Hotfix: fixed Lightning Nova & Frost Nova hitting monsters twice on a single wave, and restored the Expedition Summoning Stone's proper name and visible sprite on existing characters.
+
 ## [v1.0.18] - 2026-12-12
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

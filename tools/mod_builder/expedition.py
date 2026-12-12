@@ -150,38 +150,45 @@ def _ensure_summoning_stone_tables(
             stone_added = 1
     _write_tsv_path(misc_path, m_headers, m_rows)
 
-    # C. uniqueitems.txt: add `Summoning Stone` (carry1=1099, 7 charges of Townportal O Skill 411)
+    # C. uniqueitems.txt: update `Summoning Stone` IN-PLACE at reserved slot *ID=483 so Castalia Core I..IV (484..487) never shift!
     u_path = os.path.join(target_excel, "uniqueitems.txt")
     v_u = os.path.join(ref_excel, "uniqueitems.txt")
     unique_added = 0
     if os.path.isfile(u_path) or os.path.isfile(v_u):
         u_headers, u_rows = _read_tsv_path(u_path if os.path.isfile(u_path) else v_u)
-        u_rows = [r for r in u_rows if (r.get("index") or "").strip() != SUMMON_STONE_NAME]
+        stone_idx = next((i for i, r in enumerate(u_rows) if (r.get("index") or "").strip() == SUMMON_STONE_NAME), None)
+        urow = {h: "" for h in u_headers}
+        urow["index"] = SUMMON_STONE_NAME
+        urow["*ID"] = SUMMON_STONE_UNIQUE_ID
+        urow["version"] = "100"
+        urow["firstLadderSeason"] = ""
+        urow["lastLadderSeason"] = ""
+        urow["rarity"] = "1"
+        urow["nolimit"] = "1"
+        urow["lvl"] = "1"
+        urow["lvl req"] = "1"
+        urow["*ItemName"] = SUMMON_STONE_NAME
+        urow["carry1"] = SUMMON_STONE_CARRY1
+        urow["cost mult"] = "1"
+        urow["cost add"] = "0"
+        urow["*eol"] = "0"
         if enabled:
-            urow = {h: "" for h in u_headers}
-            urow["index"] = SUMMON_STONE_NAME
-            urow["*ID"] = SUMMON_STONE_UNIQUE_ID
-            urow["version"] = "100"
             urow["disabled"] = ""
             urow["spawnable"] = "1"
-            urow["firstLadderSeason"] = ""
-            urow["lastLadderSeason"] = ""
-            urow["rarity"] = "1"
-            urow["nolimit"] = "1"
-            urow["lvl"] = "1"
-            urow["lvl req"] = "1"
             urow["code"] = SUMMON_STONE_CODE
-            urow["*ItemName"] = SUMMON_STONE_NAME
-            urow["carry1"] = SUMMON_STONE_CARRY1
-            urow["cost mult"] = "1"
-            urow["cost add"] = "0"
             urow["prop1"] = "charged"
             urow["par1"] = SUMMON_ALLY_SKILL_ID
             urow["min1"] = SUMMON_STONE_CHARGES
             urow["max1"] = "1"
-            urow["*eol"] = "0"
-            u_rows.append(urow)
             unique_added = 1
+        else:
+            urow["disabled"] = "1"
+            urow["spawnable"] = "0"
+            urow["code"] = "cm2"
+        if stone_idx is not None:
+            u_rows[stone_idx] = urow
+        elif enabled:
+            u_rows.append(urow)
         _write_tsv_path(u_path, u_headers, u_rows)
 
     # D. skills.txt: tune `Townportal O Skill` (*Id 411) charge repair cost (~3,500g/charge)

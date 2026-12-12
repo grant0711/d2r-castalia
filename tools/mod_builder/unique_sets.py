@@ -573,7 +573,28 @@ def build_uniqueitems(cfg: dict) -> Tuple[str, List[Tuple[int, str, str]]]:
         string_updates.append((next_str_id, sname, sname))
         next_str_id += 1
 
-    # ── Castalia Core I..IV (cc1..cc4) & Merc Core I..III (mc1..mc3) ─────────
+    # ── Reserved Slot *ID = 483: Summoning Stone (updated in-place by expedition.py) ──
+    # Must remain at exact 0-based row index 483 so existing Expedition saves never collide with Castalia Core I.
+    stone_placeholder = {h: "" for h in headers}
+    stone_placeholder["index"] = "Summoning Stone"
+    stone_placeholder["*ID"] = str(next_id)
+    next_id += 1
+    stone_placeholder["version"] = "100"
+    stone_placeholder["disabled"] = "1"
+    stone_placeholder["spawnable"] = "0"
+    stone_placeholder["rarity"] = "1"
+    stone_placeholder["nolimit"] = "1"
+    stone_placeholder["lvl"] = "1"
+    stone_placeholder["lvl req"] = "1"
+    stone_placeholder["code"] = "cm2"
+    stone_placeholder["*ItemName"] = "Summoning Stone"
+    stone_placeholder["carry1"] = "1099"
+    stone_placeholder["cost mult"] = "1"
+    stone_placeholder["cost add"] = "0"
+    stone_placeholder["*eol"] = "0"
+    rows.append(stone_placeholder)
+
+    # ── Castalia Core I..IV (cc1..cc4, *ID 484..487) & Merc Core I..III (mc1..mc3, *ID 488..490) ──
     # spawnable="1" is required so charstats.txt (quality=7) and Cube minting instantiate them as Uniques.
     core_uniques = [
         ("Castalia Core I", "cc1", [

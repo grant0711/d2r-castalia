@@ -33,7 +33,7 @@
             "CollideKill": "",
             "AlwaysExplode": "",
             "NextHit": "1",
-            "NextDelay": "4",
+            "NextDelay": "8",
             "GetHit": "1",
             "Skill": "Frost Nova",
             "HitClass": "48",

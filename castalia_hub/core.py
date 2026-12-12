@@ -32,6 +32,7 @@ from castalia_hub.d2s_telemetry import (
     generate_dropin_character,
     parse_d2s_telemetry,
 )
+from castalia_hub.mod_manifest import verify_mod_directory
 from castalia_hub.tcp_guard import (
     RESERVED_HOST_PORT,
     RESERVED_PUBLIC_PORT,
@@ -127,14 +128,22 @@ class CastaliaHub:
         api_url: Optional[str] = None,
         d2r_game_dir: Optional[str] = None,
         d2r_save_dir: Optional[str] = None,
+        dev_mode: Optional[bool] = None,
     ):
+        self.is_dev_mode = bool(
+            (os.environ.get("CASTALIA_LAUNCHER_DEV") == "1") if dev_mode is None else dev_mode
+        )
+        self.mod_name = "castalia-dev" if self.is_dev_mode else "castalia"
+
         self.data_dir = os.path.abspath(data_dir or os.environ.get("CASTALIA_HUB_DIR") or DEFAULT_DATA_DIR)
         self.versions_dir = os.path.join(self.data_dir, "versions")
-        self.profiles_dir = os.path.join(self.data_dir, "profiles")
+        self.profiles_dir = os.path.join(self.data_dir, "profiles_dev" if self.is_dev_mode else "profiles")
         self.global_stash_dir = os.path.join(self.profiles_dir, "_global_stash")
-        self.config_path = os.path.join(self.data_dir, "config.json")
+        self.config_path = os.path.join(self.data_dir, "config_dev.json" if self.is_dev_mode else "config.json")
         self.tokens_path = os.path.join(self.data_dir, "tokens.json")
-        self.active_profile_path = os.path.join(self.data_dir, "active_profile.json")
+        self.active_profile_path = os.path.join(
+            self.data_dir, "active_profile_dev.json" if self.is_dev_mode else "active_profile.json"
+        )
         self.d2rl_state_backup_path = os.path.join(self.data_dir, "d2rl_state_backup.json")
         self.global_keybinds_key = os.path.join(self.data_dir, "global_keybinds.key")
         self.global_keybinds_ctl = os.path.join(self.data_dir, "global_keybinds.ctl")
@@ -146,7 +155,21 @@ class CastaliaHub:
         os.makedirs(self.global_stash_dir, exist_ok=True)
         os.makedirs(self.backups_dir, exist_ok=True)
 
-        self.config = self._load_json(self.config_path, default={})
+        # In --dev mode, bootstrap config_dev.json from release config.json (never mutating config.json!)
+        # and rewrite trailing mods/castalia -> mods/castalia-dev so dev saves stay 100% isolated.
+        if self.is_dev_mode and not os.path.isfile(self.config_path):
+            rel_cfg_path = os.path.join(self.data_dir, "config.json")
+            seed = self._load_json(rel_cfg_path, default={}) if os.path.isfile(rel_cfg_path) else {}
+            if isinstance(seed, dict):
+                seed.pop("solo_migrated", None)
+                seed.pop("solo_expedition_mode", None)
+                if seed.get("d2r_save_dir"):
+                    sdir = os.path.normpath(str(seed["d2r_save_dir"]))
+                    if os.path.basename(sdir).lower() == "castalia":
+                        seed["d2r_save_dir"] = os.path.join(os.path.dirname(sdir), self.mod_name)
+            self.config = dict(seed) if isinstance(seed, dict) else {}
+        else:
+            self.config = self._load_json(self.config_path, default={})
         if api_url:
             self.config["api_url"] = api_url
         if d2r_game_dir:
@@ -163,12 +186,17 @@ class CastaliaHub:
                 detected = self._auto_detect_d2r_game_dir()
                 if os.path.isfile(os.path.join(detected, "D2RLoader.exe")) or os.path.isfile(os.path.join(detected, "D2R.exe")):
                     self.config["d2r_game_dir"] = detected
-        self.config.setdefault("d2r_save_dir", self._auto_detect_d2r_save_dir())
+        default_save_dir = self._auto_detect_d2r_save_dir()
+        if self.is_dev_mode and os.path.basename(os.path.normpath(default_save_dir)).lower() == "castalia":
+            default_save_dir = os.path.join(os.path.dirname(os.path.normpath(default_save_dir)), self.mod_name)
+        self.config.setdefault("d2r_save_dir", default_save_dir)
         if not d2r_save_dir and sys.platform == "win32":
             cur_sdir = (self.config.get("d2r_save_dir") or "").strip()
             cur_root = os.path.dirname(os.path.dirname(cur_sdir)) if cur_sdir else ""
             if not (cur_root and os.path.isdir(cur_root)):
                 detected_sdir = self._auto_detect_d2r_save_dir()
+                if self.is_dev_mode and os.path.basename(os.path.normpath(detected_sdir)).lower() == "castalia":
+                    detected_sdir = os.path.join(os.path.dirname(os.path.normpath(detected_sdir)), self.mod_name)
                 det_root = os.path.dirname(os.path.dirname(detected_sdir))
                 if os.path.isdir(det_root):
                     self.config["d2r_save_dir"] = detected_sdir
@@ -180,10 +208,17 @@ class CastaliaHub:
         self._active_sessions_lock = threading.Lock()
         self._pending_feedback: Optional[Dict[str, Any]] = None
 
+    def _mod_dir(self, game_dir: Optional[str] = None) -> str:
+        gdir = game_dir if game_dir is not None else (self.config.get("d2r_game_dir") or "")
+        return os.path.join(gdir, "mods", self.mod_name)
+
+    def _mod_mpq_dir(self, game_dir: Optional[str] = None) -> str:
+        return os.path.join(self._mod_dir(game_dir), f"{self.mod_name}.mpq")
+
     def _sync_mod_excel_env(self) -> None:
         gdir = (self.config.get("d2r_game_dir") or "").strip()
         if gdir:
-            cand = os.path.join(gdir, "mods", "castalia", "castalia.mpq", "data", "global", "excel")
+            cand = os.path.join(self._mod_mpq_dir(gdir), "data", "global", "excel")
             if os.path.isdir(cand):
                 os.environ["CASTALIA_MOD_EXCEL"] = cand
 
@@ -557,7 +592,7 @@ class CastaliaHub:
         save_dir = self.config.get("d2r_save_dir", "")
         loader_exe = os.path.join(game_dir, "D2RLoader.exe")
         loader_toml = os.path.join(game_dir, "d2rloader", "config", "d2rloader.toml")
-        mod_dir = os.path.join(game_dir, "mods", "castalia", "castalia.mpq")
+        mod_dir = self._mod_mpq_dir(game_dir)
         ver_file = os.path.join(mod_dir, "castalia_version.json")
         installed_version = None
         installed_save_schema = 1
@@ -584,6 +619,8 @@ class CastaliaHub:
             "installed_mod_version": installed_version,
             "installed_save_schema": installed_save_schema,
             "cached_versions": self.list_cached_versions(),
+            "mod_name": self.mod_name,
+            "dev_mode": self.is_dev_mode,
         }
 
     def check_save_schema_migration(
@@ -600,7 +637,7 @@ class CastaliaHub:
         """
         if installed_save_schema is None:
             game_dir = self.config.get("d2r_game_dir", "")
-            ver_file = os.path.join(game_dir, "mods", "castalia", "castalia.mpq", "castalia_version.json")
+            ver_file = os.path.join(self._mod_mpq_dir(game_dir), "castalia_version.json")
             if not os.path.isfile(ver_file):
                 return None
             vdata = self._load_json(ver_file, {})
@@ -1760,8 +1797,14 @@ class CastaliaHub:
             host_progress_b64=host_progress_b64,
         )
         self.seed_char_keybinds(pdir, clean_name, overwrite=True)
+        d2s_path = res.get("d2s_path") or os.path.join(pdir, f"{char_name.strip()[:15]}.d2s")
+        if os.path.isfile(d2s_path):
+            try:
+                from mod_builder.char_manager import sync_castalia_cores_file
+                sync_castalia_cores_file(d2s_path)
+            except Exception:
+                pass
         if is_expedition:
-            d2s_path = res.get("d2s_path") or os.path.join(pdir, f"{char_name.strip()[:15]}.d2s")
             if os.path.isfile(d2s_path):
                 from mod_builder.char_manager import inject_summoning_stone_file
                 if inject_summoning_stone_file(d2s_path):
@@ -1969,47 +2012,82 @@ class CastaliaHub:
             if os.path.isdir(stage_dir):
                 shutil.rmtree(stage_dir, ignore_errors=True)
 
+    def verify_mod_integrity(self, version: str) -> Tuple[bool, List[str]]:
+        """
+        Verify `<D2R>/mods/castalia/` against the official release manifest (or cached release dir
+        for pre-manifest versions). Returns `(ok, mismatches)`.
+        """
+        ver = str(version or "").lstrip("v")
+        tag = f"v{ver}" if ver else ""
+        game_dir = self.config.get("d2r_game_dir") or ""
+        live_mod_dir = self._mod_dir(game_dir)
+        cache_mod_dir = os.path.join(self.versions_dir, tag, "mods", "castalia") if tag else None
+        return verify_mod_directory(
+            live_mod_dir,
+            cache_mod_dir=cache_mod_dir,
+            version=ver,
+            mod_name=self.mod_name,
+        )
+
     def ensure_version_installed(self, version: str, active_target: Optional[str] = None) -> str:
         """
-        Ensure <D2R>/mods/castalia/castalia.mpq matches `version`.
+        Ensure <D2R>/mods/castalia/castalia.mpq matches `version` byte-for-byte.
         Uses local versions/vX.Y.Z cache or downloads from GitHub Releases with SHA-256 check.
+        In --dev mode (mods/castalia-dev), never overwrites local dev files.
         """
+        if self.is_dev_mode:
+            return "dev_local"
         ver = version.lstrip("v")
         tag = f"v{ver}"
         game_dir = self.config["d2r_game_dir"]
-        mod_mpq = os.path.join(game_dir, "mods", "castalia", "castalia.mpq")
+        mod_mpq = self._mod_mpq_dir(game_dir)
         ver_json = os.path.join(mod_mpq, "castalia_version.json")
-        if os.path.isfile(ver_json) and self._load_json(ver_json, {}).get("version") == ver:
-            return f"already_installed:{ver}"
-
         cache_dir = os.path.join(self.versions_dir, tag)
         cache_mpq = os.path.join(cache_dir, "mods", "castalia", "castalia.mpq")
+        healed = False
+        if os.path.isfile(ver_json) and self._load_json(ver_json, {}).get("version") == ver:
+            ok, mismatches = self.verify_mod_integrity(ver)
+            if ok:
+                return f"already_installed:{ver}"
+            sample = ", ".join(mismatches[:5])
+            extra = f" (+{len(mismatches) - 5} more)" if len(mismatches) > 5 else ""
+            print(f"[CastaliaHub] Mod integrity mismatch for {tag} ({sample}{extra}); auto-healing from official release...")
+            healed = True
         if not os.path.isdir(cache_mpq):
-            rels = self.list_github_releases()
-            match = next((r for r in rels if r["version"] == ver and r.get("zip_url")), None)
-            if not match:
-                raise RuntimeError(f"Castalia {tag} is not installed locally and no GitHub Release zip was found.")
-            tmp_zip = os.path.join(self.versions_dir, f"castalia-{tag}.zip.tmp")
-            urllib.request.urlretrieve(match["zip_url"], tmp_zip)
-            if match.get("sha_url"):
-                with urllib.request.urlopen(match["sha_url"], timeout=10) as sr:
-                    expected_sha = sr.read().decode().strip().split()[0]
-                h = hashlib.sha256()
-                with open(tmp_zip, "rb") as zf:
-                    for chunk in iter(lambda: zf.read(1024 * 1024), b""):
-                        h.update(chunk)
-                if h.hexdigest() != expected_sha:
-                    os.remove(tmp_zip)
-                    raise RuntimeError(f"SHA-256 mismatch for castalia-{tag}.zip!")
-            os.makedirs(cache_dir, exist_ok=True)
-            real_cache = os.path.realpath(cache_dir)
-            with zipfile.ZipFile(tmp_zip, "r") as zf:
-                for member in zf.infolist():
-                    dest = os.path.realpath(os.path.join(real_cache, member.filename))
-                    if not (dest == real_cache or dest.startswith(real_cache + os.sep)):
-                        raise RuntimeError(f"Unsafe zip entry detected in castalia-{tag}.zip: {member.filename}")
-                zf.extractall(real_cache)
-            os.remove(tmp_zip)
+            try:
+                rels = self.list_github_releases()
+                match = next((r for r in rels if r["version"] == ver and r.get("zip_url")), None)
+                if not match:
+                    if healed and os.path.isdir(mod_mpq):
+                        # Offline or unpublished version (e.g. unit test / pre-release): keep existing install
+                        return f"already_installed:{ver}"
+                    raise RuntimeError(f"Castalia {tag} is not installed locally and no GitHub Release zip was found.")
+                tmp_zip = os.path.join(self.versions_dir, f"castalia-{tag}.zip.tmp")
+                urllib.request.urlretrieve(match["zip_url"], tmp_zip)
+                if match.get("sha_url"):
+                    with urllib.request.urlopen(match["sha_url"], timeout=10) as sr:
+                        expected_sha = sr.read().decode().strip().split()[0]
+                    h = hashlib.sha256()
+                    with open(tmp_zip, "rb") as zf:
+                        for chunk in iter(lambda: zf.read(1024 * 1024), b""):
+                            h.update(chunk)
+                    if h.hexdigest() != expected_sha:
+                        os.remove(tmp_zip)
+                        raise RuntimeError(f"SHA-256 mismatch for castalia-{tag}.zip!")
+                os.makedirs(cache_dir, exist_ok=True)
+                real_cache = os.path.realpath(cache_dir)
+                with zipfile.ZipFile(tmp_zip, "r") as zf:
+                    for member in zf.infolist():
+                        dest = os.path.realpath(os.path.join(real_cache, member.filename))
+                        if not (dest == real_cache or dest.startswith(real_cache + os.sep)):
+                            raise RuntimeError(f"Unsafe zip entry detected in castalia-{tag}.zip: {member.filename}")
+                    zf.extractall(real_cache)
+                os.remove(tmp_zip)
+            except (urllib.error.URLError, OSError):
+                if healed and os.path.isdir(mod_mpq):
+                    # Offline fallback: don't block Solo play if GitHub is unreachable
+                    return f"already_installed:{ver}"
+                raise
 
         # Swap into game mod directory
         if os.path.isdir(mod_mpq):
@@ -2071,7 +2149,7 @@ class CastaliaHub:
             self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
         except Exception:
             pass
-        return f"swapped:{ver}"
+        return f"healed:{ver}" if healed else f"swapped:{ver}"
 
     # ── Campaign Hub REST API Client ─────────────────────────────────────────
 
@@ -2571,8 +2649,9 @@ class CastaliaHub:
         return res
 
     @staticmethod
-    def _load_level_names(d2r_game_dir: str) -> Dict[int, str]:
+    def _load_level_names(d2r_game_dir: str, mod_name: str = "castalia") -> Dict[int, str]:
         candidates = [
+            os.path.join(d2r_game_dir or "", "mods", mod_name, f"{mod_name}.mpq", "data", "global", "excel", "levels.txt"),
             os.path.join(d2r_game_dir or "", "mods", "castalia", "castalia.mpq", "data", "global", "excel", "levels.txt"),
             os.path.join(REPO_ROOT, "vanilla-reference", "data", "global", "excel", "levels.txt"),
         ]
@@ -2612,7 +2691,7 @@ class CastaliaHub:
         """
         save_dir = self.config.get("d2r_save_dir") or ""
         game_dir = self.config.get("d2r_game_dir") or ""
-        level_names = self._load_level_names(game_dir)
+        level_names = self._load_level_names(game_dir, mod_name=self.mod_name)
         skill_names = _load_castalia_skill_names(game_dir)
         zone_re = re.compile(r"\[(?:Castalia|Expedition)\]\s+zone=(\d+)")
         zstat_re = re.compile(
@@ -2620,7 +2699,7 @@ class CastaliaHub:
             r"hp=([\d,]+)\s+mp=([\d,]+)\s+st=([\d,]+)"
             r"(?:\s+sk=([\d,:]+))?(?:\s+sw=(\d+))?(?:\s+seq=([\dx,]+))?"
         )
-        plugin_log_path = os.path.join(game_dir, "mods", "castalia", "d2rloader", "logs", "castalia-expedition.log") if game_dir else ""
+        plugin_log_path = os.path.join(self._mod_dir(game_dir), "d2rloader", "logs", "castalia-expedition.log") if game_dir else ""
         initial_d2r_mt = os.path.getmtime(d2r_log_path) if os.path.isfile(d2r_log_path) else 0.0
         log_offset = initial_log_offset
         log_reset_for_session = not os.path.isfile(d2r_log_path)
@@ -3022,7 +3101,7 @@ class CastaliaHub:
 
     def _mod_d2rloader_toml_path(self) -> str:
         """Mod-local D2RLoader config (supported by D2RLoader for [d2rcore.*] sections)."""
-        return os.path.join(self.config["d2r_game_dir"], "mods", "castalia", "d2rloader", "config", "d2rloader.toml")
+        return os.path.join(self._mod_dir(), "d2rloader", "config", "d2rloader.toml")
 
     def _d2rloader_toml_path(self) -> str:
         return self._global_d2rloader_toml_path()
@@ -3284,7 +3363,7 @@ class CastaliaHub:
         # Reliability guards (both modes, Host & Joiner)
         toml_overrides: Dict[str, Dict[str, Any]] = {
             "d2rloader": {
-                "default_mod": "castalia",
+                "default_mod": self.mod_name,
                 "show_tcpip_button": True,
             },
             "d2rloader.advanced": {
@@ -3304,7 +3383,7 @@ class CastaliaHub:
 
         if mode == "pilgrimage":
             # Client-enforced Pilgrimage locks (Host & Joiner)
-            toml_overrides["d2rcore.player"] = {"enable_respec": False}
+            toml_overrides["d2rcore.player"] = {"enable_respec": False, "drop_mercenary_equipment_on_hire": False}
             toml_overrides["d2rloader.developer"] = {"enable_console": False}
             toml_overrides["d2rloader.advanced"]["allow_global_extensions"] = False
             cleaned_args = self._compute_pilgrimage_launch_args()
@@ -3315,7 +3394,7 @@ class CastaliaHub:
                 toml_overrides["d2rloader"]["always_generate_new_maps"] = True
                 settings_overrides["Offline Difficulty Scaling"] = 1
         else:
-            toml_overrides["d2rcore.player"] = {"enable_respec": True}
+            toml_overrides["d2rcore.player"] = {"enable_respec": True, "drop_mercenary_equipment_on_hire": False}
 
         prev_toml = self._apply_d2rloader_toml_overrides(toml_overrides, raw_literals=False)
         prev_settings = self._apply_settings_json_overrides(settings_overrides)
@@ -3388,7 +3467,7 @@ class CastaliaHub:
         if not gdir or not os.path.isdir(gdir):
             return {"expedition_applied": False, "dll_installed": False}
 
-        mod_dir = os.path.join(gdir, "mods", "castalia")
+        mod_dir = self._mod_dir(gdir)
         cfg_dir = os.path.join(mod_dir, "d2rloader", "config")
         os.makedirs(cfg_dir, exist_ok=True)
         plugin_cfg_path = os.path.join(cfg_dir, "castalia_plugin.json")
@@ -3419,11 +3498,11 @@ class CastaliaHub:
                 os.makedirs(disabled_dir, exist_ok=True)
                 shutil.move(active_dll, disabled_dll)
 
-        excel_dir = os.path.join(mod_dir, "castalia.mpq", "data", "global", "excel")
+        excel_dir = os.path.join(self._mod_mpq_dir(gdir), "data", "global", "excel")
         if os.path.isfile(os.path.join(excel_dir, "levels.txt")) and os.path.isfile(os.path.join(excel_dir, "misc.txt")):
             try:
                 from mod_builder.expedition import apply_expedition_mode
-                apply_expedition_mode(enabled=enabled, excel_dir=excel_dir, update_strings=True)
+                apply_expedition_mode(enabled=enabled, excel_dir=excel_dir, update_strings=False)
             except Exception:
                 pass
 
@@ -3575,14 +3654,14 @@ class CastaliaHub:
         if not gdir or not os.path.isdir(gdir):
             return {"addon_applied": False, "dll_installed": False, "vis_installed": False}
 
-        mod_dir = os.path.join(gdir, "mods", "castalia")
+        mod_dir = self._mod_dir(gdir)
         plugins_dir = os.path.join(mod_dir, "d2rloader", "plugins")
         disabled_dir = os.path.join(mod_dir, "d2rloader", "plugins_disabled")
         cfg_dir = os.path.join(mod_dir, "d2rloader", "config")
         active_dll = os.path.join(plugins_dir, ATMOSPHERE_DLL_NAME)
         disabled_dll = os.path.join(disabled_dir, ATMOSPHERE_DLL_NAME)
         src_vis = os.path.join(mod_dir, "atmosphere_addon", "data", "hd", "env", "vis")
-        live_vis = os.path.join(mod_dir, "castalia.mpq", "data", "hd", "env", "vis")
+        live_vis = os.path.join(self._mod_mpq_dir(gdir), "data", "hd", "env", "vis")
 
         if enabled:
             os.makedirs(plugins_dir, exist_ok=True)
@@ -3697,7 +3776,7 @@ class CastaliaHub:
         session_password: Optional[str] = None,
     ) -> Optional[str]:
         """Write or clear mods/castalia/d2rloader/config/castalia_launch_intent.json for castalia.dll."""
-        intent_dir = os.path.join(self.config["d2r_game_dir"], "mods", "castalia", "d2rloader", "config")
+        intent_dir = os.path.join(self._mod_dir(), "d2rloader", "config")
         intent_path = os.path.join(intent_dir, "castalia_launch_intent.json")
         if campaign is None:
             if os.path.isfile(intent_path):
@@ -4246,15 +4325,16 @@ class CastaliaHub:
                 else:
                     self.copy_to_clipboard(join_host)
         else:
-            ver_status = "solo_current"
-            if not dry_run:
+            ver_status = "dev_local" if self.is_dev_mode else "solo_current"
+            if not dry_run and not self.is_dev_mode:
                 try:
                     env = self.detect_d2r_env()
                     inst = str(env.get("installed_mod_version") or "").lstrip("v")
                     rels = self.list_github_releases()
                     latest = next((r["version"] for r in rels if r.get("zip_url")), None)
-                    if latest and self._semver_tuple(latest) > self._semver_tuple(inst):
-                        ver_status = self.ensure_version_installed(latest)
+                    target_ver = latest if (latest and self._semver_tuple(latest) > self._semver_tuple(inst)) else (inst or latest)
+                    if target_ver:
+                        ver_status = self.ensure_version_installed(target_ver)
                 except Exception:
                     pass
 
@@ -4291,6 +4371,7 @@ class CastaliaHub:
                 )
             elif not campaign and not dry_run:
                 try:
+                    self._apply_d2rloader_toml_overrides({"d2rloader": {"default_mod": self.mod_name}})
                     self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
                     self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
                 except Exception:
@@ -4331,10 +4412,18 @@ class CastaliaHub:
                 )
                 tail_thread.start()
 
+            try:
+                from mod_builder.char_manager import sync_castalia_cores_dir
+                sync_castalia_cores_dir(self.config.get("d2r_save_dir", ""))
+            except Exception as _core_exc:
+                print(f"[CastaliaHub] Warning: sync_castalia_cores_dir failed: {_core_exc}")
             prev_chat_toml: Dict[str, Dict[str, Optional[str]]] = {}
             try:
                 prev_chat_toml = self._apply_d2rloader_toml_overrides(
-                    {"d2rloader.developer.logs": {"chat_messages": bool(self.config.get("telemetry_enabled", True))}}
+                    {
+                        "d2rloader.developer.logs": {"chat_messages": bool(self.config.get("telemetry_enabled", True))},
+                        "d2rcore.player": {"drop_mercenary_equipment_on_hire": False},
+                    }
                 )
             except Exception:
                 pass
@@ -4358,7 +4447,9 @@ class CastaliaHub:
             try:
                 d2r_mod_bin = os.path.join(REPO_ROOT, "bin", "d2r-mod")
                 if sys.platform != "win32" and os.path.isfile(d2r_mod_bin):
-                    cmd = ["bash", d2r_mod_bin, "--coop"] if campaign else ["bash", d2r_mod_bin]
+                    cmd = ["bash", d2r_mod_bin, "--mod", self.mod_name]
+                    if campaign:
+                        cmd.append("--coop")
                     subprocess.run(cmd, check=False)
                 else:
                     loader_exe = os.path.join(self.config["d2r_game_dir"], "D2RLoader.exe")
@@ -4369,7 +4460,7 @@ class CastaliaHub:
                             "or update your D2R Game Directory in Settings."
                         )
                     subprocess.run(
-                        [loader_exe, "-mod", "castalia", "-txt"],
+                        [loader_exe, "-mod", self.mod_name, "-txt"],
                         cwd=self.config["d2r_game_dir"],
                         check=False,
                     )

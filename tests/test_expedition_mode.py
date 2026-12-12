@@ -248,6 +248,17 @@ class TestExpeditionMode(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_summon_ally_strings_are_baked_statically_in_skills_json(self):
+        """Regression for T-006: skillan219 ('Summon Ally') is baked statically into skills.json at build time."""
+        import json
+        from mod_builder.common import MOD_STRINGS
+
+        skills_json = os.path.join(MOD_STRINGS, "skills.json")
+        with open(skills_json, "r", encoding="utf-8-sig") as f:
+            entries = {e["Key"]: e["enUS"] for e in json.load(f) if isinstance(e, dict) and "Key" in e}
+        self.assertEqual(entries.get("skillan219"), "Summon Ally")
+        self.assertIn("15-second one-way portal", entries.get("skillld219", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,12 +22,16 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+from castalia_hub.mod_manifest import MANIFEST_FILENAME, build_mod_manifest
 MOD_CONFIG_PATH = os.path.join(REPO_ROOT, "tools", "mod_builder", "mod_config.json")
 CHANGELOG_PATH = os.path.join(REPO_ROOT, "CHANGELOG.md")
 CASTALIA_DIR = os.path.join(REPO_ROOT, "castalia")
@@ -184,13 +188,13 @@ def extract_changelog_section(version: str) -> str:
     return m.group(1).strip() if m else f"## [{tag}]\n\nRelease {tag}."
 
 
-def package_release_zip(version: str):
+def package_release_zip(version: str, source_mpq_dir: str | None = None):
     tag = f"v{version}"
     os.makedirs(DIST_DIR, exist_ok=True)
     zip_path = os.path.join(DIST_DIR, f"castalia-{tag}.zip")
     sha_path = os.path.join(DIST_DIR, f"castalia-{tag}.sha256")
 
-    real_castalia = os.path.realpath(CASTALIA_DIR)
+    real_castalia = os.path.realpath(source_mpq_dir or CASTALIA_DIR)
     if not os.path.isdir(os.path.join(real_castalia, "data")):
         print(f"[d2r-release] ERROR: Built mod directory missing at {real_castalia}/data", file=sys.stderr)
         sys.exit(1)
@@ -201,13 +205,24 @@ def package_release_zip(version: str):
         print("[d2r-release] Verifying upstream plugin pins & DLL SHA-256 provenance ...")
         subprocess.check_call([sys.executable, upstream_cli, "verify", "--require-dll"])
 
+    mod_parent = os.path.dirname(real_castalia)
+    # Build deterministic SHA-256 integrity manifest (including Standard + Expedition allowed hashes)
+    manifest = build_mod_manifest(
+        mod_parent,
+        version=version,
+        mod_name="castalia",
+        include_expedition_hashes=True,
+    )
+    manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
     prefix = "mods/castalia/castalia.mpq"
-    print(f"[d2r-release] Packaging {zip_path} ...")
+    print(f"[d2r-release] Packaging {zip_path} ({len(manifest.get('files', {}))} manifest files) ...")
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for meta_file in ("modinfo.json", "castalia_version.json"):
             p = os.path.join(real_castalia, meta_file)
             if os.path.isfile(p):
                 zf.write(p, f"{prefix}/{meta_file}")
+        zf.writestr(f"{prefix}/{MANIFEST_FILENAME}", manifest_bytes)
 
         data_root = os.path.join(real_castalia, "data")
         for root, _, files in os.walk(data_root):
@@ -340,12 +355,31 @@ def cmd_prepare(args):
         print(f"[d2r-release] Bumped version -> v{new_version} ({compat})")
 
     tag = f"v{new_version}"
-    print("[d2r-release] Running full mod build & invariant verification ...")
-    run(["python3", os.path.join(REPO_ROOT, "bin", "d2r-build-mod.py")])
-    print("[d2r-release] Running unit test suite ...")
-    run(["python3", "-m", "unittest", "-v"])
+    # Build into an isolated staging dir under dist/stage/ so local <D2R>/mods/castalia/
+    # (owned by the Release Launcher) is never dirtied during release prep.
+    stage_mod_parent = os.path.join(DIST_DIR, "stage", "mods", "castalia")
+    stage_mpq = os.path.join(stage_mod_parent, "castalia.mpq")
+    if os.path.isdir(stage_mod_parent):
+        shutil.rmtree(stage_mod_parent)
+    os.makedirs(stage_mpq, exist_ok=True)
+    # Seed d2rloader plugins/config into staging (prefer castalia-dev if present, else live castalia)
+    game_mods = os.path.join(REPO_ROOT, "game", "Diablo II Resurrected", "mods")
+    for cand_mod in ("castalia-dev", "castalia"):
+        src_d2rl = os.path.join(game_mods, cand_mod, "d2rloader")
+        if os.path.isdir(src_d2rl):
+            shutil.copytree(src_d2rl, os.path.join(stage_mod_parent, "d2rloader"))
+            break
 
-    zip_path, sha_path, digest = package_release_zip(new_version)
+    build_env = os.environ.copy()
+    build_env["D2R_MOD_NAME"] = "castalia"
+    build_env["D2R_MOD_ROOT"] = stage_mpq
+
+    print(f"[d2r-release] Running full mod build into {stage_mpq} ...")
+    subprocess.run(["python3", os.path.join(REPO_ROOT, "bin", "d2r-build-mod.py")], check=True, env=build_env)
+    print("[d2r-release] Running unit test suite ...")
+    subprocess.run(["python3", "-m", "unittest", "-v"], check=True, env=build_env)
+
+    zip_path, sha_path, digest = package_release_zip(new_version, source_mpq_dir=stage_mpq)
     write_latest_json(cfg, digest)
 
     if args.dry_run:

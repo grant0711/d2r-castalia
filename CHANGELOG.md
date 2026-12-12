@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.17] - 2026-12-12
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Unified D2RL::StatService reactive engine for Sorceress Conduction (Players, Mercenaries & Summons) and Stamina Fatigue, Hidden Column-10 Castalia Core & 7-slot Mercenary UI with Solo/Host/Co-Op respawn re-arm, Dual-Aura Paladin Redemption & accelerated Sanctuary cadence, Sorceress Conduction/Stance DR overhaul & wider Nova/Frost Nova hitboxes, restored item_aura tooltips (Azurewrath), and Launcher SHA-256 manifest auto-heal.
+
 ## [v1.0.16] - 2026-12-10
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

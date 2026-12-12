@@ -107,12 +107,14 @@ static auto ExtractJsonBool(const std::string& json, const char* key, bool fallb
 
 static auto LoadLaunchIntent() -> LaunchIntent {
 	LaunchIntent intent {};
-	const char* candidates[] = {
+	const std::string modIntent = castalia::GetModD2RLoaderDir() + "/config/castalia_launch_intent.json";
+	const std::string candidates[] = {
+		modIntent,
 		"mods/castalia/d2rloader/config/castalia_launch_intent.json",
 		"d2rloader/config/castalia_launch_intent.json",
 	};
 	std::string raw;
-	for (const char* path : candidates) {
+	for (const std::string& path : candidates) {
 		std::ifstream f(path);
 		if (f.is_open()) {
 			std::ostringstream ss;

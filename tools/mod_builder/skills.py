@@ -333,6 +333,49 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         strst["*eol"] = "0"
         s_rows.append(strst)
 
+    # Append Paladin gated item-aura corpse-reap helper (*Id 439) for 1-variable dual-aura test:
+    if not any(r.get("skill") == "Pal Corpse Reap" for r in s_rows):
+        max_sid = max((int(r["*Id"]) for r in s_rows if (r.get("*Id") or "").isdigit()), default=438)
+        pcr = {h: "" for h in s_headers}
+        pcr["skill"] = "Pal Corpse Reap"
+        pcr["*Id"] = str(max_sid + 1)
+        pcr["aura"] = "1"
+        pcr["srvdofunc"] = "82"
+        pcr["srvmissilea"] = "redemption"
+        pcr["cltmissilea"] = "redemption"
+        pcr["aurafilter"] = "4354"
+        pcr["aurastate"] = "pal_corpse_reap"
+        pcr["aurarangecalc"] = "(stat('source_unit_id'.accr) > 0) ? (((16 + max(0, skill('Redemption'.lvl) - 1)) * (100 + ((stat('target0'.accr) - (stat('target0'.accr) / 1000) * 1000) * 2) / 3)) / 100) : 0"
+        pcr["perdelay"] = "50 - ((max(0, stat('goldlost'.accr) - 1) * 15) / 75)"
+        pcr["Param1"] = "16"
+        pcr["Param2"] = "0"
+        pcr["Param3"] = ""
+        pcr["Param4"] = ""
+        pcr["calc1"] = "(stat('source_unit_id'.accr) > 0) ? min(90, 35 + skill('Redemption'.blvl) * 3) : 0"
+        pcr["calc2"] = "(stat('source_unit_id'.accr) > 0) ? (((6 + skill('Redemption'.lvl) * 3 / 2) * (100 + skill('Prayer'.blvl) * 7)) / 100) : 0"
+        pcr["calc3"] = "(stat('source_unit_id'.accr) > 0) ? (((6 + skill('Redemption'.lvl) * 3 / 2) * (100 + skill('Meditation'.blvl) * 7)) / 200) : 0"
+        pcr["enhanceable"] = "1"
+        pcr["attackrank"] = "0"
+        pcr["range"] = "none"
+        pcr["anim"] = "SC"
+        pcr["seqtrans"] = "SC"
+        pcr["monanim"] = "SC"
+        pcr["maxlvl"] = "20"
+        pcr["minmana"] = "0"
+        pcr["manashift"] = "8"
+        pcr["mana"] = "0"
+        pcr["lvlmana"] = "0"
+        pcr["InTown"] = "1"
+        pcr["InGame"] = "1"
+        pcr["HitShift"] = "8"
+        pcr["*eol"] = "0"
+        s_rows.append(pcr)
+
+    # All dynamic Conduction Boons/Busts and Stamina Fatigue speed penalties are computed natively
+    # via D2RL::StatService (RulePlayers | RuleMonsters) in plugins/castalia/src/server_module.cpp,
+    # leaving Castalia Core charms (cc1..cc4), Merc Core slots (mc1..mc3), and Summon sumskill slots
+    # 100% free for parallel srvdofunc auras (e.g. Pal Corpse Reap on cc1) and combat itemevents.
+
     p_skills = write_excel_tsv("skills.txt", s_headers, s_rows)
     p_desc = write_excel_tsv("skilldesc.txt", d_headers, d_rows)
     return p_skills, p_desc
@@ -340,7 +383,12 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
 
 def build_skill_strings(cfg: dict) -> str:
     entries = read_strings_json("skills.json")
-    updates = []
+    updates = [
+        # Castalia has no Town Portals in Standard Mode; Townportal O Skill (*Id 411) is exclusively
+        # the Expedition Summoning Stone's `Summon Ally` skill, so bake its name & tooltip statically.
+        (5008, "skillan219", "Summon Ally"),
+        (5007, "skillld219", "Opens a 15-second one-way portal from Town for fallen allies"),
+    ]
     for eng in CLASS_ENGINES:
         updates.extend(eng.string_updates())
     entries = upsert_string_entries(entries, updates)

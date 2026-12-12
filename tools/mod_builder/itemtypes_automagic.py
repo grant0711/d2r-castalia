@@ -758,28 +758,6 @@ def build_automagic(cfg: dict) -> str:
             itype1="helm", itype2="",
         )
     )
-    fixed_rows.append(
-        _make_auto_row(
-            headers, "324", "1", "", "1", "1",
-            [
-                ("stamina-fatigue", "Stamina Fatigue", "100", "1"),
-                ("stamina-fatigue-r", "Stamina Fatigue", "100", "1"),
-                ("stun-fatigue", "Stun Fatigue", "100", "1"),
-            ],
-            itype1="armo", itype2="",
-        )
-    )
-    fixed_rows.append(
-        _make_auto_row(
-            headers, "325", "1", "", "1", "1",
-            [
-                ("stamina-fatigue", "Stamina Fatigue", "100", "1"),
-                ("stamina-fatigue-r", "Stamina Fatigue", "100", "1"),
-                ("stun-reset", "Stun Reset", "100", "1"),
-            ],
-            itype1="armo", itype2="",
-        )
-    )
 
     rows = rows[:head_count] + fixed_rows + rows[head_count:]
     rows = _merge_duplicate_rows(rows)
@@ -789,7 +767,11 @@ def build_automagic(cfg: dict) -> str:
 
 
 def build_inventory(cfg: dict) -> str:
-    """Populate neck, rHand, lHand, belt, feet, and gloves slot coordinates on Hireling & Hireling2 in inventory.txt."""
+    """
+    1. Populate neck, rHand, lHand, belt, feet, and gloves slot coordinates on Hireling & Hireling2
+       (neck/rHand/lHand are co-opted as hidden Merc Core slots; belt/feet/gloves stay player-usable).
+    2. Expand all player inventories from gridX=10 -> gridX=11 so hidden column 10 holds Castalia Core I-IV.
+    """
     headers, rows = read_excel_tsv("inventory.txt")
     by_cls = {r.get("class", ""): r for r in rows}
     slot_prefixes = ("neck", "rHand", "lHand", "belt", "feet", "gloves")
@@ -804,6 +786,14 @@ def build_inventory(cfg: dict) -> str:
                 dst[f"{pfx}Bottom"] = src[f"{pfx}Bottom"]
                 dst[f"{pfx}Width"] = src[f"{pfx}Width"]
                 dst[f"{pfx}Height"] = src[f"{pfx}Height"]
+
+    player_classes = {
+        "Amazon", "Sorceress", "Necromancer", "Paladin", "Barbarian", "Druid", "Assassin", "Warlock",
+        "Amazon2", "Sorceress2", "Necromancer2", "Paladin2", "Barbarian2", "Druid2", "Assassin2", "Warlock2",
+    }
+    for row in rows:
+        if row.get("class", "") in player_classes and row.get("gridX", "") == "10":
+            row["gridX"] = "11"
     return write_excel_tsv("inventory.txt", headers, rows)
 
 
@@ -846,13 +836,12 @@ def _patch_hireling_sprite(hp_src: str, cb_src: str, dst_path: str, scale: int) 
             didx = (y * W + x) * 4
             out_px[didx:didx + 4] = hp_px[sidx:sidx + 4]
 
+    # Composite the 7 player-equippable Mercenary slots (head, torso, belt, rarm, larm, gloves, boots);
+    # neck/rrin/lrin are intentionally omitted because they are co-opted as hidden Merc Core slots.
     slots = (
         (482 // scale, 185 // scale, 196 // scale, 196 // scale, 481 // scale, 148 // scale),
         (482 // scale, 428 // scale, 196 // scale, 294 // scale, 481 // scale, 355 // scale),
         (483 // scale, 769 // scale, 196 // scale,  98 // scale, 481 // scale, 660 // scale),
-        (718 // scale, 353 // scale,  98 // scale,  98 // scale, 718 // scale, 290 // scale),
-        (344 // scale, 770 // scale,  98 // scale,  98 // scale, 344 // scale, 660 // scale),
-        (718 // scale, 770 // scale,  98 // scale,  98 // scale, 718 // scale, 660 // scale),
         (108 // scale, 232 // scale, 196 // scale, 392 // scale, 108 // scale, 150 // scale),
         (860 // scale, 232 // scale, 196 // scale, 392 // scale, 861 // scale, 150 // scale),
         (107 // scale, 672 // scale, 196 // scale, 196 // scale, 108 // scale, 562 // scale),
@@ -938,16 +927,6 @@ def build_hireling_ui(cfg: dict) -> str:
             }
         },
         {
-            "type": "InventorySlotWidget", "name": "slot_neck",
-            "fields": {
-                "rect": { "x": 718, "y": 290, "width": 98, "height": 98 },
-                "cellSize": "$ItemCellSize",
-                "location": "neck",
-                "backgroundFilename": "PANEL\\\\Inventory\\\\Inventory_Paperdoll_Amulet",
-                "isHireable": true,
-            }
-        },
-        {
             "type": "InventorySlotWidget", "name": "slot_torso",
             "fields": {
                 "rect": { "x": 481, "y": 355, "width": 196, "height": 294 },
@@ -977,26 +956,6 @@ def build_hireling_ui(cfg: dict) -> str:
                 "location": "left_arm",
                 "gemSocketFilename": "PANEL\\\\gemsocket",
                 "backgroundFilename": "PANEL\\\\Inventory\\\\Inventory_Paperdoll_Weapon",
-                "isHireable": true,
-            }
-        },
-        {
-            "type": "InventorySlotWidget", "name": "slot_right_hand",
-            "fields": {
-                "rect": { "x": 344, "y": 660, "width": 98, "height": 98 },
-                "cellSize": "$ItemCellSize",
-                "location": "right_hand",
-                "backgroundFilename": "PANEL\\\\Inventory\\\\Inventory_Paperdoll_Ring",
-                "isHireable": true,
-            }
-        },
-        {
-            "type": "InventorySlotWidget", "name": "slot_left_hand",
-            "fields": {
-                "rect": { "x": 718, "y": 660, "width": 98, "height": 98 },
-                "cellSize": "$ItemCellSize",
-                "location": "left_hand",
-                "backgroundFilename": "PANEL\\\\Inventory\\\\Inventory_Paperdoll_Ring",
                 "isHireable": true,
             }
         },
@@ -1128,9 +1087,95 @@ def _build_hireling_skill_icons(suffix: str, frame_w: int, frame_h: int) -> None
         f.write(hr_hdr + out_px)
 
 
+def build_castalia_core_ui(cfg: dict) -> str:
+    """
+    Build the HD sprites and layout mask for the hidden 11th inventory column (x=10, y=0..3):
+      1. Transparent 98x98 (and 49x49 lowend) SpA1 sprite for cc1..cc4 (`castalia_hidden.sprite`).
+      2. Cropped right-border mask (`castalia_col10_mask.sprite` + `.lowend.sprite`) from vanilla
+         `PANEL/Inventory/Background.sprite` at (x=1071, y=897, w=91, h=392).
+      3. Appends `castalia_col10_mask` ImageWidget to `playerinventoryexpansionlayouthd.json`.
+    """
+    import struct
+
+    def _write_spa1(dst_path: str, w: int, h: int, rgba: bytes) -> None:
+        hdr = bytearray(40)
+        hdr[0:4] = b"SpA1"
+        struct.pack_into("<H", hdr, 4, 31)
+        struct.pack_into("<H", hdr, 6, w)
+        struct.pack_into("<I", hdr, 8, w)
+        struct.pack_into("<I", hdr, 12, h)
+        struct.pack_into("<I", hdr, 20, 1)
+        struct.pack_into("<I", hdr, 32, len(rgba))
+        struct.pack_into("<I", hdr, 36, 4)
+        os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+        with open(dst_path, "wb") as f:
+            f.write(hdr + rgba)
+
+    # 1. Transparent item sprite for Castalia Core I..IV
+    for suf, sz in ((".sprite", 98), (".lowend.sprite", 49)):
+        _write_spa1(
+            os.path.join(MOD_ROOT, f"data/hd/items/misc/castalia_hidden{suf}"),
+            sz,
+            sz,
+            bytes(sz * sz * 4),
+        )
+
+    # 2. Crop right-border mask from vanilla Background.sprite
+    for suf, scale in ((".sprite", 1), (".lowend.sprite", 2)):
+        src_bg = os.path.join(VANILLA_ROOT, f"data/hd/global/ui/panel/inventory/background{suf}")
+        with open(src_bg, "rb") as f:
+            bg = f.read()
+        bg_w = struct.unpack_from("<I", bg, 8)[0]
+        bg_h = struct.unpack_from("<I", bg, 12)[0]
+        px = bg[40:]
+        x0 = 1071 // scale
+        y0 = 897 // scale
+        cw = min(91 // scale, bg_w - x0)
+        ch = min(392 // scale, bg_h - y0)
+        out = bytearray(cw * ch * 4)
+        for row_y in range(ch):
+            src_off = ((y0 + row_y) * bg_w + x0) * 4
+            dst_off = row_y * cw * 4
+            out[dst_off : dst_off + cw * 4] = px[src_off : src_off + cw * 4]
+        _write_spa1(
+            os.path.join(MOD_ROOT, f"data/hd/global/ui/panel/inventory/castalia_col10_mask{suf}"),
+            cw,
+            ch,
+            bytes(out),
+        )
+
+    # 3. Append castalia_col10_mask ImageWidget to playerinventoryexpansionlayouthd.json
+    src_ui = os.path.join(VANILLA_ROOT, "data/global/ui/layouts/playerinventoryexpansionlayouthd.json")
+    with open(src_ui, "r", encoding="utf-8") as f:
+        ui_txt = f.read().replace("\r\n", "\n")
+
+    mask_widget = """        {
+            "type": "ImageWidget", "name": "castalia_col10_mask",
+            "fields": {
+                "rect": { "x": 1071, "y": 897, "width": 91, "height": 392 },
+                "filename": "PANEL\\\\Inventory\\\\castalia_col10_mask"
+            }
+        }
+    ]
+}"""
+    idx = ui_txt.rfind("]")
+    assert idx != -1, "Failed to locate children array end in playerinventoryexpansionlayouthd.json"
+    prefix = ui_txt[:idx].rstrip()
+    if not prefix.endswith(","):
+        prefix += ","
+    patched_ui = prefix + "\n" + mask_widget + "\n"
+
+    dst_ui = os.path.join(MOD_ROOT, "data/global/ui/layouts/playerinventoryexpansionlayouthd.json")
+    os.makedirs(os.path.dirname(dst_ui), exist_ok=True)
+    with open(dst_ui, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write(patched_ui)
+    return dst_ui
+
+
 def build_itemtypes_automagic(cfg: dict) -> str:
     p1 = build_itemtypes(cfg)
     p2 = build_automagic(cfg)
     p3 = build_inventory(cfg)
     p4 = build_hireling_ui(cfg)
-    return f"{p1}, {p2}, {p3}, {p4}"
+    p5 = build_castalia_core_ui(cfg)
+    return f"{p1}, {p2}, {p3}, {p4}, {p5}"

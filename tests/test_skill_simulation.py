@@ -719,27 +719,52 @@ class TestSkillSimulation(unittest.TestCase):
 
         cond = skills_by_name["Lightning Mastery"]
         self.assertEqual(cond.get("aurastat1", ""), "target0")
-        self.assertEqual(cond.get("aurastat5", ""), "target1")
-        self.assertEqual(cond.get("aurastat6", ""), "goldlost")
-        fire_lv20 = eval_d2_expr(
-            cond["aurastatcalc2"], cond, slvl=20,
+        self.assertEqual(cond.get("aurastat2", ""), "target1")
+        self.assertEqual(cond.get("aurastat3", ""), "goldlost")
+        self.assertEqual(cond.get("aurastat4", ""), "unsentparam1")
+        self.assertEqual(cond.get("aurastat5", ""), "")
+        self.assertEqual(cond.get("aurastat6", ""), "")
+        # Front-loaded Boon T (capped 100%) + uncapped DR Stance Dmg (29% @ L20, 34% @ L30)
+        # Packed in unsentparam1 = 1 + P_boon * 1000 + P_bust
+        pack_lv20 = eval_d2_expr(
+            cond["aurastatcalc4"], cond, slvl=20,
             stats={"skill_handofathena": 1},
             skill_levels={"Enchant": 20},
             skills_by_name=skills_by_name,
         )
-        fire_lv30 = eval_d2_expr(
-            cond["aurastatcalc2"], cond, slvl=30,
+        pack_lv30 = eval_d2_expr(
+            cond["aurastatcalc4"], cond, slvl=30,
             stats={"skill_handofathena": 1},
             skill_levels={"Enchant": 30},
             skills_by_name=skills_by_name,
         )
-        self.assertEqual(fire_lv20, 30)
-        self.assertEqual(fire_lv30, 30)
+        self.assertEqual(pack_lv20 // 1000, 29)
+        self.assertEqual(pack_lv30 // 1000, 34)
+        # Linear Bust B: 100% @ L1, 25% @ L20, 0% @ L27+
+        pack_lv1 = eval_d2_expr(
+            cond["aurastatcalc4"], cond, slvl=1,
+            stats={"skill_handofathena": 1},
+            skill_levels={"Enchant": 20},
+            skills_by_name=skills_by_name,
+        )
+        pack_lv27 = eval_d2_expr(
+            cond["aurastatcalc4"], cond, slvl=27,
+            stats={"skill_handofathena": 1},
+            skill_levels={"Enchant": 20},
+            skills_by_name=skills_by_name,
+        )
+        bust_lv1 = (pack_lv1 % 1000) - 1
+        bust_lv27 = (pack_lv27 % 1000) - 1
+        self.assertEqual(bust_lv1, 29)
+        self.assertEqual(bust_lv27, 0)
         # Independent encoding: Fire stance with 0 Expansion, 100 Stasis, 45 Arc at Conduction Lvl 20
         enc_t0 = eval_d2_expr(cond["aurastatcalc1"], cond, slvl=20, stats={"skill_handofathena": 1, "ironmaiden_level": 0}, skills_by_name=skills_by_name)
-        enc_t1 = eval_d2_expr(cond["aurastatcalc5"], cond, slvl=20, stats={"skill_handofathena": 1, "conversion_maxhp": 100}, skills_by_name=skills_by_name)
-        enc_gl = eval_d2_expr(cond["aurastatcalc6"], cond, slvl=20, stats={"skill_handofathena": 1, "lifetap_level": 45}, skills_by_name=skills_by_name)
+        enc_t1 = eval_d2_expr(cond["aurastatcalc2"], cond, slvl=20, stats={"skill_handofathena": 1, "conversion_maxhp": 100}, skills_by_name=skills_by_name)
+        enc_gl = eval_d2_expr(cond["aurastatcalc3"], cond, slvl=20, stats={"skill_handofathena": 1, "lifetap_level": 45}, skills_by_name=skills_by_name)
         self.assertEqual((enc_t0, enc_t1, enc_gl), (1000, 101, 46))
+
+        # Conduction Boons/Busts and Stamina Fatigue speeds are evaluated natively by D2RL::StatService
+        # in castalia.dll (RulePlayers | RuleMonsters) from target0 + unsentparam1 + stamina/maxstamina.
 
         # Cross-class independent passive scaling (works regardless of Sorceress stance!)
         full_st = {"stamina": 100 * 256, "maxstamina": 100 * 256, "mana": 100 * 256, "maxmana": 100 * 256}

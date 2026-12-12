@@ -3,7 +3,7 @@
 This document is the cross-class master lookup for server/client skill functions, progressive finisher release functions, and missile controllers **verified through in-game experimentation** in Castalia.
 
 > **Read First Before Authoring Any New Skill or Repurposing Any Stat:**
-> - **[STATS_AND_PITFALLS.md](file:///home/grant/games/d2r/docs/engine/STATS_AND_PITFALLS.md)** — Canonical registry of all repurposed vanilla Stat IDs, reserved `states.txt` groups (`1..13`), reserved `automagic.txt` groups (`304..325`), and **explicitly verified FALSE / broken D2R C++ behaviors**.
+> - **[STATS_AND_PITFALLS.md](file:///home/grant/games/d2r/docs/engine/STATS_AND_PITFALLS.md)** — Canonical registry of all repurposed vanilla Stat IDs, reserved `states.txt` groups (`1..13`), reserved `automagic.txt` groups (`304..323`), and **explicitly verified FALSE / broken D2R C++ behaviors**.
 > - **[DIAGNOSTIC_PROTOCOL.md](file:///home/grant/games/d2r/docs/DIAGNOSTIC_PROTOCOL.md)** — Mandatory 1-variable-at-a-time debugging protocol and temporary visible debug overlay technique.
 
 ## Per-Class Technical Docs

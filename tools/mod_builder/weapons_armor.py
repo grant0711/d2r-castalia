@@ -1052,13 +1052,8 @@ def build_armor(cfg: dict) -> str:
             row["maxdam"] = str(bt_maxdm)
             row["type2"] = "lbot" if bt_spd == "0" else ("mbot" if bt_spd in ("2", "3") else "hbot")
 
-        # Attach hidden Stamina Fatigue + Stun Fatigue combat triggers:
-        # Group 324 (Boots & Gloves): stamina-fatigue + stamina-fatigue-r + stun-fatigue (domeleeattack)
-        # Group 325 (Body Armor & Belts): stamina-fatigue + stamina-fatigue-r + stun-reset (attackedinmelee + kill)
-        if atype in ("boot", "glov"):
-            row["auto prefix"] = "324"
-        elif atype in ("tors", "belt"):
-            row["auto prefix"] = "325"
+        # Stamina Fatigue (Velocity Scalar) & Stun Fatigue/Reset now live permanently on Castalia Core I (cc1),
+        # so Boots/Gloves/Body Armor/Belts no longer need hidden automagic Groups 324/325.
 
         # Attach automagic 'skill-rand' staffmod groups:
         # 313=open Barb Helms, 322=enclosed Barb Helms (ba4/ba5 lines: -2 Light Radius),

@@ -59,10 +59,10 @@ This document provides a technical orientation for developers working on **Casta
 │       ├── gamble_npc.py               # Act-partitioned vendor inventory & gamble tables
 │       ├── gems_runes.py               # 7 Gem/Skull families & 33 Semantic Runes
 │       ├── itemratio.py                # Drop quality ratios (100% Magic+ equipment floor)
-│       ├── itemtypes_automagic.py      # Automagic pools (304–325), 10-slot merc, vshp vendor split, quivers
+│       ├── itemtypes_automagic.py      # Automagic pools (304–323), 7-slot merc UI, hidden Col-10 Core mask, vshp vendor split, quivers
 │       ├── lockboxes.py                # 536 Unique/Set Lockbox item codes & key sprite generators
 │       ├── misc_items.py               # Potions, Preparation Elixirs, Keys, Maluses, Gem levelreqs
-│       ├── monsters.py                 # 4 Archetypes, 2-step ±35%/±70% resists (99% cap), 10-slot mercs
+│       ├── monsters.py                 # 4 Archetypes, 2-step ±35%/±70% resists (99% cap), 7-slot mercs, charstats Core cc1..cc4
 │       ├── treasureclass.py            # Treasure class hierarchy, Gem tier progression, Skeleton skull bias
 │       ├── unique_sets.py              # Locked Unique/Set/Boss Charm tables (locked_tables/) & Runeword ban
 │       ├── vanilla_sync.py             # Controlled post-patch vanilla-reference diff & selective sync
@@ -179,7 +179,7 @@ Instead of tautological config assertions, the test suite under [`tests/`](file:
 
 ---
 
-## 6. Castalia Launcher, Campaign Hub & 4 D2RLoader Plugins
+## 6. Castalia Launcher, Campaign Hub & Bundled D2RLoader Plugins
 
 ### Desktop Launcher (`castalia_hub/`) & Cloudflare Worker (`worker/`)
 - **Distribution:** Windows ships via Inno Setup **`CastaliaLauncher-Setup.exe`** (and portable `castalia-launcher-win64.zip`, built by `.github/workflows/build-launcher.yml` using PSF-signed embeddable Python 3.12 + `CloseApplications=force`); Linux runs `./bin/d2r-launcher` directly.
@@ -188,11 +188,13 @@ Instead of tautological config assertions, the test suite under [`tests/`](file:
 - **Campaign Hub API:** Cloudflare Worker + D1 (`castalia-campaign-hub.d2rcastalia.workers.dev`) powers **🏆 Pilgrimage** (4 brackets: Full / Normal / Nightmare / Hell, SHA-256 continuity, Host `🟢 LIVE` gate, Hall of Heroes) and **⚔️ Open Party**, posting live session embeds to Discord `#lfg-sessions`.
 - **Host Networking:** Hosts expose TCP `4000` via free router port forwarding or a `playit.gg` Custom TCP Tunnel ($3/mo, zero router config), optionally fronted by `bin/d2r-tcp-guard` (`D2RTcpGuard`).
 
-### 4 Bundled D2RLoader Plugins (`mods/castalia/d2rloader/plugins/`)
-1. **`castalia-autohost.dll`** (`plugins/castalia-autohost/`): Displays Host/Join instructions inside D2RLoader's Multiplayer UI from `castalia_launch_intent.json`.
-2. **`castalia-expedition.dll`** (`plugins/castalia-expedition/`, ships in `plugins_disabled/` by default): Toggled ON by the Launcher when Expedition Mode is active (paired with `tools/mod_builder/expedition.py` patching `levels.txt`, `objects.txt`, `automap.txt`, `misc.txt`, `uniqueitems.txt`, `skills.txt`). Hooks Server `Frame` (`0x406550`), erases field Waypoint stones on non-Town levels, holds Field-side Object 59 portals at `dwMode = 1` (non-clickable one-way anchor without touching `destLvl`), and vanishes both portals after **15 seconds (375 frames)**.
-3. **`d2rl-horror-night.dll`** (`plugins/castalia-atmosphere/`, pinned MIT adapter for `latedozer/Horror-mod`): Client-only **Heart of Darkness Ambience** driven by 0–100% per-zone `darkPct`/`stormPct` in `levels.tsv`, toggled via Launcher checkbox & volume slider.
-4. **`d2rl-ruffneckk-vendor-stock-refresh.dll`** (`plugins/castalia-vendor-refresh/`, pinned MIT adapter for `RuffDood/RuffnecKk-D2RLoader-Suite`): Instant Town Vendor Stock Refresh button using layouts/sprites bundled directly inside `castalia.mpq`.
+### Bundled D2RLoader Plugins (`mods/castalia/d2rloader/plugins/`)
+1. **`castalia.dll`** (`plugins/castalia/`, unified core plugin on `PluginSDK 0.5.0` / ABI 5):
+   - **`D2RL::StatService` Reactive Stat Engine (`RulePlayers | RuleMonsters`):** Computes all 11 dynamic Sorceress Conduction Boons/Busts (Players, Mercenaries, Summons — depending on `target0` `*ID 173` + `unsentparam1` `*ID 84`) and Stamina Fatigue speed penalties (Players only, Barbarian `Bloodlust` exempt — depending on `stamina` `*ID 10`, `maxstamina` `*ID 11`, `skill_chillingarmor` `*ID 168`) natively on both Server and Client with zero polling, zero negative offsets, and zero relogging for newly hired Mercenaries.
+   - **Hidden Column-10 `Castalia Core` (`cc1..cc4`) & 7-Slot Mercenary (`mc1..mc3`) Framework:** Player inventories expand to `gridX = 11` (Column 10 masked off by `castalia_col10_mask.sprite`, holding `cc1` = `Pal Corpse Reap` + `stun-fatigue`/`stun-reset` and 3 free slots `cc2..cc4`); Mercenary panels use a clean 7-slot UI (`drop_mercenary_equipment_on_hire = false` enforced in mod-local `d2rloader.toml`, reserving `mc1..mc3` as clean empty shells for future Merc `itemevent`s). On death-respawn for Solo, Host, and Co-Op Joiners (P2–P8), `castalia.dll` re-arms `cc1..cc4` via `LifecycleService::PlayerResurrected` + `NetworkService` + `ThreadService::runOnGameThread` + `InventoryService`/`ItemService`.
+   - **Auto-Host / Join Guide, Telemetry & Expedition Mode:** Displays Host/Join guidance from `castalia_launch_intent.json`, logs zone telemetry + `/n` playtest notes, and when Expedition Mode is toggled ON, erases field Waypoint stones and enforces 15-second one-way Summoning Stone portals.
+2. **`d2rl-horror-night.dll`** (`plugins/castalia-atmosphere/`, pinned MIT adapter for `latedozer/Horror-mod`): Client-only **Heart of Darkness Ambience** driven by 0–100% per-zone `darkPct`/`stormPct` in `levels.tsv`, toggled via Launcher checkbox & volume slider.
+   *(Note: `d2rl-ruffneckk-vendor-stock-refresh.dll` was retired in `v1.0.15` in favor of D2RLoader 1.4.1's native vendor stock refresh.)*
 
 ---
 

@@ -15,6 +15,7 @@
             "passivestat2": "magicmaxdam",
             "passivecalc2": "exms*par5/256",
             "immediate": "1",
+            "perdelay": "50 - ((max(0, stat('goldlost'.accr) - 1) * 15) / 75)",
             "manashift": "7",
             "mana": "2",
             "lvlmana": "1",

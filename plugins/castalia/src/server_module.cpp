@@ -1349,10 +1349,13 @@ static std::unordered_map<uint64_t, uint64_t> gLastRearmMsByPlayer;
 struct PendingPeerStarter {
 	D2RL::Network::PeerHandle peer;
 	std::string               json;
+	uint32_t                  playerGuid;
 	uint32_t                  dueTick;
 };
 static std::mutex                        gStarterMutex;
 static std::vector<PendingPeerStarter>   gPendingPeerStarters;
+static std::unordered_map<uint32_t, bool> gPlayerExpZeroByGuid;
+static uint32_t                          gLocalJoinerPlayerId = 0;
 static uint32_t                          gPendingLocalStarterTick = 0;
 static bool                              gLocalStarterCheckedThisGame = false;
 static std::string                       gLocalPlayerName;
@@ -1701,6 +1704,7 @@ static void __cdecl ProvisionLocalPlayerCb(const D2RL::PluginContext* /*ctx*/, v
 struct PeerStarterTask {
 	D2RL::Network::PeerHandle peer;
 	std::string               json;
+	uint32_t                  playerGuid;
 };
 
 static void __cdecl ProvisionPeerPlayerCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
@@ -1710,7 +1714,13 @@ static void __cdecl ProvisionPeerPlayerCb(const D2RL::PluginContext* ctx, void* 
 	if (gNetSvc->getPeerPlayer(ctx, gCoreNetChan, task->peer, &player) != D2RL::Network::Result::Success || player == D2RL::InvalidPlayerHandle) {
 		return;
 	}
-	const bool ok = ProvisionPlayerOnJoin(player, "peer", task->json, task->json.empty());
+	bool isExpZero = false;
+	if (task->json.empty() && task->playerGuid != 0) {
+		std::lock_guard<std::mutex> lk(gStarterMutex);
+		auto it = gPlayerExpZeroByGuid.find(task->playerGuid);
+		if (it != gPlayerExpZeroByGuid.end()) isExpZero = it->second;
+	}
+	const bool ok = ProvisionPlayerOnJoin(player, "peer", task->json, isExpZero);
 	if (ok && !task->json.empty() && gNetSvc->sendToClient) {
 		gNetSvc->sendToClient(ctx, gCoreNetChan, task->peer, 3, nullptr, 0);
 	}
@@ -1726,6 +1736,14 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	uint32_t pGuid = 0;
 	if (SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &pGuid) && pGuid != 0) {
 		if (gTrackedPlayerGuid == 0) gTrackedPlayerGuid = pGuid;
+		if (pGuid != gTrackedPlayerGuid && gStatProbed) {
+			StatProbeVals pPools {};
+			if (ReadPlayerPools(player, &pPools)) {
+				const bool peerExpZero = (!pPools.hasExp && pPools.level <= 1) || (pPools.hasExp && pPools.exp == 0);
+				std::lock_guard<std::mutex> slk(gStarterMutex);
+				gPlayerExpZeroByGuid[pGuid] = peerExpZero;
+			}
+		}
 		if (pGuid == gTrackedPlayerGuid && lvl > 0) {
 			if (!gStatProbed) DiscoverStatListLayout(player, pGuid);
 			if (!gInfoProbed) DiscoverSkillListLayout(player);
@@ -2024,11 +2042,15 @@ static void __cdecl OnCoreNetHostMessage(
 		std::string json(static_cast<const char*>(data), static_cast<size_t>(size));
 		LogLine("[CastaliaStarter] Host received starter kit (%u bytes) from peer=%llu", size, (unsigned long long)peer);
 		std::lock_guard<std::mutex> lk(gStarterMutex);
-		gPendingPeerStarters.push_back({ peer, std::move(json), gTickCount + 10 });
+		gPendingPeerStarters.push_back({ peer, std::move(json), 0u, gTickCount + 10 });
 	} else if (messageId == 4) {
-		LogLine("[CastaliaStarter] Host received fresh-char check from peer=%llu", (unsigned long long)peer);
+		uint32_t peerGuid = 0;
+		if (data && size >= sizeof(uint32_t)) {
+			std::memcpy(&peerGuid, data, sizeof(uint32_t));
+		}
+		LogLine("[CastaliaStarter] Host received fresh-char check (guid=%u) from peer=%llu", peerGuid, (unsigned long long)peer);
 		std::lock_guard<std::mutex> lk(gStarterMutex);
-		gPendingPeerStarters.push_back({ peer, std::string(), gTickCount + 10 });
+		gPendingPeerStarters.push_back({ peer, std::string(), peerGuid, gTickCount + 12 });
 	}
 }
 
@@ -2068,8 +2090,9 @@ static void SendPendingJoinerStarterToHost(const D2RL::PluginContext* ctx) {
 		auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 2, json.data(), static_cast<uint32_t>(json.size()));
 		LogLine("[CastaliaStarter] Joiner sent starter sidecar (%zu bytes) to host rc=%u", json.size(), static_cast<uint32_t>(sr));
 	} else {
-		auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 4, nullptr, 0);
-		LogLine("[CastaliaStarter] Joiner sent fresh-char check to host rc=%u", static_cast<uint32_t>(sr));
+		uint32_t pid = gLocalJoinerPlayerId;
+		auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 4, &pid, static_cast<uint32_t>(sizeof(pid)));
+		LogLine("[CastaliaStarter] Joiner sent fresh-char check (guid=%u) to host rc=%u", pid, static_cast<uint32_t>(sr));
 	}
 }
 
@@ -2103,6 +2126,7 @@ static void __cdecl OnCoreGameplayEvent(
 	if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady ||
 		event->kind == D2RL::Lifecycle::GameplayEventKind::TownChanged) {
 		if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady) {
+			gLocalJoinerPlayerId = event->playerId;
 			if (gCoreNetConnected.load(std::memory_order_relaxed)) {
 				SendPendingJoinerStarterToHost(ctx);
 			} else {
@@ -2275,6 +2299,7 @@ static void FrameHook(Game* game) {
 		{
 			std::lock_guard<std::mutex> lk(gStarterMutex);
 			gPendingPeerStarters.clear();
+			gPlayerExpZeroByGuid.clear();
 		}
 		{
 			std::lock_guard<std::mutex> lk(gPeerRearmMutex);
@@ -2345,7 +2370,7 @@ static void FrameHook(Game* game) {
 		}
 		if (!readyStarters.empty() && gThreadSvc && gThreadSvc->runOnGameThread) {
 			for (auto& st : readyStarters) {
-				auto* task = new PeerStarterTask{ st.peer, std::move(st.json) };
+				auto* task = new PeerStarterTask{ st.peer, std::move(st.json), st.playerGuid };
 				if (gThreadSvc->runOnGameThread(gCtx, &ProvisionPeerPlayerCb, task) != D2RL::Threads::Result::Success) {
 					delete task;
 				}

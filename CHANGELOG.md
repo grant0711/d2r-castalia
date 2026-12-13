@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.22] - 2026-12-13
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Hotfix: Prevents hidden Castalia Core charms from ever spilling into visible inventory on existing characters, and automatically removes & re-seats any misplaced Castalia Core charm back into hidden storage on game join.
+
 ## [v1.0.21] - 2026-12-13
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

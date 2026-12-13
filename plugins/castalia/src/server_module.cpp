@@ -2191,6 +2191,22 @@ static void __cdecl OnCastaliaStatRule(
 	}
 
 	if (delta != 0) {
+		if (delta < 0 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+			int32_t floorVal = INT32_MIN;
+			switch (ev->statId) {
+			case 105: floorVal = -50; break; // item_fastercastrate
+			case 96:  floorVal = -45; break; // item_fastermovevelocity
+			case 93:  floorVal = -35; break; // item_fasterattackrate
+			case 99:  floorVal = -25; break; // item_fastergethitrate
+			case 102: floorVal = -25; break; // item_fasterblockrate
+			default: break;
+			}
+			if (floorVal != INT32_MIN) {
+				const int32_t target = ev->value + delta;
+				ev->value = std::max(std::min(ev->value, floorVal), target);
+				return;
+			}
+		}
 		ev->value += delta;
 	}
 }

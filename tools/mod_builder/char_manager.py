@@ -17,6 +17,7 @@ the character's JM item section bit-for-bit untouched while deterministically co
   - Permanent Den of Evil respec lock & fresh 32-bit Map Seed
 """
 import csv
+import json
 import os
 import secrets
 import shutil
@@ -147,6 +148,167 @@ TIER_TEMPLATE_SLOTS: List[Tuple[str, str]] = [
     ("tier4_flawless", "Lvl 45-59 (Flawless Gems/Skulls + Lvl 38-52 Runes)"),
     ("tier5_perfect", "Lvl 60+ (Perfect Gems/Skulls + Lvl 48-68 Runes)"),
 ]
+
+
+def starter_tier_for_level(level: int) -> int:
+    """
+    Map character level (1..99) to one of 5 unified ItemService starter tiers:
+      - Tier 0 (Lvl 1..14):  Fresh start (matches in-game Level 1)
+      - Tier 1 (Lvl 15..29): Flawed gems + ~2 crafts
+      - Tier 2 (Lvl 30..44): Normal gems + ~3 crafts
+      - Tier 3 (Lvl 45..59): Flawless gems + ~4 crafts
+      - Tier 4 (Lvl 60+):    Perfect gems + ~5 crafts
+    """
+    if level < 15:
+        return 0
+    if level < 30:
+        return 1
+    if level < 45:
+        return 2
+    if level < 60:
+        return 3
+    return 4
+
+
+def has_normal_cube_quest_flag(raw: bytes) -> bool:
+    """
+    Check the D2R 'Woo!' Normal quest block to determine whether the character
+    has reached/completed the Horadric Cube quest (Act 1 Normal Q6 Andariel or
+    Act 2 Normal Q2 Horadric Staff completed).
+    """
+    woo = raw.find(b"Woo!")
+    if woo == -1 or woo + 10 + 96 > len(raw):
+        return False
+    norm_base = woo + 10
+    # Word 6 = Act 1 Q6 (Andariel / Act 2 unlocked); Word 10 = Act 2 Q2 (Horadric Staff/Cube)
+    a1_q6 = struct.unpack_from("<H", raw, norm_base + 6 * 2)[0]
+    a2_q2 = struct.unpack_from("<H", raw, norm_base + 10 * 2)[0]
+    return bool((a1_q6 & 0x0001) or (a2_q2 & 0x0001))
+
+
+def build_starter_kit_spec(
+    level: int,
+    *,
+    expedition_mode: bool = False,
+    has_cube: bool = False,
+) -> Dict[str, object]:
+    """
+    Build the declarative JSON starter kit consumed once by castalia.dll (ItemService).
+    All 5 tiers place consumables & utility items in the exact same grid coordinates,
+    upgrading potions/elixirs by tier and stocking Personal Stash with level-appropriate
+    Gems/Skulls & Runes.
+    """
+    tier = starter_tier_for_level(level)
+    hp_code = ("hp1", "hp2", "hp3", "hp4", "hp5")[tier]
+    mp_code = ("mp1", "mp2", "mp3", "mp4", "mp5")[tier]
+    st_code = ("vps", "vps", "vp2", "vp2", "vp3")[tier]
+
+    items: List[Dict[str, object]] = []
+    if has_cube:
+        # Upper-left corner (Cols 1-2, Rows 1-2 -> x=0..1, y=0..1)
+        items.append({"code": "box", "container": "inv", "x": 0, "y": 0})
+    items.extend([
+        # Col 1 bottom (x=0, y=2..3): 2x Stamina Elixirs below Cube
+        {"code": st_code, "container": "inv", "x": 0, "y": 2},
+        {"code": st_code, "container": "inv", "x": 0, "y": 3},
+        # Col 2 bottom (x=1, y=2..3): 2x Mana Potions below Cube
+        {"code": mp_code, "container": "inv", "x": 1, "y": 2},
+        {"code": mp_code, "container": "inv", "x": 1, "y": 3},
+        # Col 3 (x=2, y=0..3): vertical stack of 4x Healing Potions
+        {"code": hp_code, "container": "inv", "x": 2, "y": 0},
+        {"code": hp_code, "container": "inv", "x": 2, "y": 1},
+        {"code": hp_code, "container": "inv", "x": 2, "y": 2},
+        {"code": hp_code, "container": "inv", "x": 2, "y": 3},
+        # Col 4 (x=3, y=0..3): vertical stack of 4x Identify Scrolls
+        {"code": "isc", "container": "inv", "x": 3, "y": 0},
+        {"code": "isc", "container": "inv", "x": 3, "y": 1},
+        {"code": "isc", "container": "inv", "x": 3, "y": 2},
+        {"code": "isc", "container": "inv", "x": 3, "y": 3},
+        # 2x2 Letter of the Departed Magister: upper-left (0,0) when no Cube, else Cols 5-6 top (4,0)
+        {"code": "cwg", "container": "inv", "x": 4 if has_cube else 0, "y": 0},
+    ])
+    if expedition_mode:
+        # Col 5 bottom (x=4, y=2..3): 1x2 Summoning Stone
+        items.append({"code": "est", "container": "inv", "x": 4, "y": 2, "quality": "unique"})
+
+    # Personal Stash crafting kits: exact 2 Runes : 1 Gem ratio (3, 5, 7, 9 combos for T1..T4)
+    # Every seeded rune has lvlreq <= tier min level and comes in pairs (2x each).
+    stash_kits = {
+        0: [],
+        1: [
+            # 3 Flawed Gems + 3 Runes x2 (6 Runes)
+            "gfv", "gfr", "gfb",
+            "r03", "r03", "r04", "r04", "r05", "r05",
+        ],
+        2: [
+            # 5 Normal Gems/Skulls + 5 Runes x2 (10 Runes; includes Life & Mana Steal)
+            "gsv", "gsr", "gsb", "gsw", "sku",
+            "r08", "r08", "r11", "r11", "r13", "r13", "r14", "r14", "r15", "r15",
+        ],
+        3: [
+            # 7 Flawless Gems/Skulls (all 7 families) + 7 Runes x2 (14 Runes; includes Life & Mana Steal)
+            "gzv", "glr", "glb", "gly", "glg", "glw", "skl",
+            "r14", "r14", "r15", "r15", "r16", "r16", "r17", "r17",
+            "r18", "r18", "r19", "r19", "r21", "r21",
+        ],
+        4: [
+            # 9 Perfect Gems/Skulls (all 7 families + Amethyst/Skull) + 9 Runes x2 (18 Runes; universal core, no elem mastery)
+            "gpv", "gpr", "gpb", "gpy", "gpg", "gpw", "skz", "gpv", "skz",
+            "r14", "r14", "r15", "r15", "r16", "r16", "r17", "r17", "r18", "r18",
+            "r21", "r21", "r22", "r22", "r23", "r23", "r25", "r25",
+        ],
+    }
+    for code in stash_kits.get(tier, []):
+        items.append({"code": code, "container": "stash"})
+
+    return {
+        "version": 1,
+        "tier": tier,
+        "level": int(level),
+        "expedition_stone": bool(expedition_mode),
+        "cube": bool(has_cube),
+        "items": items,
+    }
+
+
+def write_starter_kit_sidecar(
+    char_name: str,
+    level: int,
+    *,
+    mod_dir: str,
+    expedition_mode: bool = False,
+    has_cube: bool = False,
+) -> Optional[str]:
+    """Write `<mod_dir>/d2rloader/config/starter_kits/<lower_name>.json` for castalia.dll."""
+    clean = (char_name or "").strip()[:15].lower()
+    if not clean or not mod_dir:
+        return None
+    kit_dir = os.path.join(mod_dir, "d2rloader", "config", "starter_kits")
+    os.makedirs(kit_dir, exist_ok=True)
+    out_path = os.path.join(kit_dir, f"{clean}.json")
+    spec = build_starter_kit_spec(level, expedition_mode=expedition_mode, has_cube=has_cube)
+    tmp = out_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(spec, f, indent=2)
+    os.replace(tmp, out_path)
+    return out_path
+
+
+def clear_d2s_items(raw: bytearray) -> None:
+    """
+    Reset a .d2s file's player JM item section to 0 items (keeping corpse/merc/golem trailers intact),
+    updating file size (offset 8) and checksum (offset 12).
+    """
+    jm = raw.find(b"JM")
+    if jm == -1:
+        return
+    jm2 = raw.find(b"JM", jm + 4)
+    if jm2 == -1:
+        return
+    del raw[jm + 4 : jm2]
+    struct.pack_into("<H", raw, jm + 2, 0)
+    struct.pack_into("<I", raw, 8, len(raw))
+    struct.pack_into("<I", raw, 12, calc_d2s_checksum(raw))
 
 
 def tier_template_for_level(level: int) -> str:

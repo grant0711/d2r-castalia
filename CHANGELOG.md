@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.21] - 2026-12-13
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Fixes Andariel/Tyrael quest exit portals in Expedition Mode (T-011), adds player velocity debuff floors (FCR -50%, FRW -45%, IAS -35%, FHR/FBR -25%) so stacked Cryostasis + Stamina Fatigue stays playable, and moves starter kits, hidden Core Charms, and Expedition Summoning Stones to native runtime ItemService provisioning with unified Level 1–60+ inventory layouts and 3/5/7/9 Personal Stash rune/gem crafting kits.
+
 ## [v1.0.20] - 2026-12-12
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

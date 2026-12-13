@@ -2154,51 +2154,24 @@ def build_charstats(cfg: dict) -> str:
             row["StrSkillTab2"] = "StrSklTabItem13"  # Page 2 = Cold Skills
             row["StrSkillTab3"] = "StrSklTabItem15"  # Page 3 = Fire Skills
 
-        # Starter Expedition Pack for fresh Level-1 characters:
-        # - Replace Scroll of Town Portal (tsc) with Letter of the Departed Magister (cwg)
-        # - 6 Minor Healing Potions (4 belt + 2 inv), 4 Scrolls of Identify,
-        #   2 Minor Mana Potions (mp1), and 2 Minor Stamina Elixirs (vps)
-        for i in range(1, 11):
-            code = row.get(f"item{i}", "").strip()
-            if code == "tsc":
-                row[f"item{i}"] = "cwg"
-                row[f"item{i}loc"] = ""
-                row[f"item{i}count"] = "1"
-            elif code == "hp1":
-                row[f"item{i}count"] = "6"
-            elif code == "isc":
-                row[f"item{i}count"] = "4"
-
+        # Starter Equipment Only in charstats.txt:
+        # Keep each class's equipped starter weapon/shield (`rarm`/`larm`) and 4x Belt hp1,
+        # while castalia.dll (ItemService) spawns the unified grid (cc1..cc4, extra hp/mp/vps,
+        # 4x isc, cwg Letter, and Expedition est) identically for in-game & Launcher characters.
         if cls in playable:
-            existing_codes = {row.get(f"item{i}", "").strip() for i in range(1, 11)}
-            for extra_code, extra_cnt in (("mp1", "2"), ("vps", "2")):
-                if extra_code in existing_codes:
-                    continue
-                for i in range(1, 11):
-                    if row.get(f"item{i}", "").strip() in ("", "0"):
-                        row[f"item{i}"] = extra_code
-                        row[f"item{i}loc"] = ""
-                        row[f"item{i}count"] = extra_cnt
-                        existing_codes.add(extra_code)
-                        break
-
-            # Prepend Castalia Core I..IV (cc1..cc4, quality=7 Unique) into item1..4 so D2R packs
-            # them right-to-left into hidden inventory column 10 (x=10, y=0..3) first on every new char.
             preserved = []
             for i in range(1, 11):
                 c = row.get(f"item{i}", "").strip()
-                if c and c not in ("0", "cc1", "cc2", "cc3", "cc4"):
-                    preserved.append((
-                        c,
-                        row.get(f"item{i}loc", ""),
-                        row.get(f"item{i}count", "1"),
-                        row.get(f"item{i}quality", "2") or "2",
-                    ))
-            core_entries = [(f"cc{k}", "", "1", "7") for k in range(1, 5)]
-            final_items = (core_entries + preserved)[:10]
+                loc = row.get(f"item{i}loc", "").strip()
+                if not c or c == "0":
+                    continue
+                if loc in ("rarm", "larm"):
+                    preserved.append((c, loc, row.get(f"item{i}count", "1") or "1", row.get(f"item{i}quality", "2") or "2"))
+                elif c == "hp1":
+                    preserved.append(("hp1", loc, "4", row.get(f"item{i}quality", "2") or "2"))
             for i in range(1, 11):
-                if i <= len(final_items):
-                    c, loc, cnt, qual = final_items[i - 1]
+                if i <= len(preserved):
+                    c, loc, cnt, qual = preserved[i - 1]
                     row[f"item{i}"] = c
                     row[f"item{i}loc"] = loc
                     row[f"item{i}count"] = cnt

@@ -1798,17 +1798,32 @@ class CastaliaHub:
         )
         self.seed_char_keybinds(pdir, clean_name, overwrite=True)
         d2s_path = res.get("d2s_path") or os.path.join(pdir, f"{char_name.strip()[:15]}.d2s")
+        gdir = self.config.get("d2r_game_dir") or ""
         if os.path.isfile(d2s_path):
-            try:
-                from mod_builder.char_manager import sync_castalia_cores_file
-                sync_castalia_cores_file(d2s_path)
-            except Exception:
-                pass
-        if is_expedition:
-            if os.path.isfile(d2s_path):
-                from mod_builder.char_manager import inject_summoning_stone_file
-                if inject_summoning_stone_file(d2s_path):
-                    res["expedition_stone"] = True
+            from mod_builder.char_manager import (
+                clear_d2s_items,
+                has_normal_cube_quest_flag,
+                write_starter_kit_sidecar,
+            )
+            with open(d2s_path, "rb") as _f:
+                _raw = bytearray(_f.read())
+            eff_cube = bool(has_cube) if has_cube is not None else has_normal_cube_quest_flag(_raw)
+            clear_d2s_items(_raw)
+            with open(d2s_path, "wb") as _f:
+                _f.write(_raw)
+            if gdir and os.path.isdir(gdir):
+                sidecar_path = write_starter_kit_sidecar(
+                    clean_name,
+                    int(level),
+                    mod_dir=self._mod_dir(gdir),
+                    expedition_mode=is_expedition,
+                    has_cube=eff_cube,
+                )
+                if sidecar_path:
+                    res["starter_kit_sidecar"] = sidecar_path
+            if is_expedition:
+                res["expedition_stone"] = True
+            res["has_cube"] = eff_cube
         return res
 
     # ── Multi-Version Mod Cache (GitHub Releases + SHA-256) ──────────────────
@@ -4412,11 +4427,7 @@ class CastaliaHub:
                 )
                 tail_thread.start()
 
-            try:
-                from mod_builder.char_manager import sync_castalia_cores_dir
-                sync_castalia_cores_dir(self.config.get("d2r_save_dir", ""))
-            except Exception as _core_exc:
-                print(f"[CastaliaHub] Warning: sync_castalia_cores_dir failed: {_core_exc}")
+            # System items (cc1..cc4, est, starter kits) are provisioned natively at runtime by castalia.dll (ItemService).
             prev_chat_toml: Dict[str, Dict[str, Optional[str]]] = {}
             try:
                 prev_chat_toml = self._apply_d2rloader_toml_overrides(

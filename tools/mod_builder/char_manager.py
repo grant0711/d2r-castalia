@@ -231,15 +231,31 @@ def build_starter_kit_spec(
         # Col 5 bottom (x=4, y=2..3): 1x2 Summoning Stone
         items.append({"code": "est", "container": "inv", "x": 4, "y": 2, "quality": "unique"})
 
-    # Personal Stash crafting kits (Caster + Melee Gems/Skulls & Runes)
+    # Personal Stash crafting kits: exact 2 Runes : 1 Gem ratio (3, 5, 7, 9 combos for T1..T4)
+    # Every seeded rune has lvlreq <= tier min level and comes in pairs (2x each).
     stash_kits = {
         0: [],
-        1: ["gfv", "gfr", "gfb", "skf", "r03", "r05", "r06", "r07"],
-        2: ["gsv", "gsr", "gsb", "gsy", "gsw", "sku", "r09", "r11", "r12", "r13", "r14", "r15"],
-        3: ["gzv", "glr", "glb", "gly", "glg", "glw", "skl", "r16", "r17", "r18", "r19", "r20", "r21", "r22"],
+        1: [
+            # 3 Flawed Gems + 3 Runes x2 (6 Runes)
+            "gfv", "gfr", "gfb",
+            "r03", "r03", "r04", "r04", "r05", "r05",
+        ],
+        2: [
+            # 5 Normal Gems/Skulls + 5 Runes x2 (10 Runes)
+            "gsv", "gsr", "gsb", "gsw", "sku",
+            "r07", "r07", "r08", "r08", "r11", "r11", "r13", "r13", "r14", "r14",
+        ],
+        3: [
+            # 7 Flawless Gems/Skulls (all 7 families) + 7 Runes x2 (14 Runes)
+            "gzv", "glr", "glb", "gly", "glg", "glw", "skl",
+            "r15", "r15", "r16", "r16", "r17", "r17", "r18", "r18",
+            "r19", "r19", "r20", "r20", "r21", "r21",
+        ],
         4: [
-            "gpv", "gpr", "gpb", "gpy", "gpg", "gpw", "skz", "gpv", "gpr", "gpb",
-            "r22", "r23", "r24", "r25", "r26", "r27", "r28", "r29",
+            # 9 Perfect Gems/Skulls (all 7 families + Ruby/Sapphire) + 9 Runes x2 (18 Runes)
+            "gpv", "gpr", "gpb", "gpy", "gpg", "gpw", "skz", "gpr", "gpb",
+            "r18", "r18", "r22", "r22", "r23", "r23", "r24", "r24", "r25", "r25",
+            "r26", "r26", "r27", "r27", "r28", "r28", "r29", "r29",
         ],
     }
     for code in stash_kits.get(tier, []):

@@ -203,29 +203,33 @@ def build_starter_kit_spec(
     mp_code = ("mp1", "mp2", "mp3", "mp4", "mp5")[tier]
     st_code = ("vps", "vps", "vp2", "vp2", "vp3")[tier]
 
-    items: List[Dict[str, object]] = [
-        # Belt (4x Healing Potions; falls back to Inventory Automatic if Belt is unsupported)
-        {"code": hp_code, "container": "belt", "x": 0, "y": 0},
-        {"code": hp_code, "container": "belt", "x": 1, "y": 0},
-        {"code": hp_code, "container": "belt", "x": 2, "y": 0},
-        {"code": hp_code, "container": "belt", "x": 3, "y": 0},
-        # Inventory fixed layout (x=0..3, y=0..3)
-        {"code": hp_code, "container": "inv", "x": 0, "y": 0},
-        {"code": hp_code, "container": "inv", "x": 0, "y": 1},
-        {"code": mp_code, "container": "inv", "x": 0, "y": 2},
-        {"code": mp_code, "container": "inv", "x": 0, "y": 3},
-        {"code": st_code, "container": "inv", "x": 1, "y": 0},
-        {"code": st_code, "container": "inv", "x": 1, "y": 1},
-        {"code": "isc", "container": "inv", "x": 2, "y": 0},
-        {"code": "isc", "container": "inv", "x": 2, "y": 1},
-        {"code": "isc", "container": "inv", "x": 2, "y": 2},
-        {"code": "isc", "container": "inv", "x": 2, "y": 3},
-        {"code": "cwg", "container": "inv", "x": 3, "y": 0},
-    ]
-    if expedition_mode:
-        items.append({"code": "est", "container": "inv", "x": 3, "y": 2, "quality": "unique"})
+    items: List[Dict[str, object]] = []
     if has_cube:
-        items.append({"code": "box", "container": "inv", "x": 8, "y": 0})
+        # Upper-left corner (Cols 1-2, Rows 1-2 -> x=0..1, y=0..1)
+        items.append({"code": "box", "container": "inv", "x": 0, "y": 0})
+    items.extend([
+        # Col 1 bottom (x=0, y=2..3): 2x Stamina Elixirs below Cube
+        {"code": st_code, "container": "inv", "x": 0, "y": 2},
+        {"code": st_code, "container": "inv", "x": 0, "y": 3},
+        # Col 2 bottom (x=1, y=2..3): 2x Mana Potions below Cube
+        {"code": mp_code, "container": "inv", "x": 1, "y": 2},
+        {"code": mp_code, "container": "inv", "x": 1, "y": 3},
+        # Col 3 (x=2, y=0..3): vertical stack of 4x Healing Potions
+        {"code": hp_code, "container": "inv", "x": 2, "y": 0},
+        {"code": hp_code, "container": "inv", "x": 2, "y": 1},
+        {"code": hp_code, "container": "inv", "x": 2, "y": 2},
+        {"code": hp_code, "container": "inv", "x": 2, "y": 3},
+        # Col 4 (x=3, y=0..3): vertical stack of 4x Identify Scrolls
+        {"code": "isc", "container": "inv", "x": 3, "y": 0},
+        {"code": "isc", "container": "inv", "x": 3, "y": 1},
+        {"code": "isc", "container": "inv", "x": 3, "y": 2},
+        {"code": "isc", "container": "inv", "x": 3, "y": 3},
+        # Cols 5-6 top (x=4..5, y=0..1): 2x2 Letter of the Departed Magister
+        {"code": "cwg", "container": "inv", "x": 4, "y": 0},
+    ])
+    if expedition_mode:
+        # Col 5 bottom (x=4, y=2..3): 1x2 Summoning Stone
+        items.append({"code": "est", "container": "inv", "x": 4, "y": 2, "quality": "unique"})
 
     # Personal Stash crafting kits (Caster + Melee Gems/Skulls & Runes)
     stash_kits = {

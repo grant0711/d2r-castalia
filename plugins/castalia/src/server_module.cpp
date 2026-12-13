@@ -194,11 +194,25 @@ static bool IsQuestExitPortalLevel(int32_t lvl) {
 	return lvl == 37 || lvl == 73;
 }
 
+static constexpr uint16_t kSummonAllySkillId          = 411;
+static constexpr uint32_t kSummonAllyCastWindowFrames = 50; // 2.0s @ 25 FPS
+static uint32_t           gLastSummonAllyCastTick     = 0;
+static int32_t            gLastSummonAllyCastLevel    = -1;
+
 static bool IsTownPortalAlreadyTracked(uint32_t townGuid) {
 	for (const auto& tp : gTimedPortals) {
 		if (tp.townGuid == townGuid) return true;
 	}
+	for (uint32_t ig : gIgnoredQuestPortals) {
+		if (ig == townGuid) return true;
+	}
 	return false;
+}
+
+static bool WasSummonAllyCastRecentlyOnLevel(int32_t lvl) {
+	return gLastSummonAllyCastTick != 0 &&
+	       gLastSummonAllyCastLevel == lvl &&
+	       (gTickCount - gLastSummonAllyCastTick) <= kSummonAllyCastWindowFrames;
 }
 
 static uint32_t FindTwinTownPortal(Game* game, uint32_t fieldGuid) {
@@ -884,39 +898,26 @@ static void DiscoverRoomsNearLayout(Room* room, RoomLevelFn roomLevel) {
 	LogLine("[Expedition] Note: Room1::pRoomsNear layout not matched; falling back to single-room scan.");
 }
 
-static void LogPortalOwnershipProbe(Unit* portal, uint32_t uGuid, uint32_t townGuid, int32_t lvl) {
-	if (!portal) return;
-	const uint8_t* base = reinterpret_cast<const uint8_t*>(portal);
-	uintptr_t pObjData = 0;
-	SafeReadPtr(base + 0x10, &pObjData);
-	uint32_t u18 = 0, u1C = 0, u20 = 0, u24 = 0;
-	SafeReadU32(base + 0x18, &u18);
-	SafeReadU32(base + 0x1C, &u1C);
-	SafeReadU32(base + 0x20, &u20);
-	SafeReadU32(base + 0x24, &u24);
-	LogLine("[Expedition][Probe] Portal guid=%u town=%u lvl=%d pObjData=0x%llX unit+18..24=%08X %08X %08X %08X",
-		uGuid, townGuid, lvl, (unsigned long long)pObjData, u18, u1C, u20, u24);
-	if (pObjData <= 0x10000 || (pObjData & 0x7) != 0) return;
-
-	const uint8_t* od = reinterpret_cast<const uint8_t*>(pObjData);
-	char hexBuf[256] = {};
-	char ascBuf[96] = {};
-	int hp = 0, ap = 0;
-	for (int off = 0x08; off < 0x58 && hp < 240 && ap < 88; ++off) {
-		uint32_t word = 0;
-		uint8_t b = 0;
-		if (SafeReadU32(od + (off & ~3), &word)) {
-			b = static_cast<uint8_t>((word >> ((off & 3) * 8)) & 0xFF);
+static void CheckAnyPlayerSummonAllyCb(Game* /*game*/, Unit* player, void* /*ctx*/) {
+	if (!player || gInfoOff < 0 || !gBase) return;
+	uint32_t dwMode = 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
+	if (!IsActionMode(dwMode)) return;
+	uintptr_t infoPtr = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gInfoOff, &infoPtr) || infoPtr <= 0x10000) return;
+	uintptr_t pUsed = 0;
+	SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x18, &pUsed);
+	uint16_t usedId = 0xFFFF;
+	if (ReadSkillNodeId(pUsed, &usedId) && usedId == kSummonAllySkillId) {
+		auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+		auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+		Room* r = unitRoom(player);
+		const int32_t lvl = r ? roomLevel(r) : -1;
+		if (lvl > 0) {
+			gLastSummonAllyCastTick  = gTickCount;
+			gLastSummonAllyCastLevel = lvl;
 		}
-		if ((off & 3) == 0 && hp < 230) {
-			hp += std::snprintf(hexBuf + hp, sizeof(hexBuf) - hp, " +%02X:", off);
-		}
-		hp += std::snprintf(hexBuf + hp, sizeof(hexBuf) - hp, "%02X", b);
-		ascBuf[ap++] = (b >= 0x20 && b <= 0x7E) ? static_cast<char>(b) : '.';
 	}
-	ascBuf[ap] = '\0';
-	LogLine("[Expedition][Probe] pObjData+08..57 ascii='%s'", ascBuf);
-	LogLine("[Expedition][Probe] pObjData+08..57 hex=%s", hexBuf);
 }
 
 static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) {
@@ -945,16 +946,21 @@ static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) 
 				}
 			} else if (uClass == 59 && !IsPortalTracked(uGuid)) {
 				const uint32_t townGuid = FindTwinTownPortal(game, uGuid);
-				LogPortalOwnershipProbe(reinterpret_cast<Unit*>(cur), uGuid, townGuid, lvl);
-				if (townGuid == 0 && IsQuestExitPortalLevel(lvl)) {
-					// One-sided quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
-					// has no Town twin -> leave clickable and never vanish!
+				if (IsQuestExitPortalLevel(lvl) && !WasSummonAllyCastRecentlyOnLevel(lvl)) {
+					// Boss quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
+					// no player cast Summon Ally (411) on this level -> leave clickable & permanent!
 					gIgnoredQuestPortals.push_back(uGuid);
-					LogLine("[Expedition] Ignoring one-sided quest portal guid=%u (lvl=%d, town=0)",
-						uGuid, lvl);
+					if (townGuid != 0) {
+						gIgnoredQuestPortals.push_back(townGuid);
+					}
+					LogLine("[Expedition] Ignoring quest exit portal field=%u town=%u (lvl=%d, no Summon Ally cast)",
+						uGuid, townGuid, lvl);
 				} else {
-					// Every Object 59 portal outside Catacombs 4 / Duriel's Lair (or with a town twin)
-					// is a Summoning Stone portal: lock one-way immediately even if town twin spawns a tick later.
+					if (WasSummonAllyCastRecentlyOnLevel(lvl)) {
+						gLastSummonAllyCastTick  = 0;
+						gLastSummonAllyCastLevel = -1;
+					}
+					// Summoning Stone portal: lock one-way immediately and expire both ends after 15s.
 					MakeFieldPortalOneWay(reinterpret_cast<Unit*>(cur), uGuid, lvl);
 					gTimedPortals.push_back({ uGuid, townGuid, gTickCount + kPortalDurationFrames });
 					LogLine("[Expedition] Tracked Summoning Stone portal pair field=%u town=%u (lvl=%d, expires at tick %u)",
@@ -1626,17 +1632,24 @@ static bool ProvisionPlayerOnJoin(
 			const uint32_t cIsc = D2RL::Items::MakeItemCode("isc");
 			const uint32_t cCwg = D2RL::Items::MakeItemCode("cwg");
 			const StarterItemSpec kTier0[] = {
-				{ cHp1, D2RL::Items::ItemContainer::Inventory, 0, 0, D2RL::Items::Quality::Normal },
-				{ cHp1, D2RL::Items::ItemContainer::Inventory, 0, 1, D2RL::Items::Quality::Normal },
-				{ cMp1, D2RL::Items::ItemContainer::Inventory, 0, 2, D2RL::Items::Quality::Normal },
-				{ cMp1, D2RL::Items::ItemContainer::Inventory, 0, 3, D2RL::Items::Quality::Normal },
-				{ cVps, D2RL::Items::ItemContainer::Inventory, 1, 0, D2RL::Items::Quality::Normal },
-				{ cVps, D2RL::Items::ItemContainer::Inventory, 1, 1, D2RL::Items::Quality::Normal },
-				{ cIsc, D2RL::Items::ItemContainer::Inventory, 2, 0, D2RL::Items::Quality::Normal },
-				{ cIsc, D2RL::Items::ItemContainer::Inventory, 2, 1, D2RL::Items::Quality::Normal },
-				{ cIsc, D2RL::Items::ItemContainer::Inventory, 2, 2, D2RL::Items::Quality::Normal },
-				{ cIsc, D2RL::Items::ItemContainer::Inventory, 2, 3, D2RL::Items::Quality::Normal },
-				{ cCwg, D2RL::Items::ItemContainer::Inventory, 3, 0, D2RL::Items::Quality::Normal },
+				// Col 1 bottom (x=0, y=2..3): 2x Stamina Elixirs (leaving x=0..1, y=0..1 free for Horadric Cube)
+				{ cVps, D2RL::Items::ItemContainer::Inventory, 0, 2, D2RL::Items::Quality::Normal },
+				{ cVps, D2RL::Items::ItemContainer::Inventory, 0, 3, D2RL::Items::Quality::Normal },
+				// Col 2 bottom (x=1, y=2..3): 2x Mana Potions
+				{ cMp1, D2RL::Items::ItemContainer::Inventory, 1, 2, D2RL::Items::Quality::Normal },
+				{ cMp1, D2RL::Items::ItemContainer::Inventory, 1, 3, D2RL::Items::Quality::Normal },
+				// Col 3 (x=2, y=0..3): vertical stack of 4x Healing Potions
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 0, D2RL::Items::Quality::Normal },
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 1, D2RL::Items::Quality::Normal },
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 2, D2RL::Items::Quality::Normal },
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 3, D2RL::Items::Quality::Normal },
+				// Col 4 (x=3, y=0..3): vertical stack of 4x Identify Scrolls
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 0, D2RL::Items::Quality::Normal },
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 1, D2RL::Items::Quality::Normal },
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 2, D2RL::Items::Quality::Normal },
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 3, D2RL::Items::Quality::Normal },
+				// Cols 5-6 top (x=4..5, y=0..1): 2x2 Letter of the Departed Magister
+				{ cCwg, D2RL::Items::ItemContainer::Inventory, 4, 0, D2RL::Items::Quality::Normal },
 			};
 			for (const auto& it : kTier0) {
 				if (SpawnOneStarterItem(player, it)) ++kitCreated;
@@ -1647,7 +1660,7 @@ static bool ProvisionPlayerOnJoin(
 			StarterItemSpec estSpec{
 				D2RL::Items::MakeItemCode("est"),
 				D2RL::Items::ItemContainer::Inventory,
-				3, 2,
+				4, 2,
 				D2RL::Items::Quality::Unique
 			};
 			if (SpawnOneStarterItem(player, estSpec)) {
@@ -2254,6 +2267,8 @@ static void FrameHook(Game* game) {
 		gLastRearmMsByPlayer.clear();
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
+		gLastSummonAllyCastTick  = 0;
+		gLastSummonAllyCastLevel = -1;
 		ResetPlaytestBuffers();
 		LogLine("[Expedition] New server game=%p", game);
 	}
@@ -2322,6 +2337,10 @@ static void FrameHook(Game* game) {
 		}
 	}
 	SamplePlayerSkills25Hz(game);
+	if (gExpeditionEnabled) {
+		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
+		iterPlayers(game, &CheckAnyPlayerSummonAllyCb, nullptr);
+	}
 	if ((gTickCount % 5) == 0) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &ProcessPlayerRoom, nullptr);

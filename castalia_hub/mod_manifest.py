@@ -106,7 +106,7 @@ def build_mod_manifest(
     excel_dir = os.path.join(mpq_dir, "data", "global", "excel")
 
     files_map: Dict[str, Any] = {}
-    for meta in ("modinfo.json", "castalia_version.json"):
+    for meta in ("modinfo.json", "castalia_version.json", "data/global/dataversionbuild.txt"):
         p = os.path.join(mpq_dir, meta)
         if os.path.isfile(p):
             files_map[f"{mod_name}.mpq/{meta}"] = sha256_file(p)

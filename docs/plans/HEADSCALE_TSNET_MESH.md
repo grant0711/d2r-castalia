@@ -158,36 +158,37 @@ flowchart TD
 sequenceDiagram
     autonumber
     participant HostL as Host Launcher
-    participant HostM as castalia-mesh (Host)
-    participant Worker as api.d2r-castalia.org (Worker)
-    participant HS as mesh.d2r-castalia.org (Headscale)
+    participant HostM as castalia-mesh Host
+    participant Worker as api.d2r-castalia.org
+    participant HS as mesh.d2r-castalia.org
     participant JoinL as Joiner Launcher
-    participant JoinM as castalia-mesh (Joiner)
+    participant JoinM as castalia-mesh Joiner
 
-    Note over HostL,JoinM: 1. Host Clicks "Launch Co-Op" (Zero Setup)
-    HostL->>Worker: POST /api/campaigns/:id/mesh/provision (host_token)
-    Worker->>HS: Create ephemeral preauthkey (tag:camp-ID, 5m TTL) + ensure ACL
+    Note over HostL,JoinM: 1. Host Clicks Launch Co-Op (Zero Setup)
+    HostL->>Worker: POST /api/campaigns/id/mesh/provision (host_token)
+    Worker->>HS: Create ephemeral preauthkey (tag camp-ID, 5m TTL) + ensure ACL
     HS-->>Worker: preauthkey
-    Worker-->>HostL: { control_url, auth_key, hostname }
+    Worker-->>HostL: control_url, auth_key, hostname
     HostL->>HostM: spawn --mode host --local-port 4000 (auth_key via env)
-    HostM->>HS: Noise/ts2021 register (userspace tsnet)
+    HostM->>HS: Noise /ts2021 register (userspace tsnet)
     HS-->>HostM: Assigned 100.64.x.y
-    HostM-->>HostL: stdout JSON: {"event":"ready","mesh_ip":"100.64.x.y"}
-    HostL->>Worker: POST /api/campaigns/:id/go-live { live_mesh_ip: "100.64.x.y" }
+    HostM-->>HostL: stdout JSON event ready, mesh_ip 100.64.x.y
+    HostL->>Worker: POST /api/campaigns/id/go-live (live_mesh_ip 100.64.x.y)
 
-    Note over HostL,JoinM: 2. Joiner Clicks "Launch Co-Op" (Zero Setup)
-    JoinL->>Worker: GET /api/campaigns/:id (sees live_mesh_ip)
-    JoinL->>Worker: POST /api/campaigns/:id/mesh/provision (rsvp_token)
-    Worker->>HS: Create ephemeral preauthkey (tag:camp-ID, 5m TTL)
+    Note over HostL,JoinM: 2. Joiner Clicks Launch Co-Op (Zero Setup)
+    JoinL->>Worker: GET /api/campaigns/id (receives live_mesh_ip)
+    JoinL->>Worker: POST /api/campaigns/id/mesh/provision (rsvp_token)
+    Worker->>HS: Create ephemeral preauthkey (tag camp-ID, 5m TTL)
     HS-->>Worker: preauthkey
-    Worker-->>JoinL: { control_url, auth_key, hostname }
+    Worker-->>JoinL: control_url, auth_key, hostname
     JoinL->>JoinM: spawn --mode join --target-mesh-ip 100.64.x.y --local-port 4000
-    JoinM->>HS: Register & discover Host endpoints
-    JoinM-->>JoinL: stdout JSON: {"event":"ready","mesh_ip":"100.64.a.b"}
-    JoinL->>JoinL: Write castalia_launch_intent.json & state.json (127.0.0.1:4000)
+    JoinM->>HS: Register and discover Host endpoints
+    JoinM-->>JoinL: stdout JSON event ready, mesh_ip 100.64.a.b
+    JoinL->>JoinL: Write castalia_launch_intent.json and state.json (127.0.0.1:4000)
 
     Note over HostM,JoinM: 3. Direct WireGuard UDP Tunnel (TCP 4000 Only)
-    JoinM<<->>HostM: Direct WireGuard UDP (~40–55 ms; auto-DERP fallback on symmetric NAT)
+    JoinM->>HostM: Direct WireGuard UDP (~40-55 ms, auto-DERP fallback on symmetric NAT)
+    HostM-->>JoinM: Encrypted D2R TCP 4000 Stream (ChaCha20-Poly1305)
 
     Note over HostL,JoinM: 4. Game Exit
     HostL->>HostM: SIGTERM (ephemeral node auto-removed)

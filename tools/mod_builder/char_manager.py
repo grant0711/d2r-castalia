@@ -224,8 +224,8 @@ def build_starter_kit_spec(
         {"code": "isc", "container": "inv", "x": 3, "y": 1},
         {"code": "isc", "container": "inv", "x": 3, "y": 2},
         {"code": "isc", "container": "inv", "x": 3, "y": 3},
-        # Cols 5-6 top (x=4..5, y=0..1): 2x2 Letter of the Departed Magister
-        {"code": "cwg", "container": "inv", "x": 4, "y": 0},
+        # 2x2 Letter of the Departed Magister: upper-left (0,0) when no Cube, else Cols 5-6 top (4,0)
+        {"code": "cwg", "container": "inv", "x": 4 if has_cube else 0, "y": 0},
     ])
     if expedition_mode:
         # Col 5 bottom (x=4, y=2..3): 1x2 Summoning Stone

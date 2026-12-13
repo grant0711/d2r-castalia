@@ -1651,8 +1651,8 @@ static bool ProvisionPlayerOnJoin(
 				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 1, D2RL::Items::Quality::Normal },
 				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 2, D2RL::Items::Quality::Normal },
 				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 3, D2RL::Items::Quality::Normal },
-				// Cols 5-6 top (x=4..5, y=0..1): 2x2 Letter of the Departed Magister
-				{ cCwg, D2RL::Items::ItemContainer::Inventory, 4, 0, D2RL::Items::Quality::Normal },
+				// Upper-left (x=0..1, y=0..1): 2x2 Letter of the Departed Magister (fresh Lvl 1 has no Cube)
+				{ cCwg, D2RL::Items::ItemContainer::Inventory, 0, 0, D2RL::Items::Quality::Normal },
 			};
 			for (const auto& it : kTier0) {
 				if (SpawnOneStarterItem(player, it)) ++kitCreated;

@@ -1501,7 +1501,7 @@ struct StarterPresence {
 
 static D2RL::Inventory::IterationAction __cdecl CollectStarterPresenceCb(
 	const D2RL::PluginContext* /*ctx*/,
-	const D2RL::Inventory::InventoryItemInfo* info,
+	const D2RL::Items::ItemInfo* info,
 	void* userData
 ) noexcept {
 	if (!info || !userData) return D2RL::Inventory::IterationAction::Continue;
@@ -1698,8 +1698,8 @@ static void __cdecl ProvisionPeerPlayerCb(const D2RL::PluginContext* ctx, void* 
 		return;
 	}
 	const bool ok = ProvisionPlayerOnJoin(player, "peer", task->json, task->json.empty());
-	if (ok && !task->json.empty() && gNetSvc->sendToPeer) {
-		gNetSvc->sendToPeer(ctx, gCoreNetChan, task->peer, 3, nullptr, 0);
+	if (ok && !task->json.empty() && gNetSvc->sendToClient) {
+		gNetSvc->sendToClient(ctx, gCoreNetChan, task->peer, 3, nullptr, 0);
 	}
 }
 
@@ -2007,7 +2007,7 @@ static void __cdecl OnCoreNetHostMessage(
 		LogLine("[CastaliaCore] Host received respawn rearm request from peer=%llu", (unsigned long long)peer);
 		std::lock_guard<std::mutex> lk(gPeerRearmMutex);
 		gPendingPeerRearms.push_back({ peer, gTickCount + 10 });
-	} else if (messageId == 2 && data && size > 0 && size <= 16384) {
+	} else if (messageId == 2 && data && size > 0 && size <= 4096) {
 		std::string json(static_cast<const char*>(data), static_cast<size_t>(size));
 		LogLine("[CastaliaStarter] Host received starter kit (%u bytes) from peer=%llu", size, (unsigned long long)peer);
 		std::lock_guard<std::mutex> lk(gStarterMutex);
@@ -2047,7 +2047,7 @@ static void SendPendingJoinerStarterToHost(const D2RL::PluginContext* ctx) {
 	const std::string sel = ReadLaunchIntentSelectedChar();
 	const std::string path = StarterSidecarPathFor(sel);
 	const std::string json = path.empty() ? std::string() : ReadTextFileSmall(path);
-	if (!json.empty() && json.size() <= 16384) {
+	if (!json.empty() && json.size() <= 4096) {
 		{
 			std::lock_guard<std::mutex> lk(gStarterMutex);
 			gPendingJoinerSidecarPath = path;

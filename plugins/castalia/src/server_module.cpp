@@ -1502,10 +1502,11 @@ static void ParseStarterKitJson(const std::string& json, std::vector<StarterItem
 }
 
 struct StarterPresence {
-	bool hasCc[4] = { false, false, false, false };
-	bool hasCwg   = false;
-	bool hasEst   = false;
-	bool hasBox   = false;
+	bool hasCc[4]       = { false, false, false, false };
+	bool anyCcMisplaced = false;
+	bool hasCwg         = false;
+	bool hasEst         = false;
+	bool hasBox         = false;
 };
 
 static D2RL::Inventory::IterationAction __cdecl CollectStarterPresenceCb(
@@ -1522,13 +1523,20 @@ static D2RL::Inventory::IterationAction __cdecl CollectStarterPresenceCb(
 		D2RL::Items::MakeItemCode("cc4"),
 	};
 	for (int i = 0; i < 4; ++i) {
-		if (info->code == kCc[i]) p->hasCc[i] = true;
+		if (info->code == kCc[i]) {
+			p->hasCc[i] = true;
+			if (info->container != D2RL::Items::ItemContainer::Inventory || info->x != 10) {
+				p->anyCcMisplaced = true;
+			}
+		}
 	}
 	if (info->code == D2RL::Items::MakeItemCode("cwg")) p->hasCwg = true;
 	if (info->code == D2RL::Items::MakeItemCode("est")) p->hasEst = true;
 	if (info->code == D2RL::Items::MakeItemCode("box")) p->hasBox = true;
 	return D2RL::Inventory::IterationAction::Continue;
 }
+
+static void RearmCastaliaCoreCharmsForPlayer(D2RL::PlayerHandle player, const char* source);
 
 static bool SpawnOneStarterItem(D2RL::PlayerHandle player, const StarterItemSpec& s) {
 	if (!gCtx || !gItemSvc || !gItemSvc->createItem) return false;
@@ -1593,19 +1601,14 @@ static bool ProvisionPlayerOnJoin(
 	StarterPresence pres{};
 	gInvSvc->forEachInventoryItem(gCtx, player, nullptr, &CollectStarterPresenceCb, &pres);
 
-	// 1. Always ensure all 4 hidden Castalia Core charms exist in Column 10 (x=10, y=3..0).
-	static constexpr struct { uint32_t code; int32_t y; } kCores[4] = {
-		{ D2RL::Items::MakeItemCode("cc1"), 3 },
-		{ D2RL::Items::MakeItemCode("cc2"), 2 },
-		{ D2RL::Items::MakeItemCode("cc3"), 1 },
-		{ D2RL::Items::MakeItemCode("cc4"), 0 },
-	};
+	// 1. Always ensure all 4 hidden Castalia Core charms sit cleanly in Column 10 (x=10, y=3..0).
+	// If any core charm is missing OR misplaced outside x=10, re-arm all 4 via RearmCastaliaCoreCharmsForPlayer
+	// (never falling back to Placement::Automatic, which could drop a hidden core charm into visible x=0..9).
 	uint32_t coresCreated = 0;
-	for (int i = 0; i < 4; ++i) {
-		if (!pres.hasCc[i]) {
-			StarterItemSpec cs{ kCores[i].code, D2RL::Items::ItemContainer::Inventory, 10, kCores[i].y, D2RL::Items::Quality::Unique };
-			if (SpawnOneStarterItem(player, cs)) ++coresCreated;
-		}
+	const bool anyCoreMissing = !pres.hasCc[0] || !pres.hasCc[1] || !pres.hasCc[2] || !pres.hasCc[3];
+	if (anyCoreMissing || pres.anyCcMisplaced) {
+		RearmCastaliaCoreCharmsForPlayer(player, source);
+		coresCreated = 4;
 	}
 
 	uint32_t kitCreated = 0;

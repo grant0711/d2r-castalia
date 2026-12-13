@@ -26,8 +26,11 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fstream>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -191,11 +194,25 @@ static bool IsQuestExitPortalLevel(int32_t lvl) {
 	return lvl == 37 || lvl == 73;
 }
 
+static constexpr uint16_t kSummonAllySkillId          = 411;
+static constexpr uint32_t kSummonAllyCastWindowFrames = 50; // 2.0s @ 25 FPS
+static uint32_t           gLastSummonAllyCastTick     = 0;
+static int32_t            gLastSummonAllyCastLevel    = -1;
+
 static bool IsTownPortalAlreadyTracked(uint32_t townGuid) {
 	for (const auto& tp : gTimedPortals) {
 		if (tp.townGuid == townGuid) return true;
 	}
+	for (uint32_t ig : gIgnoredQuestPortals) {
+		if (ig == townGuid) return true;
+	}
 	return false;
+}
+
+static bool WasSummonAllyCastRecentlyOnLevel(int32_t lvl) {
+	return gLastSummonAllyCastTick != 0 &&
+	       gLastSummonAllyCastLevel == lvl &&
+	       (gTickCount - gLastSummonAllyCastTick) <= kSummonAllyCastWindowFrames;
 }
 
 static uint32_t FindTwinTownPortal(Game* game, uint32_t fieldGuid) {
@@ -653,8 +670,9 @@ struct StatProbeVals {
 	int32_t str = 0, ene = 0, dex = 0, vit = 0;
 	int32_t level = 0, def = 0;
 	int32_t fres = 0, lres = 0, cres = 0, pres = 0;
+	uint32_t exp = 0;
 	bool hasStr = false, hasEne = false, hasDex = false, hasVit = false;
-	bool hasLevel = false, hasDef = false;
+	bool hasLevel = false, hasDef = false, hasExp = false;
 	bool hasFres = false, hasLres = false, hasCres = false, hasPres = false;
 };
 
@@ -684,6 +702,7 @@ static bool ScanStatArrayEx(uintptr_t statListPtr, int32_t arrOff, int32_t strid
 			case 10: out->st    = val; break;
 			case 11: out->maxSt = val; break;
 			case 12: out->level = val; out->hasLevel = true; break;
+			case 13: out->exp   = valU; out->hasExp  = true; break;
 			case 31: out->def   = val; out->hasDef   = true; break;
 			case 39: out->fres  = val; out->hasFres  = true; break;
 			case 41: out->lres  = val; out->hasLres  = true; break;
@@ -879,6 +898,28 @@ static void DiscoverRoomsNearLayout(Room* room, RoomLevelFn roomLevel) {
 	LogLine("[Expedition] Note: Room1::pRoomsNear layout not matched; falling back to single-room scan.");
 }
 
+static void CheckAnyPlayerSummonAllyCb(Game* /*game*/, Unit* player, void* /*ctx*/) {
+	if (!player || gInfoOff < 0 || !gBase) return;
+	uint32_t dwMode = 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
+	if (!IsActionMode(dwMode)) return;
+	uintptr_t infoPtr = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gInfoOff, &infoPtr) || infoPtr <= 0x10000) return;
+	uintptr_t pUsed = 0;
+	SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x18, &pUsed);
+	uint16_t usedId = 0xFFFF;
+	if (ReadSkillNodeId(pUsed, &usedId) && usedId == kSummonAllySkillId) {
+		auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+		auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+		Room* r = unitRoom(player);
+		const int32_t lvl = r ? roomLevel(r) : -1;
+		if (lvl > 0) {
+			gLastSummonAllyCastTick  = gTickCount;
+			gLastSummonAllyCastLevel = lvl;
+		}
+	}
+}
+
 static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) {
 	if (!targetRoom) return;
 	const int32_t lvl = roomLevel(targetRoom);
@@ -905,15 +946,21 @@ static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) 
 				}
 			} else if (uClass == 59 && !IsPortalTracked(uGuid)) {
 				const uint32_t townGuid = FindTwinTownPortal(game, uGuid);
-				if (townGuid == 0 && IsQuestExitPortalLevel(lvl)) {
-					// One-sided quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
-					// has no Town twin -> leave clickable and never vanish!
+				if (IsQuestExitPortalLevel(lvl) && !WasSummonAllyCastRecentlyOnLevel(lvl)) {
+					// Boss quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
+					// no player cast Summon Ally (411) on this level -> leave clickable & permanent!
 					gIgnoredQuestPortals.push_back(uGuid);
-					LogLine("[Expedition] Ignoring one-sided quest portal guid=%u (lvl=%d, town=0)",
-						uGuid, lvl);
+					if (townGuid != 0) {
+						gIgnoredQuestPortals.push_back(townGuid);
+					}
+					LogLine("[Expedition] Ignoring quest exit portal field=%u town=%u (lvl=%d, no Summon Ally cast)",
+						uGuid, townGuid, lvl);
 				} else {
-					// Every Object 59 portal outside Catacombs 4 / Duriel's Lair (or with a town twin)
-					// is a Summoning Stone portal: lock one-way immediately even if town twin spawns a tick later.
+					if (WasSummonAllyCastRecentlyOnLevel(lvl)) {
+						gLastSummonAllyCastTick  = 0;
+						gLastSummonAllyCastLevel = -1;
+					}
+					// Summoning Stone portal: lock one-way immediately and expire both ends after 15s.
 					MakeFieldPortalOneWay(reinterpret_cast<Unit*>(cur), uGuid, lvl);
 					gTimedPortals.push_back({ uGuid, townGuid, gTickCount + kPortalDurationFrames });
 					LogLine("[Expedition] Tracked Summoning Stone portal pair field=%u town=%u (lvl=%d, expires at tick %u)",
@@ -1298,6 +1345,377 @@ static std::mutex                       gPeerRearmMutex;
 static std::vector<PendingPeerRearm>    gPendingPeerRearms;
 static std::unordered_map<uint64_t, uint64_t> gLastRearmMsByPlayer;
 
+// ── Unified ItemService Starter-Kit & System-Item Provisioning ──────────────
+struct PendingPeerStarter {
+	D2RL::Network::PeerHandle peer;
+	std::string               json;
+	uint32_t                  dueTick;
+};
+static std::mutex                        gStarterMutex;
+static std::vector<PendingPeerStarter>   gPendingPeerStarters;
+static uint32_t                          gPendingLocalStarterTick = 0;
+static bool                              gLocalStarterCheckedThisGame = false;
+static std::string                       gLocalPlayerName;
+static bool                              gLocalPlayerExpZero = false;
+static std::string                       gPendingJoinerSidecarPath;
+static std::atomic<bool>                 gPendingJoinerStarterSend { false };
+
+static std::string ToLowerAscii(const std::string& s) {
+	std::string out = s;
+	for (char& c : out) {
+		if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+	}
+	return out;
+}
+
+static std::string ReadPlayerNameSafe(Unit* player) {
+	if (!player) return {};
+	uintptr_t pData = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + 0x10, &pData) || pData <= 0x10000 || (pData & 0x7) != 0) {
+		return {};
+	}
+	char buf[20] = {};
+	const uint8_t* pd = reinterpret_cast<const uint8_t*>(pData);
+	for (int i = 0; i < 16; i += 4) {
+		uint32_t w = 0;
+		if (!SafeReadU32(pd + i, &w)) return {};
+		std::memcpy(buf + i, &w, 4);
+	}
+	buf[16] = '\0';
+	std::string name;
+	for (int i = 0; i < 16 && buf[i] != '\0'; ++i) {
+		const char c = buf[i];
+		if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+			name.push_back(c);
+		} else {
+			return {};
+		}
+	}
+	return (name.size() >= 2 && name.size() <= 15) ? name : std::string();
+}
+
+static std::string ReadTextFileSmall(const std::string& path) {
+	std::ifstream ifs(path, std::ios::binary);
+	if (!ifs.is_open()) return {};
+	std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	return content;
+}
+
+static std::string ReadLaunchIntentSelectedChar() {
+	const std::string p = castalia::GetModD2RLoaderDir() + "/config/castalia_launch_intent.json";
+	const std::string raw = ReadTextFileSmall(p);
+	if (raw.empty()) return {};
+	const std::string key = "\"selected_char\"";
+	size_t pos = raw.find(key);
+	if (pos == std::string::npos) return {};
+	pos = raw.find(':', pos + key.size());
+	if (pos == std::string::npos) return {};
+	pos = raw.find('"', pos + 1);
+	if (pos == std::string::npos) return {};
+	size_t end = raw.find('"', pos + 1);
+	if (end == std::string::npos || end <= pos + 1) return {};
+	return raw.substr(pos + 1, end - pos - 1);
+}
+
+static std::string StarterSidecarPathFor(const std::string& charName) {
+	if (charName.empty()) return {};
+	return castalia::GetModD2RLoaderDir() + "/config/starter_kits/" + ToLowerAscii(charName) + ".json";
+}
+
+struct StarterItemSpec {
+	uint32_t                   code      = 0;
+	D2RL::Items::ItemContainer container = D2RL::Items::ItemContainer::Inventory;
+	int32_t                    x         = -1;
+	int32_t                    y         = -1;
+	D2RL::Items::Quality       quality   = D2RL::Items::Quality::Normal;
+};
+
+static bool ExtractJsonStrField(const std::string& obj, const char* key, std::string* out) {
+	const std::string needle = std::string("\"") + key + "\"";
+	size_t pos = obj.find(needle);
+	if (pos == std::string::npos) return false;
+	pos = obj.find(':', pos + needle.size());
+	if (pos == std::string::npos) return false;
+	pos = obj.find('"', pos + 1);
+	if (pos == std::string::npos) return false;
+	size_t end = obj.find('"', pos + 1);
+	if (end == std::string::npos) return false;
+	*out = obj.substr(pos + 1, end - pos - 1);
+	return true;
+}
+
+static bool ExtractJsonIntField(const std::string& obj, const char* key, int32_t* out) {
+	const std::string needle = std::string("\"") + key + "\"";
+	size_t pos = obj.find(needle);
+	if (pos == std::string::npos) return false;
+	pos = obj.find(':', pos + needle.size());
+	if (pos == std::string::npos) return false;
+	++pos;
+	while (pos < obj.size() && (obj[pos] == ' ' || obj[pos] == '\t')) ++pos;
+	if (pos >= obj.size()) return false;
+	char* endPtr = nullptr;
+	long v = std::strtol(obj.c_str() + pos, &endPtr, 10);
+	if (endPtr == obj.c_str() + pos) return false;
+	*out = static_cast<int32_t>(v);
+	return true;
+}
+
+static void ParseStarterKitJson(const std::string& json, std::vector<StarterItemSpec>& out) {
+	const size_t arrKey = json.find("\"items\"");
+	if (arrKey == std::string::npos) return;
+	const size_t arrStart = json.find('[', arrKey);
+	if (arrStart == std::string::npos) return;
+	size_t pos = arrStart + 1;
+	while (pos < json.size()) {
+		const size_t objStart = json.find('{', pos);
+		const size_t arrEnd = json.find(']', pos);
+		if (objStart == std::string::npos || (arrEnd != std::string::npos && arrEnd < objStart)) break;
+		const size_t objEnd = json.find('}', objStart + 1);
+		if (objEnd == std::string::npos) break;
+		const std::string obj = json.substr(objStart, objEnd - objStart + 1);
+		pos = objEnd + 1;
+
+		std::string codeStr, contStr, qualStr;
+		if (!ExtractJsonStrField(obj, "code", &codeStr) || codeStr.size() < 3 || codeStr.size() > 4) continue;
+		char code4[4] = { ' ', ' ', ' ', ' ' };
+		for (size_t i = 0; i < codeStr.size() && i < 4; ++i) code4[i] = codeStr[i];
+
+		StarterItemSpec spec{};
+		spec.code = D2RL::Items::MakeItemCode(code4[0], code4[1], code4[2], code4[3]);
+		if (ExtractJsonStrField(obj, "container", &contStr)) {
+			if (contStr == "belt")       spec.container = D2RL::Items::ItemContainer::Belt;
+			else if (contStr == "stash") spec.container = D2RL::Items::ItemContainer::PersonalStash;
+			else if (contStr == "cube")  spec.container = D2RL::Items::ItemContainer::Cube;
+			else                         spec.container = D2RL::Items::ItemContainer::Inventory;
+		}
+		int32_t vx = -1, vy = -1;
+		if (ExtractJsonIntField(obj, "x", &vx)) spec.x = vx;
+		if (ExtractJsonIntField(obj, "y", &vy)) spec.y = vy;
+		if (ExtractJsonStrField(obj, "quality", &qualStr) && qualStr == "unique") {
+			spec.quality = D2RL::Items::Quality::Unique;
+		}
+		out.push_back(spec);
+	}
+}
+
+struct StarterPresence {
+	bool hasCc[4] = { false, false, false, false };
+	bool hasCwg   = false;
+	bool hasEst   = false;
+	bool hasBox   = false;
+};
+
+static D2RL::Inventory::IterationAction __cdecl CollectStarterPresenceCb(
+	const D2RL::PluginContext* /*ctx*/,
+	const D2RL::Items::ItemInfo* info,
+	void* userData
+) noexcept {
+	if (!info || !userData) return D2RL::Inventory::IterationAction::Continue;
+	auto* p = static_cast<StarterPresence*>(userData);
+	static constexpr uint32_t kCc[4] = {
+		D2RL::Items::MakeItemCode("cc1"),
+		D2RL::Items::MakeItemCode("cc2"),
+		D2RL::Items::MakeItemCode("cc3"),
+		D2RL::Items::MakeItemCode("cc4"),
+	};
+	for (int i = 0; i < 4; ++i) {
+		if (info->code == kCc[i]) p->hasCc[i] = true;
+	}
+	if (info->code == D2RL::Items::MakeItemCode("cwg")) p->hasCwg = true;
+	if (info->code == D2RL::Items::MakeItemCode("est")) p->hasEst = true;
+	if (info->code == D2RL::Items::MakeItemCode("box")) p->hasBox = true;
+	return D2RL::Inventory::IterationAction::Continue;
+}
+
+static bool SpawnOneStarterItem(D2RL::PlayerHandle player, const StarterItemSpec& s) {
+	if (!gCtx || !gItemSvc || !gItemSvc->createItem) return false;
+	auto tryCreate = [&](D2RL::Items::ItemContainer cont, D2RL::Items::Placement plc, uint32_t x, uint32_t y) -> D2RL::Items::Result {
+		D2RL::Items::ItemCreateSpec spec{};
+		spec.structSize      = D2RL::Items::ItemCreateSpecSize;
+		spec.flags           = D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::StartItem);
+		if (s.quality == D2RL::Items::Quality::Unique) {
+			spec.flags |= D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::AllowDuplicateUnique);
+		}
+		spec.code            = s.code;
+		spec.quality         = s.quality;
+		spec.qualityRecordId = D2RL::Items::RandomQualityRecord;
+		spec.itemLevel       = 1;
+		spec.seedMode        = D2RL::Items::SeedMode::Random;
+		spec.quantity        = D2RL::Items::DefaultValue;
+		spec.durability      = D2RL::Items::DefaultValue;
+		spec.socketCount     = 0;
+		spec.stateFlags      = D2RL::Items::ItemStateIdentified;
+		spec.propertyCount   = 0;
+		spec.properties      = nullptr;
+		spec.destination.structSize = D2RL::Items::ItemDestinationSize;
+		spec.destination.flags      = 0;
+		spec.destination.container  = cont;
+		spec.destination.placement  = plc;
+		spec.destination.x          = x;
+		spec.destination.y          = y;
+		D2RL::ItemHandle outHandle = D2RL::InvalidItemHandle;
+		return gItemSvc->createItem(gCtx, player, &spec, &outHandle);
+	};
+
+	const bool hasExact = (s.x >= 0 && s.y >= 0);
+	const auto plc = hasExact ? D2RL::Items::Placement::Exact : D2RL::Items::Placement::Automatic;
+	auto rc = tryCreate(s.container, plc, hasExact ? static_cast<uint32_t>(s.x) : 0u, hasExact ? static_cast<uint32_t>(s.y) : 0u);
+	if (rc == D2RL::Items::Result::Success) return true;
+
+	// If Belt or Exact placement failed (e.g. Belt unsupported by SDK or cell occupied), fall back to Inventory Automatic.
+	if (s.container == D2RL::Items::ItemContainer::Belt || hasExact) {
+		const auto fbCont = (s.container == D2RL::Items::ItemContainer::PersonalStash)
+			? D2RL::Items::ItemContainer::PersonalStash
+			: D2RL::Items::ItemContainer::Inventory;
+		auto rc2 = tryCreate(fbCont, D2RL::Items::Placement::Automatic, 0u, 0u);
+		if (rc2 == D2RL::Items::Result::Success) return true;
+		LogLine("[CastaliaStarter] createItem code=0x%08X cont=%u failed rc=%u fb_rc=%u",
+			s.code, static_cast<unsigned>(s.container), static_cast<unsigned>(rc), static_cast<unsigned>(rc2));
+		return false;
+	}
+	LogLine("[CastaliaStarter] createItem code=0x%08X cont=%u failed rc=%u",
+		s.code, static_cast<unsigned>(s.container), static_cast<unsigned>(rc));
+	return false;
+}
+
+static bool ProvisionPlayerOnJoin(
+	D2RL::PlayerHandle player,
+	const char* source,
+	const std::string& starterJson,
+	bool isExpZero
+) {
+	if (!gCtx || !gInvSvc || !gItemSvc || player == D2RL::InvalidPlayerHandle) return false;
+	if (!gInvSvc->forEachInventoryItem || !gItemSvc->createItem) return false;
+
+	StarterPresence pres{};
+	gInvSvc->forEachInventoryItem(gCtx, player, nullptr, &CollectStarterPresenceCb, &pres);
+
+	// 1. Always ensure all 4 hidden Castalia Core charms exist in Column 10 (x=10, y=3..0).
+	static constexpr struct { uint32_t code; int32_t y; } kCores[4] = {
+		{ D2RL::Items::MakeItemCode("cc1"), 3 },
+		{ D2RL::Items::MakeItemCode("cc2"), 2 },
+		{ D2RL::Items::MakeItemCode("cc3"), 1 },
+		{ D2RL::Items::MakeItemCode("cc4"), 0 },
+	};
+	uint32_t coresCreated = 0;
+	for (int i = 0; i < 4; ++i) {
+		if (!pres.hasCc[i]) {
+			StarterItemSpec cs{ kCores[i].code, D2RL::Items::ItemContainer::Inventory, 10, kCores[i].y, D2RL::Items::Quality::Unique };
+			if (SpawnOneStarterItem(player, cs)) ++coresCreated;
+		}
+	}
+
+	uint32_t kitCreated = 0;
+	bool usedSidecar = false;
+	if (!starterJson.empty()) {
+		// 2A. One-shot Launcher / d2r-char starter kit JSON sidecar (any level 1..99).
+		std::vector<StarterItemSpec> items;
+		ParseStarterKitJson(starterJson, items);
+		usedSidecar = true;
+		for (const auto& it : items) {
+			if (it.code == D2RL::Items::MakeItemCode("cwg") && pres.hasCwg) continue;
+			if (it.code == D2RL::Items::MakeItemCode("est") && (pres.hasEst || !gExpeditionEnabled)) continue;
+			if (it.code == D2RL::Items::MakeItemCode("box") && pres.hasBox) continue;
+			if (SpawnOneStarterItem(player, it)) {
+				++kitCreated;
+				if (it.code == D2RL::Items::MakeItemCode("cwg")) pres.hasCwg = true;
+				if (it.code == D2RL::Items::MakeItemCode("est")) pres.hasEst = true;
+				if (it.code == D2RL::Items::MakeItemCode("box")) pres.hasBox = true;
+			}
+		}
+	} else if (isExpZero) {
+		// 2B. Fresh in-game Level 1 character (exp == 0, no sidecar): spawn exact Tier-0 parity kit.
+		if (!pres.hasCwg) {
+			const uint32_t cHp1 = D2RL::Items::MakeItemCode("hp1");
+			const uint32_t cMp1 = D2RL::Items::MakeItemCode("mp1");
+			const uint32_t cVps = D2RL::Items::MakeItemCode("vps");
+			const uint32_t cIsc = D2RL::Items::MakeItemCode("isc");
+			const uint32_t cCwg = D2RL::Items::MakeItemCode("cwg");
+			const StarterItemSpec kTier0[] = {
+				// Col 1 bottom (x=0, y=2..3): 2x Stamina Elixirs (leaving x=0..1, y=0..1 free for Horadric Cube)
+				{ cVps, D2RL::Items::ItemContainer::Inventory, 0, 2, D2RL::Items::Quality::Normal },
+				{ cVps, D2RL::Items::ItemContainer::Inventory, 0, 3, D2RL::Items::Quality::Normal },
+				// Col 2 bottom (x=1, y=2..3): 2x Mana Potions
+				{ cMp1, D2RL::Items::ItemContainer::Inventory, 1, 2, D2RL::Items::Quality::Normal },
+				{ cMp1, D2RL::Items::ItemContainer::Inventory, 1, 3, D2RL::Items::Quality::Normal },
+				// Col 3 (x=2, y=0..3): vertical stack of 4x Healing Potions
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 0, D2RL::Items::Quality::Normal },
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 1, D2RL::Items::Quality::Normal },
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 2, D2RL::Items::Quality::Normal },
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 3, D2RL::Items::Quality::Normal },
+				// Col 4 (x=3, y=0..3): vertical stack of 4x Identify Scrolls
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 0, D2RL::Items::Quality::Normal },
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 1, D2RL::Items::Quality::Normal },
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 2, D2RL::Items::Quality::Normal },
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 3, D2RL::Items::Quality::Normal },
+				// Cols 5-6 top (x=4..5, y=0..1): 2x2 Letter of the Departed Magister
+				{ cCwg, D2RL::Items::ItemContainer::Inventory, 4, 0, D2RL::Items::Quality::Normal },
+			};
+			for (const auto& it : kTier0) {
+				if (SpawnOneStarterItem(player, it)) ++kitCreated;
+			}
+			pres.hasCwg = true;
+		}
+		if (gExpeditionEnabled && !pres.hasEst) {
+			StarterItemSpec estSpec{
+				D2RL::Items::MakeItemCode("est"),
+				D2RL::Items::ItemContainer::Inventory,
+				4, 2,
+				D2RL::Items::Quality::Unique
+			};
+			if (SpawnOneStarterItem(player, estSpec)) {
+				++kitCreated;
+				pres.hasEst = true;
+			}
+		}
+	}
+
+	if (coresCreated > 0 || kitCreated > 0 || usedSidecar) {
+		LogLine("[CastaliaStarter] Provision (%s) sidecar=%d exp0=%d cores=%u kit=%u",
+			source, usedSidecar ? 1 : 0, isExpZero ? 1 : 0, coresCreated, kitCreated);
+	}
+	return true;
+}
+
+static void __cdecl ProvisionLocalPlayerCb(const D2RL::PluginContext* /*ctx*/, void* /*userData*/) noexcept {
+	if (!gCtx || !gInvSvc || !gInvSvc->getLocalPlayer) return;
+	D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
+	if (gInvSvc->getLocalPlayer(gCtx, &player) != D2RL::Inventory::Result::Success || player == D2RL::InvalidPlayerHandle) {
+		return;
+	}
+	std::string nameCopy;
+	bool expZero = false;
+	{
+		std::lock_guard<std::mutex> lk(gStarterMutex);
+		nameCopy = gLocalPlayerName;
+		expZero = gLocalPlayerExpZero;
+	}
+	const std::string sidecarPath = StarterSidecarPathFor(nameCopy);
+	const std::string sidecarJson = sidecarPath.empty() ? std::string() : ReadTextFileSmall(sidecarPath);
+	if (ProvisionPlayerOnJoin(player, "local", sidecarJson, expZero) && !sidecarJson.empty()) {
+		std::remove(sidecarPath.c_str());
+		LogLine("[CastaliaStarter] Consumed & deleted starter sidecar: %s", sidecarPath.c_str());
+	}
+}
+
+struct PeerStarterTask {
+	D2RL::Network::PeerHandle peer;
+	std::string               json;
+};
+
+static void __cdecl ProvisionPeerPlayerCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<PeerStarterTask> task(static_cast<PeerStarterTask*>(userData));
+	if (!ctx || !task || !gNetSvc || !gNetSvc->getPeerPlayer || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
+	if (gNetSvc->getPeerPlayer(ctx, gCoreNetChan, task->peer, &player) != D2RL::Network::Result::Success || player == D2RL::InvalidPlayerHandle) {
+		return;
+	}
+	const bool ok = ProvisionPlayerOnJoin(player, "peer", task->json, task->json.empty());
+	if (ok && !task->json.empty() && gNetSvc->sendToClient) {
+		gNetSvc->sendToClient(ctx, gCoreNetChan, task->peer, 3, nullptr, 0);
+	}
+}
+
 static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	if (!player || !gBase) return;
 	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
@@ -1322,6 +1740,19 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 					LogLine("[Castalia] zone=%d", lvl);
 				}
 				if (hasPools) {
+					if (!gLocalStarterCheckedThisGame) {
+						gLocalStarterCheckedThisGame = true;
+						const std::string pName = ReadPlayerNameSafe(player);
+						const bool isExpZero = (!pools.hasExp && pools.level <= 1) || (pools.hasExp && pools.exp == 0);
+						{
+							std::lock_guard<std::mutex> slk(gStarterMutex);
+							gLocalPlayerName = pName;
+							gLocalPlayerExpZero = isExpZero;
+							gPendingLocalStarterTick = gTickCount + 12;
+						}
+						LogLine("[CastaliaStarter] Scheduled local provision for '%s' (lvl=%d exp0=%d)",
+							pName.c_str(), pools.level, isExpZero ? 1 : 0);
+					}
 					if (pools.hp <= 0) {
 						gCorePlayerWasDead = true;
 					} else if (gCorePlayerWasDead && IsTownLevel(lvl)) {
@@ -1581,14 +2012,65 @@ static void __cdecl OnCoreNetHostMessage(
 	D2RL::Network::ChannelHandle /*channel*/,
 	D2RL::Network::PeerHandle peer,
 	uint16_t messageId,
+	const void* data,
+	uint32_t size,
+	void* /*userData*/
+) noexcept {
+	if (messageId == 1) {
+		LogLine("[CastaliaCore] Host received respawn rearm request from peer=%llu", (unsigned long long)peer);
+		std::lock_guard<std::mutex> lk(gPeerRearmMutex);
+		gPendingPeerRearms.push_back({ peer, gTickCount + 10 });
+	} else if (messageId == 2 && data && size > 0 && size <= 4096) {
+		std::string json(static_cast<const char*>(data), static_cast<size_t>(size));
+		LogLine("[CastaliaStarter] Host received starter kit (%u bytes) from peer=%llu", size, (unsigned long long)peer);
+		std::lock_guard<std::mutex> lk(gStarterMutex);
+		gPendingPeerStarters.push_back({ peer, std::move(json), gTickCount + 10 });
+	} else if (messageId == 4) {
+		LogLine("[CastaliaStarter] Host received fresh-char check from peer=%llu", (unsigned long long)peer);
+		std::lock_guard<std::mutex> lk(gStarterMutex);
+		gPendingPeerStarters.push_back({ peer, std::string(), gTickCount + 10 });
+	}
+}
+
+static void __cdecl OnCoreNetClientMessage(
+	const D2RL::PluginContext* /*ctx*/,
+	D2RL::Network::ChannelHandle /*channel*/,
+	uint16_t messageId,
 	const void* /*data*/,
 	uint32_t /*size*/,
 	void* /*userData*/
 ) noexcept {
-	if (messageId != 1) return;
-	LogLine("[CastaliaCore] Host received respawn rearm request from peer=%llu", (unsigned long long)peer);
-	std::lock_guard<std::mutex> lk(gPeerRearmMutex);
-	gPendingPeerRearms.push_back({ peer, gTickCount + 10 });
+	if (messageId == 3) {
+		std::string path;
+		{
+			std::lock_guard<std::mutex> lk(gStarterMutex);
+			path.swap(gPendingJoinerSidecarPath);
+		}
+		if (!path.empty()) {
+			std::remove(path.c_str());
+			LogLine("[CastaliaStarter] Joiner received ACK -> deleted starter sidecar: %s", path.c_str());
+		}
+	}
+}
+
+static void SendPendingJoinerStarterToHost(const D2RL::PluginContext* ctx) {
+	if (!gNetSvc || !gNetSvc->sendToHost || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	// Only Joiners (no local server game) send starter kits over the network; Host handles itself locally.
+	if (gLastGame != nullptr) return;
+	const std::string sel = ReadLaunchIntentSelectedChar();
+	const std::string path = StarterSidecarPathFor(sel);
+	const std::string json = path.empty() ? std::string() : ReadTextFileSmall(path);
+	if (!json.empty() && json.size() <= 4096) {
+		{
+			std::lock_guard<std::mutex> lk(gStarterMutex);
+			gPendingJoinerSidecarPath = path;
+		}
+		auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 2, json.data(), static_cast<uint32_t>(json.size()));
+		LogLine("[CastaliaStarter] Joiner sent starter sidecar (%zu bytes) to host rc=%u", json.size(), static_cast<uint32_t>(sr));
+	} else {
+		auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 4, nullptr, 0);
+		LogLine("[CastaliaStarter] Joiner sent fresh-char check to host rc=%u", static_cast<uint32_t>(sr));
+	}
 }
 
 static void __cdecl OnCoreNetConnectionState(
@@ -1607,6 +2089,9 @@ static void __cdecl OnCoreNetConnectionState(
 			LogLine("[CastaliaCore] Flushed pending respawn rearm to host rc=%u", static_cast<uint32_t>(sr));
 		}
 	}
+	if (connected && gPendingJoinerStarterSend.exchange(false, std::memory_order_acq_rel)) {
+		SendPendingJoinerStarterToHost(ctx);
+	}
 }
 
 static void __cdecl OnCoreGameplayEvent(
@@ -1617,6 +2102,13 @@ static void __cdecl OnCoreGameplayEvent(
 	if (!event || !gNetSvc || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
 	if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady ||
 		event->kind == D2RL::Lifecycle::GameplayEventKind::TownChanged) {
+		if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady) {
+			if (gCoreNetConnected.load(std::memory_order_relaxed)) {
+				SendPendingJoinerStarterToHost(ctx);
+			} else {
+				gPendingJoinerStarterSend.store(true, std::memory_order_release);
+			}
+		}
 		if (!gCoreNetConnected.load(std::memory_order_relaxed) && gNetSvc->connectToHost) {
 			auto cr = gNetSvc->connectToHost(ctx, gCoreNetChan);
 			LogLine("[CastaliaCore] connectToHost(kind=%u) rc=%u",
@@ -1762,6 +2254,12 @@ static void FrameHook(Game* game) {
 		gLastLoggedLvl = -1;
 		gCorePlayerWasDead = false;
 		gPendingCoreRearmTick = 0;
+		gLocalStarterCheckedThisGame = false;
+		gPendingLocalStarterTick = 0;
+		{
+			std::lock_guard<std::mutex> lk(gStarterMutex);
+			gPendingPeerStarters.clear();
+		}
 		{
 			std::lock_guard<std::mutex> lk(gPeerRearmMutex);
 			gPendingPeerRearms.clear();
@@ -1769,6 +2267,8 @@ static void FrameHook(Game* game) {
 		gLastRearmMsByPlayer.clear();
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
+		gLastSummonAllyCastTick  = 0;
+		gLastSummonAllyCastLevel = -1;
 		ResetPlaytestBuffers();
 		LogLine("[Expedition] New server game=%p", game);
 	}
@@ -1808,7 +2308,39 @@ static void FrameHook(Game* game) {
 			}
 		}
 	}
+	if (gPendingLocalStarterTick != 0 && gTickCount >= gPendingLocalStarterTick) {
+		gPendingLocalStarterTick = 0;
+		if (gThreadSvc && gThreadSvc->runOnGameThread) {
+			gThreadSvc->runOnGameThread(gCtx, &ProvisionLocalPlayerCb, nullptr);
+		}
+	}
+	{
+		std::vector<PendingPeerStarter> readyStarters;
+		{
+			std::lock_guard<std::mutex> lk(gStarterMutex);
+			for (size_t i = 0; i < gPendingPeerStarters.size(); ) {
+				if (gTickCount >= gPendingPeerStarters[i].dueTick) {
+					readyStarters.push_back(std::move(gPendingPeerStarters[i]));
+					gPendingPeerStarters.erase(gPendingPeerStarters.begin() + static_cast<ptrdiff_t>(i));
+				} else {
+					++i;
+				}
+			}
+		}
+		if (!readyStarters.empty() && gThreadSvc && gThreadSvc->runOnGameThread) {
+			for (auto& st : readyStarters) {
+				auto* task = new PeerStarterTask{ st.peer, std::move(st.json) };
+				if (gThreadSvc->runOnGameThread(gCtx, &ProvisionPeerPlayerCb, task) != D2RL::Threads::Result::Success) {
+					delete task;
+				}
+			}
+		}
+	}
 	SamplePlayerSkills25Hz(game);
+	if (gExpeditionEnabled) {
+		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
+		iterPlayers(game, &CheckAnyPlayerSummonAllyCb, nullptr);
+	}
 	if ((gTickCount % 5) == 0) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &ProcessPlayerRoom, nullptr);
@@ -1910,7 +2442,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 			reg.reserved2          = 0;
 			reg.compatibilityToken = 0x43415354434F5245ULL;
 			reg.hostMessage        = &OnCoreNetHostMessage;
-			reg.clientMessage      = nullptr;
+			reg.clientMessage      = &OnCoreNetClientMessage;
 			reg.connectionState    = &OnCoreNetConnectionState;
 			reg.userData           = nullptr;
 			auto cr = gNetSvc->registerChannel(gCtx, &reg, &gCoreNetChan);

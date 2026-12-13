@@ -879,6 +879,42 @@ static void DiscoverRoomsNearLayout(Room* room, RoomLevelFn roomLevel) {
 	LogLine("[Expedition] Note: Room1::pRoomsNear layout not matched; falling back to single-room scan.");
 }
 
+static void LogPortalOwnershipProbe(Unit* portal, uint32_t uGuid, uint32_t townGuid, int32_t lvl) {
+	if (!portal) return;
+	const uint8_t* base = reinterpret_cast<const uint8_t*>(portal);
+	uintptr_t pObjData = 0;
+	SafeReadPtr(base + 0x10, &pObjData);
+	uint32_t u18 = 0, u1C = 0, u20 = 0, u24 = 0;
+	SafeReadU32(base + 0x18, &u18);
+	SafeReadU32(base + 0x1C, &u1C);
+	SafeReadU32(base + 0x20, &u20);
+	SafeReadU32(base + 0x24, &u24);
+	LogLine("[Expedition][Probe] Portal guid=%u town=%u lvl=%d pObjData=0x%llX unit+18..24=%08X %08X %08X %08X",
+		uGuid, townGuid, lvl, (unsigned long long)pObjData, u18, u1C, u20, u24);
+	if (pObjData <= 0x10000 || (pObjData & 0x7) != 0) return;
+
+	// Dump pObjData[0x08..0x57] (80 bytes) as hex + printable ASCII to pinpoint szParent / owner fields.
+	const uint8_t* od = reinterpret_cast<const uint8_t*>(pObjData);
+	char hexBuf[256] = {};
+	char ascBuf[96] = {};
+	int hp = 0, ap = 0;
+	for (int off = 0x08; off < 0x58 && hp < 240 && ap < 88; ++off) {
+		uint32_t word = 0;
+		uint8_t b = 0;
+		if (SafeReadU32(od + (off & ~3), &word)) {
+			b = static_cast<uint8_t>((word >> ((off & 3) * 8)) & 0xFF);
+		}
+		if ((off & 3) == 0 && hp < 230) {
+			hp += std::snprintf(hexBuf + hp, sizeof(hexBuf) - hp, " +%02X:", off);
+		}
+		hp += std::snprintf(hexBuf + hp, sizeof(hexBuf) - hp, "%02X", b);
+		ascBuf[ap++] = (b >= 0x20 && b <= 0x7E) ? static_cast<char>(b) : '.';
+	}
+	ascBuf[ap] = '\0';
+	LogLine("[Expedition][Probe] pObjData+08..57 ascii='%s'", ascBuf);
+	LogLine("[Expedition][Probe] pObjData+08..57 hex=%s", hexBuf);
+}
+
 static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) {
 	if (!targetRoom) return;
 	const int32_t lvl = roomLevel(targetRoom);
@@ -905,6 +941,7 @@ static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) 
 				}
 			} else if (uClass == 59 && !IsPortalTracked(uGuid)) {
 				const uint32_t townGuid = FindTwinTownPortal(game, uGuid);
+				LogPortalOwnershipProbe(reinterpret_cast<Unit*>(cur), uGuid, townGuid, lvl);
 				if (townGuid == 0 && IsQuestExitPortalLevel(lvl)) {
 					// One-sided quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
 					// has no Town twin -> leave clickable and never vanish!

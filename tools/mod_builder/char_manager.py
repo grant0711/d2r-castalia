@@ -241,21 +241,21 @@ def build_starter_kit_spec(
             "r03", "r03", "r04", "r04", "r05", "r05",
         ],
         2: [
-            # 5 Normal Gems/Skulls + 5 Runes x2 (10 Runes)
+            # 5 Normal Gems/Skulls + 5 Runes x2 (10 Runes; includes Life & Mana Steal)
             "gsv", "gsr", "gsb", "gsw", "sku",
-            "r07", "r07", "r08", "r08", "r11", "r11", "r13", "r13", "r14", "r14",
+            "r08", "r08", "r11", "r11", "r13", "r13", "r14", "r14", "r15", "r15",
         ],
         3: [
-            # 7 Flawless Gems/Skulls (all 7 families) + 7 Runes x2 (14 Runes)
+            # 7 Flawless Gems/Skulls (all 7 families) + 7 Runes x2 (14 Runes; includes Life & Mana Steal)
             "gzv", "glr", "glb", "gly", "glg", "glw", "skl",
-            "r15", "r15", "r16", "r16", "r17", "r17", "r18", "r18",
-            "r19", "r19", "r20", "r20", "r21", "r21",
+            "r14", "r14", "r15", "r15", "r16", "r16", "r17", "r17",
+            "r18", "r18", "r19", "r19", "r21", "r21",
         ],
         4: [
-            # 9 Perfect Gems/Skulls (all 7 families + Ruby/Sapphire) + 9 Runes x2 (18 Runes)
-            "gpv", "gpr", "gpb", "gpy", "gpg", "gpw", "skz", "gpr", "gpb",
-            "r18", "r18", "r22", "r22", "r23", "r23", "r24", "r24", "r25", "r25",
-            "r26", "r26", "r27", "r27", "r28", "r28", "r29", "r29",
+            # 9 Perfect Gems/Skulls (all 7 families + Amethyst/Skull) + 9 Runes x2 (18 Runes; universal core, no elem mastery)
+            "gpv", "gpr", "gpb", "gpy", "gpg", "gpw", "skz", "gpv", "skz",
+            "r14", "r14", "r15", "r15", "r16", "r16", "r17", "r17", "r18", "r18",
+            "r21", "r21", "r22", "r22", "r23", "r23", "r25", "r25",
         ],
     }
     for code in stash_kits.get(tier, []):

@@ -17,13 +17,15 @@ export __GLX_VENDOR_LIBRARY_NAME=nvidia
 export __VK_LAYER_NV_optimus=NVIDIA_only
 export VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/nvidia_icd.json"
 
-# Proton / Wine optimizations for Battle.net + D2R
+# Proton / Wine optimizations for Battle.net + D2R (hardened for NVIDIA Pascal / Quadro P5200)
 export GAMEID="umu-d2r"
 export STORE="battlenet"
 export PROTON_NO_ESYNC=0
-export PROTON_NO_FSYNC=0
+export PROTON_NO_FSYNC=1
 export DXVK_ASYNC=1
-export VKD3D_CONFIG="dxr"
+export VKD3D_CONFIG="no_upload_hvv"
+export VKD3D_SHADER_CACHE_PATH=0
+export VKD3D_DEBUG=err
 export WINE_LARGE_ADDRESS_AWARE=1
 
 # Run via umu-run (SteamLinuxRuntime container) if unprivileged user namespaces are allowed,
@@ -33,8 +35,10 @@ run_proton() {
     echo "${WINEPREFIX}" > "${D2R_ROOT}/prefixes/.active_prefix" 2>/dev/null || true
     export STEAM_COMPAT_DATA_PATH="${WINEPREFIX}"
     export STEAM_COMPAT_CLIENT_INSTALL_PATH="${D2R_ROOT}/runtime"
+    local vkd3d_log="${HOME}/.local/share/castalia-hub/vkd3d-err.log"
+    mkdir -p "$(dirname "${vkd3d_log}")" 2>/dev/null || true
     if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "0" ]; then
-        "${UMU_RUN}" "$@"
+        "${UMU_RUN}" "$@" 2> >(tee -a "${vkd3d_log}" >&2)
     else
         # Append steamrt4 64-bit and 32-bit libraries (libfreetype, libfontconfig, libpulse, libXrandr, etc.)
         # AFTER host libraries so host glibc/NVIDIA drivers take precedence while missing 32-bit libs resolve cleanly
@@ -50,7 +54,7 @@ run_proton() {
             local srt_libs="${srt_dir}/files/lib/x86_64-linux-gnu:${srt_dir}/files/lib/i386-linux-gnu:${srt_dir}/files/lib/i386-linux-gnu/pulseaudio:${srt_dir}/files/lib/x86_64-linux-gnu/pulseaudio"
             export LD_LIBRARY_PATH="/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu:/lib/i386-linux-gnu:/usr/lib/i386-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}:${srt_libs}"
         fi
-        "${PROTON_DIR}/proton" run "$@"
+        "${PROTON_DIR}/proton" run "$@" 2> >(tee -a "${vkd3d_log}" >&2)
     fi
 }
 ensure_proton() {

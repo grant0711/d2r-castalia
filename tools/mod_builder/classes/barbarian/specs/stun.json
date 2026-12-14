@@ -12,7 +12,7 @@
             "srvstfunc": "31",
             "srvdofunc": "67",
             "stsuccessonly": "1",
-            "stsound": "",
+            "stsound": "paladin_charge",
             "stsoundclass": "",
             "stsounddelay": "",
             "dosound": "paladin_charge_step_hd1",

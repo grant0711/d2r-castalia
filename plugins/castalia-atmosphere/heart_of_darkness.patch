@@ -1,5 +1,5 @@
 diff --git a/plugin/horror_night.cpp b/plugin/horror_night.cpp
-index c035296..6210128 100644
+index c035296..2fa9180 100644
 --- a/plugin/horror_night.cpp
 +++ b/plugin/horror_night.cpp
 @@ -330,6 +330,7 @@ struct DevilConfig {
@@ -555,15 +555,15 @@ index c035296..6210128 100644
  		}
  	}
 +
-+	// Castalia: subtle 5.5s pupil dark-adaptation overlay when stepping from bright outdoors into a dark cave.
++	// Castalia: snappy 3.2s pupil dark-adaptation overlay when stepping from bright outdoors into a dark cave.
 +	const uint64_t adaptStart = g_caveAdaptStart.load(std::memory_order_relaxed);
 +	if (on && adaptStart != 0 && now >= adaptStart) {
-+		const float elapsed = static_cast<float>(now - adaptStart) / 5500.0f;
++		const float elapsed = static_cast<float>(now - adaptStart) / 3200.0f;
 +		if (elapsed >= 1.0f) {
 +			g_caveAdaptStart.store(0, std::memory_order_relaxed);
 +		} else {
 +			const float rem   = 1.0f - elapsed;
-+			const float alpha = g_caveAdaptPeak.load(std::memory_order_relaxed) * rem * rem; // smooth quadratic ease-out
++			const float alpha = g_caveAdaptPeak.load(std::memory_order_relaxed) * rem * rem * rem; // punchy cubic ease-out
 +			if (alpha > 0.003f) {
 +				D2RL::Overlay::FilledRectangleRequest darkReq {};
 +				darkReq.structSize = D2RL::Overlay::FilledRectangleRequestSize;
@@ -588,11 +588,11 @@ index c035296..6210128 100644
 +			const int  prevDark = (prevLv > 0) ? LevelDarkPct(prevLv) : 100;
 +			const bool enteringDarkCave = (LevelFall(curLv) == kFallNone && !IsTown(curLv) && curDark >= 90);
 +			if (enteringDarkCave && prevLv > 0 && prevDark < 75) {
-+				// Subtle pupil dark-adaptation scaled by how bright the prior outdoor zone was:
-+				// Blood Moor (0% dark) -> Den of Evil peaks at alpha 0.62 and eases to 0 over 5.5s.
-+				float peak = 0.62f * (1.0f - static_cast<float>(prevDark) / 100.0f);
-+				if (peak < 0.30f) peak = 0.30f;
-+				if (peak > 0.62f) peak = 0.62f;
++				// Pupil dark-adaptation scaled by how bright the prior outdoor zone was:
++				// Blood Moor (0% dark) -> Den of Evil peaks at alpha 0.85 and clears rapidly over 3.2s.
++				float peak = 0.85f * (1.0f - static_cast<float>(prevDark) / 100.0f);
++				if (peak < 0.40f) peak = 0.40f;
++				if (peak > 0.85f) peak = 0.85f;
 +				g_caveAdaptPeak.store(peak, std::memory_order_relaxed);
 +				g_caveAdaptStart.store(GetTickCount64(), std::memory_order_relaxed);
 +			} else {

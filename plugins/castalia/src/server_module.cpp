@@ -2397,7 +2397,37 @@ static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
 
 static int gCombatStamDiagCount = 0;
 
-static void __fastcall ProcessPlayerCombatStaminaCb(Game* /*game*/, Unit* player, void* /*ctx*/) {
+struct CombatStamTask {
+	Game*    game;
+	uint32_t guid;
+	int32_t  deltaCost;
+	bool     isDash;
+	uint32_t dwMode;
+	uint16_t usedId;
+};
+
+static void __cdecl ApplyCombatStamCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<CombatStamTask> task(static_cast<CombatStamTask*>(userData));
+	if (!task || !ctx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+	if (!task->game || task->game != gLastGame) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	int32_t stam = 0;
+	if (gStatSvc->readUnitStat(ctx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
+	const int64_t floorVal = task->isDash ? 0 : std::min<int64_t>(stam, 256);
+	const int32_t newStam = static_cast<int32_t>(std::max<int64_t>(floorVal, static_cast<int64_t>(stam) - task->deltaCost));
+	if (newStam != stam) {
+		const auto setRc = gStatSvc->setUnitStat(ctx, player, 10, 0, newStam);
+		if (gCombatStamDiagCount < 8) {
+			++gCombatStamDiagCount;
+			LogLine("[CombatStam] setUnitStat guid=%u mode=%u sk=%u dash=%d stam=%d->%d rc=%u",
+				task->guid, task->dwMode, static_cast<unsigned>(task->usedId), task->isDash ? 1 : 0, stam, newStam, static_cast<unsigned>(setRc));
+		}
+	}
+}
+
+static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, void* /*ctx*/) {
 	if (!player || !gCtx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
 
 	uint32_t guid = 0;
@@ -2500,14 +2530,11 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* /*game*/, Unit* player
 
 	// Regular swings soft-floor at 1 Stamina (256 fixed-point) so they never hard-zero the bar on their own;
 	// mobility dashes can drain all the way to 0.
-	const int64_t minFloor = isDash ? 0 : std::min<int64_t>(stam, 256);
-	const int32_t newStam = static_cast<int32_t>(std::max<int64_t>(minFloor, static_cast<int64_t>(stam) - cost));
-	if (newStam != stam) {
-		const auto setRc = gStatSvc->setUnitStat(gCtx, player, 10, 0, newStam);
-		if (gCombatStamDiagCount < 8) {
-			++gCombatStamDiagCount;
-			LogLine("[CombatStam] setUnitStat guid=%u mode=%u sk=%u dash=%d stam=%d->%d max=%d rc=%u",
-				guid, dwMode, static_cast<unsigned>(usedId), isDash ? 1 : 0, stam, newStam, maxStam, static_cast<unsigned>(setRc));
+	// Dispatch via ThreadService::runOnGameThread so D2RLoader's StatService thread guard accepts setUnitStat.
+	if (gThreadSvc && gThreadSvc->runOnGameThread) {
+		auto* task = new CombatStamTask{ game, guid, static_cast<int32_t>(cost), isDash, dwMode, usedId };
+		if (gThreadSvc->runOnGameThread(gCtx, &ApplyCombatStamCb, task) != D2RL::Threads::Result::Success) {
+			delete task;
 		}
 	}
 }

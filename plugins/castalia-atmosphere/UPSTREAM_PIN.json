@@ -12,7 +12,7 @@
   "patches": [
     "heart_of_darkness.patch"
   ],
-  "patch_sha256": "0a9f01aea9ad5fd57a59e08dc5c259bee80768ee05305d566d76ccc1a6184fde",
+  "patch_sha256": "e5882f327e0cddd46195fba4bb06c33608ba6570f83c40e8d8d9e092c85f9e73",
   "output_dll": "d2rl-horror-night.dll",
   "dll_sha256": "31bc68cdcd5da0ee16c45d897e78411d381a9814faec73a2d012a4df8edfbf83",
   "companion_assets_subdir": null,

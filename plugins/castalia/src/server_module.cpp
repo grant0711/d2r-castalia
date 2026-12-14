@@ -2507,34 +2507,32 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 					QueueCombatStamDelta(game, guid, static_cast<int32_t>(boost), false);
 				}
 			} else if (stamPct > 65) {
-				// Gentle asymptotic taper: dampens up to 60% of vanilla tick near 100% (always net positive!)
-				const int64_t dampen = (baseTwoTick * 60 * (stamPct - 65)) / (100 * 35);
+				// Gentle upper taper: dampens up to 25% of vanilla tick near 100% so 2-3s breathers still top off cleanly
+				const int64_t dampen = (baseTwoTick * 25 * (stamPct - 65)) / (100 * 35);
 				if (dampen >= 1 && stam > 256) {
 					QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dampen), false);
 				}
 			}
 		} else if (dwMode == 3 && stam > 0) {
-			// 3-Zone Tactical Sprint Curve:
-			//   1. First 1.5s (37 ticks): light (pure vanilla — crisp combat dodges).
-			//   2. Sustained sprint above 35% Stamina: heavy ramp up to +12%/sec extra at 6.0s (60%+ Stam),
-			//      smoothly tapering back to 0 as Stamina drops from 60% -> 35%.
-			//   3. Low-Stamina Jog (< 35% Stamina): light again (offsets ~1.5%/sec of vanilla run drain
-			//      so jogging between packs at 30-40% doesn't abruptly slam to 0%, while still slowly draining).
+			// Rebalanced 3-Zone Tactical Sprint Curve (avoids 50% magnet):
+			//   1. First 2.0s (50 ticks): light (pure vanilla — crisp combat dodges & pack-to-pack movement).
+			//   2. Sustained sprint above 40% Stamina: moderate ramp up to +5.0%/sec extra at 8.0s (65%+ Stam).
+			//   3. Low-Stamina Jog (< 25% Stamina): light again (gentle cushion so you don't slam abruptly into 0%).
 			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
-			if (st.runTicks > 37 && stamPct > 35) {
-				const int32_t rampTicks  = std::min<int32_t>(static_cast<int32_t>(st.runTicks - 37), 113); // 1.5s -> 6.0s
-				const int32_t stamFactor = std::min<int32_t>(stamPct - 35, 25);                            // 35% -> 60%
+			if (st.runTicks > 50 && stamPct > 40) {
+				const int32_t rampTicks  = std::min<int32_t>(static_cast<int32_t>(st.runTicks - 50), 150); // 2.0s -> 8.0s
+				const int32_t stamFactor = std::min<int32_t>(stamPct - 40, 25);                            // 40% -> 65%
 				int32_t drainPct = 0;
 				gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &drainPct);
 				const int32_t clampedDrain = std::clamp(drainPct, 0, 200);
-				int64_t extraDrain = (static_cast<int64_t>(maxStam) * 96 * rampTicks * stamFactor) / (10000LL * 113 * 25);
+				int64_t extraDrain = (static_cast<int64_t>(maxStam) * 40 * rampTicks * stamFactor) / (10000LL * 150 * 25);
 				extraDrain = (extraDrain * 100) / (100 + clampedDrain);
 				if (extraDrain >= 1) {
 					QueueCombatStamDelta(game, guid, -static_cast<int32_t>(extraDrain), true);
 				}
-			} else if (stamPct < 35 && stam > 256) {
-				// Light jog cushion below 35% Stamina (reduces vanilla run drain by ~1.5%/sec, never net-positive)
-				const int64_t cushion = (static_cast<int64_t>(maxStam) * 12 * (35 - stamPct)) / (10000LL * 35);
+			} else if (stamPct < 25 && stam > 256) {
+				// Light jog cushion below 25% Stamina (reduces vanilla run drain slightly, never net-positive)
+				const int64_t cushion = (static_cast<int64_t>(maxStam) * 10 * (25 - stamPct)) / (10000LL * 25);
 				if (cushion >= 1) {
 					QueueCombatStamDelta(game, guid, static_cast<int32_t>(cushion), false);
 				}

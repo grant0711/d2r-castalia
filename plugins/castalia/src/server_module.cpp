@@ -2281,6 +2281,216 @@ static void ExpireTimedPortals(Game* game) {
 	}
 }
 
+// =============================================================================
+// Castalia Combat Stamina Drain (25 Hz, All Players: Solo / Host / P2-P8)
+//   - Physical melee/ranged swings drain % Max Stamina scaled by weapon heft:
+//       * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 1.5% / swing
+//       * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  2.0% / swing
+//       * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):    3.0% / swing
+//   - Mobility dash skills (Paladin Charge 107, Barbarian Shield Slam 139,
+//     Assassin Dragon Flight 275): 4.0% upfront + 6.0%/sec while dashing.
+//   - Spells (CAST mode 10), Town levels, and Barbarian Leap/Leap Attack/WW
+//     (already drained via Bar Stamina Reflex) are excluded.
+//   - Scaled down by player's Slower Stamina Drain (item_staminadrainpct=154).
+// =============================================================================
+static constexpr uint32_t kLightWeaponCodes[] = {
+	D2RL::Items::MakeItemCode("6cb"), D2RL::Items::MakeItemCode("6hb"), D2RL::Items::MakeItemCode("6l7"), D2RL::Items::MakeItemCode("6lb"), D2RL::Items::MakeItemCode("6lw"), D2RL::Items::MakeItemCode("6s7"), D2RL::Items::MakeItemCode("6sb"), D2RL::Items::MakeItemCode("6sw"), D2RL::Items::MakeItemCode("7ar"), D2RL::Items::MakeItemCode("7bl"),
+	D2RL::Items::MakeItemCode("7bw"), D2RL::Items::MakeItemCode("7cs"), D2RL::Items::MakeItemCode("7dg"), D2RL::Items::MakeItemCode("7di"), D2RL::Items::MakeItemCode("7gw"), D2RL::Items::MakeItemCode("7kr"), D2RL::Items::MakeItemCode("7lw"), D2RL::Items::MakeItemCode("7qr"), D2RL::Items::MakeItemCode("7tw"), D2RL::Items::MakeItemCode("7wb"),
+	D2RL::Items::MakeItemCode("7wn"), D2RL::Items::MakeItemCode("7xf"), D2RL::Items::MakeItemCode("7yw"), D2RL::Items::MakeItemCode("8cb"), D2RL::Items::MakeItemCode("8hb"), D2RL::Items::MakeItemCode("8l8"), D2RL::Items::MakeItemCode("8lb"), D2RL::Items::MakeItemCode("8lw"), D2RL::Items::MakeItemCode("8s8"), D2RL::Items::MakeItemCode("8sb"),
+	D2RL::Items::MakeItemCode("8sw"), D2RL::Items::MakeItemCode("9ar"), D2RL::Items::MakeItemCode("9bl"), D2RL::Items::MakeItemCode("9bw"), D2RL::Items::MakeItemCode("9cs"), D2RL::Items::MakeItemCode("9dg"), D2RL::Items::MakeItemCode("9di"), D2RL::Items::MakeItemCode("9gw"), D2RL::Items::MakeItemCode("9kr"), D2RL::Items::MakeItemCode("9lw"),
+	D2RL::Items::MakeItemCode("9qr"), D2RL::Items::MakeItemCode("9tw"), D2RL::Items::MakeItemCode("9wb"), D2RL::Items::MakeItemCode("9wn"), D2RL::Items::MakeItemCode("9xf"), D2RL::Items::MakeItemCode("9yw"), D2RL::Items::MakeItemCode("am1"), D2RL::Items::MakeItemCode("am2"), D2RL::Items::MakeItemCode("am6"), D2RL::Items::MakeItemCode("am7"),
+	D2RL::Items::MakeItemCode("amb"), D2RL::Items::MakeItemCode("amc"), D2RL::Items::MakeItemCode("axf"), D2RL::Items::MakeItemCode("bld"), D2RL::Items::MakeItemCode("btl"), D2RL::Items::MakeItemCode("bwn"), D2RL::Items::MakeItemCode("cbw"), D2RL::Items::MakeItemCode("ces"), D2RL::Items::MakeItemCode("clw"), D2RL::Items::MakeItemCode("d33"),
+	D2RL::Items::MakeItemCode("dgr"), D2RL::Items::MakeItemCode("dir"), D2RL::Items::MakeItemCode("g33"), D2RL::Items::MakeItemCode("gpl"), D2RL::Items::MakeItemCode("gpm"), D2RL::Items::MakeItemCode("gps"), D2RL::Items::MakeItemCode("gwn"), D2RL::Items::MakeItemCode("hbw"), D2RL::Items::MakeItemCode("kri"), D2RL::Items::MakeItemCode("ktr"),
+	D2RL::Items::MakeItemCode("lbb"), D2RL::Items::MakeItemCode("lbw"), D2RL::Items::MakeItemCode("lwb"), D2RL::Items::MakeItemCode("opl"), D2RL::Items::MakeItemCode("opm"), D2RL::Items::MakeItemCode("ops"), D2RL::Items::MakeItemCode("sbb"), D2RL::Items::MakeItemCode("sbw"), D2RL::Items::MakeItemCode("skr"), D2RL::Items::MakeItemCode("swb"),
+	D2RL::Items::MakeItemCode("wnd"), D2RL::Items::MakeItemCode("wrb"), D2RL::Items::MakeItemCode("ywn"),
+};
+
+static constexpr uint32_t kHeavy2HWeaponCodes[] = {
+	D2RL::Items::MakeItemCode("6bs"), D2RL::Items::MakeItemCode("6cs"), D2RL::Items::MakeItemCode("6hx"), D2RL::Items::MakeItemCode("6ls"), D2RL::Items::MakeItemCode("6lx"), D2RL::Items::MakeItemCode("6mx"), D2RL::Items::MakeItemCode("6rx"), D2RL::Items::MakeItemCode("6ss"), D2RL::Items::MakeItemCode("6ws"), D2RL::Items::MakeItemCode("7ba"),
+	D2RL::Items::MakeItemCode("7br"), D2RL::Items::MakeItemCode("7bt"), D2RL::Items::MakeItemCode("7ga"), D2RL::Items::MakeItemCode("7gi"), D2RL::Items::MakeItemCode("7gm"), D2RL::Items::MakeItemCode("7h7"), D2RL::Items::MakeItemCode("7la"), D2RL::Items::MakeItemCode("7m7"), D2RL::Items::MakeItemCode("7o7"), D2RL::Items::MakeItemCode("7p7"),
+	D2RL::Items::MakeItemCode("7pa"), D2RL::Items::MakeItemCode("7s8"), D2RL::Items::MakeItemCode("7sr"), D2RL::Items::MakeItemCode("7st"), D2RL::Items::MakeItemCode("7tr"), D2RL::Items::MakeItemCode("7vo"), D2RL::Items::MakeItemCode("7wc"), D2RL::Items::MakeItemCode("8bs"), D2RL::Items::MakeItemCode("8cs"), D2RL::Items::MakeItemCode("8hx"),
+	D2RL::Items::MakeItemCode("8ls"), D2RL::Items::MakeItemCode("8lx"), D2RL::Items::MakeItemCode("8mx"), D2RL::Items::MakeItemCode("8rx"), D2RL::Items::MakeItemCode("8ss"), D2RL::Items::MakeItemCode("8ws"), D2RL::Items::MakeItemCode("9b7"), D2RL::Items::MakeItemCode("9ba"), D2RL::Items::MakeItemCode("9br"), D2RL::Items::MakeItemCode("9bt"),
+	D2RL::Items::MakeItemCode("9ga"), D2RL::Items::MakeItemCode("9gi"), D2RL::Items::MakeItemCode("9gm"), D2RL::Items::MakeItemCode("9h9"), D2RL::Items::MakeItemCode("9la"), D2RL::Items::MakeItemCode("9m9"), D2RL::Items::MakeItemCode("9p9"), D2RL::Items::MakeItemCode("9pa"), D2RL::Items::MakeItemCode("9s8"), D2RL::Items::MakeItemCode("9sr"),
+	D2RL::Items::MakeItemCode("9st"), D2RL::Items::MakeItemCode("9tr"), D2RL::Items::MakeItemCode("9vo"), D2RL::Items::MakeItemCode("9wc"), D2RL::Items::MakeItemCode("am3"), D2RL::Items::MakeItemCode("am4"), D2RL::Items::MakeItemCode("am8"), D2RL::Items::MakeItemCode("am9"), D2RL::Items::MakeItemCode("amd"), D2RL::Items::MakeItemCode("ame"),
+	D2RL::Items::MakeItemCode("bar"), D2RL::Items::MakeItemCode("bax"), D2RL::Items::MakeItemCode("brn"), D2RL::Items::MakeItemCode("bst"), D2RL::Items::MakeItemCode("btx"), D2RL::Items::MakeItemCode("cst"), D2RL::Items::MakeItemCode("gax"), D2RL::Items::MakeItemCode("gix"), D2RL::Items::MakeItemCode("gma"), D2RL::Items::MakeItemCode("hal"),
+	D2RL::Items::MakeItemCode("hst"), D2RL::Items::MakeItemCode("hxb"), D2RL::Items::MakeItemCode("lax"), D2RL::Items::MakeItemCode("lst"), D2RL::Items::MakeItemCode("lxb"), D2RL::Items::MakeItemCode("mau"), D2RL::Items::MakeItemCode("msf"), D2RL::Items::MakeItemCode("mxb"), D2RL::Items::MakeItemCode("pax"), D2RL::Items::MakeItemCode("pik"),
+	D2RL::Items::MakeItemCode("rxb"), D2RL::Items::MakeItemCode("scy"), D2RL::Items::MakeItemCode("spr"), D2RL::Items::MakeItemCode("spt"), D2RL::Items::MakeItemCode("sst"), D2RL::Items::MakeItemCode("tri"), D2RL::Items::MakeItemCode("vou"), D2RL::Items::MakeItemCode("wsc"), D2RL::Items::MakeItemCode("wst"),
+};
+
+struct CombatStamState {
+	bool     inPhysAttack = false;
+	uint32_t holdTicks    = 0;
+	int32_t  lastSkillId  = -1;
+};
+
+static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
+
+static bool IsPhysicalAttackMode(uint32_t mode) {
+	switch (mode) {
+	case 7:  // ATTACK1
+	case 8:  // ATTACK2
+	case 11: // THROW
+	case 12: // KICK
+	case 13: // SKILL1
+	case 14: // SKILL2
+	case 15: // SKILL3
+	case 16: // SKILL4
+	case 18: // SEQUENCE
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool IsMobilityDashSkill(uint16_t sid) {
+	return sid == 107 || sid == 139 || sid == 275; // Charge, Shield Slam, Dragon Flight
+}
+
+static bool IsExcludedCombatStamSkill(uint16_t sid) {
+	// Barbarian Leap(132), Leap Attack(143), Whirlwind(151) already drain via Bar Stamina Reflex;
+	// also exclude utility/portal skills just in case.
+	return sid == 132 || sid == 143 || sid == 151 || sid == 219 || sid == 220 || sid == 221 || sid == 411;
+}
+
+static bool CodeInList(uint32_t code, const uint32_t* arr, size_t count) {
+	for (size_t i = 0; i < count; ++i) {
+		if (arr[i] == code) return true;
+	}
+	return false;
+}
+
+static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
+	// Prefer exact equipped weapon inspection for the local player via PluginSDK InventoryService/ItemService.
+	if (gCtx && gInvSvc && gInvSvc->getLocalPlayer && gInvSvc->getEquippedItem &&
+		gItemSvc && gItemSvc->getItemInfo && playerGuid == gTrackedPlayerGuid) {
+		D2RL::PlayerHandle hPlayer = D2RL::InvalidPlayerHandle;
+		if (gInvSvc->getLocalPlayer(gCtx, &hPlayer) == D2RL::Inventory::Result::Success &&
+			hPlayer != D2RL::InvalidPlayerHandle) {
+			D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+			// BodyLoc 4 = Right Arm (rarm)
+			if (gInvSvc->getEquippedItem(gCtx, hPlayer, 4, &hItem) == D2RL::Inventory::Result::Success &&
+				hItem != D2RL::InvalidItemHandle) {
+				D2RL::Items::ItemInfo info{};
+				info.structSize = D2RL::Items::ItemInfoSize;
+				if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success && info.code != 0) {
+					if (CodeInList(info.code, kLightWeaponCodes, sizeof(kLightWeaponCodes) / sizeof(kLightWeaponCodes[0]))) {
+						return 15; // 1.5% Max Stamina
+					}
+					if (CodeInList(info.code, kHeavy2HWeaponCodes, sizeof(kHeavy2HWeaponCodes) / sizeof(kHeavy2HWeaponCodes[0]))) {
+						return 30; // 3.0% Max Stamina
+					}
+				}
+			}
+		}
+	}
+	// Fallback (and covers 2H Swords & remote P2-P8 players): secondary_maxdamage (stat 24) > 0 => Heavy 2H.
+	int32_t secMaxDmg = 0;
+	if (gStatSvc && gStatSvc->readUnitStat &&
+		gStatSvc->readUnitStat(gCtx, player, 24, 0, D2RL::Stats::ValueKind::Effective, &secMaxDmg) == D2RL::Stats::Result::Success &&
+		secMaxDmg > 0) {
+		return 30; // 3.0% Max Stamina
+	}
+	return 20; // 2.0% Max Stamina (Standard 1H)
+}
+
+static void __fastcall ProcessPlayerCombatStaminaCb(Game* /*game*/, Unit* player, void* /*ctx*/) {
+	if (!player || !gCtx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+
+	uint32_t guid = 0;
+	uint32_t dwMode = 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &guid) || guid == 0) return;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
+
+	// Skip Town levels
+	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+	Room* room = unitRoom(player);
+	if (!room) return;
+	const int lvl = roomLevel(room);
+	if (lvl <= 0 || IsTownLevel(lvl)) {
+		auto it = gCombatStam.find(guid);
+		if (it != gCombatStam.end()) {
+			it->second.inPhysAttack = false;
+			it->second.holdTicks = 0;
+			it->second.lastSkillId = -1;
+		}
+		return;
+	}
+
+	auto& st = gCombatStam[guid];
+	if (!IsPhysicalAttackMode(dwMode)) {
+		st.inPhysAttack = false;
+		st.holdTicks = 0;
+		st.lastSkillId = -1;
+		return;
+	}
+
+	// Read active skill ID (if pInfo offset is known)
+	uint16_t usedId = 0xFFFF;
+	if (gInfoOff >= 0) {
+		uintptr_t infoPtr = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gInfoOff, &infoPtr) && infoPtr > 0x10000) {
+			uintptr_t pUsed = 0;
+			SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x18, &pUsed);
+			if (!ReadSkillNodeId(pUsed, &usedId)) {
+				uintptr_t pLeft = 0;
+				SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x08, &pLeft);
+				ReadSkillNodeId(pLeft, &usedId);
+			}
+		}
+	}
+
+	if (usedId != 0xFFFF && IsExcludedCombatStamSkill(usedId)) {
+		st.inPhysAttack = true;
+		st.lastSkillId = static_cast<int32_t>(usedId);
+		return;
+	}
+
+	const bool isDash = (usedId != 0xFFFF && IsMobilityDashSkill(usedId));
+	const bool freshAction = (!st.inPhysAttack) || (usedId != 0xFFFF && static_cast<int32_t>(usedId) != st.lastSkillId);
+
+	int32_t permilleX10 = 0; // units of 0.01% of maxStam (e.g. 200 = 2.0%, 24 = 0.24%)
+	if (freshAction) {
+		st.inPhysAttack = true;
+		st.holdTicks = 1;
+		st.lastSkillId = (usedId != 0xFFFF) ? static_cast<int32_t>(usedId) : -1;
+		if (isDash) {
+			permilleX10 = 400; // 4.0% upfront on Charge / Shield Slam / Dragon Flight
+		} else {
+			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;
+		}
+	} else {
+		++st.holdTicks;
+		if (isDash && (usedId == 107 || usedId == 139)) {
+			// Continuous travel drain while dashing (0.24%/tick = 6.0%/sec at 25 Hz)
+			permilleX10 = 24;
+		} else if (!isDash && st.holdTicks >= 10) {
+			// Continuous held-button melee/ranged cadence (~0.40s = ~2.5 swings/sec)
+			st.holdTicks = 0;
+			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;
+		}
+	}
+
+	if (permilleX10 <= 0) return;
+
+	int32_t stam = 0, maxStam = 0, drainPct = 0;
+	if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
+	if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
+	if (maxStam < 256 || stam <= 0) return;
+
+	gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &drainPct);
+	const int32_t clampedDrain = std::clamp(drainPct, 0, 200);
+
+	int64_t cost = (static_cast<int64_t>(maxStam) * permilleX10) / 10000;
+	cost = (cost * 100) / (100 + clampedDrain);
+	if (cost < 1) cost = 1;
+
+	const int32_t newStam = static_cast<int32_t>(std::max<int64_t>(0, static_cast<int64_t>(stam) - cost));
+	if (newStam != stam) {
+		gStatSvc->setUnitStat(gCtx, player, 10, 0, newStam);
+	}
+}
+
 static void FrameHook(Game* game) {
 	if (gOrigFrame) gOrigFrame(game);
 	if (!game || !gBase) return;
@@ -2309,6 +2519,7 @@ static void FrameHook(Game* game) {
 			gPendingPeerRearms.clear();
 		}
 		gLastRearmMsByPlayer.clear();
+		gCombatStam.clear();
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
 		gLastSummonAllyCastTick  = 0;
@@ -2381,6 +2592,10 @@ static void FrameHook(Game* game) {
 		}
 	}
 	SamplePlayerSkills25Hz(game);
+	{
+		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
+		iterPlayers(game, &ProcessPlayerCombatStaminaCb, nullptr);
+	}
 	if (gExpeditionEnabled) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &CheckAnyPlayerSummonAllyCb, nullptr);
@@ -2555,6 +2770,7 @@ static void ShutdownPlugin() {
 	gWatchdogRunning.store(false, std::memory_order_relaxed);
 	if (gWatchdogThread.joinable()) gWatchdogThread.join();
 	FlushZoneVisit();
+	gCombatStam.clear();
 	gTimedPortals.clear();
 	gIgnoredQuestPortals.clear();
 	if (gLogFile) {

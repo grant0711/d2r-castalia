@@ -2283,12 +2283,14 @@ static void ExpireTimedPortals(Game* game) {
 
 // =============================================================================
 // Castalia Combat Stamina Drain (25 Hz, All Players: Solo / Host / P2-P8)
-//   - Physical melee/ranged swings drain % Max Stamina scaled by weapon heft:
-//       * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 1.5% / swing
-//       * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  2.0% / swing
-//       * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):    3.0% / swing
+//   - Physical melee/ranged swings drain % of CURRENT Stamina (exponential
+//     soft-landing curve — immediately visible, never slams to a 0% cliff):
+//       * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 4.0% / swing
+//       * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  6.0% / swing
+//       * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):   10.0% / swing
 //   - Mobility dash skills (Paladin Charge 107, Barbarian Shield Slam 139,
-//     Assassin Dragon Flight 275): 4.0% upfront + 6.0%/sec while dashing.
+//     Assassin Dragon Flight 275) drain % of MAX Stamina (distinct hard-burn
+//     mechanic like Leap/Leap Attack/WW): 4.0% upfront + 6.0%/sec while dashing.
 //   - Spells (CAST mode 10), Town levels, and Barbarian Leap/Leap Attack/WW
 //     (already drained via Bar Stamina Reflex) are excluded.
 //   - Scaled down by player's Slower Stamina Drain (item_staminadrainpct=154).
@@ -2374,10 +2376,10 @@ static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
 				info.structSize = D2RL::Items::ItemInfoSize;
 				if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success && info.code != 0) {
 					if (CodeInList(info.code, kLightWeaponCodes, sizeof(kLightWeaponCodes) / sizeof(kLightWeaponCodes[0]))) {
-						return 15; // 1.5% Max Stamina
+						return 40; // 4.0% Current Stamina
 					}
 					if (CodeInList(info.code, kHeavy2HWeaponCodes, sizeof(kHeavy2HWeaponCodes) / sizeof(kHeavy2HWeaponCodes[0]))) {
-						return 30; // 3.0% Max Stamina
+						return 100; // 10.0% Current Stamina
 					}
 				}
 			}
@@ -2388,9 +2390,9 @@ static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
 	if (gStatSvc && gStatSvc->readUnitStat &&
 		gStatSvc->readUnitStat(gCtx, player, 24, 0, D2RL::Stats::ValueKind::Effective, &secMaxDmg) == D2RL::Stats::Result::Success &&
 		secMaxDmg > 0) {
-		return 30; // 3.0% Max Stamina
+		return 100; // 10.0% Current Stamina
 	}
-	return 20; // 2.0% Max Stamina (Standard 1H)
+	return 60; // 6.0% Current Stamina (Standard 1H)
 }
 
 static void __fastcall ProcessPlayerCombatStaminaCb(Game* /*game*/, Unit* player, void* /*ctx*/) {
@@ -2481,11 +2483,16 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* /*game*/, Unit* player
 	gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &drainPct);
 	const int32_t clampedDrain = std::clamp(drainPct, 0, 200);
 
-	int64_t cost = (static_cast<int64_t>(maxStam) * permilleX10) / 10000;
+	// Mobility dashes burn % of MAX Stamina (hard traversal cost); regular swings burn % of CURRENT Stamina.
+	const int64_t basePool = isDash ? static_cast<int64_t>(maxStam) : static_cast<int64_t>(stam);
+	int64_t cost = (basePool * permilleX10) / 10000;
 	cost = (cost * 100) / (100 + clampedDrain);
 	if (cost < 1) cost = 1;
 
-	const int32_t newStam = static_cast<int32_t>(std::max<int64_t>(0, static_cast<int64_t>(stam) - cost));
+	// Regular swings soft-floor at 1 Stamina (256 fixed-point) so they never hard-zero the bar on their own;
+	// mobility dashes can drain all the way to 0.
+	const int64_t minFloor = isDash ? 0 : std::min<int64_t>(stam, 256);
+	const int32_t newStam = static_cast<int32_t>(std::max<int64_t>(minFloor, static_cast<int64_t>(stam) - cost));
 	if (newStam != stam) {
 		gStatSvc->setUnitStat(gCtx, player, 10, 0, newStam);
 	}

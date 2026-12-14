@@ -2293,11 +2293,8 @@ static void ExpireTimedPortals(Game* game) {
 //        * 4.0% upfront + 6.0%/sec while dashing.
 //   3. Front-Loaded Exponential Recovery (NEUTRAL=1 / WALK=2 outside Town):
 //        * Below 55% Stamina: boosts recovery up to ~2x vanilla (0->50% in ~1.6s).
-//        * Above 65% Stamina: tapers vanilla recovery down to ~40% near 100%
-//          (always positive, reaches 100% cleanly in ~5.8s total).
-//   4. Tactical Sprint Ramp (RUN=3 outside Town):
-//        * First 2.0s of sprinting: vanilla rate (crisp combat repositions).
-//        * Past 2.0s: ramps extra drain smoothly up to +7.5%/sec at 8.0s.
+//        * Above 65% Stamina: gently tapers vanilla recovery (-25% near 100%).
+//   4. Running (RUN=3): pure vanilla linear drain (weight-scaled, predictable).
 //   - Spells (CAST=10), Town levels, and Barbarian Leap/Leap Attack/WW are excluded.
 //   - Drain scaled down by Slower Stamina Drain (item_staminadrainpct=154);
 //     recovery boost scaled up by Heal Stamina Plus (staminarecoverybonus=28).
@@ -2331,7 +2328,6 @@ struct CombatStamState {
 	uint32_t holdTicks    = 0;
 	uint32_t lastMode     = 0;
 	int32_t  lastSkillId  = -1;
-	uint32_t runTicks     = 0;
 };
 
 static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
@@ -2468,74 +2464,41 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 
 	auto& st = gCombatStam[guid];
 
-	// --- Track continuous sprint duration (PLRMODE_RUN = 3) ---
-	if (dwMode == 3) {
-		if (st.runTicks < 300) ++st.runTicks;
-	} else if (st.runTicks > 0) {
-		// Decay sprint fatigue counter smoothly when resting/walking/fighting
-		st.runTicks = (st.runTicks > 3) ? (st.runTicks - 3) : 0;
-	}
-
-	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2) & Tactical Sprint Ramp (RUN=3) ---
+	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2); RUN=3 uses pure vanilla linear drain ---
 	if (!IsPhysicalAttackMode(dwMode)) {
 		st.inPhysAttack = false;
 		st.holdTicks = 0;
 		st.lastMode = dwMode;
 		st.lastSkillId = -1;
 
-		// Throttle continuous recovery/sprint shaping to 12.5 Hz (every 2 ticks) to keep game-thread queue light
+		if (dwMode != 1 && dwMode != 2) return;
+		// Throttle continuous recovery shaping to 12.5 Hz (every 2 ticks) to keep game-thread queue light
 		if ((gTickCount & 1u) != 0) return;
 
 		int32_t stam = 0, maxStam = 0;
 		if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
 		if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
-		if (maxStam < 256) return;
+		if (maxStam < 256 || stam >= maxStam) return;
 
-		if ((dwMode == 1 || dwMode == 2) && stam < maxStam) {
-			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
-			const int32_t modeScale = (dwMode == 1) ? 2 : 1; // Standing = 2x Walking (matches vanilla)
-			int32_t recBonus = 0;
-			gStatSvc->readUnitStat(gCtx, player, 28, 0, D2RL::Stats::ValueKind::Effective, &recBonus);
-			const int32_t clampedRec = std::clamp(recBonus, 0, 400);
-			// Vanilla 2-tick regen baseline: 0.78% * modeScale (NEUTRAL = 1.56%, WALK = 0.78%)
-			const int64_t baseTwoTick = (static_cast<int64_t>(maxStam) * 78 * modeScale * (100 + clampedRec)) / 1000000;
+		const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
+		const int32_t modeScale = (dwMode == 1) ? 2 : 1; // Standing = 2x Walking (matches vanilla)
+		int32_t recBonus = 0;
+		gStatSvc->readUnitStat(gCtx, player, 28, 0, D2RL::Stats::ValueKind::Effective, &recBonus);
+		const int32_t clampedRec = std::clamp(recBonus, 0, 400);
+		// Vanilla 2-tick regen baseline: 0.78% * modeScale (NEUTRAL = 1.56%, WALK = 0.78%)
+		const int64_t baseTwoTick = (static_cast<int64_t>(maxStam) * 78 * modeScale * (100 + clampedRec)) / 1000000;
 
-			if (stamPct < 55) {
-				// Front-loaded boost: up to +100% extra at 0% Stamina, tapering to 0 at 55%
-				const int64_t boost = (baseTwoTick * (55 - stamPct)) / 55;
-				if (boost >= 1) {
-					QueueCombatStamDelta(game, guid, static_cast<int32_t>(boost), false);
-				}
-			} else if (stamPct > 65) {
-				// Gentle upper taper: dampens up to 25% of vanilla tick near 100% so 2-3s breathers still top off cleanly
-				const int64_t dampen = (baseTwoTick * 25 * (stamPct - 65)) / (100 * 35);
-				if (dampen >= 1 && stam > 256) {
-					QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dampen), false);
-				}
+		if (stamPct < 55) {
+			// Front-loaded boost: up to +100% extra at 0% Stamina, tapering to 0 at 55%
+			const int64_t boost = (baseTwoTick * (55 - stamPct)) / 55;
+			if (boost >= 1) {
+				QueueCombatStamDelta(game, guid, static_cast<int32_t>(boost), false);
 			}
-		} else if (dwMode == 3 && stam > 0) {
-			// Rebalanced 3-Zone Tactical Sprint Curve (avoids 50% magnet):
-			//   1. First 2.0s (50 ticks): light (pure vanilla — crisp combat dodges & pack-to-pack movement).
-			//   2. Sustained sprint above 40% Stamina: moderate ramp up to +5.0%/sec extra at 8.0s (65%+ Stam).
-			//   3. Low-Stamina Jog (< 25% Stamina): light again (gentle cushion so you don't slam abruptly into 0%).
-			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
-			if (st.runTicks > 50 && stamPct > 40) {
-				const int32_t rampTicks  = std::min<int32_t>(static_cast<int32_t>(st.runTicks - 50), 150); // 2.0s -> 8.0s
-				const int32_t stamFactor = std::min<int32_t>(stamPct - 40, 25);                            // 40% -> 65%
-				int32_t drainPct = 0;
-				gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &drainPct);
-				const int32_t clampedDrain = std::clamp(drainPct, 0, 200);
-				int64_t extraDrain = (static_cast<int64_t>(maxStam) * 40 * rampTicks * stamFactor) / (10000LL * 150 * 25);
-				extraDrain = (extraDrain * 100) / (100 + clampedDrain);
-				if (extraDrain >= 1) {
-					QueueCombatStamDelta(game, guid, -static_cast<int32_t>(extraDrain), true);
-				}
-			} else if (stamPct < 25 && stam > 256) {
-				// Light jog cushion below 25% Stamina (reduces vanilla run drain slightly, never net-positive)
-				const int64_t cushion = (static_cast<int64_t>(maxStam) * 10 * (25 - stamPct)) / (10000LL * 25);
-				if (cushion >= 1) {
-					QueueCombatStamDelta(game, guid, static_cast<int32_t>(cushion), false);
-				}
+		} else if (stamPct > 65) {
+			// Gentle upper taper: dampens up to 25% of vanilla tick near 100% so 2-3s breathers still top off cleanly
+			const int64_t dampen = (baseTwoTick * 25 * (stamPct - 65)) / (100 * 35);
+			if (dampen >= 1 && stam > 256) {
+				QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dampen), false);
 			}
 		}
 		return;

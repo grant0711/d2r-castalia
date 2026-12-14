@@ -1,5 +1,5 @@
 diff --git a/plugin/horror_night.cpp b/plugin/horror_night.cpp
-index c035296..9d3e6eb 100644
+index c035296..f7d143e 100644
 --- a/plugin/horror_night.cpp
 +++ b/plugin/horror_night.cpp
 @@ -330,6 +330,7 @@ struct DevilConfig {
@@ -272,13 +272,15 @@ index c035296..9d3e6eb 100644
  }
  
  // Called from the game's threads: how loud a bed should be from now on (0 = none). The mixer
-@@ -4444,12 +4538,18 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
+@@ -4444,12 +4538,22 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  					|| g_modAshstorm.load(std::memory_order_relaxed) != 0 || g_modBlizzard.load(std::memory_order_relaxed) != 0
  					|| g_modMonsoon.load(std::memory_order_relaxed) != 0
  				  : g_config.skyFlash != 0);
 +	static float    g_hodDarkBlend  = -1.0f;
 +	static float    g_hodStormBlend = -1.0f;
 +	static uint64_t g_hodLastAt     = 0;
++	static int      g_hodPrevLevel  = 0;
++	static float    g_hodCaveAdapt  = 0.0f; // 1.0 = freshly entered dark cave from bright outdoors, eases -> 0.0 over 5.5s
  	if (!hold) {
  		if (g_skyHolding) {
  			SkyWrite(5, 0.0f, 0); // give the clock back to the game
@@ -289,35 +291,74 @@ index c035296..9d3e6eb 100644
 +		g_hodDarkBlend  = -1.0f;
 +		g_hodStormBlend = -1.0f;
 +		g_hodLastAt     = 0;
++		g_hodPrevLevel  = 0;
++		g_hodCaveAdapt  = 0.0f;
  		g_eventYield.store(0.0f, std::memory_order_relaxed);
  		return;
  	}
-@@ -4466,6 +4566,57 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
+@@ -4466,6 +4570,94 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  		SkyWrite(g_skyTestStage.load(std::memory_order_relaxed), g_skyTestBlend.load(std::memory_order_relaxed), 1);
  		return;
  	}
-+	// Castalia Heart of Darkness: smooth 2.5s crossfade on dusk1/dusk2 -> night and storm-sky blends.
-+	// Storm-sky zones with their own look (Monsoon/Ash/Blizzard/Sand) enter the native storm-sky path at
-+	// darkPct >= 75 so late-Act zones never snap across a 96% -> 100% cliff. Act 1 rain (noLook) keeps its
-+	// true per-zone darkPct progression all the way to 100% while still flashing brightly on lightning strikes.
-+	// Note: in D2R 3.4.0, stage 5 (and stage 4 blend 1.0) renders bright dusk2 in Act 1, while stage 1 (dawn2)
-+	// and stage 3 (dusk1) render pitch dark. Resting on stage 1 (dawn2) also matches SkyWrite(1, intensity, 1)
-+	// so Act 1 lightning smoothly flashes from pitch-dark dawn2 (1) -> bright day (2) with no stage jump.
++	// Castalia Heart of Darkness:
++	//   - Slow, creeping outdoor-to-outdoor darkness crossfade (~22s full 0->100% scale, so a typical
++	//     15-30% zone step lingers over 3.5-6.5s instead of snapping abruptly).
++	//   - Subtle pupil dark-adaptation when stepping from a bright outdoor zone (darkPct < 75) into a
++	//     dark indoor cave/dungeon (fall==None, !IsTown, darkPct >= 90): snaps momentarily to pitch-black
++	//     (1.00) and eases gently to eye-adjusted cave gloom (0.91) over ~5.5 seconds.
 +	const int curLevel = g_level.load(std::memory_order_relaxed);
 +	if (g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0) {
-+		const float dt = (g_hodLastAt != 0 && now > g_hodLastAt) ? static_cast<float>(now - g_hodLastAt) / 1000.0f : 0.0f;
-+		g_hodLastAt    = now;
-+		const float step = (dt > 0.0f ? (dt < 0.5f ? dt : 0.5f) : 0.0f) / 2.5f;
++		const float rawDt     = (g_hodLastAt != 0 && now > g_hodLastAt) ? static_cast<float>(now - g_hodLastAt) / 1000.0f : 0.0f;
++		const float clampedDt = rawDt > 0.0f ? (rawDt < 0.5f ? rawDt : 0.5f) : 0.0f;
++		g_hodLastAt           = now;
++		const float step      = clampedDt / 22.0f;
++		const float stormStep = clampedDt / 6.0f;
 +
 +		const int  darkPct     = LevelDarkPct(curLevel);
 +		const int  fall        = LevelFall(curLevel);
++		const bool isDarkCave  = (curLevel > 0 && fall == kFallNone && !IsTown(curLevel) && darkPct >= 90);
 +		const bool useStormSky = darkPct >= 75
 +			&& (MonsoonSky(curLevel) || fall == kFallAsh || fall == kFallBlizzard || fall == kFallSand);
-+		const float targetDark = useStormSky ? 1.0f : static_cast<float>(darkPct) / 100.0f;
++
++		if (curLevel != g_hodPrevLevel) {
++			const int prevDarkPct = (g_hodPrevLevel > 0) ? LevelDarkPct(g_hodPrevLevel) : 100;
++			if (isDarkCave && g_hodPrevLevel > 0 && prevDarkPct < 75) {
++				// Stepped from bright outdoors into a dark cave: momentary pitch-black pupil shock,
++				// then gently lighten to eye-adjusted gloom over 5.5s.
++				g_hodDarkBlend = 1.0f;
++				g_hodCaveAdapt = 1.0f;
++			} else if (isDarkCave) {
++				// Entered from an already-dark area (e.g. Cave Lvl 1 -> Lvl 2): already dark-adapted.
++				g_hodDarkBlend = 0.91f;
++				g_hodCaveAdapt = 0.0f;
++			} else {
++				g_hodCaveAdapt = 0.0f;
++			}
++			g_hodPrevLevel = curLevel;
++		}
++
++		if (g_hodCaveAdapt > 0.0f) {
++			g_hodCaveAdapt -= clampedDt / 5.5f;
++			if (g_hodCaveAdapt < 0.0f) {
++				g_hodCaveAdapt = 0.0f;
++			}
++		}
++
++		const float targetDark = useStormSky
++			? 1.0f
++			: (isDarkCave ? (0.91f + 0.09f * g_hodCaveAdapt) : static_cast<float>(darkPct) / 100.0f);
 +
 +		if (g_hodDarkBlend < 0.0f) {
 +			g_hodDarkBlend  = targetDark;
 +			g_hodStormBlend = sand;
++		} else if (isDarkCave) {
++			// Follow smooth pupil dark-adaptation curve directly
++			g_hodDarkBlend = targetDark;
++			if (g_hodStormBlend < sand) {
++				g_hodStormBlend = g_hodStormBlend + stormStep < sand ? g_hodStormBlend + stormStep : sand;
++			} else if (g_hodStormBlend > sand) {
++				g_hodStormBlend = g_hodStormBlend - stormStep > sand ? g_hodStormBlend - stormStep : sand;
++			}
 +		} else {
 +			if (g_hodDarkBlend < targetDark) {
 +				g_hodDarkBlend = g_hodDarkBlend + step < targetDark ? g_hodDarkBlend + step : targetDark;
@@ -325,9 +366,9 @@ index c035296..9d3e6eb 100644
 +				g_hodDarkBlend = g_hodDarkBlend - step > targetDark ? g_hodDarkBlend - step : targetDark;
 +			}
 +			if (g_hodStormBlend < sand) {
-+				g_hodStormBlend = g_hodStormBlend + step < sand ? g_hodStormBlend + step : sand;
++				g_hodStormBlend = g_hodStormBlend + stormStep < sand ? g_hodStormBlend + stormStep : sand;
 +			} else if (g_hodStormBlend > sand) {
-+				g_hodStormBlend = g_hodStormBlend - step > sand ? g_hodStormBlend - step : sand;
++				g_hodStormBlend = g_hodStormBlend - stormStep > sand ? g_hodStormBlend - stormStep : sand;
 +			}
 +		}
 +		if (g_hodDarkBlend < 0.999f) {
@@ -350,7 +391,7 @@ index c035296..9d3e6eb 100644
  	// Act 3 with the mod's monsoons: there the lightning stays, so the mod gives those areas four
  	// looks in a row - the flash, the night, the monsoon, the monsoon lit by lightning - and the
  	// blend is between the two that are wanted: night and monsoon as a storm comes and goes, the
-@@ -4486,7 +4637,7 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
+@@ -4486,7 +4678,7 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  		} else if (storm > 0.001f) {
  			SkyWrite(1, storm, 1);
  		} else {
@@ -359,7 +400,7 @@ index c035296..9d3e6eb 100644
  		}
  		return;
  	}
-@@ -4497,7 +4648,7 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
+@@ -4497,7 +4689,7 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  	if (intensity > 0.001f) {
  		SkyWrite(1, intensity > 1.0f ? 1.0f : intensity, 1);
  	} else {
@@ -368,7 +409,7 @@ index c035296..9d3e6eb 100644
  	}
  }
  
-@@ -4652,7 +4803,8 @@ void UpdateStorms(uint64_t now, int level) {
+@@ -4652,7 +4844,8 @@ void UpdateStorms(uint64_t now, int level) {
  		} else {
  			state.level = 0.0f; // any other area's "day" lighting is not this storm
  		}
@@ -378,7 +419,7 @@ index c035296..9d3e6eb 100644
  		Approach(state.wind, wind, step);
  		// what is heard of it: the wind, and under it the storm's own bed (the ash storm's fire,
  		// the blizzard's mountain wind), muffled together
-@@ -4670,8 +4822,17 @@ void UpdateStorms(uint64_t now, int level) {
+@@ -4670,8 +4863,17 @@ void UpdateStorms(uint64_t now, int level) {
  	for (int bed = 0; bed < kBeds; ++bed) {
  		SetBed(bed, bedGain[bed]);
  	}
@@ -398,7 +439,7 @@ index c035296..9d3e6eb 100644
  	}
  }
  
-@@ -4705,7 +4866,8 @@ float StormBlend() {
+@@ -4705,7 +4907,8 @@ float StormBlend() {
  		if (kind.noLook) {
  			continue; // nothing of the lighting is its to change
  		}
@@ -408,7 +449,7 @@ index c035296..9d3e6eb 100644
  		blend           = own > blend ? own : blend;
  	}
  	return blend;
-@@ -4733,10 +4895,12 @@ int StormLayers(int level, StormKind** which) {
+@@ -4733,10 +4936,12 @@ int StormLayers(int level, StormKind** which) {
  		if (configured == 0) {
  			return -1;
  		}
@@ -423,7 +464,7 @@ index c035296..9d3e6eb 100644
  		}
  		*which = &kind;
  		return up;
-@@ -6011,8 +6175,11 @@ void UpdateWeather(uint64_t now, int level, const StormKind* storm, int layers)
+@@ -6011,8 +6216,11 @@ void UpdateWeather(uint64_t now, int level, const StormKind* storm, int layers)
  	// rain and snow: also where a storm could blow but its marker is not up (the blizzard's snow
  	// falls between blizzards, and while one is only beginning)
  	if (!probe && marker == 0 && g_config.weatherEnabled != 0 && (IsRain(fall) || fall == kFallSnow || fall == kFallBlizzard)) {
@@ -437,7 +478,23 @@ index c035296..9d3e6eb 100644
  	}
  	const StormEffect* const markerEffect = marker == 0 ? nullptr : probe ? &kProbeEffects[marker] : &storm->effects[marker];
  	const int kind = marker == 0 ? type : probe ? kProbeKind + marker : kMarkerKind + kMarkerKind * static_cast<int>(storm - g_storms) + marker;
-@@ -6281,19 +6448,35 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6208,13 +6416,11 @@ void UpdateSounds(uint64_t now, int level) {
+ 				PlayClip(AmbientClip(4, 11), gain); // moans
+ 			} else if (roll < 80) {
+ 				PlayClip(AmbientClip(12, 15), gain * 0.7f); // a distant scream
+-			} else if (roll < 97) {
+-				// ravens: three calls in a row
++			} else {
++				// Castalia: Diablo's laugh (g_ambient[18]) disabled; ravens take the remaining roll.
+ 				g_ravenLeft = 3;
+ 				g_ravenNext = now;
+ 				g_ravenGain = gain;
+-			} else {
+-				PlayClip(g_ambient[18], gain * 0.6f); // a laugh, rarely
+ 			}
+ 		}
+ 	} else {
+@@ -6281,19 +6487,35 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
  	const Area     area   = !on ? Area::None : forced ? Area::Outdoor : StormArea(g_level.load(std::memory_order_relaxed));
  
  	// no weather, no storm: lightning only comes with the rain and snow
@@ -477,7 +534,7 @@ index c035296..9d3e6eb 100644
  			if (++g_strikeCount <= 5) {
  				Log("storm: strike %d (%s), level %d, screen %.0fx%.0f, thunder in %d ms", g_strikeCount, forced ? "forced" : area == Area::Indoor ? "indoor" : "outdoor",
  					g_level.load(), frame->screenWidth, frame->screenHeight, delay);
-@@ -6331,7 +6514,9 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6331,7 +6553,9 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
  
  	if (g_thunderAt != 0 && now >= g_thunderAt) {
  		g_thunderAt = 0;
@@ -488,7 +545,7 @@ index c035296..9d3e6eb 100644
  	}
  
  	if (g_flashNow) {
-@@ -7024,6 +7209,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context)
+@@ -7024,6 +7248,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context)
  		context->modDirectory != nullptr ? context->modDirectory : L"?", context->launchPlatform, context->runtimeFlags);
  	LoadConfig();
  	DefaultLevelInfo();

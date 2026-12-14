@@ -2282,18 +2282,25 @@ static void ExpireTimedPortals(Game* game) {
 }
 
 // =============================================================================
-// Castalia Combat Stamina Drain (25 Hz, All Players: Solo / Host / P2-P8)
-//   - Physical melee/ranged swings drain % of CURRENT Stamina (exponential
-//     soft-landing curve — immediately visible, never slams to a 0% cliff):
-//       * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 4.0% / swing
-//       * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  6.0% / swing
-//       * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):   10.0% / swing
-//   - Mobility dash skills (Paladin Charge 107, Barbarian Shield Slam 139,
-//     Assassin Dragon Flight 275) drain % of MAX Stamina (distinct hard-burn
-//     mechanic like Leap/Leap Attack/WW): 4.0% upfront + 6.0%/sec while dashing.
-//   - Spells (CAST mode 10), Town levels, and Barbarian Leap/Leap Attack/WW
-//     (already drained via Bar Stamina Reflex) are excluded.
-//   - Scaled down by player's Slower Stamina Drain (item_staminadrainpct=154).
+// Castalia Combat & Tactical Stamina Engine (25 Hz, All Players: Solo/Host/P2-P8)
+//   1. Physical melee/ranged swings drain % of CURRENT Stamina (exponential
+//      soft-landing curve — immediately visible, never slams to a 0% cliff):
+//        * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 4.0% / swing
+//        * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  6.0% / swing
+//        * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):   10.0% / swing
+//   2. Mobility dash skills (Paladin Charge 107, Barbarian Shield Slam 139,
+//      Assassin Dragon Flight 275) drain % of MAX Stamina (hard traversal cost):
+//        * 4.0% upfront + 6.0%/sec while dashing.
+//   3. Front-Loaded Exponential Recovery (NEUTRAL=1 / WALK=2 outside Town):
+//        * Below 55% Stamina: boosts recovery up to ~2x vanilla (0->50% in ~1.6s).
+//        * Above 65% Stamina: tapers vanilla recovery down to ~40% near 100%
+//          (always positive, reaches 100% cleanly in ~5.8s total).
+//   4. Tactical Sprint Ramp (RUN=3 outside Town):
+//        * First 2.0s of sprinting: vanilla rate (crisp combat repositions).
+//        * Past 2.0s: ramps extra drain smoothly up to +7.5%/sec at 8.0s.
+//   - Spells (CAST=10), Town levels, and Barbarian Leap/Leap Attack/WW are excluded.
+//   - Drain scaled down by Slower Stamina Drain (item_staminadrainpct=154);
+//     recovery boost scaled up by Heal Stamina Plus (staminarecoverybonus=28).
 // =============================================================================
 static constexpr uint32_t kLightWeaponCodes[] = {
 	D2RL::Items::MakeItemCode("6cb"), D2RL::Items::MakeItemCode("6hb"), D2RL::Items::MakeItemCode("6l7"), D2RL::Items::MakeItemCode("6lb"), D2RL::Items::MakeItemCode("6lw"), D2RL::Items::MakeItemCode("6s7"), D2RL::Items::MakeItemCode("6sb"), D2RL::Items::MakeItemCode("6sw"), D2RL::Items::MakeItemCode("7ar"), D2RL::Items::MakeItemCode("7bl"),
@@ -2322,7 +2329,9 @@ static constexpr uint32_t kHeavy2HWeaponCodes[] = {
 struct CombatStamState {
 	bool     inPhysAttack = false;
 	uint32_t holdTicks    = 0;
+	uint32_t lastMode     = 0;
 	int32_t  lastSkillId  = -1;
+	uint32_t runTicks     = 0;
 };
 
 static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
@@ -2395,15 +2404,11 @@ static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
 	return 60; // 6.0% Current Stamina (Standard 1H)
 }
 
-static int gCombatStamDiagCount = 0;
-
 struct CombatStamTask {
 	Game*    game;
 	uint32_t guid;
-	int32_t  deltaCost;
-	bool     isDash;
-	uint32_t dwMode;
-	uint16_t usedId;
+	int32_t  signedDelta; // negative = drain, positive = boost
+	bool     allowZero;   // true for dashes/sprinting; false soft-floors swings at 1 Stamina (256)
 };
 
 static void __cdecl ApplyCombatStamCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
@@ -2413,17 +2418,29 @@ static void __cdecl ApplyCombatStamCb(const D2RL::PluginContext* ctx, void* user
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
 	Unit* player = findUnit(task->game, 0, task->guid);
 	if (!player) return;
-	int32_t stam = 0;
+	int32_t stam = 0, maxStam = 0;
 	if (gStatSvc->readUnitStat(ctx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
-	const int64_t floorVal = task->isDash ? 0 : std::min<int64_t>(stam, 256);
-	const int32_t newStam = static_cast<int32_t>(std::max<int64_t>(floorVal, static_cast<int64_t>(stam) - task->deltaCost));
+	if (gStatSvc->readUnitStat(ctx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
+	if (maxStam < 256) return;
+
+	int64_t nextVal = static_cast<int64_t>(stam) + static_cast<int64_t>(task->signedDelta);
+	if (task->signedDelta < 0) {
+		const int64_t floorVal = task->allowZero ? 0 : std::min<int64_t>(stam, 256);
+		if (nextVal < floorVal) nextVal = floorVal;
+	} else {
+		if (nextVal > maxStam) nextVal = maxStam;
+	}
+	const int32_t newStam = static_cast<int32_t>(nextVal);
 	if (newStam != stam) {
-		const auto setRc = gStatSvc->setUnitStat(ctx, player, 10, 0, newStam);
-		if (gCombatStamDiagCount < 8) {
-			++gCombatStamDiagCount;
-			LogLine("[CombatStam] setUnitStat guid=%u mode=%u sk=%u dash=%d stam=%d->%d rc=%u",
-				task->guid, task->dwMode, static_cast<unsigned>(task->usedId), task->isDash ? 1 : 0, stam, newStam, static_cast<unsigned>(setRc));
-		}
+		gStatSvc->setUnitStat(ctx, player, 10, 0, newStam);
+	}
+}
+
+static void QueueCombatStamDelta(Game* game, uint32_t guid, int32_t signedDelta, bool allowZero) {
+	if (signedDelta == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new CombatStamTask{ game, guid, signedDelta, allowZero };
+	if (gThreadSvc->runOnGameThread(gCtx, &ApplyCombatStamCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
 	}
 }
 
@@ -2444,22 +2461,75 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	if (lvl <= 0 || IsTownLevel(lvl)) {
 		auto it = gCombatStam.find(guid);
 		if (it != gCombatStam.end()) {
-			it->second.inPhysAttack = false;
-			it->second.holdTicks = 0;
-			it->second.lastSkillId = -1;
+			it->second = CombatStamState{};
 		}
 		return;
 	}
 
 	auto& st = gCombatStam[guid];
+
+	// --- Track continuous sprint duration (PLRMODE_RUN = 3) ---
+	if (dwMode == 3) {
+		if (st.runTicks < 300) ++st.runTicks;
+	} else if (st.runTicks > 0) {
+		// Decay sprint fatigue counter smoothly when resting/walking/fighting
+		st.runTicks = (st.runTicks > 3) ? (st.runTicks - 3) : 0;
+	}
+
+	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2) & Tactical Sprint Ramp (RUN=3) ---
 	if (!IsPhysicalAttackMode(dwMode)) {
 		st.inPhysAttack = false;
 		st.holdTicks = 0;
+		st.lastMode = dwMode;
 		st.lastSkillId = -1;
+
+		// Throttle continuous recovery/sprint shaping to 12.5 Hz (every 2 ticks) to keep game-thread queue light
+		if ((gTickCount & 1u) != 0) return;
+
+		int32_t stam = 0, maxStam = 0;
+		if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
+		if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
+		if (maxStam < 256) return;
+
+		if ((dwMode == 1 || dwMode == 2) && stam < maxStam) {
+			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
+			const int32_t modeScale = (dwMode == 1) ? 2 : 1; // Standing = 2x Walking (matches vanilla)
+			int32_t recBonus = 0;
+			gStatSvc->readUnitStat(gCtx, player, 28, 0, D2RL::Stats::ValueKind::Effective, &recBonus);
+			const int32_t clampedRec = std::clamp(recBonus, 0, 400);
+			// Vanilla 2-tick regen baseline: 0.78% * modeScale (NEUTRAL = 1.56%, WALK = 0.78%)
+			const int64_t baseTwoTick = (static_cast<int64_t>(maxStam) * 78 * modeScale * (100 + clampedRec)) / 1000000;
+
+			if (stamPct < 55) {
+				// Front-loaded boost: up to +100% extra at 0% Stamina, tapering to 0 at 55%
+				const int64_t boost = (baseTwoTick * (55 - stamPct)) / 55;
+				if (boost >= 1) {
+					QueueCombatStamDelta(game, guid, static_cast<int32_t>(boost), false);
+				}
+			} else if (stamPct > 65) {
+				// Gentle asymptotic taper: dampens up to 60% of vanilla tick near 100% (always net positive!)
+				const int64_t dampen = (baseTwoTick * 60 * (stamPct - 65)) / (100 * 35);
+				if (dampen >= 1 && stam > 256) {
+					QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dampen), false);
+				}
+			}
+		} else if (dwMode == 3 && st.runTicks > 50 && stam > 0) {
+			// Tactical Sprint Ramp: past 2.0s of continuous sprinting, smoothly ramp extra drain
+			// from 0% at 2.0s up to +0.60% Max Stamina per 2 ticks (+7.5%/sec) at 8.0s (200 ticks).
+			const int32_t rampTicks = std::min<int32_t>(static_cast<int32_t>(st.runTicks - 50), 150);
+			int32_t drainPct = 0;
+			gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &drainPct);
+			const int32_t clampedDrain = std::clamp(drainPct, 0, 200);
+			int64_t extraDrain = (static_cast<int64_t>(maxStam) * 60 * rampTicks) / (10000 * 150);
+			extraDrain = (extraDrain * 100) / (100 + clampedDrain);
+			if (extraDrain >= 1) {
+				QueueCombatStamDelta(game, guid, -static_cast<int32_t>(extraDrain), true);
+			}
+		}
 		return;
 	}
 
-	// Read active skill ID (if pInfo offset is known)
+	// --- Physical Attack & Mobility Dash Modes ---
 	uint16_t usedId = 0xFFFF;
 	if (gInfoOff >= 0) {
 		uintptr_t infoPtr = 0;
@@ -2476,30 +2546,34 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 
 	if (usedId != 0xFFFF && IsExcludedCombatStamSkill(usedId)) {
 		st.inPhysAttack = true;
+		st.lastMode = dwMode;
 		st.lastSkillId = static_cast<int32_t>(usedId);
 		return;
 	}
 
 	const bool isDash = (usedId != 0xFFFF && IsMobilityDashSkill(usedId));
-	const bool freshAction = (!st.inPhysAttack) || (usedId != 0xFFFF && static_cast<int32_t>(usedId) != st.lastSkillId);
+	const bool modeSwitched = st.inPhysAttack && !isDash && (dwMode != st.lastMode) && (st.holdTicks >= 6);
+	const bool freshAction = (!st.inPhysAttack) || (usedId != 0xFFFF && static_cast<int32_t>(usedId) != st.lastSkillId) || modeSwitched;
 
-	int32_t permilleX10 = 0; // units of 0.01% of maxStam (e.g. 200 = 2.0%, 24 = 0.24%)
+	int32_t permilleX10 = 0; // units of 0.01% (e.g. 600 = 6.0%, 24 = 0.24%)
 	if (freshAction) {
 		st.inPhysAttack = true;
 		st.holdTicks = 1;
+		st.lastMode = dwMode;
 		st.lastSkillId = (usedId != 0xFFFF) ? static_cast<int32_t>(usedId) : -1;
 		if (isDash) {
-			permilleX10 = 400; // 4.0% upfront on Charge / Shield Slam / Dragon Flight
+			permilleX10 = 400; // 4.0% MAX Stamina upfront on Charge / Shield Slam / Dragon Flight
 		} else {
 			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;
 		}
 	} else {
 		++st.holdTicks;
+		st.lastMode = dwMode;
 		if (isDash && (usedId == 107 || usedId == 139)) {
-			// Continuous travel drain while dashing (0.24%/tick = 6.0%/sec at 25 Hz)
+			// Continuous travel drain while dashing (0.24%/tick = 6.0%/sec MAX Stamina at 25 Hz)
 			permilleX10 = 24;
-		} else if (!isDash && st.holdTicks >= 10) {
-			// Continuous held-button melee/ranged cadence (~0.40s = ~2.5 swings/sec)
+		} else if (!isDash && st.holdTicks >= 16) {
+			// Held-button repeat cadence (0.64s — safely longer than a single 13-15f swing so 1 click never double-triggers)
 			st.holdTicks = 0;
 			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;
 		}
@@ -2508,16 +2582,9 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	if (permilleX10 <= 0) return;
 
 	int32_t stam = 0, maxStam = 0, drainPct = 0;
-	const auto r1 = gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam);
-	const auto r2 = gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
-	if (r1 != D2RL::Stats::Result::Success || r2 != D2RL::Stats::Result::Success || maxStam < 256 || stam <= 0) {
-		if (gCombatStamDiagCount < 8) {
-			++gCombatStamDiagCount;
-			LogLine("[CombatStam] read skipped guid=%u mode=%u sk=%u r1=%u r2=%u stam=%d max=%d",
-				guid, dwMode, static_cast<unsigned>(usedId), static_cast<unsigned>(r1), static_cast<unsigned>(r2), stam, maxStam);
-		}
-		return;
-	}
+	if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
+	if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
+	if (maxStam < 256 || stam <= 0) return;
 
 	gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &drainPct);
 	const int32_t clampedDrain = std::clamp(drainPct, 0, 200);
@@ -2528,15 +2595,7 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	cost = (cost * 100) / (100 + clampedDrain);
 	if (cost < 1) cost = 1;
 
-	// Regular swings soft-floor at 1 Stamina (256 fixed-point) so they never hard-zero the bar on their own;
-	// mobility dashes can drain all the way to 0.
-	// Dispatch via ThreadService::runOnGameThread so D2RLoader's StatService thread guard accepts setUnitStat.
-	if (gThreadSvc && gThreadSvc->runOnGameThread) {
-		auto* task = new CombatStamTask{ game, guid, static_cast<int32_t>(cost), isDash, dwMode, usedId };
-		if (gThreadSvc->runOnGameThread(gCtx, &ApplyCombatStamCb, task) != D2RL::Threads::Result::Success) {
-			delete task;
-		}
-	}
+	QueueCombatStamDelta(game, guid, -static_cast<int32_t>(cost), isDash);
 }
 
 static void FrameHook(Game* game) {
@@ -2568,7 +2627,6 @@ static void FrameHook(Game* game) {
 		}
 		gLastRearmMsByPlayer.clear();
 		gCombatStam.clear();
-		gCombatStamDiagCount = 0;
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
 		gLastSummonAllyCastTick  = 0;

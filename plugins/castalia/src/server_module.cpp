@@ -2395,6 +2395,8 @@ static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
 	return 60; // 6.0% Current Stamina (Standard 1H)
 }
 
+static int gCombatStamDiagCount = 0;
+
 static void __fastcall ProcessPlayerCombatStaminaCb(Game* /*game*/, Unit* player, void* /*ctx*/) {
 	if (!player || !gCtx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
 
@@ -2476,9 +2478,16 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* /*game*/, Unit* player
 	if (permilleX10 <= 0) return;
 
 	int32_t stam = 0, maxStam = 0, drainPct = 0;
-	if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
-	if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
-	if (maxStam < 256 || stam <= 0) return;
+	const auto r1 = gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam);
+	const auto r2 = gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
+	if (r1 != D2RL::Stats::Result::Success || r2 != D2RL::Stats::Result::Success || maxStam < 256 || stam <= 0) {
+		if (gCombatStamDiagCount < 8) {
+			++gCombatStamDiagCount;
+			LogLine("[CombatStam] read skipped guid=%u mode=%u sk=%u r1=%u r2=%u stam=%d max=%d",
+				guid, dwMode, static_cast<unsigned>(usedId), static_cast<unsigned>(r1), static_cast<unsigned>(r2), stam, maxStam);
+		}
+		return;
+	}
 
 	gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &drainPct);
 	const int32_t clampedDrain = std::clamp(drainPct, 0, 200);
@@ -2494,7 +2503,12 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* /*game*/, Unit* player
 	const int64_t minFloor = isDash ? 0 : std::min<int64_t>(stam, 256);
 	const int32_t newStam = static_cast<int32_t>(std::max<int64_t>(minFloor, static_cast<int64_t>(stam) - cost));
 	if (newStam != stam) {
-		gStatSvc->setUnitStat(gCtx, player, 10, 0, newStam);
+		const auto setRc = gStatSvc->setUnitStat(gCtx, player, 10, 0, newStam);
+		if (gCombatStamDiagCount < 8) {
+			++gCombatStamDiagCount;
+			LogLine("[CombatStam] setUnitStat guid=%u mode=%u sk=%u dash=%d stam=%d->%d max=%d rc=%u",
+				guid, dwMode, static_cast<unsigned>(usedId), isDash ? 1 : 0, stam, newStam, maxStam, static_cast<unsigned>(setRc));
+		}
 	}
 }
 
@@ -2527,6 +2541,7 @@ static void FrameHook(Game* game) {
 		}
 		gLastRearmMsByPlayer.clear();
 		gCombatStam.clear();
+		gCombatStamDiagCount = 0;
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
 		gLastSummonAllyCastTick  = 0;

@@ -2162,6 +2162,16 @@ static void __cdecl OnCastaliaStatRule(
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
 
+	// 0. Hard floor on Player Light Radius (stat 89 = item_lightradius):
+	//    With charstats base LightRadius = 8, flooring item_lightradius at -2 guarantees
+	//    minimum effective Light Radius = 6 (prevents outer-space black void in dark zones).
+	if (ev->statId == 89 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (ev->value < -2) {
+			ev->value = -2;
+		}
+		return;
+	}
+
 	int32_t delta = 0;
 
 	// 1. Stamina Fatigue speed penalties (Players only; Barbarian Bloodlust [skill_chillingarmor=168] exempt)
@@ -2771,7 +2781,22 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 					++ok;
 				}
 			}
-			LogLine("[CastaliaCore] StatService unified rules registered: %u/11", ok);
+			{
+				D2RL::Stats::StatRule lrRule{};
+				lrRule.structSize      = D2RL::Stats::StatRuleSize;
+				lrRule.flags           = 0;
+				lrRule.priority        = 0;
+				lrRule.statId          = 89; // item_lightradius
+				lrRule.unitMask        = D2RL::Stats::RulePlayers;
+				lrRule.dependencyCount = 0;
+				lrRule.callback        = &OnCastaliaStatRule;
+				lrRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &lrRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			LogLine("[CastaliaCore] StatService unified rules registered: %u/12", ok);
 		}
 
 		if (gNetSvc && gNetSvc->registerChannel) {

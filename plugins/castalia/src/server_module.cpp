@@ -2163,11 +2163,11 @@ static void __cdecl OnCastaliaStatRule(
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
 
 	// 0. Hard floor on Player Light Radius (stat 89 = item_lightradius):
-	//    With charstats base LightRadius = 8, flooring item_lightradius at -4 guarantees
-	//    minimum effective Light Radius = 4 (prevents 0-2 "outer space" black void).
+	//    With charstats base LightRadius = 8, flooring item_lightradius at -2 guarantees
+	//    minimum effective Light Radius = 6 (prevents outer-space black void in dark zones).
 	if (ev->statId == 89 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
-		if (ev->value < -4) {
-			ev->value = -4;
+		if (ev->value < -2) {
+			ev->value = -2;
 		}
 		return;
 	}

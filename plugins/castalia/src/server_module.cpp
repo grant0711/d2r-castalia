@@ -2852,8 +2852,9 @@ static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, v
 		return;
 	}
 
-	// Scan only the 10 actively equipped slots (1=Head .. 10=Gloves; intentionally excludes inactive swap slots 11..12).
-	for (uint8_t loc = 1; loc <= 10; ++loc) {
+	// Scan all 12 equipped slots (1=Head .. 10=Gloves, plus 11=Swap Right Arm & 12=Swap Left Arm;
+	// excludes Inventory/Cube/Stash so items must be equipped in an active or swap slot to replenish).
+	for (uint8_t loc = 1; loc <= 12; ++loc) {
 		D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
 		if (gInvSvc->getEquippedItem(ctx, hPlayer, loc, &hItem) != D2RL::Inventory::Result::Success ||
 			hItem == D2RL::InvalidItemHandle) {
@@ -2901,16 +2902,6 @@ static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, v
 		if (elapsed >= intervalSec) {
 			elapsed = 0;
 			gItemSvc->editNativeItem(ctx, hItem, &ApplyChargeIncrementCb, &batch);
-			// Trigger D2RLoader's server->client item sync packet via a no-op Identified edit
-			// so the player's live tooltip and skill bar charge counter update immediately.
-			if (gItemSvc->editItem) {
-				D2RL::Items::ItemEdit syncEdit{};
-				syncEdit.structSize = D2RL::Items::ItemEditSize;
-				syncEdit.fields     = static_cast<uint32_t>(D2RL::Items::EditField::Identified);
-				syncEdit.stateFlags = D2RL::Items::ItemStateIdentified;
-				auto erc = gItemSvc->editItem(ctx, hPlayer, hItem, &syncEdit);
-				LogLine("[Castalia] ChargeReplenish: client sync editItem rc=%u", static_cast<unsigned>(erc));
-			}
 		}
 	}
 }

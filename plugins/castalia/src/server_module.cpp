@@ -2893,8 +2893,8 @@ static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, v
 			gChargeReplenishSec.erase(key);
 			continue;
 		}
-		// Match vanilla self-repair cadence: 100 / param seconds (e.g. param=3 -> 33s, param=5 -> 20s, min 10s).
-		const uint32_t intervalSec = static_cast<uint32_t>(std::max<int32_t>(10, 100 / repRate));
+		// Standardized Castalia cadence: 1 Skill Charge every 20 seconds (matching `of Fast Repair` durability).
+		const uint32_t intervalSec = 20;
 		batch.intervalSec = intervalSec;
 		batch.repRate     = repRate;
 		uint32_t& elapsed = gChargeReplenishSec[key];

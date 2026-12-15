@@ -946,8 +946,10 @@ def build_magicprefix(cfg: dict) -> str:
             lr["mod1max"] = lval
             rows.append(lr)
 
-    # Castalia Stamina-Gated Knockback: restrict `of the Bear` suffix strictly to Heavy 2H (`2hml`)
-    # and Crossbows (`xbow`) at uncommon frequency=1 (in-place edit preserves .d2s affix row indices).
+    # Castalia Stamina-Gated Knockback & Standardized 20s Self-Repair:
+    # - Restrict `of the Bear` suffix strictly to Heavy 2H (`2hml`) and Crossbows (`xbow`) at freq=1.
+    # - Disable `of Self-Repair` (33s) so all self-repairing affixes (`of Fast Repair`) and skill
+    #   charge replenishment share a single clean 20-second cadence (without altering `of Fast Repair` weight).
     for r in rows:
         if r.get("Name") == "of the Bear" and r.get("mod1code") == "knock":
             r["itype1"] = "2hml"
@@ -955,6 +957,8 @@ def build_magicprefix(cfg: dict) -> str:
             for i in range(3, 8):
                 r[f"itype{i}"] = ""
             r["frequency"] = "1"
+        elif r.get("Name") == "of Self-Repair" and r.get("mod1code") == "rep-dur":
+            r["spawnable"] = "0"
 
     # Single-slider Field Affix Boost (excludes vendor-shopped 'vshp' items)
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
@@ -1416,8 +1420,10 @@ def build_magicsuffix(cfg: dict) -> str:
             )
     rows.extend(sun_tors_rows)
 
-    # Castalia Stamina-Gated Knockback: restrict `of the Bear` suffix strictly to Heavy 2H (`2hml`)
-    # and Crossbows (`xbow`) at uncommon frequency=1 (in-place edit preserves .d2s affix row indices).
+    # Castalia Stamina-Gated Knockback & Standardized 20s Self-Repair:
+    # - Restrict `of the Bear` suffix strictly to Heavy 2H (`2hml`) and Crossbows (`xbow`) at freq=1.
+    # - Disable `of Self-Repair` (33s) so all self-repairing affixes (`of Fast Repair`) and skill
+    #   charge replenishment share a single clean 20-second cadence (without altering `of Fast Repair` weight).
     for r in rows:
         if r.get("Name") == "of the Bear" and r.get("mod1code") == "knock":
             r["itype1"] = "2hml"
@@ -1425,6 +1431,8 @@ def build_magicsuffix(cfg: dict) -> str:
             for i in range(3, 8):
                 r[f"itype{i}"] = ""
             r["frequency"] = "1"
+        elif r.get("Name") == "of Self-Repair" and r.get("mod1code") == "rep-dur":
+            r["spawnable"] = "0"
 
     # Single-slider Field Affix Boost (excludes vendor-shopped 'vshp' items)
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))

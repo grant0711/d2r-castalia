@@ -64,7 +64,7 @@ This document provides a technical orientation for developers working on **Casta
 │       ├── misc_items.py               # Potions, Preparation Elixirs, Keys, Maluses, Gem levelreqs
 │       ├── monsters.py                 # 4 Archetypes, 2-step ±35%/±70% resists (99% cap), 7-slot mercs, charstats Core cc1..cc4
 │       ├── treasureclass.py            # Treasure class hierarchy, Gem tier progression, Skeleton skull bias
-│       ├── unique_sets.py              # Locked Unique/Set/Boss Charm tables (locked_tables/) & Runeword ban
+│       ├── unique_sets.py              # Vanilla-baseline Unique/Set tables + narrow global boundary rules (locked_tables/) & Runeword/Unique Charm/Jewel ban
 │       ├── vanilla_sync.py             # Controlled post-patch vanilla-reference diff & selective sync
 │       └── weapons_armor.py            # Base balance, 5-Archetype shields, hidden v?? vendor clones, missiles.txt
 ├── docs/

@@ -2797,28 +2797,48 @@ static void __cdecl ApplyChargeIncrementCb(const D2RL::PluginContext* ctx, void*
 	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(nativeItem) + gStatListOff, &slPtr) || slPtr <= 0x10000) {
 		return;
 	}
+	// Collect all unique StatList nodes reachable from StatListEx (+0x00..+0x120) and 1-hop links (+0x40..+0x70).
+	uintptr_t visited[48]{};
+	uint32_t  nVisited = 0;
+	auto addNode = [&](uintptr_t p) {
+		if (p <= 0x10000 || (p & 0x7) != 0 || p == slPtr || nVisited >= 48) return;
+		for (uint32_t k = 0; k < nVisited; ++k) {
+			if (visited[k] == p) return;
+		}
+		visited[nVisited++] = p;
+	};
+	for (int32_t pOff = 0x00; pOff <= 0x120; pOff += 0x08) {
+		if (pOff == gBaseStatArrOff || pOff == gFullStatArrOff) continue;
+		uintptr_t subPtr = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(slPtr) + pOff, &subPtr)) {
+			addNode(subPtr);
+		}
+	}
+	const uint32_t firstWave = nVisited;
+	for (uint32_t idx = 0; idx < firstWave && nVisited < 48; ++idx) {
+		for (int32_t pOff = 0x40; pOff <= 0x70; pOff += 0x08) {
+			uintptr_t nextPtr = 0;
+			if (SafeReadPtr(reinterpret_cast<const uint8_t*>(visited[idx]) + pOff, &nextPtr)) {
+				addNode(nextPtr);
+			}
+		}
+	}
+
 	for (uint32_t i = 0; i < batch->count; ++i) {
 		const auto& e = batch->entries[i];
 		int nFull = PatchChargeInStatArray(slPtr, gFullStatArrOff, e);
 		int nBase = PatchChargeInStatArray(slPtr, gBaseStatArrOff, e);
-		// Also walk any child/linked StatList pointers in the item's StatListEx header (+0x48..+0x70)
-		// in case magic affixes live on a separate sub-StatList node.
-		int nSub = 0;
-		if (nFull == 0 && nBase == 0) {
-			for (int32_t pOff = 0x48; pOff <= 0x70; pOff += 0x08) {
-				uintptr_t subPtr = 0;
-				if (SafeReadPtr(reinterpret_cast<const uint8_t*>(slPtr) + pOff, &subPtr) && subPtr > 0x10000 && (subPtr & 0x7) == 0 && subPtr != slPtr) {
-					nSub += PatchChargeInStatArray(subPtr, gBaseStatArrOff, e);
-					nSub += PatchChargeInStatArray(subPtr, gFullStatArrOff, e);
-				}
-			}
+		int nSub  = 0;
+		for (uint32_t k = 0; k < nVisited; ++k) {
+			nSub += PatchChargeInStatArray(visited[k], gBaseStatArrOff, e);
+			nSub += PatchChargeInStatArray(visited[k], gFullStatArrOff, e);
 		}
 		if (gStatSvc && gStatSvc->refreshUnitStat) {
 			gStatSvc->refreshUnitStat(ctx, nativeItem, 204);
 		}
-		LogLine("[Castalia] ChargeReplenish: loc=%u layer=%u %d->%d/%d (rep=%d every %us) patched(full=%d base=%d sub=%d)",
+		LogLine("[Castalia] ChargeReplenish: loc=%u layer=%u %d->%d/%d (rep=%d every %us) patched(full=%d base=%d sub=%d nodes=%u)",
 			static_cast<unsigned>(batch->loc), e.layer, e.oldCur, e.oldCur + 1, e.maxChg,
-			batch->repRate, batch->intervalSec, nFull, nBase, nSub);
+			batch->repRate, batch->intervalSec, nFull, nBase, nSub, nVisited);
 	}
 }
 

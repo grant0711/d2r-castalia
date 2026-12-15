@@ -97,6 +97,8 @@ SNOW_VFX = "data/hd/vfx/particles/env/common/weather/Snow.particles"
 # defaults to (100, 0) — creepy dark interior with muffled exterior ambience.
 HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     # ── Act 1: Open Meadow -> Creepy Burial Grounds -> Dark Wood -> Howling Monastery ──
+    # Act 1 runs continuously on stage 1 (dawn2 <-> day) so every step is monotonically darker
+    # and lightning flashes push stage 1 strictly upward toward day (zero stage jumps, zero dark flashes).
     1:   (0,   0),   # Rogue Encampment (bright, safe camp)
     2:   (0,   0),   # Blood Moor (bright open meadow)
     3:   (15,  0),   # Cold Plains (subtle overcast chill)
@@ -105,8 +107,8 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     5:   (58,  50),  # Dark Wood (deep twilight + steady rain & mist)
     6:   (70,  65),  # Black Marsh (heavy dusk + heavy rain/fog)
     7:   (82,  75),  # Tamoe Highland (near-night highland + building storm)
-    26:  (88,  85),  # Monastery Gate (dark storm approach)
-    27:  (94,  92),  # Outer Cloister (oppressive near-pitch dark + howling rain)
+    26:  (90,  85),  # Monastery Gate (dark storm approach)
+    27:  (95,  92),  # Outer Cloister (deep storm courtyard)
     32:  (100, 100), # Inner Cloister (Travincal-grade pitch dark + torrential storm)
     38:  (100, 100), # Tristram
     39:  (0,   0),   # Moo Moo Farm
@@ -388,8 +390,9 @@ def build_atmosphere_addon(
             elif is_town:
                 keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.65, 1.8, 0.45, 1.38, 0.20, None
             elif family == "act1_court":
-                # Outer/Inner Cloister: extra-dark oppressive storm courtyard so rain & lightning flashes pop
-                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.08, 0.04, 0.14, 0.85, 0.65, 0.035
+                # Outer/Inner Cloister: closely aligned with act1_outdoors night darkness so crossing
+                # from Monastery Gate into Outer Cloister is a smooth diegetic step (no 2x darkness cliff).
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.13, 0.07, 0.17, 0.92, 0.50, 0.06
             else:
                 keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.15, 0.08, 0.18, 0.94, 0.48, 0.07
 
@@ -397,8 +400,12 @@ def build_atmosphere_addon(
                 original = _load_vis(f"{family}_{stage}") or night
 
                 # Stage 4 (`dusk2`) on outdoor families = BRIGHT, CRISP DAYLIGHT
-                # Used by the Castalia Atmosphere plugin whenever `dark == 0` in Heart of Darkness mode!
-                if stage == "dusk2" and not is_indoor:
+                # Used by Acts 2/3/5 whenever `dark == 0` in Heart of Darkness mode.
+                # For Act 1 outdoor families (act1_outdoors, act1_court, act1_tristram), stage 1 blends
+                # dawn2 (dark) <-> day (bright), so we also put the bright Act 1 daylight profile on `day`
+                # (serving seamlessly as both Act 1 daylight at dark=0 and bright lightning flashes in storms).
+                is_act1_outdoor = family in ("act1_outdoors", "act1_court", "act1_tristram")
+                if (stage == "dusk2" or (stage == "day" and is_act1_outdoor)) and not is_indoor:
                     out = copy.deepcopy(day_vanilla if day_vanilla and day_vanilla.get("entities") else original)
                     _preserve_entity_ids(out, original)
                     # Lift overcast vanilla daylight slightly and clear heavy distance fog so bright
@@ -556,9 +563,9 @@ def build_atmosphere_addon(
             if name == "act2_tainted_sun":
                 _darken(out, keep=0.72, key_cap=1.6, monster_keep=0.45, radius_scale=1.33)
             elif name == "visbox_monastry_vis":
-                # Match act1_court_night so Inner Cloister stays dark & lightning yields flash bright (never dark!)
-                _darken(out, keep=0.08, key_cap=0.04, monster_keep=0.14, radius_scale=0.85, ibl_cap=0.035)
-                _add_fog(out, 0.65)
+                # Match act1_court_night so Outer/Inner Cloister stays seamless & lightning yields flash bright
+                _darken(out, keep=0.13, key_cap=0.07, monster_keep=0.17, radius_scale=0.92, ibl_cap=0.06)
+                _add_fog(out, 0.50)
             else:
                 _darken(out, keep=0.52, key_cap=1.6, monster_keep=0.35, radius_scale=1.33)
                 _add_fog(out, 0.25)

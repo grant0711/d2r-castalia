@@ -24,6 +24,7 @@ class TestAtmosphereAddon(unittest.TestCase):
         self.assertGreater(get_heart_of_darkness_profile(5)[0], get_heart_of_darkness_profile(4)[0])
         self.assertGreater(get_heart_of_darkness_profile(27)[1], get_heart_of_darkness_profile(5)[1])
         self.assertGreater(get_heart_of_darkness_profile(32)[0], get_heart_of_darkness_profile(27)[0])  # Inner > Outer Cloister
+        self.assertGreater(get_heart_of_darkness_profile(32)[1], get_heart_of_darkness_profile(27)[1])  # Inner > Outer storm
         for lid in (5, 6, 7, 8, 17, 26, 27, 28, 32, 33, 34, 37, 38):
             self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be dark (>=50%)")
 
@@ -84,8 +85,8 @@ class TestAtmosphereAddon(unittest.TestCase):
                 self.assertEqual(vols[0], 100)
                 self.assertEqual(vols[-1], 0)
                 self.assertTrue(all(a > b for a, b in zip(vols, vols[1:])), f"Depth audio not strictly decreasing for {chain}: {vols}")
-            # Act 1 monotonic darkening: Blood Moor < Burial Grounds < Dark Wood < Outer Cloister < Inner Cloister
-            a1_dark = [int(by_id[lid][9]) for lid in (2, 17, 5, 27, 32)]
+            # Act 1 monotonic darkening: Blood Moor < Burial Grounds < Dark Wood < Monastery Gate < Outer Cloister < Inner Cloister
+            a1_dark = [int(by_id[lid][9]) for lid in (2, 17, 5, 26, 27, 32)]
             self.assertEqual(a1_dark[0], 0)
             self.assertTrue(all(a < b for a, b in zip(a1_dark, a1_dark[1:])), f"Act 1 darkness not strictly increasing: {a1_dark}")
             # Act 2 outdoor bright (Far Oasis, Lost City), Lost City retains storm > 0

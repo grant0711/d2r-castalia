@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.23] - 2026-12-15
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Combat Stamina Engine (weapon-weight swing drain, front-loaded recovery, Crossbow exemption, diminishing returns on Slower Stamina Drain, <33% Stamina Knockback gate, Stamina-on-Kill & true On-Block); 33-Rune shuffle (new r15 Vigorous rune, Truesight flat AR, Poise %AR); Potion & Elixir cooldown markers + simplified vanilla-style tooltips; Atmosphere & Immersion bundle (cave pupil dark adaptation, pure-black loading screens, per-Act HDR lighting passes, continuous Act 1 stage-1 progression, Harrogath alpine lighting + light snow flurry, all under one Atmosphere toggle); Abyss/Oblivion Knight cast fix.
+
 ## [v1.0.22] - 2026-12-13
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

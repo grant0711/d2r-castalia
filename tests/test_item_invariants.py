@@ -274,6 +274,13 @@ class TestItemInvariants(unittest.TestCase):
         seen_added_oskills: Dict[str, str] = {}
         seen_added_auras_by_slot: Dict[Tuple[str, str], str] = {}
 
+        # Hard Castalia boundary: NO Unique Charms (cm1/cm2/cm3) or Unique Jewels (jew/cjw) may be spawnable
+        for r in mod_u_rows:
+            if r.get("spawnable") != "1" or r.get("disabled") == "1":
+                continue
+            code = r.get("code", "").strip()
+            self.assertNotIn(code, ("cm1", "cm2", "cm3", "jew", "cjw"), f"uniqueitems.txt ({r.get('index')}): Unique Charms & Jewels are disabled")
+
         for r in mod_u_rows:
             if r.get("spawnable") != "1" or r.get("disabled") == "1":
                 continue
@@ -459,7 +466,11 @@ class TestItemInvariants(unittest.TestCase):
             "pierce-fire-immunity", "pierce-ltng-immunity", "pierce-cold-immunity",
             "pierce-pois-immunity", "pierce-dmg-immunity", "pierce-mag-immunity",
         }
-        teleport_refs = {"54", "Teleport", "teleport"}
+        idx = get_indexed_tables()
+        tp_row = idx["skills_by_lower"].get("teleport")
+        teleport_refs = {"Teleport", "teleport"}
+        if tp_row and tp_row.get("*Id"):
+            teleport_refs.add(tp_row["*Id"].strip())
         skill_props = ("charged", "oskill", "skill", "gethit-skill", "hit-skill", "att-skill", "levelup-skill", "kill-skill", "death-skill")
 
         # 2. setitems.txt

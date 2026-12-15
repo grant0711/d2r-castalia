@@ -1,5 +1,5 @@
 diff --git a/plugin/horror_night.cpp b/plugin/horror_night.cpp
-index c035296..2f69df9 100644
+index c035296..3823d1c 100644
 --- a/plugin/horror_night.cpp
 +++ b/plugin/horror_night.cpp
 @@ -330,6 +330,7 @@ struct DevilConfig {
@@ -574,13 +574,13 @@ index c035296..2f69df9 100644
  	}
  
  	if (g_flashNow) {
-@@ -6364,6 +6607,47 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6364,6 +6607,46 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
  			}
  		}
  	}
 +
 +	// Castalia: cave-entry pupil dark adaptation — immediately holds 100% black on LevelChanged so the
-+	// loading screen is seamlessly hidden (never blinks), then begins the rapid 1.4s quartic lift
++	// loading screen is seamlessly hidden (never blinks), then lifts over 2.2s with a quadratic ease-out
 +	// once BlendHook resumes after a loading gap (or after a 400ms hold if no stall occurred).
 +	float adaptAlpha = 0.0f;
 +	if (on && g_caveAdaptPending.load(std::memory_order_relaxed)) {
@@ -601,13 +601,12 @@ index c035296..2f69df9 100644
 +	} else {
 +		const uint64_t adaptStart = g_caveAdaptStart.load(std::memory_order_relaxed);
 +		if (on && adaptStart != 0 && now >= adaptStart) {
-+			const float elapsed = static_cast<float>(now - adaptStart) / 1400.0f;
++			const float elapsed = static_cast<float>(now - adaptStart) / 2200.0f;
 +			if (elapsed >= 1.0f) {
 +				g_caveAdaptStart.store(0, std::memory_order_relaxed);
 +			} else {
-+				const float rem  = 1.0f - elapsed;
-+				const float rem2 = rem * rem;
-+				adaptAlpha       = g_caveAdaptPeak.load(std::memory_order_relaxed) * rem2 * rem2; // rapid quartic ease-out
++				const float rem = 1.0f - elapsed;
++				adaptAlpha      = g_caveAdaptPeak.load(std::memory_order_relaxed) * rem * rem; // lingering quadratic ease-out
 +			}
 +		}
 +	}
@@ -622,7 +621,7 @@ index c035296..2f69df9 100644
  }
  
  // Plugins known to drive the same lighting (the renderer's time of day, or lighting profiles of
-@@ -6429,11 +6713,33 @@ void __cdecl OnGameplayEvent(const D2RL::PluginContext*, const D2RL::Lifecycle::
+@@ -6429,11 +6712,33 @@ void __cdecl OnGameplayEvent(const D2RL::PluginContext*, const D2RL::Lifecycle::
  			CheckOtherPlugins();
  		}
  		g_level = event->currentValue;
@@ -656,7 +655,7 @@ index c035296..2f69df9 100644
  	}
  }
  
-@@ -7024,6 +7330,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context)
+@@ -7024,6 +7329,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context)
  		context->modDirectory != nullptr ? context->modDirectory : L"?", context->launchPlatform, context->runtimeFlags);
  	LoadConfig();
  	DefaultLevelInfo();

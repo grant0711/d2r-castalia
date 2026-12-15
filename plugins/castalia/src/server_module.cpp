@@ -2121,6 +2121,7 @@ static void __cdecl OnCoreNetConnectionState(
 }
 
 static std::atomic<uint64_t> gCaveLightAdaptStartMs { 0 };
+static constexpr uint64_t    kCaveLightAdaptHoldMs     = 500;
 static constexpr uint64_t    kCaveLightAdaptDurationMs = 3200;
 
 static bool IsOutdoorLevel(int lvl) {
@@ -2147,9 +2148,11 @@ static int32_t CurrentCaveLightAdaptPenalty() noexcept {
 	if (startMs == 0) return 0;
 	const uint64_t nowMs = GetTickCount64();
 	if (nowMs < startMs) return 0;
-	const uint64_t elapsed = nowMs - startMs;
+	const uint64_t dtMs = nowMs - startMs;
+	if (dtMs <= kCaveLightAdaptHoldMs) return -10;
+	const uint64_t elapsed = dtMs - kCaveLightAdaptHoldMs;
 	if (elapsed >= kCaveLightAdaptDurationMs) return 0;
-	// -10 at t=0 -> 0 at t=3.2s (floor at -2 in OnCastaliaStatRule guarantees min effective LightRadius=6)
+	// Hold -10 for 500ms while loading screen clears, then bloom -10 -> 0 over 3.2s
 	const uint64_t rem = kCaveLightAdaptDurationMs - elapsed;
 	return -static_cast<int32_t>((10ULL * rem + (kCaveLightAdaptDurationMs / 2)) / kCaveLightAdaptDurationMs);
 }
@@ -2764,7 +2767,7 @@ static void FrameHook(Game* game) {
 		const uint64_t adaptStart = gCaveLightAdaptStartMs.load(std::memory_order_relaxed);
 		if (adaptStart != 0 && gThreadSvc && gThreadSvc->runOnGameThread) {
 			const uint64_t nowMs = GetTickCount64();
-			if (nowMs >= adaptStart + kCaveLightAdaptDurationMs) {
+			if (nowMs >= adaptStart + kCaveLightAdaptHoldMs + kCaveLightAdaptDurationMs) {
 				gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
 			}
 			gThreadSvc->runOnGameThread(gCtx, &RefreshCaveLightAdaptCb, game);

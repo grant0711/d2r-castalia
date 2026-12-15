@@ -123,7 +123,7 @@
             "NumDirections": "32",
             "TravelSound": "assassin_chargeup_cobra_1",
             "ProgOverlay": "cobrastrike1",
-            "SubMissile1": "undeadmissile2"
+            "SubMissile1": "ass_cobra_hex_1"
           },
           "unholybolt3": {
             "pCltHitFunc": "10",
@@ -168,7 +168,7 @@
             "NumDirections": "32",
             "TravelSound": "assassin_chargeup_cobra_1",
             "ProgOverlay": "cobrastrike2",
-            "SubMissile1": "undeadmissile3"
+            "SubMissile1": "ass_cobra_hex_2"
           },
           "unholybolt4": {
             "pCltHitFunc": "10",
@@ -213,9 +213,10 @@
             "NumDirections": "32",
             "TravelSound": "assassin_chargeup_cobra_1",
             "ProgOverlay": "cobrastrike3",
-            "SubMissile1": "undeadmissile4"
+            "SubMissile1": "ass_cobra_hex_3"
           },
-          "undeadmissile2": {
+          "ass_cobra_hex_1": {
+            "_clone": "undeadmissile2",
             "pSrvHitFunc": "21",
             "Vel": "0",
             "MaxVel": "0",
@@ -242,7 +243,8 @@
             "MaxELev5": "",
             "NumDirections": "1"
           },
-          "undeadmissile3": {
+          "ass_cobra_hex_2": {
+            "_clone": "undeadmissile3",
             "pSrvHitFunc": "21",
             "Vel": "0",
             "MaxVel": "0",
@@ -269,7 +271,8 @@
             "MaxELev5": "",
             "NumDirections": "1"
           },
-          "undeadmissile4": {
+          "ass_cobra_hex_3": {
+            "_clone": "undeadmissile4",
             "pSrvHitFunc": "21",
             "Vel": "0",
             "MaxVel": "0",

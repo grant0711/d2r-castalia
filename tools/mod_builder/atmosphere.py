@@ -414,11 +414,18 @@ def build_atmosphere_addon(
                             bdata["heightFogDensity"] = round(min(bdata["heightFogDensity"], 0.05 if is_act2_desert else 0.12), 5)
                         if isinstance(bdata.get("playerUnitLightDistanceScaler"), (int, float)):
                             bdata["playerUnitLightDistanceScaler"] = round(max(bdata["playerUnitLightDistanceScaler"], 1.45), 5)
+                        if is_act2_desert:
+                            # HDR highlight bloom: lower threshold + warm soft glare on sunlit sand/stone/steel
+                            # while keeping shaded walls and midtones crisp and high-contrast.
+                            bdata["bloomCutoff"] = 0.72
+                            bdata["bloomIntensity"] = 1.55
+                            bdata["bloomSoftness"] = 0.25
                     bkey = _light(out, "global_key_light")
                     if bkey and isinstance(bkey.get("power"), (int, float)):
                         if is_act2_desert:
-                            bkey["power"] = round(max(85.0, bkey["power"] * 1.6), 5)
+                            bkey["power"] = round(max(120.0, bkey["power"] * 2.0), 5)
                             bkey["color"] = {"x": 1.0, "y": 0.95, "z": 0.76}
+                            bkey["specularContribution"] = 1.35
                         else:
                             bkey["power"] = round(bkey["power"] * 1.25, 5)
                     if is_act2_desert:

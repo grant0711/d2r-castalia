@@ -1,5 +1,5 @@
 diff --git a/plugin/horror_night.cpp b/plugin/horror_night.cpp
-index c035296..44f4755 100644
+index c035296..ef551ed 100644
 --- a/plugin/horror_night.cpp
 +++ b/plugin/horror_night.cpp
 @@ -330,6 +330,7 @@ struct DevilConfig {
@@ -319,7 +319,7 @@ index c035296..44f4755 100644
  		g_eventYield.store(0.0f, std::memory_order_relaxed);
  		return;
  	}
-@@ -4466,6 +4583,104 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
+@@ -4466,6 +4583,105 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  		SkyWrite(g_skyTestStage.load(std::memory_order_relaxed), g_skyTestBlend.load(std::memory_order_relaxed), 1);
  		return;
  	}
@@ -349,6 +349,7 @@ index c035296..44f4755 100644
 +			const int  darkDelta      = darkPct > prevDarkPct ? (darkPct - prevDarkPct) : (prevDarkPct - darkPct);
 +			const bool crossActJump   = (g_hodPrevLevel > 0 && curLevel > 0 && ActOfLevel(curLevel) != ActOfLevel(g_hodPrevLevel));
 +			const bool largeWpJump    = (g_hodPrevLevel > 0 && curLevel > 0 && darkDelta >= 50);
++			const bool isCanyonMagi   = (curLevel == 46);
 +			if (isDarkCave && g_hodPrevLevel > 0 && prevDarkPct < 75) {
 +				// Stepped from bright outdoors into a dark cave: momentary pitch-black pupil shock,
 +				// then gently lighten to eye-adjusted gloom over 5.5s.
@@ -358,11 +359,11 @@ index c035296..44f4755 100644
 +				// Entered from an already-dark area (e.g. Cave Lvl 1 -> Lvl 2): already dark-adapted.
 +				g_hodDarkBlend = 0.91f;
 +				g_hodCaveAdapt = 0.0f;
-+			} else if (prevIsDarkCave || crossActJump || largeWpJump) {
-+				// Exiting a dark cave, cross-Act jump, or large Waypoint jump (e.g. storm -> town):
++			} else if (prevIsDarkCave || crossActJump || largeWpJump || isCanyonMagi) {
++				// Exiting a dark cave, cross-Act jump, large Waypoint jump, or arriving in Canyon of the Magi:
 +				// snap sky & storm blend immediately during the black loading screen instead of lingering 22s.
 +				g_hodDarkBlend  = useStormSky ? 1.0f : static_cast<float>(darkPct) / 100.0f;
-+				g_hodStormBlend = sand;
++				g_hodStormBlend = isCanyonMagi ? 1.0f : sand;
 +				g_hodCaveAdapt  = 0.0f;
 +			} else {
 +				g_hodCaveAdapt = 0.0f;
@@ -424,7 +425,7 @@ index c035296..44f4755 100644
  	// Act 3 with the mod's monsoons: there the lightning stays, so the mod gives those areas four
  	// looks in a row - the flash, the night, the monsoon, the monsoon lit by lightning - and the
  	// blend is between the two that are wanted: night and monsoon as a storm comes and goes, the
-@@ -4486,7 +4701,7 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
+@@ -4486,7 +4702,7 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  		} else if (storm > 0.001f) {
  			SkyWrite(1, storm, 1);
  		} else {
@@ -433,7 +434,7 @@ index c035296..44f4755 100644
  		}
  		return;
  	}
-@@ -4497,7 +4712,7 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
+@@ -4497,7 +4713,7 @@ void UpdateSky(uint64_t now, bool inGame, float sand) {
  	if (intensity > 0.001f) {
  		SkyWrite(1, intensity > 1.0f ? 1.0f : intensity, 1);
  	} else {
@@ -442,17 +443,43 @@ index c035296..44f4755 100644
  	}
  }
  
-@@ -4652,7 +4867,8 @@ void UpdateStorms(uint64_t now, int level) {
+@@ -4642,18 +4858,29 @@ void UpdateStorms(uint64_t now, int level) {
+ 			}
+ 		}
+ 
+-		const bool  inStorm   = BlowsIn(kind, level);
+-		const bool  sheltered = !inStorm && LevelUnder(level) == kind.fall;
+-		const float step      = seconds / static_cast<float>(config.fade);
+-		if (inStorm) {
++		const bool  inStorm     = BlowsIn(kind, level);
++		const bool  sheltered   = !inStorm && LevelUnder(level) == kind.fall;
++		const bool  canyonSnap  = (level == 46 && kind.fall == kFallSand && g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0);
++		const float step        = seconds / static_cast<float>(config.fade);
++		if (canyonSnap) {
++			// Canyon of the Magi (level 46) is always reached via Arcane portal, Waypoint, or Tomb exit:
++			// snap immediately to full Saharan sandstorm climax with zero ramp-in delay.
++			state.active = true;
++			state.level  = 1.0f;
++		} else if (inStorm) {
+ 			Approach(state.level, state.active ? 1.0f : 0.0f, step);
+ 		} else if (sheltered && IsTown(level)) {
+ 			Approach(state.level, 0.0f, step); // its town (Lut Gholein has the desert's lighting): the storm thins out, it is not cut off
  		} else {
  			state.level = 0.0f; // any other area's "day" lighting is not this storm
  		}
 -		const float wind = !state.active ? 0.0f : inStorm ? 1.0f : sheltered && config.indoorWind != 0 ? 0.3f : 0.0f;
+-		Approach(state.wind, wind, step);
 +		const float audioScale = g_modHeartOfDarkness.load(std::memory_order_relaxed) != 0 ? static_cast<float>(LevelAudioPct(level)) / 100.0f : 1.0f;
 +		const float wind       = !state.active ? 0.0f : inStorm ? audioScale : sheltered && config.indoorWind != 0 ? (0.3f * audioScale) : 0.0f;
- 		Approach(state.wind, wind, step);
++		if (canyonSnap) {
++			state.wind = wind;
++		} else {
++			Approach(state.wind, wind, step);
++		}
  		// what is heard of it: the wind, and under it the storm's own bed (the ash storm's fire,
  		// the blizzard's mountain wind), muffled together
-@@ -4670,8 +4886,17 @@ void UpdateStorms(uint64_t now, int level) {
+ 		const float gain   = state.wind * static_cast<float>(config.windVolume) / 100.0f;
+@@ -4670,8 +4897,17 @@ void UpdateStorms(uint64_t now, int level) {
  	for (int bed = 0; bed < kBeds; ++bed) {
  		SetBed(bed, bedGain[bed]);
  	}
@@ -472,7 +499,7 @@ index c035296..44f4755 100644
  	}
  }
  
-@@ -4705,7 +4930,8 @@ float StormBlend() {
+@@ -4705,7 +4941,8 @@ float StormBlend() {
  		if (kind.noLook) {
  			continue; // nothing of the lighting is its to change
  		}
@@ -482,7 +509,7 @@ index c035296..44f4755 100644
  		blend           = own > blend ? own : blend;
  	}
  	return blend;
-@@ -4733,10 +4959,12 @@ int StormLayers(int level, StormKind** which) {
+@@ -4733,10 +4970,12 @@ int StormLayers(int level, StormKind** which) {
  		if (configured == 0) {
  			return -1;
  		}
@@ -497,7 +524,7 @@ index c035296..44f4755 100644
  		}
  		*which = &kind;
  		return up;
-@@ -6011,8 +6239,11 @@ void UpdateWeather(uint64_t now, int level, const StormKind* storm, int layers)
+@@ -6011,8 +6250,11 @@ void UpdateWeather(uint64_t now, int level, const StormKind* storm, int layers)
  	// rain and snow: also where a storm could blow but its marker is not up (the blizzard's snow
  	// falls between blizzards, and while one is only beginning)
  	if (!probe && marker == 0 && g_config.weatherEnabled != 0 && (IsRain(fall) || fall == kFallSnow || fall == kFallBlizzard)) {
@@ -511,7 +538,7 @@ index c035296..44f4755 100644
  	}
  	const StormEffect* const markerEffect = marker == 0 ? nullptr : probe ? &kProbeEffects[marker] : &storm->effects[marker];
  	const int kind = marker == 0 ? type : probe ? kProbeKind + marker : kMarkerKind + kMarkerKind * static_cast<int>(storm - g_storms) + marker;
-@@ -6208,13 +6439,11 @@ void UpdateSounds(uint64_t now, int level) {
+@@ -6208,13 +6450,11 @@ void UpdateSounds(uint64_t now, int level) {
  				PlayClip(AmbientClip(4, 11), gain); // moans
  			} else if (roll < 80) {
  				PlayClip(AmbientClip(12, 15), gain * 0.7f); // a distant scream
@@ -527,7 +554,7 @@ index c035296..44f4755 100644
  			}
  		}
  	} else {
-@@ -6281,19 +6510,35 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6281,19 +6521,35 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
  	const Area     area   = !on ? Area::None : forced ? Area::Outdoor : StormArea(g_level.load(std::memory_order_relaxed));
  
  	// no weather, no storm: lightning only comes with the rain and snow
@@ -567,7 +594,7 @@ index c035296..44f4755 100644
  			if (++g_strikeCount <= 5) {
  				Log("storm: strike %d (%s), level %d, screen %.0fx%.0f, thunder in %d ms", g_strikeCount, forced ? "forced" : area == Area::Indoor ? "indoor" : "outdoor",
  					g_level.load(), frame->screenWidth, frame->screenHeight, delay);
-@@ -6331,7 +6576,9 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6331,7 +6587,9 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
  
  	if (g_thunderAt != 0 && now >= g_thunderAt) {
  		g_thunderAt = 0;
@@ -578,7 +605,7 @@ index c035296..44f4755 100644
  	}
  
  	if (g_flashNow) {
-@@ -6364,6 +6611,46 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6364,6 +6622,46 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
  			}
  		}
  	}
@@ -625,7 +652,7 @@ index c035296..44f4755 100644
  }
  
  // Plugins known to drive the same lighting (the renderer's time of day, or lighting profiles of
-@@ -6429,11 +6716,33 @@ void __cdecl OnGameplayEvent(const D2RL::PluginContext*, const D2RL::Lifecycle::
+@@ -6429,11 +6727,33 @@ void __cdecl OnGameplayEvent(const D2RL::PluginContext*, const D2RL::Lifecycle::
  			CheckOtherPlugins();
  		}
  		g_level = event->currentValue;
@@ -659,7 +686,7 @@ index c035296..44f4755 100644
  	}
  }
  
-@@ -7024,6 +7333,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context)
+@@ -7024,6 +7344,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context)
  		context->modDirectory != nullptr ? context->modDirectory : L"?", context->launchPlatform, context->runtimeFlags);
  	LoadConfig();
  	DefaultLevelInfo();

@@ -2752,6 +2752,7 @@ static std::unordered_map<uint64_t, uint32_t> gChargeReplenishSec;
 
 struct ChargeIncrementEntry {
 	uint32_t layer;
+	int32_t  oldVal;
 	int32_t  newVal;
 	int32_t  oldCur;
 	int32_t  maxChg;
@@ -2760,26 +2761,70 @@ struct ChargeIncrementEntry {
 struct ChargeIncrementBatch {
 	uint8_t              loc = 0;
 	uint32_t             intervalSec = 0;
+	int32_t              repRate = 0;
 	uint32_t             count = 0;
 	ChargeIncrementEntry entries[8]{};
 };
 
+static int PatchChargeInStatArray(uintptr_t statListPtr, int32_t arrOff, const ChargeIncrementEntry& e) noexcept {
+	if (statListPtr <= 0x10000 || arrOff < 0) return 0;
+	uintptr_t arrPtr = 0;
+	uint32_t countWord = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(statListPtr) + arrOff, &arrPtr)) return 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(statListPtr) + arrOff + 8, &countWord)) return 0;
+	const uint16_t count = static_cast<uint16_t>(countWord & 0xFFFF);
+	if (arrPtr <= 0x10000 || (arrPtr & 0x3) != 0 || count == 0 || count > 512) return 0;
+
+	int patched = 0;
+	for (uint16_t i = 0; i < count; ++i) {
+		uint32_t head = 0, valU = 0;
+		uint8_t* elem = reinterpret_cast<uint8_t*>(arrPtr) + static_cast<size_t>(i) * static_cast<size_t>(gStatStride);
+		if (!SafeReadU32(elem + gStatIdOff, &head) || !SafeReadU32(elem + gStatValOff, &valU)) return patched;
+		const uint16_t statId = static_cast<uint16_t>((head >> gStatIdShift) & 0xFFFF);
+		const int32_t val = static_cast<int32_t>(valU);
+		if (statId == 204 && val == e.oldVal) {
+			*reinterpret_cast<int32_t*>(elem + gStatValOff) = e.newVal;
+			++patched;
+		}
+	}
+	return patched;
+}
+
 static void __cdecl ApplyChargeIncrementCb(const D2RL::PluginContext* ctx, void* nativeItem, void* userData) noexcept {
-	if (!ctx || !nativeItem || !userData || !gStatSvc || !gStatSvc->setUnitStat) return;
+	if (!ctx || !nativeItem || !userData || !gStatProbed || gStatListOff < 0) return;
 	auto* batch = static_cast<ChargeIncrementBatch*>(userData);
+	uintptr_t slPtr = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(nativeItem) + gStatListOff, &slPtr) || slPtr <= 0x10000) {
+		return;
+	}
 	for (uint32_t i = 0; i < batch->count; ++i) {
 		const auto& e = batch->entries[i];
-		auto rc = gStatSvc->setUnitStat(ctx, nativeItem, 204, e.layer, e.newVal);
-		LogLine("[Castalia] ChargeReplenish: loc=%u layer=%u %d->%d/%d (every %us) rc=%u",
+		int nFull = PatchChargeInStatArray(slPtr, gFullStatArrOff, e);
+		int nBase = PatchChargeInStatArray(slPtr, gBaseStatArrOff, e);
+		// Also walk any child/linked StatList pointers in the item's StatListEx header (+0x48..+0x70)
+		// in case magic affixes live on a separate sub-StatList node.
+		int nSub = 0;
+		if (nFull == 0 && nBase == 0) {
+			for (int32_t pOff = 0x48; pOff <= 0x70; pOff += 0x08) {
+				uintptr_t subPtr = 0;
+				if (SafeReadPtr(reinterpret_cast<const uint8_t*>(slPtr) + pOff, &subPtr) && subPtr > 0x10000 && (subPtr & 0x7) == 0 && subPtr != slPtr) {
+					nSub += PatchChargeInStatArray(subPtr, gBaseStatArrOff, e);
+					nSub += PatchChargeInStatArray(subPtr, gFullStatArrOff, e);
+				}
+			}
+		}
+		if (gStatSvc && gStatSvc->refreshUnitStat) {
+			gStatSvc->refreshUnitStat(ctx, nativeItem, 204);
+		}
+		LogLine("[Castalia] ChargeReplenish: loc=%u layer=%u %d->%d/%d (rep=%d every %us) patched(full=%d base=%d sub=%d)",
 			static_cast<unsigned>(batch->loc), e.layer, e.oldCur, e.oldCur + 1, e.maxChg,
-			batch->intervalSec, static_cast<unsigned>(rc));
+			batch->repRate, batch->intervalSec, nFull, nBase, nSub);
 	}
 }
 
 static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
 	if (!ctx || !gInvSvc || !gInvSvc->getLocalPlayer || !gInvSvc->getEquippedItem) return;
 	if (!gItemSvc || !gItemSvc->getItemDetails || !gItemSvc->editNativeItem) return;
-	if (!gStatSvc || !gStatSvc->setUnitStat) return;
 
 	D2RL::PlayerHandle hPlayer = D2RL::InvalidPlayerHandle;
 	if (gInvSvc->getLocalPlayer(ctx, &hPlayer) != D2RL::Inventory::Result::Success ||
@@ -2815,6 +2860,7 @@ static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, v
 				if (mx > 0 && cur < mx) {
 					auto& e = batch.entries[batch.count++];
 					e.layer  = sv.layer;
+					e.oldVal = sv.value;
 					e.oldCur = cur;
 					e.maxChg = mx;
 					e.newVal = (mx << 8) | (cur + 1);
@@ -2826,9 +2872,10 @@ static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, v
 			gChargeReplenishSec.erase(key);
 			continue;
 		}
-		// Match vanilla self-repair cadence: 100 / param seconds (e.g. param=3 -> 33s, param=5 -> 20s, min 5s).
-		const uint32_t intervalSec = static_cast<uint32_t>(std::max<int32_t>(5, 100 / repRate));
+		// Match vanilla self-repair cadence: 100 / param seconds (e.g. param=3 -> 33s, param=5 -> 20s, min 10s).
+		const uint32_t intervalSec = static_cast<uint32_t>(std::max<int32_t>(10, 100 / repRate));
 		batch.intervalSec = intervalSec;
+		batch.repRate     = repRate;
 		uint32_t& elapsed = gChargeReplenishSec[key];
 		++elapsed;
 		if (elapsed >= intervalSec) {

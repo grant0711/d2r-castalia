@@ -2901,6 +2901,16 @@ static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, v
 		if (elapsed >= intervalSec) {
 			elapsed = 0;
 			gItemSvc->editNativeItem(ctx, hItem, &ApplyChargeIncrementCb, &batch);
+			// Trigger D2RLoader's server->client item sync packet via a no-op Identified edit
+			// so the player's live tooltip and skill bar charge counter update immediately.
+			if (gItemSvc->editItem) {
+				D2RL::Items::ItemEdit syncEdit{};
+				syncEdit.structSize = D2RL::Items::ItemEditSize;
+				syncEdit.fields     = static_cast<uint32_t>(D2RL::Items::EditField::Identified);
+				syncEdit.stateFlags = D2RL::Items::ItemStateIdentified;
+				auto erc = gItemSvc->editItem(ctx, hPlayer, hItem, &syncEdit);
+				LogLine("[Castalia] ChargeReplenish: client sync editItem rc=%u", static_cast<unsigned>(erc));
+			}
 		}
 	}
 }

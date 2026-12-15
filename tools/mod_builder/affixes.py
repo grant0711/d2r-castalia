@@ -327,6 +327,25 @@ def build_itemstatcost(cfg: dict) -> str:
             r["descfunc"] = "19"
             r["descstrpos"] = "ModCastaliaStamBlock"
             r["descstrneg"] = "ModCastaliaStamBlock"
+        elif st == "item_absorb_thrust_percent":
+            # Castalia repurposed stat (*ID 267): Inert non-op Stamina Elixir active marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+        elif st == "item_find_gems_bytime":
+            # Castalia repurposed stat (*ID 304): Inert non-op Mana Potion cooldown marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Encode"] = ""
+        elif st == "item_damage_vs_monster":
+            # Castalia repurposed stat (*ID 309): Inert non-op Thawing Elixir active marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["damagerelated"] = ""
+        elif st == "item_damage_percent_vs_monster":
+            # Castalia repurposed stat (*ID 310): Inert non-op Antidote Elixir active marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["damagerelated"] = ""
         elif st == "item_absorb_slash":
             # Constant 1 base stat on Fists of Fire (ass_fof_passive) for item_slash_damage (op=2)
             r["Signed"] = "1"

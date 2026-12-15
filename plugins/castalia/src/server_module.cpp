@@ -2417,15 +2417,15 @@ static constexpr uint32_t kLightWeaponCodes[] = {
 };
 
 static constexpr uint32_t kHeavy2HWeaponCodes[] = {
-	D2RL::Items::MakeItemCode("6bs"), D2RL::Items::MakeItemCode("6cs"), D2RL::Items::MakeItemCode("6hx"), D2RL::Items::MakeItemCode("6ls"), D2RL::Items::MakeItemCode("6lx"), D2RL::Items::MakeItemCode("6mx"), D2RL::Items::MakeItemCode("6rx"), D2RL::Items::MakeItemCode("6ss"), D2RL::Items::MakeItemCode("6ws"), D2RL::Items::MakeItemCode("7ba"),
+	D2RL::Items::MakeItemCode("6bs"), D2RL::Items::MakeItemCode("6cs"), D2RL::Items::MakeItemCode("6ls"), D2RL::Items::MakeItemCode("6ss"), D2RL::Items::MakeItemCode("6ws"), D2RL::Items::MakeItemCode("7ba"),
 	D2RL::Items::MakeItemCode("7br"), D2RL::Items::MakeItemCode("7bt"), D2RL::Items::MakeItemCode("7ga"), D2RL::Items::MakeItemCode("7gi"), D2RL::Items::MakeItemCode("7gm"), D2RL::Items::MakeItemCode("7h7"), D2RL::Items::MakeItemCode("7la"), D2RL::Items::MakeItemCode("7m7"), D2RL::Items::MakeItemCode("7o7"), D2RL::Items::MakeItemCode("7p7"),
-	D2RL::Items::MakeItemCode("7pa"), D2RL::Items::MakeItemCode("7s8"), D2RL::Items::MakeItemCode("7sr"), D2RL::Items::MakeItemCode("7st"), D2RL::Items::MakeItemCode("7tr"), D2RL::Items::MakeItemCode("7vo"), D2RL::Items::MakeItemCode("7wc"), D2RL::Items::MakeItemCode("8bs"), D2RL::Items::MakeItemCode("8cs"), D2RL::Items::MakeItemCode("8hx"),
-	D2RL::Items::MakeItemCode("8ls"), D2RL::Items::MakeItemCode("8lx"), D2RL::Items::MakeItemCode("8mx"), D2RL::Items::MakeItemCode("8rx"), D2RL::Items::MakeItemCode("8ss"), D2RL::Items::MakeItemCode("8ws"), D2RL::Items::MakeItemCode("9b7"), D2RL::Items::MakeItemCode("9ba"), D2RL::Items::MakeItemCode("9br"), D2RL::Items::MakeItemCode("9bt"),
+	D2RL::Items::MakeItemCode("7pa"), D2RL::Items::MakeItemCode("7s8"), D2RL::Items::MakeItemCode("7sr"), D2RL::Items::MakeItemCode("7st"), D2RL::Items::MakeItemCode("7tr"), D2RL::Items::MakeItemCode("7vo"), D2RL::Items::MakeItemCode("7wc"), D2RL::Items::MakeItemCode("8bs"), D2RL::Items::MakeItemCode("8cs"),
+	D2RL::Items::MakeItemCode("8ls"), D2RL::Items::MakeItemCode("8ss"), D2RL::Items::MakeItemCode("8ws"), D2RL::Items::MakeItemCode("9b7"), D2RL::Items::MakeItemCode("9ba"), D2RL::Items::MakeItemCode("9br"), D2RL::Items::MakeItemCode("9bt"),
 	D2RL::Items::MakeItemCode("9ga"), D2RL::Items::MakeItemCode("9gi"), D2RL::Items::MakeItemCode("9gm"), D2RL::Items::MakeItemCode("9h9"), D2RL::Items::MakeItemCode("9la"), D2RL::Items::MakeItemCode("9m9"), D2RL::Items::MakeItemCode("9p9"), D2RL::Items::MakeItemCode("9pa"), D2RL::Items::MakeItemCode("9s8"), D2RL::Items::MakeItemCode("9sr"),
 	D2RL::Items::MakeItemCode("9st"), D2RL::Items::MakeItemCode("9tr"), D2RL::Items::MakeItemCode("9vo"), D2RL::Items::MakeItemCode("9wc"), D2RL::Items::MakeItemCode("am3"), D2RL::Items::MakeItemCode("am4"), D2RL::Items::MakeItemCode("am8"), D2RL::Items::MakeItemCode("am9"), D2RL::Items::MakeItemCode("amd"), D2RL::Items::MakeItemCode("ame"),
 	D2RL::Items::MakeItemCode("bar"), D2RL::Items::MakeItemCode("bax"), D2RL::Items::MakeItemCode("brn"), D2RL::Items::MakeItemCode("bst"), D2RL::Items::MakeItemCode("btx"), D2RL::Items::MakeItemCode("cst"), D2RL::Items::MakeItemCode("gax"), D2RL::Items::MakeItemCode("gix"), D2RL::Items::MakeItemCode("gma"), D2RL::Items::MakeItemCode("hal"),
-	D2RL::Items::MakeItemCode("hst"), D2RL::Items::MakeItemCode("hxb"), D2RL::Items::MakeItemCode("lax"), D2RL::Items::MakeItemCode("lst"), D2RL::Items::MakeItemCode("lxb"), D2RL::Items::MakeItemCode("mau"), D2RL::Items::MakeItemCode("msf"), D2RL::Items::MakeItemCode("mxb"), D2RL::Items::MakeItemCode("pax"), D2RL::Items::MakeItemCode("pik"),
-	D2RL::Items::MakeItemCode("rxb"), D2RL::Items::MakeItemCode("scy"), D2RL::Items::MakeItemCode("spr"), D2RL::Items::MakeItemCode("spt"), D2RL::Items::MakeItemCode("sst"), D2RL::Items::MakeItemCode("tri"), D2RL::Items::MakeItemCode("vou"), D2RL::Items::MakeItemCode("wsc"), D2RL::Items::MakeItemCode("wst"),
+	D2RL::Items::MakeItemCode("hst"), D2RL::Items::MakeItemCode("lax"), D2RL::Items::MakeItemCode("lst"), D2RL::Items::MakeItemCode("mau"), D2RL::Items::MakeItemCode("msf"), D2RL::Items::MakeItemCode("pax"), D2RL::Items::MakeItemCode("pik"),
+	D2RL::Items::MakeItemCode("scy"), D2RL::Items::MakeItemCode("spr"), D2RL::Items::MakeItemCode("spt"), D2RL::Items::MakeItemCode("sst"), D2RL::Items::MakeItemCode("tri"), D2RL::Items::MakeItemCode("vou"), D2RL::Items::MakeItemCode("wsc"), D2RL::Items::MakeItemCode("wst"),
 };
 
 static constexpr uint32_t kCrossbowCodes[] = {
@@ -2486,6 +2486,21 @@ static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
 		D2RL::PlayerHandle hPlayer = D2RL::InvalidPlayerHandle;
 		if (gInvSvc->getLocalPlayer(gCtx, &hPlayer) == D2RL::Inventory::Result::Success &&
 			hPlayer != D2RL::InvalidPlayerHandle) {
+			// Check both weapon hand slots (4 = Right Arm, 5 = Left Arm) for Crossbows first:
+			// Crossbows are mechanical windlass weapons — exempt from firing Stamina consumption (0%).
+			for (uint8_t loc : { static_cast<uint8_t>(4), static_cast<uint8_t>(5) }) {
+				D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+				if (gInvSvc->getEquippedItem(gCtx, hPlayer, loc, &hItem) == D2RL::Inventory::Result::Success &&
+					hItem != D2RL::InvalidItemHandle) {
+					D2RL::Items::ItemInfo info{};
+					info.structSize = D2RL::Items::ItemInfoSize;
+					if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success && info.code != 0) {
+						if (CodeInList(info.code, kCrossbowCodes, sizeof(kCrossbowCodes) / sizeof(kCrossbowCodes[0]))) {
+							return 0; // Crossbows: 0% Stamina drain on fire
+						}
+					}
+				}
+			}
 			D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
 			// BodyLoc 4 = Right Arm (rarm)
 			if (gInvSvc->getEquippedItem(gCtx, hPlayer, 4, &hItem) == D2RL::Inventory::Result::Success &&

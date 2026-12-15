@@ -1,5 +1,5 @@
 diff --git a/plugin/horror_night.cpp b/plugin/horror_night.cpp
-index c035296..e9b59a9 100644
+index c035296..1f1c009 100644
 --- a/plugin/horror_night.cpp
 +++ b/plugin/horror_night.cpp
 @@ -330,6 +330,7 @@ struct DevilConfig {
@@ -556,23 +556,25 @@ index c035296..e9b59a9 100644
  	}
  
  	if (g_flashNow) {
-@@ -6364,6 +6596,29 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
+@@ -6364,6 +6596,31 @@ void __cdecl OnOverlayFrame(const D2RL::PluginContext* context, const D2RL::Over
  			}
  		}
  	}
 +
-+	// Castalia: cave-entry pupil dark adaptation — holds peak darkness for 500ms while the black loading
-+	// screen clears, then eases out smoothly over 3.2s (cubic ease-out). No 2D overlay on cave exit.
++	// Castalia: cave-entry pupil dark adaptation — holds 100% black for 500ms while the loading
++	// screen clears, then rapidly lifts over 1.4s with a steep quartic ease-out while castalia.dll's
++	// in-world Light Radius bloom continues expanding across the cave floor.
 +	const uint64_t adaptStart = g_caveAdaptStart.load(std::memory_order_relaxed);
 +	if (on && adaptStart != 0 && now >= adaptStart) {
 +		constexpr uint64_t kHoldMs = 500;
 +		const uint64_t     dtMs    = now - adaptStart;
-+		const float        elapsed = (dtMs <= kHoldMs) ? 0.0f : static_cast<float>(dtMs - kHoldMs) / 3200.0f;
++		const float        elapsed = (dtMs <= kHoldMs) ? 0.0f : static_cast<float>(dtMs - kHoldMs) / 1400.0f;
 +		if (elapsed >= 1.0f) {
 +			g_caveAdaptStart.store(0, std::memory_order_relaxed);
 +		} else {
 +			const float rem   = 1.0f - elapsed;
-+			const float alpha = g_caveAdaptPeak.load(std::memory_order_relaxed) * rem * rem * rem; // punchy cubic ease-out
++			const float rem2  = rem * rem;
++			const float alpha = g_caveAdaptPeak.load(std::memory_order_relaxed) * rem2 * rem2; // rapid quartic ease-out
 +			if (alpha > 0.003f) {
 +				D2RL::Overlay::FilledRectangleRequest adaptReq {};
 +				adaptReq.structSize = D2RL::Overlay::FilledRectangleRequestSize;
@@ -586,7 +588,7 @@ index c035296..e9b59a9 100644
  }
  
  // Plugins known to drive the same lighting (the renderer's time of day, or lighting profiles of
-@@ -6429,11 +6684,31 @@ void __cdecl OnGameplayEvent(const D2RL::PluginContext*, const D2RL::Lifecycle::
+@@ -6429,11 +6686,28 @@ void __cdecl OnGameplayEvent(const D2RL::PluginContext*, const D2RL::Lifecycle::
  			CheckOtherPlugins();
  		}
  		g_level = event->currentValue;
@@ -597,11 +599,8 @@ index c035296..e9b59a9 100644
 +			const int  prevDark = (prevLv > 0) ? LevelDarkPct(prevLv) : 100;
 +			const bool enteringDarkCave = (LevelFall(curLv) == kFallNone && !IsTown(curLv) && curDark >= 90);
 +			if (enteringDarkCave && prevLv > 0 && prevDark < 75) {
-+				// Entering dark cave from bright outdoors: dark pupil shock (500ms hold + 3.2s ease-out).
-+				float peak = 0.85f * (1.0f - static_cast<float>(prevDark) / 100.0f);
-+				if (peak < 0.40f) peak = 0.40f;
-+				if (peak > 0.85f) peak = 0.85f;
-+				g_caveAdaptPeak.store(peak, std::memory_order_relaxed);
++				// Entering dark cave from bright outdoors: 100% black hold (500ms) + rapid quartic lift (1.4s).
++				g_caveAdaptPeak.store(1.0f, std::memory_order_relaxed);
 +				g_caveAdaptStart.store(GetTickCount64(), std::memory_order_relaxed);
 +			} else {
 +				g_caveAdaptStart.store(0, std::memory_order_relaxed);
@@ -618,7 +617,7 @@ index c035296..e9b59a9 100644
  	}
  }
  
-@@ -7024,6 +7299,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context)
+@@ -7024,6 +7298,7 @@ D2RL_PLUGIN_EXPORT auto D2RLoaderLoadPlugin(const D2RL::PluginContext* context)
  		context->modDirectory != nullptr ? context->modDirectory : L"?", context->launchPlatform, context->runtimeFlags);
  	LoadConfig();
  	DefaultLevelInfo();

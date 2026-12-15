@@ -101,14 +101,14 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     # and lightning flashes push stage 1 strictly upward toward day (zero stage jumps, zero dark flashes).
     1:   (0,   0),   # Rogue Encampment (bright, safe camp)
     2:   (0,   0),   # Blood Moor (bright open meadow)
-    3:   (15,  0),   # Cold Plains (subtle overcast chill)
-    17:  (50,  25),  # Burial Grounds (eerie twilight + light mist/drizzle)
-    4:   (30,  15),  # Stony Field (gathering clouds, light drizzle)
-    5:   (58,  50),  # Dark Wood (deep twilight + steady rain & mist)
-    6:   (70,  65),  # Black Marsh (heavy dusk + heavy rain/fog)
-    7:   (82,  75),  # Tamoe Highland (near-night highland + building storm)
-    26:  (90,  85),  # Monastery Gate (dark storm approach)
-    27:  (95,  92),  # Outer Cloister (deep storm courtyard)
+    3:   (10,  0),   # Cold Plains (subtle overcast chill)
+    17:  (50,  25),  # Burial Grounds (eerie twilight pocket + light mist/drizzle)
+    4:   (22,  15),  # Stony Field (gathering clouds, light drizzle)
+    5:   (45,  50),  # Dark Wood (encroaching dusk + steady rain; >=45 keeps bright lightning flashes)
+    6:   (60,  65),  # Black Marsh (deepening twilight + heavy rain/fog)
+    7:   (75,  75),  # Tamoe Highland (heavy dusk highland + building storm)
+    26:  (86,  85),  # Monastery Gate (dark storm approach)
+    27:  (94,  92),  # Outer Cloister (deep storm courtyard)
     32:  (100, 100), # Inner Cloister (Travincal-grade pitch dark + torrential storm)
     38:  (100, 100), # Tristram
     39:  (0,   0),   # Moo Moo Farm
@@ -142,7 +142,7 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     108: (100, 80),  # Chaos Sanctuary (oppressive dark + volcanic ash storm, dialed back ~20%)
 
     # ── Act 5: Crisp Mountain Daylight -> Pitch-Dark Howling Blizzard After Crystalline Passage ──
-    109: (0,   0),   # Harrogath
+    109: (0,   15),  # Harrogath (bright crisp alpine air + same light snow flurry as Bloody Foothills)
     110: (0,   15),  # Bloody Foothills (bright crisp air, light flurries)
     111: (15,  25),  # Frigid Highlands (cool mountain flurries)
     112: (30,  35),  # Arreat Plateau (gathering alpine snow)
@@ -421,6 +421,10 @@ def build_atmosphere_addon(
                         if isinstance(bdata.get("iblIntensity"), (int, float)):
                             if is_act2_desert:
                                 bdata["iblIntensity"] = round(max(0.75, bdata["iblIntensity"] * 2.0), 5)
+                            elif is_act5_alpine:
+                                # Match Bloody Foothills crisp alpine sky ambient (1.05) across Harrogath town too
+                                # (vanilla expansion_siege_town has ibl=0.0, which made Harrogath shadows harsh).
+                                bdata["iblIntensity"] = round(max(1.05, bdata["iblIntensity"] * 1.4), 5)
                             else:
                                 bdata["iblIntensity"] = round(bdata["iblIntensity"] * 1.4, 5)
                         if isinstance(bdata.get("depthFogDensity"), (int, float)):
@@ -562,6 +566,11 @@ def build_atmosphere_addon(
             # Keep vanilla Tainted Sun dramatic without over-crushing it
             if name == "act2_tainted_sun":
                 _darken(out, keep=0.72, key_cap=1.6, monster_keep=0.45, radius_scale=1.33)
+            elif name == "visbox_harrograth_vis":
+                # Keep Harrogath town bright & crisp (matching Bloody Foothills alpine daylight, not darkened!)
+                hdata = _vis_data(out)
+                if hdata and isinstance(hdata.get("iblIntensity"), (int, float)):
+                    hdata["iblIntensity"] = round(max(1.05, hdata["iblIntensity"]), 5)
             elif name == "visbox_monastry_vis":
                 # Match act1_court_night so Outer/Inner Cloister stays seamless & lightning yields flash bright
                 _darken(out, keep=0.13, key_cap=0.07, monster_keep=0.17, radius_scale=0.92, ibl_cap=0.06)

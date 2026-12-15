@@ -260,9 +260,17 @@ def build_uniqueitems(cfg: dict) -> Tuple[str, List[Tuple[int, str, str]]]:
             "Enchant", "Teleport", "Energy Shield", "Chilling Armor",
             "Fire Mastery", "Lightning Mastery", "Cold Mastery", "Lower Resist",
         }
+        # Strip Knockback from all Uniques except curated Heavy 2H, Crossbow & Heavy Throwing Javelin Uniques
+        curated_knock_uniques = {
+            "Langer Briser", "Hellcast", "Buriza-Do Kyanon", "Hellrack",
+            "Bonesob", "Steeldriver", "The Minataur", "The Gavel of Pain",
+            "Cranium Basher", "Earth Shifter", "Soliferrum", "Sarissa",
+        }
         new_props = []
         for p, par, mn, mx in props:
             ps = par.strip()
+            if p == "knock" and idx_name not in curated_knock_uniques:
+                continue
             if p in pierce_to_extra:
                 p = pierce_to_extra[p]
             # Systematically strip all Teleport references (oskill, charged, skill, procs)
@@ -299,6 +307,9 @@ def build_uniqueitems(cfg: dict) -> Tuple[str, List[Tuple[int, str, str]]]:
             else:
                 new_props.append((p, par, mn, mx))
         props = new_props
+        if idx_name in curated_knock_uniques and not any(p == "knock" for p, _, _, _ in props):
+            if len(props) < 12:
+                props.append(("knock", "", "1", "1"))
 
         # 2. Gentle %ED floor on underperforming Unique weapons + modest 1.25x elemental scaling
         if wtype and lvl_req >= 10:
@@ -668,6 +679,8 @@ def build_setitems(cfg: dict) -> str:
         has_high_cb = False
         for p, par, mn, mx in props:
             ps = par.strip()
+            if p == "knock":
+                continue
             if p in pierce_to_extra:
                 p = pierce_to_extra[p]
             if p in ("charged", "oskill", "skill", "gethit-skill", "hit-skill", "att-skill", "levelup-skill", "kill-skill", "death-skill"):

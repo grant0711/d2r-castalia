@@ -118,10 +118,10 @@ GEM_TIER_MULTS: List[Tuple[float, float]] = [
     (0.90, 1.00),
 ]
 
-# Tier 1 Gem-Amplified Rune Scaling (r01, r03..r08 — excludes r02 Featherweight):
+# Tier 1 Gem-Amplified Rune Scaling (r01..r07: Truesight, Siphoning, Reaping, Mighty, Deft, Stalwart, Mystic):
 # Low-level Normal runes scale up to 1.70x-2.00x with Flawless/Perfect Gems so they remain
 # competitive late-game crafts in Nightmare & Hell without inflating early Normal crafts.
-TIER1_AMPLIFIED_RUNES = {"r01", "r03", "r04", "r05", "r06", "r07", "r08"}
+TIER1_AMPLIFIED_RUNES = {"r01", "r02", "r03", "r04", "r05", "r06", "r07"}
 TIER1_GEM_TIER_MULTS: List[Tuple[float, float]] = [
     (0.25, 0.35),
     (0.50, 0.65),

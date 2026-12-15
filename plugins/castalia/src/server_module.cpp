@@ -2748,6 +2748,96 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	QueueCombatStamDelta(game, guid, -static_cast<int32_t>(cost), isDash);
 }
 
+static std::unordered_map<uint64_t, uint32_t> gChargeReplenishSec;
+
+struct ChargeIncrementEntry {
+	uint32_t layer;
+	int32_t  newVal;
+	int32_t  oldCur;
+	int32_t  maxChg;
+};
+
+struct ChargeIncrementBatch {
+	uint8_t              loc = 0;
+	uint32_t             intervalSec = 0;
+	uint32_t             count = 0;
+	ChargeIncrementEntry entries[8]{};
+};
+
+static void __cdecl ApplyChargeIncrementCb(const D2RL::PluginContext* ctx, void* nativeItem, void* userData) noexcept {
+	if (!ctx || !nativeItem || !userData || !gStatSvc || !gStatSvc->setUnitStat) return;
+	auto* batch = static_cast<ChargeIncrementBatch*>(userData);
+	for (uint32_t i = 0; i < batch->count; ++i) {
+		const auto& e = batch->entries[i];
+		auto rc = gStatSvc->setUnitStat(ctx, nativeItem, 204, e.layer, e.newVal);
+		LogLine("[Castalia] ChargeReplenish: loc=%u layer=%u %d->%d/%d (every %us) rc=%u",
+			static_cast<unsigned>(batch->loc), e.layer, e.oldCur, e.oldCur + 1, e.maxChg,
+			batch->intervalSec, static_cast<unsigned>(rc));
+	}
+}
+
+static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!ctx || !gInvSvc || !gInvSvc->getLocalPlayer || !gInvSvc->getEquippedItem) return;
+	if (!gItemSvc || !gItemSvc->getItemDetails || !gItemSvc->editNativeItem) return;
+	if (!gStatSvc || !gStatSvc->setUnitStat) return;
+
+	D2RL::PlayerHandle hPlayer = D2RL::InvalidPlayerHandle;
+	if (gInvSvc->getLocalPlayer(ctx, &hPlayer) != D2RL::Inventory::Result::Success ||
+		hPlayer == D2RL::InvalidPlayerHandle) {
+		return;
+	}
+
+	// Scan only the 10 actively equipped slots (1=Head .. 10=Gloves; intentionally excludes inactive swap slots 11..12).
+	for (uint8_t loc = 1; loc <= 10; ++loc) {
+		D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+		if (gInvSvc->getEquippedItem(ctx, hPlayer, loc, &hItem) != D2RL::Inventory::Result::Success ||
+			hItem == D2RL::InvalidItemHandle) {
+			continue;
+		}
+		D2RL::Items::ItemDetails details{};
+		details.structSize = D2RL::Items::ItemDetailsSize;
+		D2RL::Items::ItemStatValue statsBuf[64]{};
+		auto drc = gItemSvc->getItemDetails(ctx, hItem, &details, statsBuf, 64);
+		if (drc != D2RL::Items::Result::Success || details.statCount == 0) {
+			continue;
+		}
+		const uint32_t nStats = std::min<uint32_t>(details.statCount, 64);
+		int32_t repRate = 0;
+		ChargeIncrementBatch batch{};
+		batch.loc = loc;
+		for (uint32_t i = 0; i < nStats; ++i) {
+			const auto& sv = statsBuf[i];
+			if (sv.statId == 252 || sv.statId == 253) { // item_replenish_durability / item_replenish_quantity
+				if (sv.value > repRate) repRate = sv.value;
+			} else if (sv.statId == 204 && batch.count < 8) { // item_charged_skill (Encode=3: low byte=cur, next byte=max)
+				const int32_t cur = sv.value & 0xFF;
+				const int32_t mx  = (sv.value >> 8) & 0xFF;
+				if (mx > 0 && cur < mx) {
+					auto& e = batch.entries[batch.count++];
+					e.layer  = sv.layer;
+					e.oldCur = cur;
+					e.maxChg = mx;
+					e.newVal = (mx << 8) | (cur + 1);
+				}
+			}
+		}
+		const uint64_t key = static_cast<uint64_t>(hItem);
+		if (repRate <= 0 || batch.count == 0) {
+			gChargeReplenishSec.erase(key);
+			continue;
+		}
+		// Match vanilla self-repair cadence: 100 / param seconds (e.g. param=3 -> 33s, param=5 -> 20s, min 5s).
+		const uint32_t intervalSec = static_cast<uint32_t>(std::max<int32_t>(5, 100 / repRate));
+		batch.intervalSec = intervalSec;
+		uint32_t& elapsed = gChargeReplenishSec[key];
+		++elapsed;
+		if (elapsed >= intervalSec) {
+			elapsed = 0;
+			gItemSvc->editNativeItem(ctx, hItem, &ApplyChargeIncrementCb, &batch);
+		}
+	}
+}
+
 static void __cdecl RefreshCaveLightAdaptCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
 	auto* game = static_cast<Game*>(userData);
 	if (!ctx || !game || game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
@@ -2788,6 +2878,7 @@ static void FrameHook(Game* game) {
 		}
 		gLastRearmMsByPlayer.clear();
 		gCombatStam.clear();
+		gChargeReplenishSec.clear();
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
 		gLastSummonAllyCastTick  = 0;
@@ -2863,6 +2954,9 @@ static void FrameHook(Game* game) {
 	{
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &ProcessPlayerCombatStaminaCb, nullptr);
+	}
+	if ((gTickCount % 25) == 0 && gThreadSvc && gThreadSvc->runOnGameThread) {
+		gThreadSvc->runOnGameThread(gCtx, &ReplenishEquippedChargesCb, nullptr);
 	}
 	if (gExpeditionEnabled) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);

@@ -2207,6 +2207,10 @@ static void __cdecl OnCoreGameplayEvent(
 	}
 }
 
+static std::atomic<bool> gLocalPlayerHasCrossbow { false };
+static std::atomic<uint32_t> gOnBlockLogCount { 0 };
+static std::atomic<uint32_t> gOnKillLogCount  { 0 };
+
 static void __cdecl OnCastaliaStatRule(
 	const D2RL::PluginContext* ctx,
 	D2RL::Stats::StatRuleEvent* ev,
@@ -2214,7 +2218,31 @@ static void __cdecl OnCastaliaStatRule(
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
 
-	// 0. Dynamic Cave Pupil Light Radius Adaptation + Hard Floor (stat 89 = item_lightradius):
+	// 0a. Stamina-Gated Knockback (stat 81 = item_knockback, Players only):
+	//     - Heavy 2H melee Knockback switches off below 33% Stamina (Castalia's universal Exhausted CC cutoff,
+	//       matching Smite, Charge, Shield Slam, and Leap Attack).
+	//     - Crossbows (mechanical stored tension) and Barbarian Bloodlust (skill_chillingarmor=168) are EXEMPT.
+	if (ev->statId == 81 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (ev->value > 0) {
+			int32_t bloodlust = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
+			const bool isXbow = (ev->owner.id == gTrackedPlayerGuid) && gLocalPlayerHasCrossbow.load(std::memory_order_relaxed);
+			if (bloodlust <= 0 && !isXbow) {
+				int32_t stam = 0, maxStam = 0;
+				gStatSvc->readUnitStat(ctx, ev->ownerUnit, 10, 0, D2RL::Stats::ValueKind::Effective, &stam);
+				gStatSvc->readUnitStat(ctx, ev->ownerUnit, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
+				if (maxStam >= 256) {
+					const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
+					if (stamPct < 33) {
+						ev->value = 0;
+					}
+				}
+			}
+		}
+		return;
+	}
+
+	// 0b. Dynamic Cave Pupil Light Radius Adaptation + Hard Floor (stat 89 = item_lightradius):
 	//    - When stepping from outdoors into an indoor cave, temporarily applies up to -10 Light Radius
 	//      easing back to 0 over 3.2s so the character's in-world light bubble physically blooms outward.
 	//    - Hard floor at -2 (with charstats base LightRadius = 8) guarantees minimum effective Light Radius = 6.
@@ -2390,11 +2418,19 @@ static constexpr uint32_t kHeavy2HWeaponCodes[] = {
 	D2RL::Items::MakeItemCode("rxb"), D2RL::Items::MakeItemCode("scy"), D2RL::Items::MakeItemCode("spr"), D2RL::Items::MakeItemCode("spt"), D2RL::Items::MakeItemCode("sst"), D2RL::Items::MakeItemCode("tri"), D2RL::Items::MakeItemCode("vou"), D2RL::Items::MakeItemCode("wsc"), D2RL::Items::MakeItemCode("wst"),
 };
 
+static constexpr uint32_t kCrossbowCodes[] = {
+	D2RL::Items::MakeItemCode("lxb"), D2RL::Items::MakeItemCode("mxb"), D2RL::Items::MakeItemCode("hxb"), D2RL::Items::MakeItemCode("rxb"),
+	D2RL::Items::MakeItemCode("8lx"), D2RL::Items::MakeItemCode("8mx"), D2RL::Items::MakeItemCode("8hx"), D2RL::Items::MakeItemCode("8rx"),
+	D2RL::Items::MakeItemCode("6lx"), D2RL::Items::MakeItemCode("6mx"), D2RL::Items::MakeItemCode("6hx"), D2RL::Items::MakeItemCode("6rx"),
+};
+
 struct CombatStamState {
-	bool     inPhysAttack = false;
-	uint32_t holdTicks    = 0;
-	uint32_t lastMode     = 0;
-	int32_t  lastSkillId  = -1;
+	bool     inPhysAttack  = false;
+	uint32_t holdTicks     = 0;
+	uint32_t lastMode      = 0;
+	int32_t  lastSkillId   = -1;
+	bool     inBlock       = false;
+	uint32_t lastBlockTick = 0;
 };
 
 static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
@@ -2530,6 +2566,48 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	}
 
 	auto& st = gCombatStam[guid];
+
+	// Refresh cached crossbow state for local player (used lock-free by OnCastaliaStatRule stat 81)
+	if (guid == gTrackedPlayerGuid && (gTickCount % 5) == 0 &&
+		gInvSvc && gInvSvc->getLocalPlayer && gInvSvc->getEquippedItem && gItemSvc && gItemSvc->getItemInfo) {
+		bool xbow = false;
+		D2RL::PlayerHandle hPlayer = D2RL::InvalidPlayerHandle;
+		if (gInvSvc->getLocalPlayer(gCtx, &hPlayer) == D2RL::Inventory::Result::Success &&
+			hPlayer != D2RL::InvalidPlayerHandle) {
+			for (uint8_t loc : { static_cast<uint8_t>(4), static_cast<uint8_t>(5) }) {
+				D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+				if (gInvSvc->getEquippedItem(gCtx, hPlayer, loc, &hItem) == D2RL::Inventory::Result::Success &&
+					hItem != D2RL::InvalidItemHandle) {
+					D2RL::Items::ItemInfo info{};
+					info.structSize = D2RL::Items::ItemInfoSize;
+					if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success &&
+						CodeInList(info.code, kCrossbowCodes, sizeof(kCrossbowCodes) / sizeof(kCrossbowCodes[0]))) {
+						xbow = true;
+						break;
+					}
+				}
+			}
+		}
+		gLocalPlayerHasCrossbow.store(xbow, std::memory_order_relaxed);
+	}
+
+	// --- True On-Block Detection (PLRMODE_BLOCK = 9, rising edge with 6-tick debounce) ---
+	if (dwMode == 9) {
+		if (!st.inBlock && (gTickCount - st.lastBlockTick) >= 6) {
+			st.inBlock = true;
+			st.lastBlockTick = gTickCount;
+			int32_t stamBlock = 0;
+			gStatSvc->readUnitStat(gCtx, player, 266, 0, D2RL::Stats::ValueKind::Effective, &stamBlock);
+			if (stamBlock > 0) {
+				QueueCombatStamDelta(game, guid, stamBlock * 256, false);
+			}
+			if (gOnBlockLogCount.fetch_add(1, std::memory_order_relaxed) < 20) {
+				LogLine("[CastaliaStam] OnBlock guid=%u mode=9 stamBlock=+%d", guid, stamBlock);
+			}
+		}
+	} else {
+		st.inBlock = false;
+	}
 
 	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2); RUN=3 uses pure vanilla linear drain ---
 	if (!IsPhysicalAttackMode(dwMode)) {
@@ -2775,6 +2853,30 @@ static void FrameHook(Game* game) {
 	}
 }
 
+static void __cdecl OnCoreMonsterDeath(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Lifecycle::MonsterDeathEvent* event,
+	void* /*userData*/
+) noexcept {
+	if (!event || !ctx || !gBase || !gLastGame || !gStatSvc || !gStatSvc->readUnitStat) return;
+	if (!D2RL::Lifecycle::HasMonsterDeathEventField(event, D2RL::Lifecycle::MonsterDeathEventRequiredSize)) return;
+	if (event->killer.type != D2RL::Lifecycle::UnitType::Player || event->killer.id == 0) return;
+
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(gLastGame, 0, event->killer.id);
+	if (!player) return;
+
+	int32_t stamKill = 0;
+	if (gStatSvc->readUnitStat(ctx, player, 265, 0, D2RL::Stats::ValueKind::Effective, &stamKill) == D2RL::Stats::Result::Success &&
+		stamKill > 0) {
+		QueueCombatStamDelta(gLastGame, event->killer.id, stamKill * 256, false);
+		if (gOnKillLogCount.fetch_add(1, std::memory_order_relaxed) < 20) {
+			LogLine("[CastaliaStam] OnKill guid=%u monster=%u stamKill=+%d",
+				event->killer.id, event->monster.classId, stamKill);
+		}
+	}
+}
+
 static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	gExpeditionEnabled = expeditionEnabled;
 	gCtx = ctx;
@@ -2872,7 +2974,25 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 					++ok;
 				}
 			}
-			LogLine("[CastaliaCore] StatService unified rules registered: %u/12", ok);
+			{
+				D2RL::Stats::StatRule kbRule{};
+				kbRule.structSize      = D2RL::Stats::StatRuleSize;
+				kbRule.flags           = 0;
+				kbRule.priority        = 0;
+				kbRule.statId          = 81; // item_knockback
+				kbRule.unitMask        = D2RL::Stats::RulePlayers;
+				kbRule.dependencyCount = 3;
+				kbRule.dependencies[0] = 10;  // stamina
+				kbRule.dependencies[1] = 11;  // maxstamina
+				kbRule.dependencies[2] = 168; // skill_chillingarmor (Bloodlust)
+				kbRule.callback        = &OnCastaliaStatRule;
+				kbRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &kbRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			LogLine("[CastaliaCore] StatService unified rules registered: %u/13", ok);
 		}
 
 		if (gNetSvc && gNetSvc->registerChannel) {
@@ -2912,6 +3032,16 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				LogLine("[CastaliaCore] registerGameplayEvent(kind=%u) rc=%u",
 					static_cast<unsigned>(kind), static_cast<uint32_t>(lr));
 			}
+		}
+		if (gLifeSvc && gLifeSvc->registerMonsterDeathListener) {
+			D2RL::Lifecycle::MonsterDeathListener md{};
+			md.structSize = D2RL::Lifecycle::MonsterDeathListenerSize;
+			md.flags      = 0;
+			md.callback   = &OnCoreMonsterDeath;
+			md.userData   = nullptr;
+			D2RL::Lifecycle::ListenerHandle hMd = D2RL::Lifecycle::InvalidHandle;
+			auto mr = gLifeSvc->registerMonsterDeathListener(gCtx, &md, &hMd);
+			LogLine("[CastaliaCore] registerMonsterDeathListener rc=%u", static_cast<uint32_t>(mr));
 		}
 	}
 	D2RL::InlineHookRegistration hook = D2RL::MakeInlineHook(

@@ -52,6 +52,8 @@ Whenever implementing a new skill, experimenting with an unverified D2R engine f
 | — | `item_slash_damage` / `item_absorb_slash` | Assassin **Fists of Fire** held-orb fire damage (`op=2`) | Custom `op=2` in `affixes.py` | **In use.** |
 | — | `item_crush_damage` / `item_absorb_crush` | Assassin **Blades of Ice** held-orb cold damage (`op=2`) | Custom `op=2` in `affixes.py` | **In use.** |
 | — | `item_thrust_damage_percent` / `item_absorb_thrust` | Assassin **Claws of Thunder** held-orb lightning damage (`op=2`) | Custom `op=2` in `affixes.py` | **In use.** |
+| `265` | `item_absorb_slash_percent` | **Flat Stamina After Each Kill** (`stam-kill`, `r15 Vigorous` Weapon) | `Send Bits=8`, `Save Bits=8`, `descfunc=19` | Read in `castalia.dll` `OnCoreMonsterDeath` (`LifecycleService::registerMonsterDeathListener`). |
+| `266` | `item_absorb_crush_percent` | **Flat Stamina on Block** (`stam-block`, `r15 Vigorous` Shield) | `Send Bits=8`, `Save Bits=8`, `descfunc=19` | Read in `castalia.dll` `PLRMODE_BLOCK=9` rising-edge detector. |
 
 ### Reserved `states.txt`, `automagic.txt`, `itemtypes.txt` & `misc.txt` Slots
 - **`states.txt` `group` in use:** `1..13` (`10` = Barb Battle Orders vs Bloodlust; `11` = Barb Shout vs Enduring Cry; `13` = Sorc 3 Elemental Stances). **Next free group: `14`.** *(Note: Sorceress tri-elemental monster speed uses a single unified `sorc_tempo` state with `group = ""` and `curse = ""` so Cold/Lightning/Fire overwrite each other via `srvdofunc = 30` without colliding with Necromancer curses.)*

@@ -3663,7 +3663,9 @@ class CastaliaHub:
         Toggle the optional Castalia Atmosphere Addon cleanly on disk:
           - Moves d2rl-horror-night.dll between plugins/ and plugins_disabled/
           - Syncs mods/castalia/atmosphere_addon/data/hd/env/vis/ <-> castalia.mpq/data/hd/env/vis/
+          - Syncs pure-black loading screen overrides (loadscreenpanel*.json) <-> castalia.mpq/data/global/ui/layouts/
           - Writes mods/castalia/d2rloader/config/horror-night.toml when enabled
+          (In-world cave pupil Light Radius adaptation in castalia.dll automatically follows d2rl-horror-night.dll.)
         """
         gdir = self.config.get("d2r_game_dir") or ""
         if not gdir or not os.path.isdir(gdir):
@@ -3677,6 +3679,9 @@ class CastaliaHub:
         disabled_dll = os.path.join(disabled_dir, ATMOSPHERE_DLL_NAME)
         src_vis = os.path.join(mod_dir, "atmosphere_addon", "data", "hd", "env", "vis")
         live_vis = os.path.join(self._mod_mpq_dir(gdir), "data", "hd", "env", "vis")
+        src_layouts = os.path.join(mod_dir, "atmosphere_addon", "data", "global", "ui", "layouts")
+        live_layouts = os.path.join(self._mod_mpq_dir(gdir), "data", "global", "ui", "layouts")
+        loadscreen_files = ("loadscreenpanelhd.json", "loadscreenpanel.json")
 
         if enabled:
             os.makedirs(plugins_dir, exist_ok=True)
@@ -3687,6 +3692,12 @@ class CastaliaHub:
                 for fn in os.listdir(src_vis):
                     if fn.endswith(".json"):
                         shutil.copy2(os.path.join(src_vis, fn), os.path.join(live_vis, fn))
+            if os.path.isdir(src_layouts):
+                os.makedirs(live_layouts, exist_ok=True)
+                for fn in loadscreen_files:
+                    src_f = os.path.join(src_layouts, fn)
+                    if os.path.isfile(src_f):
+                        shutil.copy2(src_f, os.path.join(live_layouts, fn))
             os.makedirs(cfg_dir, exist_ok=True)
             eff_cfg = cfg or self.get_atmosphere_config()
             with open(os.path.join(cfg_dir, "horror-night.toml"), "w", encoding="utf-8") as f:
@@ -3697,6 +3708,13 @@ class CastaliaHub:
                 shutil.move(active_dll, disabled_dll)
             if os.path.isdir(live_vis):
                 shutil.rmtree(live_vis, ignore_errors=True)
+            for fn in loadscreen_files:
+                live_f = os.path.join(live_layouts, fn)
+                if os.path.isfile(live_f):
+                    try:
+                        os.remove(live_f)
+                    except OSError:
+                        pass
 
         return {
             "addon_applied": True,

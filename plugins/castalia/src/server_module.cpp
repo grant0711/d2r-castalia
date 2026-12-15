@@ -2143,7 +2143,12 @@ static bool IsOutdoorLevel(int lvl) {
 	}
 }
 
+static bool IsAtmospherePluginLoaded() noexcept {
+	return GetModuleHandleA("d2rl-horror-night.dll") != nullptr;
+}
+
 static int32_t CurrentCaveLightAdaptPenalty() noexcept {
+	if (!IsAtmospherePluginLoaded()) return 0;
 	const uint64_t startMs = gCaveLightAdaptStartMs.load(std::memory_order_relaxed);
 	if (startMs == 0) return 0;
 	const uint64_t nowMs = GetTickCount64();
@@ -2166,7 +2171,7 @@ static void __cdecl OnCoreGameplayEvent(
 	if (event->kind == D2RL::Lifecycle::GameplayEventKind::LevelChanged) {
 		const int prevLv = event->previousValue;
 		const int curLv  = event->currentValue;
-		if (prevLv > 0 && curLv > 0 && IsOutdoorLevel(prevLv) && !IsOutdoorLevel(curLv) && !IsTownLevel(curLv)) {
+		if (IsAtmospherePluginLoaded() && prevLv > 0 && curLv > 0 && IsOutdoorLevel(prevLv) && !IsOutdoorLevel(curLv) && !IsTownLevel(curLv)) {
 			gCaveLightAdaptStartMs.store(GetTickCount64(), std::memory_order_relaxed);
 		} else {
 			gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);

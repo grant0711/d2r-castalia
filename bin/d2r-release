@@ -263,13 +263,20 @@ def package_release_zip(version: str, source_mpq_dir: str | None = None):
                 "Ensure 'atmosphere' step ran in d2r-build-mod.py!"
             )
 
-        # Bundle optional Atmosphere HD lighting vis pack so players can toggle it cleanly on/off
+        # Bundle optional Atmosphere addon assets (HD vis pack + pure-black loading screen layouts)
+        # so the single Launcher Atmosphere toggle cleanly enables/disables all immersion effects together.
         atmo_vis = os.path.join(os.path.dirname(real_castalia), "atmosphere_addon", "data", "hd", "env", "vis")
         if os.path.isdir(atmo_vis):
             for fn in sorted(os.listdir(atmo_vis)):
                 src = os.path.join(atmo_vis, fn)
                 if os.path.isfile(src):
                     zf.write(src, f"mods/castalia/atmosphere_addon/data/hd/env/vis/{fn}")
+        atmo_layouts = os.path.join(os.path.dirname(real_castalia), "atmosphere_addon", "data", "global", "ui", "layouts")
+        if os.path.isdir(atmo_layouts):
+            for fn in sorted(os.listdir(atmo_layouts)):
+                src = os.path.join(atmo_layouts, fn)
+                if os.path.isfile(src):
+                    zf.write(src, f"mods/castalia/atmosphere_addon/data/global/ui/layouts/{fn}")
 
         zf.writestr("README-INSTALL.txt", INSTALL_README.format(tag=tag))
         if os.path.isfile(CHANGELOG_PATH):

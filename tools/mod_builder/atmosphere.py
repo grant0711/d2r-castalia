@@ -345,14 +345,17 @@ def build_atmosphere_addon(
     """
     Generate:
       1. Optional HD lighting vis pack under `mods/castalia/atmosphere_addon/data/hd/env/vis/`
-      2. Plugin level table at `castalia.mpq/data/global/excel/d2rloader/horror-night/levels.tsv`
+      2. Optional pure-black loading screen layouts under `mods/castalia/atmosphere_addon/data/global/ui/layouts/`
+      3. Plugin level table at `castalia.mpq/data/global/excel/d2rloader/horror-night/levels.tsv`
     """
     src_vis = vanilla_vis_dir or os.path.join(VANILLA_ROOT, "data/hd/env/vis")
     if addon_out_dir is None:
         mod_parent = os.path.dirname(MOD_ROOT)
-        addon_vis = os.path.join(mod_parent, "atmosphere_addon/data/hd/env/vis")
+        addon_root = os.path.join(mod_parent, "atmosphere_addon")
+        addon_vis = os.path.join(addon_root, "data/hd/env/vis")
     else:
         addon_vis = addon_out_dir
+        addon_root = os.path.dirname(addon_out_dir)
     tsv_path = levels_tsv_out or os.path.join(MOD_EXCEL, "d2rloader/horror-night/levels.tsv")
 
     os.makedirs(addon_vis, exist_ok=True)
@@ -665,11 +668,14 @@ def build_atmosphere_addon(
     with open(tsv_path, "w", encoding="utf-8", newline="") as f:
         f.write(mod_header + "\r\n" + col_header + "\r\n" + "\r\n".join(tsv_lines) + "\r\n")
 
-    write_pure_black_loading_screen(MOD_ROOT)
+    # Bundle pure-black loading screens inside atmosphere_addon so the single Atmosphere toggle
+    # cleanly enables/disables Atmosphere HDR lighting, pure-black loading screens, and cave pupil adaptation together.
+    write_pure_black_loading_screen(addon_root)
 
     return {
         "vis_written": vis_written,
         "addon_vis_dir": addon_vis,
+        "addon_layouts_dir": os.path.join(addon_root, "data", "global", "ui", "layouts"),
         "levels_tsv": tsv_path,
         "level_count": len(tsv_lines),
     }

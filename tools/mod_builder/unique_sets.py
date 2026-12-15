@@ -158,9 +158,13 @@ def build_uniqueitems(cfg: dict) -> Tuple[str, List[Tuple[int, str, str]]]:
                 or (p in ("charged", "oskill") and ps.isdigit() and 126 <= int(ps) <= 155)
             ):
                 continue
-            # Replace proc references to Sorceress stance skills & Lower Resist
+            # Replace proc references to Sorceress stance skills, Lower Resist, & mismatched Charged Bolt (now Thunder Storm)
             if p in ("gethit-skill", "hit-skill", "att-skill", "levelup-skill", "kill-skill", "death-skill"):
-                if ps in ("46", "Blaze"):
+                if ps in ("38", "Charged Bolt") and idx_name != "Stormspire":
+                    par = "49"  # Static Lance (Lightning) instead of Thunder Storm (Stormspire keeps Thunder Storm)
+                elif ps in ("42", "Static Field") and mn.isdigit() and int(mn) > 10:
+                    mn = "10"  # Keep Sunderbolt proc at a balanced low chance (<=10%)
+                elif ps in ("46", "Blaze"):
                     par = "51"  # Backdraft (Fire Wall)
                 elif ps in ("52", "Enchant"):
                     par = "47"  # Pyroclasm (Fire Ball)
@@ -345,7 +349,11 @@ def build_setitems(cfg: dict) -> str:
             if p in ("charged", "oskill", "skill", "gethit-skill", "hit-skill", "att-skill", "levelup-skill", "kill-skill", "death-skill"):
                 if ps in RETIRED_TELEPORT_REFS or (p in ("charged", "oskill") and ps in REWORKED_SORC_STANCE_OR_PASSIVE_REFS):
                     continue
-                if p in ("gethit-skill", "hit-skill", "att-skill", "levelup-skill") and ps in ("52", "Enchant"):
+                if p in ("gethit-skill", "hit-skill", "att-skill", "levelup-skill") and ps in ("38", "Charged Bolt"):
+                    par = "49"  # Static Lance (Lightning) instead of Thunder Storm
+                elif p in ("gethit-skill", "hit-skill", "att-skill", "levelup-skill") and ps in ("42", "Static Field") and mn.isdigit() and int(mn) > 10:
+                    mn = "10"  # Keep Sunderbolt proc at a balanced low chance (<=10%)
+                elif p in ("gethit-skill", "hit-skill", "att-skill", "levelup-skill") and ps in ("52", "Enchant"):
                     par = "47"  # Pyroclasm (Fire Ball)
                 elif p in ("gethit-skill", "hit-skill", "att-skill", "levelup-skill") and ps in ("91", "Lower Resist"):
                     par = "87"  # Decrepify
@@ -420,6 +428,8 @@ def build_sets(cfg: dict) -> str:
                 g_min, g_max = _compress_gold_pair(r.get(mncol, ""), r.get(mxcol, ""))
                 r[mncol] = g_min
                 r[mxcol] = g_max
+            elif val in ("gethit-skill", "hit-skill", "att-skill") and pval in ("42", "Static Field") and r.get(mncol, "").isdigit() and int(r[mncol]) > 10:
+                r[mncol] = "10"
             elif val == "oskill" and pval in ("Enchant", "52"):
                 r[pcol] = "Ring of Fire"
             elif val == "oskill" and pval in ("Fire Mastery", "61"):

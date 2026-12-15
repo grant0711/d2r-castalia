@@ -2257,6 +2257,16 @@ static void __cdecl OnCastaliaStatRule(
 		return;
 	}
 
+	// 0c. Smooth Diminishing Returns on Slower Stamina Drain (stat 154 = item_staminadrainpct, Players only):
+	//     Prevents vanilla D2R's linear (100 - drainPct) sprint formula from reaching 0 drain at 100%+.
+	//     Curve: eff = (raw * 75) / (75 + raw)  ->  20%->16%, 50%->30%, 100%->43%, 150%->50%, asymptote 75%.
+	if (ev->statId == 154 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (ev->value > 0) {
+			ev->value = (ev->value * 75) / (75 + ev->value);
+		}
+		return;
+	}
+
 	int32_t delta = 0;
 
 	// 1. Stamina Fatigue speed penalties (Players only; Barbarian Bloodlust [skill_chillingarmor=168] exempt)
@@ -2992,7 +3002,22 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 					++ok;
 				}
 			}
-			LogLine("[CastaliaCore] StatService unified rules registered: %u/13", ok);
+			{
+				D2RL::Stats::StatRule sdRule{};
+				sdRule.structSize      = D2RL::Stats::StatRuleSize;
+				sdRule.flags           = 0;
+				sdRule.priority        = 0;
+				sdRule.statId          = 154; // item_staminadrainpct
+				sdRule.unitMask        = D2RL::Stats::RulePlayers;
+				sdRule.dependencyCount = 0;
+				sdRule.callback        = &OnCastaliaStatRule;
+				sdRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &sdRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			LogLine("[CastaliaCore] StatService unified rules registered: %u/14", ok);
 		}
 
 		if (gNetSvc && gNetSvc->registerChannel) {

@@ -188,7 +188,17 @@ Instead of tautological config assertions, the test suite under [`tests/`](file:
 - **Campaign Hub API:** Cloudflare Worker + D1 (`castalia-campaign-hub.d2rcastalia.workers.dev`) powers **🏆 Pilgrimage** (4 brackets: Full / Normal / Nightmare / Hell, SHA-256 continuity, Host `🟢 LIVE` gate, Hall of Heroes) and **⚔️ Open Party**, posting live session embeds to Discord `#lfg-sessions`.
 - **Host Networking:** Hosts expose TCP `4000` via free router port forwarding or a `playit.gg` Custom TCP Tunnel ($3/mo, zero router config), optionally fronted by `bin/d2r-tcp-guard` (`D2RTcpGuard`).
 
-### Bundled D2RLoader Plugins (`mods/castalia/d2rloader/plugins/`)
+### Development vs. Live Environment Isolation (`castalia-dev` vs. `castalia`)
+Local git checkouts maintain two completely separate mod roots under `game/Diablo II Resurrected/mods/` so active development never contaminates live Solo/Co-Op campaigns:
+- **Development (`mods/castalia-dev/`):**
+  - Default build output of `tools/mod_builder/common.py` (`bin/d2r-build-mod.py`, `bin/d2r-class`) into `mods/castalia-dev/castalia-dev.mpq/`.
+  - Dev plugins, config sidecars, and logs live under `mods/castalia-dev/d2rloader/{plugins,config,logs}/`.
+  - Launched via `bin/d2r-launcher --dev` (runs from the current checkout) or `bin/d2r-mod --dev`.
+- **Live / Production (`mods/castalia/`):**
+  - Reserved for released builds (`bin/d2r-launcher` without `--dev` automatically syncs and execs a detached worktree at `origin/release`, and `bin/d2r-release` explicitly sets `D2R_MOD_NAME=castalia`).
+  - Experimental `castalia.dll` builds must always be installed to `mods/castalia-dev/d2rloader/plugins/` and diagnosed via `mods/castalia-dev/d2rloader/logs/` — never into `mods/castalia/`.
+
+### Bundled D2RLoader Plugins (`mods/castalia-dev/d2rloader/plugins/` in dev; `mods/castalia/d2rloader/plugins/` in release)
 1. **`castalia.dll`** (`plugins/castalia/`, unified core plugin on `PluginSDK 0.5.0` / ABI 5):
    - **`D2RL::StatService` Reactive Stat Engine (`RulePlayers | RuleMonsters`):** Computes all 11 dynamic Sorceress Conduction Boons/Busts (Players, Mercenaries, Summons — depending on `target0` `*ID 173` + `unsentparam1` `*ID 84`) and Stamina Fatigue speed penalties (Players only, Barbarian `Bloodlust` exempt — depending on `stamina` `*ID 10`, `maxstamina` `*ID 11`, `skill_chillingarmor` `*ID 168`) natively on both Server and Client with zero polling, zero negative offsets, and zero relogging for newly hired Mercenaries.
    - **Hidden Column-10 `Castalia Core` (`cc1..cc4`) & 7-Slot Mercenary (`mc1..mc3`) Framework:** Player inventories expand to `gridX = 11` (Column 10 masked off by `castalia_col10_mask.sprite`, holding `cc1` = `Pal Corpse Reap` + `stun-fatigue`/`stun-reset` and 3 free slots `cc2..cc4`); Mercenary panels use a clean 7-slot UI (`drop_mercenary_equipment_on_hire = false` enforced in mod-local `d2rloader.toml`, reserving `mc1..mc3` as clean empty shells for future Merc `itemevent`s). On death-respawn for Solo, Host, and Co-Op Joiners (P2–P8), `castalia.dll` re-arms `cc1..cc4` via `LifecycleService::PlayerResurrected` + `NetworkService` + `ThreadService::runOnGameThread` + `InventoryService`/`ItemService`.

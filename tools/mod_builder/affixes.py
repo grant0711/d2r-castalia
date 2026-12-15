@@ -307,6 +307,45 @@ def build_itemstatcost(cfg: dict) -> str:
             r["op stat1"] = "maxdamage"
             r["op stat2"] = "secondary_maxdamage"
             r["op stat3"] = "item_throw_maxdamage"
+        elif st == "item_absorb_slash_percent":
+            # Castalia repurposed stat (*ID 265): Flat Stamina After Each Kill (castalia.dll MonsterDeathListener)
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["descpriority"] = "16"
+            r["descfunc"] = "19"
+            r["descstrpos"] = "ModCastaliaStamKill"
+            r["descstrneg"] = "ModCastaliaStamKill"
+        elif st == "item_absorb_crush_percent":
+            # Castalia repurposed stat (*ID 266): Flat Stamina on Block (castalia.dll PLRMODE_BLOCK=9)
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["descpriority"] = "16"
+            r["descfunc"] = "19"
+            r["descstrpos"] = "ModCastaliaStamBlock"
+            r["descstrneg"] = "ModCastaliaStamBlock"
+        elif st == "item_absorb_thrust_percent":
+            # Castalia repurposed stat (*ID 267): Inert non-op Stamina Elixir active marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+        elif st == "item_find_gems_bytime":
+            # Castalia repurposed stat (*ID 304): Inert non-op Mana Potion cooldown marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Encode"] = ""
+        elif st == "item_damage_vs_monster":
+            # Castalia repurposed stat (*ID 309): Inert non-op Thawing Elixir active marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["damagerelated"] = ""
+        elif st == "item_damage_percent_vs_monster":
+            # Castalia repurposed stat (*ID 310): Inert non-op Antidote Elixir active marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["damagerelated"] = ""
         elif st == "item_absorb_slash":
             # Constant 1 base stat on Fists of Fire (ass_fof_passive) for item_slash_damage (op=2)
             r["Signed"] = "1"
@@ -907,6 +946,16 @@ def build_magicprefix(cfg: dict) -> str:
             lr["mod1max"] = lval
             rows.append(lr)
 
+    # Castalia Stamina-Gated Knockback: restrict `of the Bear` suffix strictly to Heavy 2H (`2hml`)
+    # and Crossbows (`xbow`) at uncommon frequency=1 (in-place edit preserves .d2s affix row indices).
+    for r in rows:
+        if r.get("Name") == "of the Bear" and r.get("mod1code") == "knock":
+            r["itype1"] = "2hml"
+            r["itype2"] = "xbow"
+            for i in range(3, 8):
+                r[f"itype{i}"] = ""
+            r["frequency"] = "1"
+
     # Single-slider Field Affix Boost (excludes vendor-shopped 'vshp' items)
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
     _apply_field_affix_boost(rows, boost_pct)
@@ -1366,6 +1415,16 @@ def build_magicsuffix(cfg: dict) -> str:
                 )
             )
     rows.extend(sun_tors_rows)
+
+    # Castalia Stamina-Gated Knockback: restrict `of the Bear` suffix strictly to Heavy 2H (`2hml`)
+    # and Crossbows (`xbow`) at uncommon frequency=1 (in-place edit preserves .d2s affix row indices).
+    for r in rows:
+        if r.get("Name") == "of the Bear" and r.get("mod1code") == "knock":
+            r["itype1"] = "2hml"
+            r["itype2"] = "xbow"
+            for i in range(3, 8):
+                r[f"itype{i}"] = ""
+            r["frequency"] = "1"
 
     # Single-slider Field Affix Boost (excludes vendor-shopped 'vshp' items)
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
@@ -1919,7 +1978,15 @@ def build_affix_strings(cfg: dict) -> str:
         (60098, "Solar", "Solar"),
         (60099, "Slotted", "Slotted"),
     ]
-    return update_mod_strings_json("item-nameaffixes.json", updates)
+    p_aff = update_mod_strings_json("item-nameaffixes.json", updates)
+    p_mod = update_mod_strings_json(
+        "item-modifiers.json",
+        [
+            (63520, "ModCastaliaStamKill", "+%d Stamina After Each Kill"),
+            (63521, "ModCastaliaStamBlock", "+%d Stamina on Block"),
+        ],
+    )
+    return f"{p_aff}, {p_mod}"
 
 
 def build_properties_txt(cfg: dict) -> str:
@@ -2043,6 +2110,21 @@ def build_properties_txt(cfg: dict) -> str:
         nr["*Notes"] = "Castalia hidden attackedinmelee/kill trigger clearing stun_fatigue"
         nr["*eol"] = "0"
         rows.append(nr)
+    for pcode, pstat, pnote in (
+        ("stam-kill", "item_absorb_slash_percent", "Castalia Flat Stamina After Each Kill (*ID 265)"),
+        ("stam-block", "item_absorb_crush_percent", "Castalia Flat Stamina on Block (*ID 266)"),
+    ):
+        if not any(r.get("code") == pcode for r in rows):
+            max_id = max((int(r["*Id"]) for r in rows if (r.get("*Id") or "").isdigit()), default=283)
+            nr = {h: "" for h in headers}
+            nr["code"] = pcode
+            nr["*Id"] = str(max_id + 1)
+            nr["*Enabled"] = "1"
+            nr["func1"] = "1"
+            nr["stat1"] = pstat
+            nr["*Notes"] = pnote
+            nr["*eol"] = "0"
+            rows.append(nr)
     return write_excel_tsv("properties.txt", headers, rows)
 
 

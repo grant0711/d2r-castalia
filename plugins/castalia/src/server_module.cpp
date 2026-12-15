@@ -2120,12 +2120,69 @@ static void __cdecl OnCoreNetConnectionState(
 	}
 }
 
+static std::atomic<uint64_t> gCaveLightAdaptStartMs { 0 };
+static constexpr uint64_t    kCaveLightAdaptHoldMs     = 500;
+static constexpr uint64_t    kCaveLightAdaptDurationMs = 3200;
+
+static bool IsOutdoorLevel(int lvl) {
+	switch (lvl) {
+	// Act 1 outdoors & town
+	case 1: case 2: case 3: case 4: case 5: case 6: case 7:
+	case 17: case 26: case 27: case 32: case 38: case 39:
+	// Act 2 outdoors & town
+	case 40: case 41: case 42: case 43: case 44: case 45: case 46:
+	// Act 3 outdoors & town
+	case 75: case 76: case 77: case 78: case 79: case 80: case 81: case 82: case 83:
+	// Act 4 outdoors & town
+	case 103: case 104: case 105: case 106: case 107:
+	// Act 5 outdoors & town
+	case 109: case 110: case 111: case 112: case 117: case 120:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool IsAtmospherePluginLoaded() noexcept {
+	return GetModuleHandleA("d2rl-horror-night.dll") != nullptr;
+}
+
+static int32_t CurrentCaveLightAdaptPenalty() noexcept {
+	if (!IsAtmospherePluginLoaded()) return 0;
+	const uint64_t startMs = gCaveLightAdaptStartMs.load(std::memory_order_relaxed);
+	if (startMs == 0) return 0;
+	const uint64_t nowMs = GetTickCount64();
+	if (nowMs < startMs) return 0;
+	const uint64_t dtMs = nowMs - startMs;
+	if (dtMs <= kCaveLightAdaptHoldMs) return -10;
+	const uint64_t elapsed = dtMs - kCaveLightAdaptHoldMs;
+	if (elapsed >= kCaveLightAdaptDurationMs) return 0;
+	// Hold -10 for 500ms while loading screen clears, then bloom -10 -> 0 over 3.2s
+	const uint64_t rem = kCaveLightAdaptDurationMs - elapsed;
+	return -static_cast<int32_t>((10ULL * rem + (kCaveLightAdaptDurationMs / 2)) / kCaveLightAdaptDurationMs);
+}
+
 static void __cdecl OnCoreGameplayEvent(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Lifecycle::GameplayEvent* event,
 	void* /*userData*/
 ) noexcept {
-	if (!event || !gNetSvc || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	if (!event) return;
+	if (event->kind == D2RL::Lifecycle::GameplayEventKind::LevelChanged) {
+		const int prevLv = event->previousValue;
+		const int curLv  = event->currentValue;
+		if (IsAtmospherePluginLoaded() && prevLv > 0 && curLv > 0 && IsOutdoorLevel(prevLv) && !IsOutdoorLevel(curLv) && !IsTownLevel(curLv)) {
+			gCaveLightAdaptStartMs.store(GetTickCount64(), std::memory_order_relaxed);
+		} else {
+			gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
+		}
+		return;
+	}
+	if (event->kind == D2RL::Lifecycle::GameplayEventKind::GameLeft) {
+		gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
+		return;
+	}
+	if (!gNetSvc || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
 	if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady ||
 		event->kind == D2RL::Lifecycle::GameplayEventKind::TownChanged) {
 		if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady) {
@@ -2155,12 +2212,65 @@ static void __cdecl OnCoreGameplayEvent(
 	}
 }
 
+static std::atomic<bool> gLocalPlayerHasCrossbow { false };
+static std::atomic<uint32_t> gOnBlockLogCount { 0 };
+static std::atomic<uint32_t> gOnKillLogCount  { 0 };
+
 static void __cdecl OnCastaliaStatRule(
 	const D2RL::PluginContext* ctx,
 	D2RL::Stats::StatRuleEvent* ev,
 	void* /*userData*/
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
+
+	// 0a. Stamina-Gated Knockback (stat 81 = item_knockback, Players only):
+	//     - Heavy 2H melee Knockback switches off below 33% Stamina (Castalia's universal Exhausted CC cutoff,
+	//       matching Smite, Charge, Shield Slam, and Leap Attack).
+	//     - Crossbows (mechanical stored tension) and Barbarian Bloodlust (skill_chillingarmor=168) are EXEMPT.
+	if (ev->statId == 81 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (ev->value > 0) {
+			int32_t bloodlust = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
+			const bool isXbow = (ev->owner.id == gTrackedPlayerGuid) && gLocalPlayerHasCrossbow.load(std::memory_order_relaxed);
+			if (bloodlust <= 0 && !isXbow) {
+				int32_t stam = 0, maxStam = 0;
+				gStatSvc->readUnitStat(ctx, ev->ownerUnit, 10, 0, D2RL::Stats::ValueKind::Effective, &stam);
+				gStatSvc->readUnitStat(ctx, ev->ownerUnit, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
+				if (maxStam >= 256) {
+					const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
+					if (stamPct < 33) {
+						ev->value = 0;
+					}
+				}
+			}
+		}
+		return;
+	}
+
+	// 0b. Dynamic Cave Pupil Light Radius Adaptation + Hard Floor (stat 89 = item_lightradius):
+	//    - When stepping from outdoors into an indoor cave, temporarily applies up to -10 Light Radius
+	//      easing back to 0 over 3.2s so the character's in-world light bubble physically blooms outward.
+	//    - Hard floor at -2 (with charstats base LightRadius = 8) guarantees minimum effective Light Radius = 6.
+	if (ev->statId == 89 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		const int32_t adaptPen = CurrentCaveLightAdaptPenalty();
+		if (adaptPen < 0) {
+			ev->value += adaptPen;
+		}
+		if (ev->value < -2) {
+			ev->value = -2;
+		}
+		return;
+	}
+
+	// 0c. Smooth Diminishing Returns on Slower Stamina Drain (stat 154 = item_staminadrainpct, Players only):
+	//     Prevents vanilla D2R's linear (100 - drainPct) sprint formula from reaching 0 drain at 100%+.
+	//     Curve: eff = (raw * 75) / (75 + raw)  ->  20%->16%, 50%->30%, 100%->43%, 150%->50%, asymptote 75%.
+	if (ev->statId == 154 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (ev->value > 0) {
+			ev->value = (ev->value * 75) / (75 + ev->value);
+		}
+		return;
+	}
 
 	int32_t delta = 0;
 
@@ -2281,6 +2391,374 @@ static void ExpireTimedPortals(Game* game) {
 	}
 }
 
+// =============================================================================
+// Castalia Combat & Tactical Stamina Engine (25 Hz, All Players: Solo/Host/P2-P8)
+//   1. Physical melee/ranged swings drain % of CURRENT Stamina (exponential
+//      soft-landing curve — immediately visible, never slams to a 0% cliff):
+//        * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 4.0% / swing
+//        * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  6.0% / swing
+//        * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):   10.0% / swing
+//   2. Mobility dash skills (Paladin Charge 107, Barbarian Shield Slam 139,
+//      Assassin Dragon Flight 275) drain % of MAX Stamina (hard traversal cost):
+//        * 4.0% upfront + 6.0%/sec while dashing.
+//   3. Front-Loaded Exponential Recovery (NEUTRAL=1 / WALK=2 outside Town):
+//        * Below 55% Stamina: boosts recovery up to ~2x vanilla (0->50% in ~1.6s).
+//        * Above 65% Stamina: gently tapers vanilla recovery (-25% near 100%).
+//   4. Running (RUN=3): pure vanilla linear drain (weight-scaled, predictable).
+//   - Spells (CAST=10), Town levels, and Barbarian Leap/Leap Attack/WW are excluded.
+//   - Drain scaled down by Slower Stamina Drain (item_staminadrainpct=154);
+//     recovery boost scaled up by Heal Stamina Plus (staminarecoverybonus=28).
+// =============================================================================
+static constexpr uint32_t kLightWeaponCodes[] = {
+	D2RL::Items::MakeItemCode("6cb"), D2RL::Items::MakeItemCode("6hb"), D2RL::Items::MakeItemCode("6l7"), D2RL::Items::MakeItemCode("6lb"), D2RL::Items::MakeItemCode("6lw"), D2RL::Items::MakeItemCode("6s7"), D2RL::Items::MakeItemCode("6sb"), D2RL::Items::MakeItemCode("6sw"), D2RL::Items::MakeItemCode("7ar"), D2RL::Items::MakeItemCode("7bl"),
+	D2RL::Items::MakeItemCode("7bw"), D2RL::Items::MakeItemCode("7cs"), D2RL::Items::MakeItemCode("7dg"), D2RL::Items::MakeItemCode("7di"), D2RL::Items::MakeItemCode("7gw"), D2RL::Items::MakeItemCode("7kr"), D2RL::Items::MakeItemCode("7lw"), D2RL::Items::MakeItemCode("7qr"), D2RL::Items::MakeItemCode("7tw"), D2RL::Items::MakeItemCode("7wb"),
+	D2RL::Items::MakeItemCode("7wn"), D2RL::Items::MakeItemCode("7xf"), D2RL::Items::MakeItemCode("7yw"), D2RL::Items::MakeItemCode("8cb"), D2RL::Items::MakeItemCode("8hb"), D2RL::Items::MakeItemCode("8l8"), D2RL::Items::MakeItemCode("8lb"), D2RL::Items::MakeItemCode("8lw"), D2RL::Items::MakeItemCode("8s8"), D2RL::Items::MakeItemCode("8sb"),
+	D2RL::Items::MakeItemCode("8sw"), D2RL::Items::MakeItemCode("9ar"), D2RL::Items::MakeItemCode("9bl"), D2RL::Items::MakeItemCode("9bw"), D2RL::Items::MakeItemCode("9cs"), D2RL::Items::MakeItemCode("9dg"), D2RL::Items::MakeItemCode("9di"), D2RL::Items::MakeItemCode("9gw"), D2RL::Items::MakeItemCode("9kr"), D2RL::Items::MakeItemCode("9lw"),
+	D2RL::Items::MakeItemCode("9qr"), D2RL::Items::MakeItemCode("9tw"), D2RL::Items::MakeItemCode("9wb"), D2RL::Items::MakeItemCode("9wn"), D2RL::Items::MakeItemCode("9xf"), D2RL::Items::MakeItemCode("9yw"), D2RL::Items::MakeItemCode("am1"), D2RL::Items::MakeItemCode("am2"), D2RL::Items::MakeItemCode("am6"), D2RL::Items::MakeItemCode("am7"),
+	D2RL::Items::MakeItemCode("amb"), D2RL::Items::MakeItemCode("amc"), D2RL::Items::MakeItemCode("axf"), D2RL::Items::MakeItemCode("bld"), D2RL::Items::MakeItemCode("btl"), D2RL::Items::MakeItemCode("bwn"), D2RL::Items::MakeItemCode("cbw"), D2RL::Items::MakeItemCode("ces"), D2RL::Items::MakeItemCode("clw"), D2RL::Items::MakeItemCode("d33"),
+	D2RL::Items::MakeItemCode("dgr"), D2RL::Items::MakeItemCode("dir"), D2RL::Items::MakeItemCode("g33"), D2RL::Items::MakeItemCode("gpl"), D2RL::Items::MakeItemCode("gpm"), D2RL::Items::MakeItemCode("gps"), D2RL::Items::MakeItemCode("gwn"), D2RL::Items::MakeItemCode("hbw"), D2RL::Items::MakeItemCode("kri"), D2RL::Items::MakeItemCode("ktr"),
+	D2RL::Items::MakeItemCode("lbb"), D2RL::Items::MakeItemCode("lbw"), D2RL::Items::MakeItemCode("lwb"), D2RL::Items::MakeItemCode("opl"), D2RL::Items::MakeItemCode("opm"), D2RL::Items::MakeItemCode("ops"), D2RL::Items::MakeItemCode("sbb"), D2RL::Items::MakeItemCode("sbw"), D2RL::Items::MakeItemCode("skr"), D2RL::Items::MakeItemCode("swb"),
+	D2RL::Items::MakeItemCode("wnd"), D2RL::Items::MakeItemCode("wrb"), D2RL::Items::MakeItemCode("ywn"),
+};
+
+static constexpr uint32_t kHeavy2HWeaponCodes[] = {
+	D2RL::Items::MakeItemCode("6bs"), D2RL::Items::MakeItemCode("6cs"), D2RL::Items::MakeItemCode("6ls"), D2RL::Items::MakeItemCode("6ss"), D2RL::Items::MakeItemCode("6ws"), D2RL::Items::MakeItemCode("7ba"),
+	D2RL::Items::MakeItemCode("7br"), D2RL::Items::MakeItemCode("7bt"), D2RL::Items::MakeItemCode("7ga"), D2RL::Items::MakeItemCode("7gi"), D2RL::Items::MakeItemCode("7gm"), D2RL::Items::MakeItemCode("7h7"), D2RL::Items::MakeItemCode("7la"), D2RL::Items::MakeItemCode("7m7"), D2RL::Items::MakeItemCode("7o7"), D2RL::Items::MakeItemCode("7p7"),
+	D2RL::Items::MakeItemCode("7pa"), D2RL::Items::MakeItemCode("7s8"), D2RL::Items::MakeItemCode("7sr"), D2RL::Items::MakeItemCode("7st"), D2RL::Items::MakeItemCode("7tr"), D2RL::Items::MakeItemCode("7vo"), D2RL::Items::MakeItemCode("7wc"), D2RL::Items::MakeItemCode("8bs"), D2RL::Items::MakeItemCode("8cs"),
+	D2RL::Items::MakeItemCode("8ls"), D2RL::Items::MakeItemCode("8ss"), D2RL::Items::MakeItemCode("8ws"), D2RL::Items::MakeItemCode("9b7"), D2RL::Items::MakeItemCode("9ba"), D2RL::Items::MakeItemCode("9br"), D2RL::Items::MakeItemCode("9bt"),
+	D2RL::Items::MakeItemCode("9ga"), D2RL::Items::MakeItemCode("9gi"), D2RL::Items::MakeItemCode("9gm"), D2RL::Items::MakeItemCode("9h9"), D2RL::Items::MakeItemCode("9la"), D2RL::Items::MakeItemCode("9m9"), D2RL::Items::MakeItemCode("9p9"), D2RL::Items::MakeItemCode("9pa"), D2RL::Items::MakeItemCode("9s8"), D2RL::Items::MakeItemCode("9sr"),
+	D2RL::Items::MakeItemCode("9st"), D2RL::Items::MakeItemCode("9tr"), D2RL::Items::MakeItemCode("9vo"), D2RL::Items::MakeItemCode("9wc"), D2RL::Items::MakeItemCode("am3"), D2RL::Items::MakeItemCode("am4"), D2RL::Items::MakeItemCode("am8"), D2RL::Items::MakeItemCode("am9"), D2RL::Items::MakeItemCode("amd"), D2RL::Items::MakeItemCode("ame"),
+	D2RL::Items::MakeItemCode("bar"), D2RL::Items::MakeItemCode("bax"), D2RL::Items::MakeItemCode("brn"), D2RL::Items::MakeItemCode("bst"), D2RL::Items::MakeItemCode("btx"), D2RL::Items::MakeItemCode("cst"), D2RL::Items::MakeItemCode("gax"), D2RL::Items::MakeItemCode("gix"), D2RL::Items::MakeItemCode("gma"), D2RL::Items::MakeItemCode("hal"),
+	D2RL::Items::MakeItemCode("hst"), D2RL::Items::MakeItemCode("lax"), D2RL::Items::MakeItemCode("lst"), D2RL::Items::MakeItemCode("mau"), D2RL::Items::MakeItemCode("msf"), D2RL::Items::MakeItemCode("pax"), D2RL::Items::MakeItemCode("pik"),
+	D2RL::Items::MakeItemCode("scy"), D2RL::Items::MakeItemCode("spr"), D2RL::Items::MakeItemCode("spt"), D2RL::Items::MakeItemCode("sst"), D2RL::Items::MakeItemCode("tri"), D2RL::Items::MakeItemCode("vou"), D2RL::Items::MakeItemCode("wsc"), D2RL::Items::MakeItemCode("wst"),
+};
+
+static constexpr uint32_t kCrossbowCodes[] = {
+	D2RL::Items::MakeItemCode("lxb"), D2RL::Items::MakeItemCode("mxb"), D2RL::Items::MakeItemCode("hxb"), D2RL::Items::MakeItemCode("rxb"),
+	D2RL::Items::MakeItemCode("8lx"), D2RL::Items::MakeItemCode("8mx"), D2RL::Items::MakeItemCode("8hx"), D2RL::Items::MakeItemCode("8rx"),
+	D2RL::Items::MakeItemCode("6lx"), D2RL::Items::MakeItemCode("6mx"), D2RL::Items::MakeItemCode("6hx"), D2RL::Items::MakeItemCode("6rx"),
+};
+
+struct CombatStamState {
+	bool     inPhysAttack  = false;
+	uint32_t holdTicks     = 0;
+	uint32_t lastMode      = 0;
+	int32_t  lastSkillId   = -1;
+	bool     inBlock       = false;
+	uint32_t lastBlockTick = 0;
+};
+
+static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
+
+static bool IsPhysicalAttackMode(uint32_t mode) {
+	switch (mode) {
+	case 7:  // ATTACK1
+	case 8:  // ATTACK2
+	case 11: // THROW
+	case 12: // KICK
+	case 13: // SKILL1
+	case 14: // SKILL2
+	case 15: // SKILL3
+	case 16: // SKILL4
+	case 18: // SEQUENCE
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool IsMobilityDashSkill(uint16_t sid) {
+	return sid == 107 || sid == 139 || sid == 275; // Charge, Shield Slam, Dragon Flight
+}
+
+static bool IsExcludedCombatStamSkill(uint16_t sid) {
+	// Barbarian Leap(132), Leap Attack(143), Whirlwind(151) already drain via Bar Stamina Reflex;
+	// also exclude utility/portal skills just in case.
+	return sid == 132 || sid == 143 || sid == 151 || sid == 219 || sid == 220 || sid == 221 || sid == 411;
+}
+
+static bool CodeInList(uint32_t code, const uint32_t* arr, size_t count) {
+	for (size_t i = 0; i < count; ++i) {
+		if (arr[i] == code) return true;
+	}
+	return false;
+}
+
+static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
+	// Prefer exact equipped weapon inspection for the local player via PluginSDK InventoryService/ItemService.
+	if (gCtx && gInvSvc && gInvSvc->getLocalPlayer && gInvSvc->getEquippedItem &&
+		gItemSvc && gItemSvc->getItemInfo && playerGuid == gTrackedPlayerGuid) {
+		D2RL::PlayerHandle hPlayer = D2RL::InvalidPlayerHandle;
+		if (gInvSvc->getLocalPlayer(gCtx, &hPlayer) == D2RL::Inventory::Result::Success &&
+			hPlayer != D2RL::InvalidPlayerHandle) {
+			// Check both weapon hand slots (4 = Right Arm, 5 = Left Arm) for Crossbows first:
+			// Crossbows are mechanical windlass weapons — exempt from firing Stamina consumption (0%).
+			for (uint8_t loc : { static_cast<uint8_t>(4), static_cast<uint8_t>(5) }) {
+				D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+				if (gInvSvc->getEquippedItem(gCtx, hPlayer, loc, &hItem) == D2RL::Inventory::Result::Success &&
+					hItem != D2RL::InvalidItemHandle) {
+					D2RL::Items::ItemInfo info{};
+					info.structSize = D2RL::Items::ItemInfoSize;
+					if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success && info.code != 0) {
+						if (CodeInList(info.code, kCrossbowCodes, sizeof(kCrossbowCodes) / sizeof(kCrossbowCodes[0]))) {
+							return 0; // Crossbows: 0% Stamina drain on fire
+						}
+					}
+				}
+			}
+			D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+			// BodyLoc 4 = Right Arm (rarm)
+			if (gInvSvc->getEquippedItem(gCtx, hPlayer, 4, &hItem) == D2RL::Inventory::Result::Success &&
+				hItem != D2RL::InvalidItemHandle) {
+				D2RL::Items::ItemInfo info{};
+				info.structSize = D2RL::Items::ItemInfoSize;
+				if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success && info.code != 0) {
+					if (CodeInList(info.code, kLightWeaponCodes, sizeof(kLightWeaponCodes) / sizeof(kLightWeaponCodes[0]))) {
+						return 40; // 4.0% Current Stamina
+					}
+					if (CodeInList(info.code, kHeavy2HWeaponCodes, sizeof(kHeavy2HWeaponCodes) / sizeof(kHeavy2HWeaponCodes[0]))) {
+						return 100; // 10.0% Current Stamina
+					}
+				}
+			}
+		}
+	}
+	// Fallback (and covers 2H Swords & remote P2-P8 players): secondary_maxdamage (stat 24) > 0 => Heavy 2H.
+	int32_t secMaxDmg = 0;
+	if (gStatSvc && gStatSvc->readUnitStat &&
+		gStatSvc->readUnitStat(gCtx, player, 24, 0, D2RL::Stats::ValueKind::Effective, &secMaxDmg) == D2RL::Stats::Result::Success &&
+		secMaxDmg > 0) {
+		return 100; // 10.0% Current Stamina
+	}
+	return 60; // 6.0% Current Stamina (Standard 1H)
+}
+
+struct CombatStamTask {
+	Game*    game;
+	uint32_t guid;
+	int32_t  signedDelta; // negative = drain, positive = boost
+	bool     allowZero;   // true for dashes/sprinting; false soft-floors swings at 1 Stamina (256)
+};
+
+static void __cdecl ApplyCombatStamCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<CombatStamTask> task(static_cast<CombatStamTask*>(userData));
+	if (!task || !ctx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+	if (!task->game || task->game != gLastGame) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	int32_t stam = 0, maxStam = 0;
+	if (gStatSvc->readUnitStat(ctx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
+	if (gStatSvc->readUnitStat(ctx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
+	if (maxStam < 256) return;
+
+	int64_t nextVal = static_cast<int64_t>(stam) + static_cast<int64_t>(task->signedDelta);
+	if (task->signedDelta < 0) {
+		const int64_t floorVal = task->allowZero ? 0 : std::min<int64_t>(stam, 256);
+		if (nextVal < floorVal) nextVal = floorVal;
+	} else {
+		if (nextVal > maxStam) nextVal = maxStam;
+	}
+	const int32_t newStam = static_cast<int32_t>(nextVal);
+	if (newStam != stam) {
+		gStatSvc->setUnitStat(ctx, player, 10, 0, newStam);
+	}
+}
+
+static void QueueCombatStamDelta(Game* game, uint32_t guid, int32_t signedDelta, bool allowZero) {
+	if (signedDelta == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new CombatStamTask{ game, guid, signedDelta, allowZero };
+	if (gThreadSvc->runOnGameThread(gCtx, &ApplyCombatStamCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
+static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, void* /*ctx*/) {
+	if (!player || !gCtx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+
+	uint32_t guid = 0;
+	uint32_t dwMode = 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &guid) || guid == 0) return;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
+
+	// Skip Town levels
+	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+	Room* room = unitRoom(player);
+	if (!room) return;
+	const int lvl = roomLevel(room);
+	if (lvl <= 0 || IsTownLevel(lvl)) {
+		auto it = gCombatStam.find(guid);
+		if (it != gCombatStam.end()) {
+			it->second = CombatStamState{};
+		}
+		return;
+	}
+
+	auto& st = gCombatStam[guid];
+
+	// Refresh cached crossbow state for local player (used lock-free by OnCastaliaStatRule stat 81)
+	if (guid == gTrackedPlayerGuid && (gTickCount % 5) == 0 &&
+		gInvSvc && gInvSvc->getLocalPlayer && gInvSvc->getEquippedItem && gItemSvc && gItemSvc->getItemInfo) {
+		bool xbow = false;
+		D2RL::PlayerHandle hPlayer = D2RL::InvalidPlayerHandle;
+		if (gInvSvc->getLocalPlayer(gCtx, &hPlayer) == D2RL::Inventory::Result::Success &&
+			hPlayer != D2RL::InvalidPlayerHandle) {
+			for (uint8_t loc : { static_cast<uint8_t>(4), static_cast<uint8_t>(5) }) {
+				D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+				if (gInvSvc->getEquippedItem(gCtx, hPlayer, loc, &hItem) == D2RL::Inventory::Result::Success &&
+					hItem != D2RL::InvalidItemHandle) {
+					D2RL::Items::ItemInfo info{};
+					info.structSize = D2RL::Items::ItemInfoSize;
+					if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success &&
+						CodeInList(info.code, kCrossbowCodes, sizeof(kCrossbowCodes) / sizeof(kCrossbowCodes[0]))) {
+						xbow = true;
+						break;
+					}
+				}
+			}
+		}
+		gLocalPlayerHasCrossbow.store(xbow, std::memory_order_relaxed);
+	}
+
+	// --- True On-Block Detection (PLRMODE_BLOCK = 9, rising edge with 6-tick debounce) ---
+	if (dwMode == 9) {
+		if (!st.inBlock && (gTickCount - st.lastBlockTick) >= 6) {
+			st.inBlock = true;
+			st.lastBlockTick = gTickCount;
+			int32_t stamBlock = 0;
+			gStatSvc->readUnitStat(gCtx, player, 266, 0, D2RL::Stats::ValueKind::Effective, &stamBlock);
+			if (stamBlock > 0) {
+				QueueCombatStamDelta(game, guid, stamBlock * 256, false);
+			}
+			if (gOnBlockLogCount.fetch_add(1, std::memory_order_relaxed) < 20) {
+				LogLine("[CastaliaStam] OnBlock guid=%u mode=9 stamBlock=+%d", guid, stamBlock);
+			}
+		}
+	} else {
+		st.inBlock = false;
+	}
+
+	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2); RUN=3 uses pure vanilla linear drain ---
+	if (!IsPhysicalAttackMode(dwMode)) {
+		st.inPhysAttack = false;
+		st.holdTicks = 0;
+		st.lastMode = dwMode;
+		st.lastSkillId = -1;
+
+		if (dwMode != 1 && dwMode != 2) return;
+		// Throttle continuous recovery shaping to 12.5 Hz (every 2 ticks) to keep game-thread queue light
+		if ((gTickCount & 1u) != 0) return;
+
+		int32_t stam = 0, maxStam = 0;
+		if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
+		if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
+		if (maxStam < 256 || stam >= maxStam) return;
+
+		const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
+		const int32_t modeScale = (dwMode == 1) ? 2 : 1; // Standing = 2x Walking (matches vanilla)
+		int32_t recBonus = 0;
+		gStatSvc->readUnitStat(gCtx, player, 28, 0, D2RL::Stats::ValueKind::Effective, &recBonus);
+		const int32_t clampedRec = std::clamp(recBonus, 0, 400);
+		// Vanilla 2-tick regen baseline: 0.78% * modeScale (NEUTRAL = 1.56%, WALK = 0.78%)
+		const int64_t baseTwoTick = (static_cast<int64_t>(maxStam) * 78 * modeScale * (100 + clampedRec)) / 1000000;
+
+		if (stamPct < 55) {
+			// Front-loaded boost: up to +100% extra at 0% Stamina, tapering to 0 at 55%
+			const int64_t boost = (baseTwoTick * (55 - stamPct)) / 55;
+			if (boost >= 1) {
+				QueueCombatStamDelta(game, guid, static_cast<int32_t>(boost), false);
+			}
+		} else if (stamPct > 65) {
+			// Gentle upper taper: dampens up to 25% of vanilla tick near 100% so 2-3s breathers still top off cleanly
+			const int64_t dampen = (baseTwoTick * 25 * (stamPct - 65)) / (100 * 35);
+			if (dampen >= 1 && stam > 256) {
+				QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dampen), false);
+			}
+		}
+		return;
+	}
+
+	// --- Physical Attack & Mobility Dash Modes ---
+	uint16_t usedId = 0xFFFF;
+	if (gInfoOff >= 0) {
+		uintptr_t infoPtr = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gInfoOff, &infoPtr) && infoPtr > 0x10000) {
+			uintptr_t pUsed = 0;
+			SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x18, &pUsed);
+			if (!ReadSkillNodeId(pUsed, &usedId)) {
+				uintptr_t pLeft = 0;
+				SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x08, &pLeft);
+				ReadSkillNodeId(pLeft, &usedId);
+			}
+		}
+	}
+
+	if (usedId != 0xFFFF && IsExcludedCombatStamSkill(usedId)) {
+		st.inPhysAttack = true;
+		st.lastMode = dwMode;
+		st.lastSkillId = static_cast<int32_t>(usedId);
+		return;
+	}
+
+	const bool isDash = (usedId != 0xFFFF && IsMobilityDashSkill(usedId));
+	const bool modeSwitched = st.inPhysAttack && !isDash && (dwMode != st.lastMode) && (st.holdTicks >= 6);
+	const bool freshAction = (!st.inPhysAttack) || (usedId != 0xFFFF && static_cast<int32_t>(usedId) != st.lastSkillId) || modeSwitched;
+
+	int32_t permilleX10 = 0; // units of 0.01% (e.g. 600 = 6.0%, 24 = 0.24%)
+	if (freshAction) {
+		st.inPhysAttack = true;
+		st.holdTicks = 1;
+		st.lastMode = dwMode;
+		st.lastSkillId = (usedId != 0xFFFF) ? static_cast<int32_t>(usedId) : -1;
+		if (isDash) {
+			permilleX10 = 400; // 4.0% MAX Stamina upfront on Charge / Shield Slam / Dragon Flight
+		} else {
+			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;
+		}
+	} else {
+		++st.holdTicks;
+		st.lastMode = dwMode;
+		if (isDash && (usedId == 107 || usedId == 139)) {
+			// Continuous travel drain while dashing (0.24%/tick = 6.0%/sec MAX Stamina at 25 Hz)
+			permilleX10 = 24;
+		} else if (!isDash && st.holdTicks >= 16) {
+			// Held-button repeat cadence (0.64s — safely longer than a single 13-15f swing so 1 click never double-triggers)
+			st.holdTicks = 0;
+			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;
+		}
+	}
+
+	if (permilleX10 <= 0) return;
+
+	int32_t stam = 0, maxStam = 0, drainPct = 0;
+	if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
+	if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
+	if (maxStam < 256 || stam <= 0) return;
+
+	gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &drainPct);
+	const int32_t clampedDrain = std::clamp(drainPct, 0, 200);
+
+	// Mobility dashes burn % of MAX Stamina (hard traversal cost); regular swings burn % of CURRENT Stamina.
+	const int64_t basePool = isDash ? static_cast<int64_t>(maxStam) : static_cast<int64_t>(stam);
+	int64_t cost = (basePool * permilleX10) / 10000;
+	cost = (cost * 100) / (100 + clampedDrain);
+	if (cost < 1) cost = 1;
+
+	QueueCombatStamDelta(game, guid, -static_cast<int32_t>(cost), isDash);
+}
+
+static void __cdecl RefreshCaveLightAdaptCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	auto* game = static_cast<Game*>(userData);
+	if (!ctx || !game || game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	if (gTrackedPlayerGuid == 0) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(game, 0, gTrackedPlayerGuid);
+	if (player) {
+		gStatSvc->refreshUnitStat(ctx, player, 89); // item_lightradius
+	}
+}
+
 static void FrameHook(Game* game) {
 	if (gOrigFrame) gOrigFrame(game);
 	if (!game || !gBase) return;
@@ -2309,6 +2787,7 @@ static void FrameHook(Game* game) {
 			gPendingPeerRearms.clear();
 		}
 		gLastRearmMsByPlayer.clear();
+		gCombatStam.clear();
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
 		gLastSummonAllyCastTick  = 0;
@@ -2381,6 +2860,10 @@ static void FrameHook(Game* game) {
 		}
 	}
 	SamplePlayerSkills25Hz(game);
+	{
+		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
+		iterPlayers(game, &ProcessPlayerCombatStaminaCb, nullptr);
+	}
 	if (gExpeditionEnabled) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &CheckAnyPlayerSummonAllyCb, nullptr);
@@ -2389,6 +2872,38 @@ static void FrameHook(Game* game) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &ProcessPlayerRoom, nullptr);
 		if (gExpeditionEnabled) ExpireTimedPortals(game);
+		const uint64_t adaptStart = gCaveLightAdaptStartMs.load(std::memory_order_relaxed);
+		if (adaptStart != 0 && gThreadSvc && gThreadSvc->runOnGameThread) {
+			const uint64_t nowMs = GetTickCount64();
+			if (nowMs >= adaptStart + kCaveLightAdaptHoldMs + kCaveLightAdaptDurationMs) {
+				gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
+			}
+			gThreadSvc->runOnGameThread(gCtx, &RefreshCaveLightAdaptCb, game);
+		}
+	}
+}
+
+static void __cdecl OnCoreMonsterDeath(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Lifecycle::MonsterDeathEvent* event,
+	void* /*userData*/
+) noexcept {
+	if (!event || !ctx || !gBase || !gLastGame || !gStatSvc || !gStatSvc->readUnitStat) return;
+	if (!D2RL::Lifecycle::HasMonsterDeathEventField(event, D2RL::Lifecycle::MonsterDeathEventRequiredSize)) return;
+	if (event->killer.type != D2RL::Lifecycle::UnitType::Player || event->killer.id == 0) return;
+
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(gLastGame, 0, event->killer.id);
+	if (!player) return;
+
+	int32_t stamKill = 0;
+	if (gStatSvc->readUnitStat(ctx, player, 265, 0, D2RL::Stats::ValueKind::Effective, &stamKill) == D2RL::Stats::Result::Success &&
+		stamKill > 0) {
+		QueueCombatStamDelta(gLastGame, event->killer.id, stamKill * 256, false);
+		if (gOnKillLogCount.fetch_add(1, std::memory_order_relaxed) < 20) {
+			LogLine("[CastaliaStam] OnKill guid=%u monster=%u stamKill=+%d",
+				event->killer.id, event->monster.classId, stamKill);
+		}
 	}
 }
 
@@ -2474,7 +2989,55 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 					++ok;
 				}
 			}
-			LogLine("[CastaliaCore] StatService unified rules registered: %u/11", ok);
+			{
+				D2RL::Stats::StatRule lrRule{};
+				lrRule.structSize      = D2RL::Stats::StatRuleSize;
+				lrRule.flags           = 0;
+				lrRule.priority        = 0;
+				lrRule.statId          = 89; // item_lightradius
+				lrRule.unitMask        = D2RL::Stats::RulePlayers;
+				lrRule.dependencyCount = 0;
+				lrRule.callback        = &OnCastaliaStatRule;
+				lrRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &lrRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			{
+				D2RL::Stats::StatRule kbRule{};
+				kbRule.structSize      = D2RL::Stats::StatRuleSize;
+				kbRule.flags           = 0;
+				kbRule.priority        = 0;
+				kbRule.statId          = 81; // item_knockback
+				kbRule.unitMask        = D2RL::Stats::RulePlayers;
+				kbRule.dependencyCount = 3;
+				kbRule.dependencies[0] = 10;  // stamina
+				kbRule.dependencies[1] = 11;  // maxstamina
+				kbRule.dependencies[2] = 168; // skill_chillingarmor (Bloodlust)
+				kbRule.callback        = &OnCastaliaStatRule;
+				kbRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &kbRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			{
+				D2RL::Stats::StatRule sdRule{};
+				sdRule.structSize      = D2RL::Stats::StatRuleSize;
+				sdRule.flags           = 0;
+				sdRule.priority        = 0;
+				sdRule.statId          = 154; // item_staminadrainpct
+				sdRule.unitMask        = D2RL::Stats::RulePlayers;
+				sdRule.dependencyCount = 0;
+				sdRule.callback        = &OnCastaliaStatRule;
+				sdRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &sdRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			LogLine("[CastaliaCore] StatService unified rules registered: %u/14", ok);
 		}
 
 		if (gNetSvc && gNetSvc->registerChannel) {
@@ -2494,10 +3057,12 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				static_cast<uint32_t>(cr), (unsigned long long)gCoreNetChan);
 		}
 		if (gLifeSvc && gLifeSvc->registerGameplayEventListener) {
-			static constexpr D2RL::Lifecycle::GameplayEventKind kKinds[3] = {
+			static constexpr D2RL::Lifecycle::GameplayEventKind kKinds[5] = {
 				D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady,
 				D2RL::Lifecycle::GameplayEventKind::TownChanged,
 				D2RL::Lifecycle::GameplayEventKind::PlayerResurrected,
+				D2RL::Lifecycle::GameplayEventKind::LevelChanged,
+				D2RL::Lifecycle::GameplayEventKind::GameLeft,
 			};
 			for (auto kind : kKinds) {
 				D2RL::Lifecycle::GameplayEventListener lst{};
@@ -2512,6 +3077,16 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				LogLine("[CastaliaCore] registerGameplayEvent(kind=%u) rc=%u",
 					static_cast<unsigned>(kind), static_cast<uint32_t>(lr));
 			}
+		}
+		if (gLifeSvc && gLifeSvc->registerMonsterDeathListener) {
+			D2RL::Lifecycle::MonsterDeathListener md{};
+			md.structSize = D2RL::Lifecycle::MonsterDeathListenerSize;
+			md.flags      = 0;
+			md.callback   = &OnCoreMonsterDeath;
+			md.userData   = nullptr;
+			D2RL::Lifecycle::ListenerHandle hMd = D2RL::Lifecycle::InvalidHandle;
+			auto mr = gLifeSvc->registerMonsterDeathListener(gCtx, &md, &hMd);
+			LogLine("[CastaliaCore] registerMonsterDeathListener rc=%u", static_cast<uint32_t>(mr));
 		}
 	}
 	D2RL::InlineHookRegistration hook = D2RL::MakeInlineHook(
@@ -2555,6 +3130,7 @@ static void ShutdownPlugin() {
 	gWatchdogRunning.store(false, std::memory_order_relaxed);
 	if (gWatchdogThread.joinable()) gWatchdogThread.join();
 	FlushZoneVisit();
+	gCombatStam.clear();
 	gTimedPortals.clear();
 	gIgnoredQuestPortals.clear();
 	if (gLogFile) {

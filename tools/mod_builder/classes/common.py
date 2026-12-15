@@ -134,6 +134,7 @@ def _curve_lev_brackets(
 PALADIN_PASSIVE_STATES = [
     "pal_might",
     "hp_cooldown",
+    "mp_cooldown",
 ]
 
 GLOBAL_STATES = [

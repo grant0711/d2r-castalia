@@ -24,8 +24,10 @@ class TestAtmosphereAddon(unittest.TestCase):
         self.assertGreater(get_heart_of_darkness_profile(5)[0], get_heart_of_darkness_profile(4)[0])
         self.assertGreater(get_heart_of_darkness_profile(27)[1], get_heart_of_darkness_profile(5)[1])
         self.assertGreater(get_heart_of_darkness_profile(32)[0], get_heart_of_darkness_profile(27)[0])  # Inner > Outer Cloister
-        for lid in (5, 6, 7, 8, 17, 26, 27, 28, 32, 33, 34, 37, 38):
+        self.assertGreater(get_heart_of_darkness_profile(32)[1], get_heart_of_darkness_profile(27)[1])  # Inner > Outer storm
+        for lid in (6, 7, 8, 17, 26, 27, 28, 32, 33, 34, 37, 38):
             self.assertTrue(is_heart_of_darkness_dark(lid), f"Act 1 level {lid} should be dark (>=50%)")
+        self.assertGreaterEqual(get_heart_of_darkness_profile(5)[0], 45, "Dark Wood must stay >=45% for lightning flashes")
 
         # Act 2: Bright outdoor desert (40..45; Lost City uses vanilla Tainted Sun), Saharan red sandstorm in Canyon (46), & dark indoor dungeons
         for lid in (40, 41, 42, 43, 44, 45):
@@ -84,8 +86,8 @@ class TestAtmosphereAddon(unittest.TestCase):
                 self.assertEqual(vols[0], 100)
                 self.assertEqual(vols[-1], 0)
                 self.assertTrue(all(a > b for a, b in zip(vols, vols[1:])), f"Depth audio not strictly decreasing for {chain}: {vols}")
-            # Act 1 monotonic darkening: Blood Moor < Burial Grounds < Dark Wood < Outer Cloister < Inner Cloister
-            a1_dark = [int(by_id[lid][9]) for lid in (2, 17, 5, 27, 32)]
+            # Act 1 monotonic darkening along the main road: Blood Moor < Cold Plains < Stony Field < Dark Wood < Black Marsh < Tamoe < Monastery Gate < Outer Cloister < Inner Cloister
+            a1_dark = [int(by_id[lid][9]) for lid in (2, 3, 4, 5, 6, 7, 26, 27, 32)]
             self.assertEqual(a1_dark[0], 0)
             self.assertTrue(all(a < b for a, b in zip(a1_dark, a1_dark[1:])), f"Act 1 darkness not strictly increasing: {a1_dark}")
             # Act 2 outdoor bright (Far Oasis, Lost City), Lost City retains storm > 0
@@ -118,16 +120,26 @@ class TestAtmosphereAddon(unittest.TestCase):
             hdir = os.path.join(tmp, "hub")
             os.makedirs(sdir, exist_ok=True)
 
-            # Seed fake plugin DLL in plugins_disabled + fake addon vis file
+            # Seed fake plugin DLL in plugins_disabled + fake addon vis & pure-black loadscreen layouts
             mod_dir = os.path.join(gdir, "mods", "castalia")
             disabled_dir = os.path.join(mod_dir, "d2rloader", "plugins_disabled")
             src_vis = os.path.join(mod_dir, "atmosphere_addon", "data", "hd", "env", "vis")
+            src_layouts = os.path.join(mod_dir, "atmosphere_addon", "data", "global", "ui", "layouts")
+            live_layouts_dir = os.path.join(mod_dir, "castalia.mpq", "data", "global", "ui", "layouts")
             os.makedirs(disabled_dir, exist_ok=True)
             os.makedirs(src_vis, exist_ok=True)
+            os.makedirs(src_layouts, exist_ok=True)
+            os.makedirs(live_layouts_dir, exist_ok=True)
             with open(os.path.join(disabled_dir, ATMOSPHERE_DLL_NAME), "wb") as f:
                 f.write(b"FAKE_DLL")
             with open(os.path.join(src_vis, "act1_outdoors_night.json"), "w", encoding="utf-8") as f:
                 f.write('{"test":true}')
+            for fn in ("loadscreenpanelhd.json", "loadscreenpanel.json"):
+                with open(os.path.join(src_layouts, fn), "w", encoding="utf-8") as f:
+                    f.write('{"black":true}')
+            unrelated_layout = os.path.join(live_layouts_dir, "bankexpansionlayouthd.json")
+            with open(unrelated_layout, "w", encoding="utf-8") as f:
+                f.write('{"keep":true}')
 
             hub = CastaliaHub(data_dir=hdir, d2r_game_dir=gdir, d2r_save_dir=sdir)
             # Default: enabled (opt-out)
@@ -135,6 +147,8 @@ class TestAtmosphereAddon(unittest.TestCase):
 
             active_dll = os.path.join(mod_dir, "d2rloader", "plugins", ATMOSPHERE_DLL_NAME)
             live_vis = os.path.join(mod_dir, "castalia.mpq", "data", "hd", "env", "vis", "act1_outdoors_night.json")
+            live_ls_hd = os.path.join(live_layouts_dir, "loadscreenpanelhd.json")
+            live_ls_sd = os.path.join(live_layouts_dir, "loadscreenpanel.json")
             toml_path = os.path.join(mod_dir, "d2rloader", "config", "horror-night.toml")
 
             # Unconfigured player joining a Pilgrimage with atmosphere_addon=1 gets it ON by default
@@ -157,22 +171,27 @@ class TestAtmosphereAddon(unittest.TestCase):
             self.assertTrue(os.path.isfile(live_vis))
             hub.restore_launch_rules(snap_off)
 
-            # Enable via curated settings -> DLL moves to plugins/, vis copied to castalia.mpq, TOML written
+            # Enable via curated settings -> DLL moves to plugins/, vis & black loadscreens copied to castalia.mpq, TOML written
             st = hub.set_atmosphere_config({"enabled": True, "lighting_mode": "heart_of_darkness", "density": "light", "volume": 60})
             self.assertTrue(st["addon_enabled"])
             self.assertTrue(os.path.isfile(active_dll))
             self.assertTrue(os.path.isfile(live_vis))
+            self.assertTrue(os.path.isfile(live_ls_hd))
+            self.assertTrue(os.path.isfile(live_ls_sd))
             self.assertTrue(os.path.isfile(toml_path))
             with open(toml_path, "r", encoding="utf-8") as f:
                 toml_txt = f.read()
             self.assertIn("lighting_mode = 0", toml_txt)
             self.assertIn("field_radius = 2", toml_txt)
 
-            # Explicit player opt-out -> DLL moves back to plugins_disabled/, live vis removed cleanly
+            # Explicit player opt-out -> DLL moves back to plugins_disabled/, live vis & black loadscreens removed cleanly
             hub.set_atmosphere_config({"enabled": False})
             self.assertFalse(os.path.isfile(active_dll))
             self.assertTrue(os.path.isfile(os.path.join(disabled_dir, ATMOSPHERE_DLL_NAME)))
             self.assertFalse(os.path.exists(live_vis))
+            self.assertFalse(os.path.exists(live_ls_hd))
+            self.assertFalse(os.path.exists(live_ls_sd))
+            self.assertTrue(os.path.isfile(unrelated_layout))
 
             # Explicit opt-out is respected even when joining a Pilgrimage with atmosphere_addon=1!
             snap = hub.apply_launch_rules(

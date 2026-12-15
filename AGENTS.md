@@ -8,6 +8,15 @@
 - **Per-Class Technical Docs:** [`docs/classes/`](file:///home/grant/games/d2r/docs/classes) (`paladin.md`, `barbarian.md`, `assassin.md`, `sorceress.md`, `amazon.md`).
 - **Active Pre-Build Design Plans (`docs/plans/`):** Temporary design docs live under `docs/plans/<feature>.md` while being built. Once shipped, fold their permanent facts into `ARCHITECTURE.md`, `STATS_AND_PITFALLS.md`, and `README.md`, then delete the plan file.
 
+### Development vs. Live Environment Isolation (CRITICAL — ALWAYS USE `castalia-dev`)
+During development and playtesting, we **ALWAYS** operate inside the isolated **`castalia-dev`** environment so live Co-Op/Solo campaigns in `mods/castalia/` are never tainted:
+- **Dev Mod Data (default target of `bin/d2r-build-mod.py` & `bin/d2r-class`):** `game/Diablo II Resurrected/mods/castalia-dev/castalia-dev.mpq/`
+- **Dev Plugins (ALWAYS install test `castalia.dll` / `d2rl-horror-night.dll` here):** `game/Diablo II Resurrected/mods/castalia-dev/d2rloader/plugins/`
+- **Dev Plugin Logs (ALWAYS read these during dev diagnostics):** `game/Diablo II Resurrected/mods/castalia-dev/d2rloader/logs/` (`castalia-expedition.log`, `castalia.log`, `horror-night.log`) + `game/Diablo II Resurrected/d2rloader/logs/d2rloader.log`
+- **Dev Config & Sidecars:** `game/Diablo II Resurrected/mods/castalia-dev/d2rloader/config/`
+- **Dev Launch Commands:** `bin/d2r-launcher --dev` or `bin/d2r-mod --dev`
+- **Live / Production (`mods/castalia/`):** Reserved strictly for released `origin/release` builds (`bin/d2r-launcher` without `--dev`, and `bin/d2r-release`). **NEVER** install experimental DLLs or dev test files into `mods/castalia/`.
+
 ---
 
 ## 1. Instant Character Creation, Modification & Respec (`bin/d2r-char`)

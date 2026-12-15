@@ -470,13 +470,13 @@ def build_levels(cfg: dict) -> str:
 
     for row in rows:
         lid = parse_int(row.get("Id", ""))
-        # Ensure outdoor Act 1/3/5 storm zones configured in Heart of Darkness have Rain=1 in levels.txt
-        if lid in (26, 27, 32):
+        # Ensure outdoor Act 1/3/5 storm zones (and Harrogath's light snow flurry) have Rain=1 in levels.txt
+        if lid in (26, 27, 32, 109):
             row["Rain"] = "1"
         # Disable vanilla random rain/dark-cloud cycles on calm towns & starter meadows
         # where Heart of Darkness sets storm_pct = 0 (Rogue Encampment, Blood Moor,
-        # Cold Plains, Moo Moo Farm, Kurast Docks, Harrogath).
-        elif lid in (1, 2, 3, 39, 75, 109):
+        # Cold Plains, Moo Moo Farm, Kurast Docks).
+        elif lid in (1, 2, 3, 39, 75):
             row["Rain"] = "0"
         cur_env = (row.get("SoundEnv") or "").strip()
         if lid in INDOOR_DEPTH_2_IDS:

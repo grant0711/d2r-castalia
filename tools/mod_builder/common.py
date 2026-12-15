@@ -58,6 +58,14 @@ def ensure_modinfo_json() -> str:
         json.dump(version_payload, f, indent=2)
         f.write("\n")
 
+    # Stamp D2R's vanilla data build number (e.g. 95032 for D2R 3.4.0) so D2RLoader
+    # reports `data-build=95032` instead of flashing "Mod data version unknown".
+    src_dvb = os.path.join(VANILLA_ROOT, "data", "global", "dataversionbuild.txt")
+    if os.path.isfile(src_dvb):
+        dst_dvb = os.path.join(MOD_ROOT, "data", "global", "dataversionbuild.txt")
+        os.makedirs(os.path.dirname(dst_dvb), exist_ok=True)
+        shutil.copyfile(src_dvb, dst_dvb)
+
     # On first dev build into mods/castalia-dev/, seed d2rloader/ (plugins & config) from mods/castalia/
     # if present so castalia-dev launches with castalia.dll & d2rl-horror-night.dll out of the box.
     if MOD_NAME != "castalia":

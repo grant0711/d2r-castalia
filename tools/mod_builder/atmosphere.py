@@ -131,13 +131,13 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     82:  (96,  95),  # Kurast Causeway
     83:  (100, 100), # Travincal (near-perfect pitch dark + full torrential monsoon)
 
-    # ── Act 4: Dark & Escalating Hellscape ──
+    # ── Act 4: Dark & Escalating Hellscape (ashstorm density ramped ~20% gentler) ──
     103: (100, 0),   # Pandemonium Fortress (sheltered, muffled ash wind)
-    104: (78,  55),  # Outer Steppes (ash haze building)
-    105: (85,  70),  # Plains of Despair
-    106: (91,  85),  # City of the Damned
-    107: (96,  95),  # River of Flame
-    108: (100, 100), # Chaos Sanctuary (Travincal-grade pitch dark + volcanic ash storm)
+    104: (78,  44),  # Outer Steppes (ash haze building)
+    105: (85,  56),  # Plains of Despair
+    106: (91,  68),  # City of the Damned
+    107: (96,  76),  # River of Flame
+    108: (100, 80),  # Chaos Sanctuary (oppressive dark + volcanic ash storm, dialed back ~20%)
 
     # ── Act 5: Crisp Mountain Daylight -> Pitch-Dark Howling Blizzard After Crystalline Passage ──
     109: (0,   0),   # Harrogath
@@ -402,6 +402,11 @@ def build_atmosphere_addon(
                     # zones feel genuinely open and contrast starkly with Heart of Darkness zones.
                     bdata = _vis_data(out)
                     is_act2_desert = family in ("act2_town", "act2_outdoors", "act2_ruin", "act2_bigcliff")
+                    is_act1_frontier = family == "act1_outdoors"
+                    is_act5_alpine = family in (
+                        "expansion_town", "expansion_siege_town", "expansion_siege",
+                        "expansion_ruins", "expansion_ruins_snow",
+                    )
                     if bdata:
                         if isinstance(bdata.get("iblIntensity"), (int, float)):
                             if is_act2_desert:
@@ -409,7 +414,8 @@ def build_atmosphere_addon(
                             else:
                                 bdata["iblIntensity"] = round(bdata["iblIntensity"] * 1.4, 5)
                         if isinstance(bdata.get("depthFogDensity"), (int, float)):
-                            bdata["depthFogDensity"] = round(min(bdata["depthFogDensity"], 0.08 if is_act2_desert else 0.16), 5)
+                            fog_cap = 0.08 if is_act2_desert else (0.10 if is_act5_alpine else 0.16)
+                            bdata["depthFogDensity"] = round(min(bdata["depthFogDensity"], fog_cap), 5)
                         if isinstance(bdata.get("heightFogDensity"), (int, float)):
                             bdata["heightFogDensity"] = round(min(bdata["heightFogDensity"], 0.05 if is_act2_desert else 0.12), 5)
                         if isinstance(bdata.get("playerUnitLightDistanceScaler"), (int, float)):
@@ -420,12 +426,35 @@ def build_atmosphere_addon(
                             bdata["bloomCutoff"] = 0.72
                             bdata["bloomIntensity"] = 1.55
                             bdata["bloomSoftness"] = 0.25
+                        elif is_act5_alpine:
+                            # Act 5 crisp alpine snow glare (Harrogath -> Arreat Plateau; Frozen Tundra/Summit
+                            # stay 100% dark blizzard via stage 5 / storm blend).
+                            bdata["bloomCutoff"] = 0.78
+                            bdata["bloomIntensity"] = 1.35
+                            bdata["bloomSoftness"] = 0.18
+                        elif is_act1_frontier:
+                            # Act 1 chilly autumn morning frontier: subtle cool slate ground mist + matte non-glaring finish
+                            # contrasting sharply against Act 2's scorching golden desert glare.
+                            bdata["depthFogColor"] = {"x": 0.72, "y": 0.78, "z": 0.85}
+                            bdata["heightFogColor"] = {"x": 0.62, "y": 0.70, "z": 0.78}
+                            bdata["heightFogDensity"] = 0.09
+                            if not (isinstance(bdata.get("heightFogPlane"), (int, float)) and bdata["heightFogPlane"] > 0):
+                                bdata["heightFogPlane"] = 12.0
+                            bdata["bloomCutoff"] = 1.15
+                            bdata["bloomIntensity"] = 0.85
                     bkey = _light(out, "global_key_light")
                     if bkey and isinstance(bkey.get("power"), (int, float)):
                         if is_act2_desert:
                             bkey["power"] = round(max(120.0, bkey["power"] * 2.0), 5)
                             bkey["color"] = {"x": 1.0, "y": 0.95, "z": 0.76}
                             bkey["specularContribution"] = 1.35
+                        elif is_act5_alpine:
+                            bkey["power"] = round(max(55.0, bkey["power"] * 1.6), 5)
+                            bkey["color"] = {"x": 1.0, "y": 0.99, "z": 0.97}
+                            bkey["specularContribution"] = 1.35
+                        elif is_act1_frontier:
+                            bkey["power"] = 22.0
+                            bkey["color"] = {"x": 0.96, "y": 0.94, "z": 0.88}
                         else:
                             bkey["power"] = round(bkey["power"] * 1.25, 5)
                     if is_act2_desert:
@@ -433,6 +462,16 @@ def build_atmosphere_addon(
                         if bfill and isinstance(bfill.get("power"), (int, float)):
                             bfill["power"] = round(max(6.0, bfill["power"]), 5)
                             bfill["color"] = {"x": 0.95, "y": 0.85, "z": 0.65}
+                    elif is_act5_alpine:
+                        bfill = _light(out, "global_fill_light")
+                        if bfill and isinstance(bfill.get("power"), (int, float)):
+                            bfill["power"] = round(max(3.0, bfill["power"]), 5)
+                            bfill["color"] = {"x": 0.88, "y": 0.92, "z": 0.98}
+                    elif is_act1_frontier:
+                        bfill = _light(out, "global_fill_light")
+                        if bfill and isinstance(bfill.get("power"), (int, float)):
+                            bfill["power"] = 3.5
+                            bfill["color"] = {"x": 0.68, "y": 0.78, "z": 0.92}
                 else:
                     out = copy.deepcopy(night)
                     if stage != "night":
@@ -494,6 +533,12 @@ def build_atmosphere_addon(
                             key_color={"x": 1.00, "y": 0.50, "z": 0.25},
                             thick=0.55,
                         )
+                    if family in ("act4_lava", "act4_diab", "act4_fort"):
+                        # Tame blinding HDR bloom halo off emissive lava pools while keeping lava rich orange-red.
+                        ldata = _vis_data(out)
+                        if ldata:
+                            ldata["bloomCutoff"] = 1.65
+                            ldata["bloomIntensity"] = 0.55
 
                 with open(os.path.join(addon_vis, f"{family}_{stage}.json"), "w", encoding="utf-8") as f:
                     json.dump(out, f, separators=(",", ":"))

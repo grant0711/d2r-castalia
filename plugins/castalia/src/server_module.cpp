@@ -2120,12 +2120,64 @@ static void __cdecl OnCoreNetConnectionState(
 	}
 }
 
+static std::atomic<uint64_t> gCaveLightAdaptStartMs { 0 };
+static constexpr uint64_t    kCaveLightAdaptHoldMs     = 500;
+static constexpr uint64_t    kCaveLightAdaptDurationMs = 3200;
+
+static bool IsOutdoorLevel(int lvl) {
+	switch (lvl) {
+	// Act 1 outdoors & town
+	case 1: case 2: case 3: case 4: case 5: case 6: case 7:
+	case 17: case 26: case 27: case 32: case 38: case 39:
+	// Act 2 outdoors & town
+	case 40: case 41: case 42: case 43: case 44: case 45: case 46:
+	// Act 3 outdoors & town
+	case 75: case 76: case 77: case 78: case 79: case 80: case 81: case 82: case 83:
+	// Act 4 outdoors & town
+	case 103: case 104: case 105: case 106: case 107:
+	// Act 5 outdoors & town
+	case 109: case 110: case 111: case 112: case 117: case 120:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static int32_t CurrentCaveLightAdaptPenalty() noexcept {
+	const uint64_t startMs = gCaveLightAdaptStartMs.load(std::memory_order_relaxed);
+	if (startMs == 0) return 0;
+	const uint64_t nowMs = GetTickCount64();
+	if (nowMs < startMs) return 0;
+	const uint64_t dtMs = nowMs - startMs;
+	if (dtMs <= kCaveLightAdaptHoldMs) return -10;
+	const uint64_t elapsed = dtMs - kCaveLightAdaptHoldMs;
+	if (elapsed >= kCaveLightAdaptDurationMs) return 0;
+	// Hold -10 for 500ms while loading screen clears, then bloom -10 -> 0 over 3.2s
+	const uint64_t rem = kCaveLightAdaptDurationMs - elapsed;
+	return -static_cast<int32_t>((10ULL * rem + (kCaveLightAdaptDurationMs / 2)) / kCaveLightAdaptDurationMs);
+}
+
 static void __cdecl OnCoreGameplayEvent(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Lifecycle::GameplayEvent* event,
 	void* /*userData*/
 ) noexcept {
-	if (!event || !gNetSvc || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	if (!event) return;
+	if (event->kind == D2RL::Lifecycle::GameplayEventKind::LevelChanged) {
+		const int prevLv = event->previousValue;
+		const int curLv  = event->currentValue;
+		if (prevLv > 0 && curLv > 0 && IsOutdoorLevel(prevLv) && !IsOutdoorLevel(curLv) && !IsTownLevel(curLv)) {
+			gCaveLightAdaptStartMs.store(GetTickCount64(), std::memory_order_relaxed);
+		} else {
+			gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
+		}
+		return;
+	}
+	if (event->kind == D2RL::Lifecycle::GameplayEventKind::GameLeft) {
+		gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
+		return;
+	}
+	if (!gNetSvc || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
 	if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady ||
 		event->kind == D2RL::Lifecycle::GameplayEventKind::TownChanged) {
 		if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady) {
@@ -2162,10 +2214,15 @@ static void __cdecl OnCastaliaStatRule(
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
 
-	// 0. Hard floor on Player Light Radius (stat 89 = item_lightradius):
-	//    With charstats base LightRadius = 8, flooring item_lightradius at -2 guarantees
-	//    minimum effective Light Radius = 6 (prevents outer-space black void in dark zones).
+	// 0. Dynamic Cave Pupil Light Radius Adaptation + Hard Floor (stat 89 = item_lightradius):
+	//    - When stepping from outdoors into an indoor cave, temporarily applies up to -10 Light Radius
+	//      easing back to 0 over 3.2s so the character's in-world light bubble physically blooms outward.
+	//    - Hard floor at -2 (with charstats base LightRadius = 8) guarantees minimum effective Light Radius = 6.
 	if (ev->statId == 89 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		const int32_t adaptPen = CurrentCaveLightAdaptPenalty();
+		if (adaptPen < 0) {
+			ev->value += adaptPen;
+		}
 		if (ev->value < -2) {
 			ev->value = -2;
 		}
@@ -2583,6 +2640,17 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	QueueCombatStamDelta(game, guid, -static_cast<int32_t>(cost), isDash);
 }
 
+static void __cdecl RefreshCaveLightAdaptCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	auto* game = static_cast<Game*>(userData);
+	if (!ctx || !game || game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	if (gTrackedPlayerGuid == 0) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(game, 0, gTrackedPlayerGuid);
+	if (player) {
+		gStatSvc->refreshUnitStat(ctx, player, 89); // item_lightradius
+	}
+}
+
 static void FrameHook(Game* game) {
 	if (gOrigFrame) gOrigFrame(game);
 	if (!game || !gBase) return;
@@ -2696,6 +2764,14 @@ static void FrameHook(Game* game) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &ProcessPlayerRoom, nullptr);
 		if (gExpeditionEnabled) ExpireTimedPortals(game);
+		const uint64_t adaptStart = gCaveLightAdaptStartMs.load(std::memory_order_relaxed);
+		if (adaptStart != 0 && gThreadSvc && gThreadSvc->runOnGameThread) {
+			const uint64_t nowMs = GetTickCount64();
+			if (nowMs >= adaptStart + kCaveLightAdaptHoldMs + kCaveLightAdaptDurationMs) {
+				gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
+			}
+			gThreadSvc->runOnGameThread(gCtx, &RefreshCaveLightAdaptCb, game);
+		}
 	}
 }
 
@@ -2816,10 +2892,12 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				static_cast<uint32_t>(cr), (unsigned long long)gCoreNetChan);
 		}
 		if (gLifeSvc && gLifeSvc->registerGameplayEventListener) {
-			static constexpr D2RL::Lifecycle::GameplayEventKind kKinds[3] = {
+			static constexpr D2RL::Lifecycle::GameplayEventKind kKinds[5] = {
 				D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady,
 				D2RL::Lifecycle::GameplayEventKind::TownChanged,
 				D2RL::Lifecycle::GameplayEventKind::PlayerResurrected,
+				D2RL::Lifecycle::GameplayEventKind::LevelChanged,
+				D2RL::Lifecycle::GameplayEventKind::GameLeft,
 			};
 			for (auto kind : kKinds) {
 				D2RL::Lifecycle::GameplayEventListener lst{};

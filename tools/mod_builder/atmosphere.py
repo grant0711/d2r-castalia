@@ -613,12 +613,130 @@ def build_atmosphere_addon(
     with open(tsv_path, "w", encoding="utf-8", newline="") as f:
         f.write(mod_header + "\r\n" + col_header + "\r\n" + "\r\n".join(tsv_lines) + "\r\n")
 
+    write_pure_black_loading_screen(MOD_ROOT)
+
     return {
         "vis_written": vis_written,
         "addon_vis_dir": addon_vis,
         "levels_tsv": tsv_path,
         "level_count": len(tsv_lines),
     }
+
+
+def write_pure_black_loading_screen(mod_root: str) -> None:
+    """Emit minimalist pure-black LoadScreenPanel overrides (HD + SD) into mod_root.
+
+    Keeps every expected C++ widget node intact while hiding the Wanderer door sprite,
+    loading bar, and LOADING text so zone transitions fade seamlessly from black.
+    """
+    layouts_dir = os.path.join(mod_root, "data", "global", "ui", "layouts")
+    os.makedirs(layouts_dir, exist_ok=True)
+    hidden_rect = {"x": -99999, "y": -99999, "width": 0, "height": 0}
+    transparent = {"r": 0, "g": 0, "b": 0, "a": 0}
+    opaque_black = {"r": 0, "g": 0, "b": 0, "a": 255}
+
+    hd_panel = {
+        "type": "LoadScreenPanel",
+        "name": "LoadScreenPanel",
+        "fields": {
+            "fitToParent": True,
+            "englishFilename": "Loading/loadingscreen_blank",
+            "nonEnglishFilename": "Loading/loadingscreen_blank",
+        },
+        "children": [
+            {
+                "type": "RectangleWidget",
+                "name": "LoadBackground",
+                "fields": {"fitToScreen": True, "color": opaque_black},
+            },
+            {
+                "type": "ImageWidget",
+                "name": "LoadingScreenImage",
+                "fields": {"rect": hidden_rect, "anchor": {"x": 0.5, "y": 0.5}, "color": transparent},
+            },
+            {
+                "type": "RectangleWidget",
+                "name": "LoadingBarBorder",
+                "fields": {"rect": hidden_rect, "anchor": {"x": 0.5, "y": 1.0}, "color": transparent},
+                "children": [
+                    {
+                        "type": "ImageWidget",
+                        "name": "LoadingBarBorder",
+                        "fields": {
+                            "rect": hidden_rect,
+                            "filename": "\\Loading\\loadingBar_border",
+                            "anchor": {"x": 0, "y": 0},
+                            "color": transparent,
+                        },
+                    }
+                ],
+            },
+            {
+                "type": "ProgressBarWidget",
+                "name": "LoadingBar",
+                "fields": {
+                    "rect": hidden_rect,
+                    "anchor": {"x": 0.5, "y": 1.0},
+                    "filename": "\\Loading\\loadingBar",
+                    "color": transparent,
+                },
+            },
+            {
+                "type": "TextBoxWidget",
+                "name": "Loading",
+                "fields": {
+                    "rect": hidden_rect,
+                    "anchor": {"x": 0.5, "y": 0.5},
+                    "text": "",
+                    "style": {
+                        "alignment": {"h": "center", "v": "center"},
+                        "fontColor": transparent,
+                        "pointSize": "$ExtraLargeFontSize",
+                        "spacing": "$MinimumSpacing",
+                    },
+                },
+            },
+        ],
+    }
+
+    sd_panel = {
+        "type": "LoadScreenPanel",
+        "name": "LoadScreenPanel",
+        "fields": {
+            "fitToParent": True,
+            "englishFilename": "Loading/loadingscreen_eng",
+            "nonEnglishFilename": "Loading/loadingscreen_blank",
+        },
+        "children": [
+            {
+                "type": "RectangleWidget",
+                "name": "LoadBackground",
+                "fields": {"fitToScreen": True, "color": opaque_black},
+            },
+            {
+                "type": "ImageWidget",
+                "name": "LoadingScreenImage",
+                "fields": {"rect": hidden_rect, "anchor": {"x": 0.5, "y": 0.5}, "color": transparent},
+            },
+            {
+                "type": "RectangleWidget",
+                "name": "LoadingBarBorder",
+                "fields": {"rect": hidden_rect, "anchor": {"x": 0.5, "y": 1.0}, "borderColor": transparent},
+            },
+            {
+                "type": "ProgressBarWidget",
+                "name": "LoadingBar",
+                "fields": {"rect": hidden_rect, "anchor": {"x": 0.5, "y": 1}, "color": transparent},
+            },
+        ],
+    }
+
+    with open(os.path.join(layouts_dir, "loadscreenpanelhd.json"), "w", encoding="utf-8") as f:
+        json.dump(hd_panel, f, indent=4)
+        f.write("\n")
+    with open(os.path.join(layouts_dir, "loadscreenpanel.json"), "w", encoding="utf-8") as f:
+        json.dump(sd_panel, f, indent=4)
+        f.write("\n")
 
 
 if __name__ == "__main__":

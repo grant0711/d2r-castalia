@@ -2028,6 +2028,36 @@ static void __cdecl RearmPeerCoreCharmsCb(const D2RL::PluginContext* ctx, void* 
 	RearmCastaliaCoreCharmsForPlayer(player, "peer");
 }
 
+struct CastaliaBuffSyncPacket {
+	uint32_t guid;
+	uint8_t  planted;
+	uint8_t  guarded;
+	uint16_t reserved;
+	uint32_t rem4sMs;
+	uint32_t rem3sMs;
+	int32_t  dmgPct;
+	int32_t  firePct;
+	int32_t  ltngPct;
+	int32_t  coldPct;
+	int32_t  fcr;
+	int32_t  frw;
+};
+
+static std::mutex gPeerTrackMutex;
+static std::unordered_map<D2RL::Network::PeerHandle, uint32_t> gConnectedPeers;
+static std::unordered_map<uint32_t, D2RL::Network::PeerHandle> gGuidToPeer;
+
+static void RegisterConnectedPeer(D2RL::Network::PeerHandle peer, uint32_t guid) noexcept {
+	std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+	auto& slot = gConnectedPeers[peer];
+	if (guid != 0) {
+		slot = guid;
+		gGuidToPeer[guid] = peer;
+	}
+}
+
+static void ApplyJoinerBuffSync(const D2RL::PluginContext* ctx, const CastaliaBuffSyncPacket& pkt) noexcept;
+
 static void __cdecl OnCoreNetHostMessage(
 	const D2RL::PluginContext* /*ctx*/,
 	D2RL::Network::ChannelHandle /*channel*/,
@@ -2038,10 +2068,12 @@ static void __cdecl OnCoreNetHostMessage(
 	void* /*userData*/
 ) noexcept {
 	if (messageId == 1) {
+		RegisterConnectedPeer(peer, 0);
 		LogLine("[CastaliaCore] Host received respawn rearm request from peer=%llu", (unsigned long long)peer);
 		std::lock_guard<std::mutex> lk(gPeerRearmMutex);
 		gPendingPeerRearms.push_back({ peer, gTickCount + 10 });
 	} else if (messageId == 2 && data && size > 0 && size <= 4096) {
+		RegisterConnectedPeer(peer, 0);
 		std::string json(static_cast<const char*>(data), static_cast<size_t>(size));
 		LogLine("[CastaliaStarter] Host received starter kit (%u bytes) from peer=%llu", size, (unsigned long long)peer);
 		std::lock_guard<std::mutex> lk(gStarterMutex);
@@ -2051,18 +2083,24 @@ static void __cdecl OnCoreNetHostMessage(
 		if (data && size >= sizeof(uint32_t)) {
 			std::memcpy(&peerGuid, data, sizeof(uint32_t));
 		}
+		RegisterConnectedPeer(peer, peerGuid);
 		LogLine("[CastaliaStarter] Host received fresh-char check (guid=%u) from peer=%llu", peerGuid, (unsigned long long)peer);
 		std::lock_guard<std::mutex> lk(gStarterMutex);
 		gPendingPeerStarters.push_back({ peer, std::string(), peerGuid, gTickCount + 12 });
+	} else if (messageId == 5 && data && size >= sizeof(uint32_t)) {
+		uint32_t peerGuid = 0;
+		std::memcpy(&peerGuid, data, sizeof(uint32_t));
+		RegisterConnectedPeer(peer, peerGuid);
+		LogLine("[CastaliaCore] Host registered peer=%llu guid=%u for Co-Op sync", (unsigned long long)peer, peerGuid);
 	}
 }
 
 static void __cdecl OnCoreNetClientMessage(
-	const D2RL::PluginContext* /*ctx*/,
+	const D2RL::PluginContext* ctx,
 	D2RL::Network::ChannelHandle /*channel*/,
 	uint16_t messageId,
-	const void* /*data*/,
-	uint32_t /*size*/,
+	const void* data,
+	uint32_t size,
 	void* /*userData*/
 ) noexcept {
 	if (messageId == 3) {
@@ -2075,6 +2113,10 @@ static void __cdecl OnCoreNetClientMessage(
 			std::remove(path.c_str());
 			LogLine("[CastaliaStarter] Joiner received ACK -> deleted starter sidecar: %s", path.c_str());
 		}
+	} else if (messageId == 6 && data && size == sizeof(CastaliaBuffSyncPacket)) {
+		CastaliaBuffSyncPacket pkt{};
+		std::memcpy(&pkt, data, sizeof(pkt));
+		ApplyJoinerBuffSync(ctx, pkt);
 	}
 }
 
@@ -2117,6 +2159,11 @@ static void __cdecl OnCoreNetConnectionState(
 	}
 	if (connected && gPendingJoinerStarterSend.exchange(false, std::memory_order_acq_rel)) {
 		SendPendingJoinerStarterToHost(ctx);
+	}
+	if (connected && gLastGame == nullptr && gLocalJoinerPlayerId != 0 &&
+		gNetSvc && gNetSvc->sendToHost && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+		uint32_t pid = gLocalJoinerPlayerId;
+		gNetSvc->sendToHost(ctx, gCoreNetChan, 5, &pid, static_cast<uint32_t>(sizeof(pid)));
 	}
 }
 
@@ -2279,6 +2326,8 @@ struct RefreshOnBlockTask {
 	uint32_t guid;
 };
 
+static void SendBuffSyncToPeerIfRemote(const D2RL::PluginContext* ctx, uint32_t guid) noexcept;
+
 static void __cdecl RefreshStandStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
 	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
 	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
@@ -2286,6 +2335,7 @@ static void __cdecl RefreshStandStatsCb(const D2RL::PluginContext* ctx, void* us
 	Unit* player = findUnit(task->game, 0, task->guid);
 	if (!player) return;
 	RefreshUnitStatsBothSides(ctx, player, task->guid, { 17, 18, 36, 93, 143, 145, 149 });
+	SendBuffSyncToPeerIfRemote(ctx, task->guid);
 }
 
 static void QueueRefreshStandStats(Game* game, uint32_t guid) {
@@ -2323,6 +2373,7 @@ static void __cdecl RefreshFirstHitStatsCb(const D2RL::PluginContext* ctx, void*
 	Unit* player = findUnit(task->game, 0, task->guid);
 	if (!player) return;
 	RefreshUnitStatsBothSides(ctx, player, task->guid, { 34, 35 });
+	SendBuffSyncToPeerIfRemote(ctx, task->guid);
 }
 
 static void QueueRefreshFirstHitStats(Game* game, uint32_t guid) {
@@ -2355,6 +2406,80 @@ static int32_t QueryOnBlockBonus(uint32_t guid, uint16_t statId) noexcept {
 	}
 }
 
+static void SendBuffSyncToPeerIfRemote(const D2RL::PluginContext* ctx, uint32_t guid) noexcept {
+	if (!ctx || guid == 0 || guid == gTrackedPlayerGuid || !gNetSvc || !gNetSvc->sendToClient ||
+		gCoreNetChan == D2RL::Network::InvalidChannelHandle) {
+		return;
+	}
+	D2RL::Network::PeerHandle peer = D2RL::Network::InvalidPeerHandle;
+	{
+		std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+		auto it = gGuidToPeer.find(guid);
+		if (it == gGuidToPeer.end()) return;
+		peer = it->second;
+	}
+	const uint64_t nowMs = GetTickCount64();
+	CastaliaBuffSyncPacket pkt{};
+	pkt.guid    = guid;
+	pkt.planted = IsPlayerPlanted(guid) ? 1 : 0;
+	pkt.guarded = IsPlayerFirstHitGuarded(guid) ? 1 : 0;
+	{
+		std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+		auto it = gOnBlockBuffs.find(guid);
+		if (it != gOnBlockBuffs.end()) {
+			const auto& b = it->second;
+			if (b.expire4sMs > nowMs) {
+				pkt.rem4sMs = static_cast<uint32_t>(b.expire4sMs - nowMs);
+				pkt.dmgPct  = b.dmgPct;
+				pkt.firePct = b.firePct;
+				pkt.ltngPct = b.ltngPct;
+				pkt.coldPct = b.coldPct;
+				pkt.fcr     = b.fcr;
+			}
+			if (b.expire3sMs > nowMs) {
+				pkt.rem3sMs = static_cast<uint32_t>(b.expire3sMs - nowMs);
+				pkt.frw     = b.frw;
+			}
+		}
+	}
+	gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 6, &pkt, static_cast<uint32_t>(sizeof(pkt)));
+}
+
+static void ApplyJoinerBuffSync(const D2RL::PluginContext* ctx, const CastaliaBuffSyncPacket& pkt) noexcept {
+	if (pkt.guid == 0) return;
+	SetPlayerPlanted(pkt.guid, pkt.planted != 0);
+	SetPlayerFirstHitGuarded(pkt.guid, pkt.guarded != 0);
+	const uint64_t nowMs = GetTickCount64();
+	{
+		std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+		if (pkt.rem4sMs == 0 && pkt.rem3sMs == 0) {
+			gOnBlockBuffs.erase(pkt.guid);
+		} else {
+			auto& b = gOnBlockBuffs[pkt.guid];
+			b.expire4sMs = (pkt.rem4sMs > 0) ? (nowMs + pkt.rem4sMs) : 0;
+			b.expire3sMs = (pkt.rem3sMs > 0) ? (nowMs + pkt.rem3sMs) : 0;
+			b.dmgPct  = pkt.dmgPct;
+			b.firePct = pkt.firePct;
+			b.ltngPct = pkt.ltngPct;
+			b.coldPct = pkt.coldPct;
+			b.fcr     = pkt.fcr;
+			b.frw     = pkt.frw;
+		}
+	}
+	if (ctx && gStatSvc && gStatSvc->refreshUnitStat) {
+		void* clientUnit = gLastClientPlayerUnit.load(std::memory_order_relaxed);
+		if (clientUnit) {
+			for (uint16_t sid : { static_cast<uint16_t>(17), static_cast<uint16_t>(18), static_cast<uint16_t>(34),
+			                      static_cast<uint16_t>(35), static_cast<uint16_t>(36), static_cast<uint16_t>(93),
+			                      static_cast<uint16_t>(96), static_cast<uint16_t>(105), static_cast<uint16_t>(143),
+			                      static_cast<uint16_t>(145), static_cast<uint16_t>(149), static_cast<uint16_t>(329),
+			                      static_cast<uint16_t>(330), static_cast<uint16_t>(331) }) {
+				gStatSvc->refreshUnitStat(ctx, clientUnit, sid);
+			}
+		}
+	}
+}
+
 static void __cdecl RefreshOnBlockStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
 	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
 	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
@@ -2362,6 +2487,7 @@ static void __cdecl RefreshOnBlockStatsCb(const D2RL::PluginContext* ctx, void* 
 	Unit* player = findUnit(task->game, 0, task->guid);
 	if (!player) return;
 	RefreshUnitStatsBothSides(ctx, player, task->guid, { 17, 18, 96, 105, 329, 330, 331 });
+	SendBuffSyncToPeerIfRemote(ctx, task->guid);
 }
 
 static void QueueRefreshOnBlockStats(Game* game, uint32_t guid) {
@@ -2379,11 +2505,15 @@ static void __cdecl OnCastaliaStatRule(
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
 
-	// Track the local player's Client Unit* (distinct from Server Unit*) so timed/stationary
+	// Track the local player's Client Unit* (both Host local client and Joiner client) so timed/stationary
 	// stat refreshes invalidate both Server combat stats and Client LCS display immediately.
-	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player && ev->owner.id == gTrackedPlayerGuid && gTrackedPlayerGuid != 0) {
-		void* srvPtr = gLastServerPlayerUnit.load(std::memory_order_relaxed);
-		if (srvPtr != nullptr && ev->ownerUnit != srvPtr) {
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (gTrackedPlayerGuid != 0 && ev->owner.id == gTrackedPlayerGuid) {
+			void* srvPtr = gLastServerPlayerUnit.load(std::memory_order_relaxed);
+			if (srvPtr != nullptr && ev->ownerUnit != srvPtr) {
+				gLastClientPlayerUnit.store(ev->ownerUnit, std::memory_order_relaxed);
+			}
+		} else if (gLastGame == nullptr && gLocalJoinerPlayerId != 0 && ev->owner.id == gLocalJoinerPlayerId) {
 			gLastClientPlayerUnit.store(ev->ownerUnit, std::memory_order_relaxed);
 		}
 	}
@@ -3175,16 +3305,7 @@ static void __cdecl ApplyChargeIncrementCb(const D2RL::PluginContext* ctx, void*
 	}
 }
 
-static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
-	if (!ctx || !gInvSvc || !gInvSvc->getLocalPlayer || !gInvSvc->getEquippedItem) return;
-	if (!gItemSvc || !gItemSvc->getItemDetails || !gItemSvc->editNativeItem) return;
-
-	D2RL::PlayerHandle hPlayer = D2RL::InvalidPlayerHandle;
-	if (gInvSvc->getLocalPlayer(ctx, &hPlayer) != D2RL::Inventory::Result::Success ||
-		hPlayer == D2RL::InvalidPlayerHandle) {
-		return;
-	}
-
+static void ReplenishEquippedChargesForPlayer(const D2RL::PluginContext* ctx, D2RL::PlayerHandle hPlayer) noexcept {
 	// Scan all 12 equipped slots (1=Head .. 10=Gloves, plus 11=Swap Right Arm & 12=Swap Left Arm;
 	// excludes Inventory/Cube/Stash so items must be equipped in an active or swap slot to replenish).
 	for (uint8_t loc = 1; loc <= 12; ++loc) {
@@ -3235,6 +3356,33 @@ static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, v
 		if (elapsed >= intervalSec) {
 			elapsed = 0;
 			gItemSvc->editNativeItem(ctx, hItem, &ApplyChargeIncrementCb, &batch);
+		}
+	}
+}
+
+static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!ctx || !gInvSvc || !gInvSvc->getLocalPlayer || !gInvSvc->getEquippedItem) return;
+	if (!gItemSvc || !gItemSvc->getItemDetails || !gItemSvc->editNativeItem) return;
+
+	D2RL::PlayerHandle hLocal = D2RL::InvalidPlayerHandle;
+	if (gInvSvc->getLocalPlayer(ctx, &hLocal) == D2RL::Inventory::Result::Success &&
+		hLocal != D2RL::InvalidPlayerHandle) {
+		ReplenishEquippedChargesForPlayer(ctx, hLocal);
+	}
+
+	if (gNetSvc && gNetSvc->getPeerPlayer && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+		std::vector<D2RL::Network::PeerHandle> peers;
+		{
+			std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+			peers.reserve(gConnectedPeers.size());
+			for (const auto& kv : gConnectedPeers) peers.push_back(kv.first);
+		}
+		for (auto peer : peers) {
+			D2RL::PlayerHandle hPeer = D2RL::InvalidPlayerHandle;
+			if (gNetSvc->getPeerPlayer(ctx, gCoreNetChan, peer, &hPeer) == D2RL::Network::Result::Success &&
+				hPeer != D2RL::InvalidPlayerHandle && hPeer != hLocal) {
+				ReplenishEquippedChargesForPlayer(ctx, hPeer);
+			}
 		}
 	}
 }
@@ -3498,6 +3646,11 @@ static void FrameHook(Game* game) {
 		{
 			std::lock_guard<std::mutex> lk(gFirstHitMutex);
 			gFirstHitGuarded.clear();
+		}
+		{
+			std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+			gConnectedPeers.clear();
+			gGuidToPeer.clear();
 		}
 		gChargeReplenishSec.clear();
 		gTimedPortals.clear();

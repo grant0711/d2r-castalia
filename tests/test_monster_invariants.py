@@ -113,7 +113,7 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                 vh = int(vr.get(hcol) or "0")
                 if vh > 0:
                     self.assertGreater(int(r.get(hcol) or "0"), vh)
-            self.assertGreaterEqual(int(r.get("Crit") or "0"), 10)
+            self.assertGreaterEqual(int(r.get("Crit") or "0"), 7)
 
         for dst_id, src_id in OPT_DST_TO_SRC.items():
             dst_r, src_r = mod_mon_by_id[dst_id], mod_mon_by_id[src_id]

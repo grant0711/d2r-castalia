@@ -1044,7 +1044,7 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Level"], row["Level(N)"], row["Level(H)"] = "14", "49", "76"
         row["Velocity"], row["Run"] = "9", "9"
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "45", "50", "55"
-        row["Crit"] = "25"
+        row["Crit"] = "15"
         row["Sk1lvl"], row["Sk2lvl"] = "4", "4"
         row["MonProp"] = "andariel"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
@@ -1078,7 +1078,7 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         # Relentless arena pursuit (Velocity 9 / Run 13) + higher Charge/Jab/Smite/HolyFreeze levels
         row["Velocity"], row["Run"] = "9", "13"
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "45", "50", "55"
-        row["Crit"] = "25"
+        row["Crit"] = "15"
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"] = "7", "18", "10", "5"
         row["MonProp"] = "duriel"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "0", "0", "0"
@@ -1112,7 +1112,7 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Level"], row["Level(N)"], row["Level(H)"] = "26", "59", "87"
         row["Velocity"], row["Run"] = "9", "10"
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "45", "50", "55"
-        row["Crit"] = "25"
+        row["Crit"] = "16"
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk5lvl"], row["Sk6lvl"] = "8", "8", "9", "8", "4", "8"
         row["MonProp"] = "mephisto"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "0", "0", "0"
@@ -1141,7 +1141,7 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Level"], row["Level(N)"], row["Level(H)"] = "32", "63", "92"
         row["Velocity"], row["Run"] = "9", "12"
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "45", "50", "55"
-        row["Crit"] = "28"
+        row["Crit"] = "17"
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk5lvl"], row["Sk6lvl"] = "6", "6", "7", "5", "7", "10"
         row["MonProp"] = "diablo"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
@@ -1175,7 +1175,7 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Level"], row["Level(N)"], row["Level(H)"] = "42", "75", "99"
         row["Velocity"], row["Run"] = "8", "10"
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "45", "50", "55"
-        row["Crit"] = "30"
+        row["Crit"] = "18"
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk6lvl"], row["Sk7lvl"] = "4", "4", "4", "4", "5", "5"
         row["MonProp"] = "baalcrab"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
@@ -1215,7 +1215,7 @@ def _configure_baal_wave_monsters(
         return False, None, None
 
     row["aidist"], row["aidist(N)"], row["aidist(H)"] = "42", "46", "50"
-    row["Crit"] = "20"
+    row["Crit"] = "14"
     for col, mult in (("minHP", 2.40), ("maxHP", 2.40), ("MinHP(N)", 2.75), ("MaxHP(N)", 2.75), ("MinHP(H)", 3.10), ("MaxHP(H)", 3.10)):
         row[col] = scale_int(row[col], mult)
     for col in (
@@ -1272,7 +1272,7 @@ def _configure_quest_superuniques(row: dict, mon_id: str) -> bool:
         return False
 
     row["aidist"], row["aidist(N)"], row["aidist(H)"] = "42", "46", "50"
-    row["Crit"] = "22"
+    row["Crit"] = "15"
 
     # Cap any >= 100% resistance at 99% so no quest boss triggers native "Immune to X"
     for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
@@ -1847,9 +1847,9 @@ def build_monstats(cfg: dict) -> str:
             row["Velocity"] = str(min(vel, max(1, vel - 1)))
             if base_id == "zombie1" and parse_int(row.get("Run", "0")) > 0:
                 row["Run"] = str(min(parse_int(row["Run"]), 2))
-            row["Crit"] = "15"
+            row["Crit"] = "10"
             hp_mult, dmg_mult, ar_mult = 3.40, 1.70, 1.50
-            sk_base, sk_slope = 1.0, 0.125  # +1 at Lvl 1 -> +6 at Lvl 40
+            sk_base, sk_slope = 1.0, 0.075  # +1 at Lvl 1 -> +4 at Lvl 40
         elif base_id in SWARMER_BASES:
             # Modestly larger Swarmer packs (+1 over vanilla, capped at 4-5) so lowered zone density
             # creates localized overwhelming pockets without wall-to-wall screen chaos.
@@ -1859,9 +1859,9 @@ def build_monstats(cfg: dict) -> str:
             row["Velocity"] = str(min(15, vel + 2))
             if parse_int(row.get("Run", "")) > 0:
                 row["Run"] = str(min(18, parse_int(row["Run"]) + 2))
-            row["Crit"] = "10"
+            row["Crit"] = "7"
             hp_mult, dmg_mult, ar_mult = 1.30, 1.20, 1.25
-            sk_base, sk_slope = 1.0, 0.075  # +1 at Lvl 1 -> +4 at Lvl 40
+            sk_base, sk_slope = 0.0, 0.05   # +0 at Lvl 1 -> +2 at Lvl 40
         elif base_id in ARCANE_CASTER_BASES:
             # Preserve full vanilla Shaman minion retinues on Fallen/Fetish Shamans; cap other casters
             if base_id not in ("fallenshaman1", "fetishshaman1"):
@@ -1872,9 +1872,9 @@ def build_monstats(cfg: dict) -> str:
                 if van_p_min > 0:
                     row["PartyMin"] = str(min(van_p_min, 2))
                     row["PartyMax"] = str(min(van_p_max, 3))
-            row["Crit"] = "12"
+            row["Crit"] = "8"
             hp_mult, dmg_mult, ar_mult = 2.15, 1.50, 1.35
-            sk_base, sk_slope = 2.0, 0.15   # +2 at Lvl 1 -> +8 at Lvl 40
+            sk_base, sk_slope = 1.0, 0.10   # +1 at Lvl 1 -> +5 at Lvl 40
         else:
             # Elite Infantry (Scarabs get slightly livelier desert packs: 3-4 + 2-3p vs 2-4 + 1-2p)
             grp_min_cap = 3 if base_id == "scarab1" else 2
@@ -1887,9 +1887,9 @@ def build_monstats(cfg: dict) -> str:
             if van_p_min > 0:
                 row["PartyMin"] = str(min(van_p_min, party_min_cap))
                 row["PartyMax"] = str(min(van_p_max, party_max_cap))
-            row["Crit"] = "12"
+            row["Crit"] = "8"
             hp_mult, dmg_mult, ar_mult = 2.50, 1.45, 1.40
-            sk_base, sk_slope = 1.0, 0.125  # +1 at Lvl 1 -> +6 at Lvl 40
+            sk_base, sk_slope = 1.0, 0.075  # +1 at Lvl 1 -> +4 at Lvl 40
 
         # Scale monster skill levels smoothly by Normal Level (1..40) & archetype
         # (Swarmers +1..+4, Brutes/Infantry +1..+6, Arcane Casters +2..+8);
@@ -1905,7 +1905,7 @@ def build_monstats(cfg: dict) -> str:
         # and gave tiny A1 (15-33) in 2-2 packs. Restore thematic poison darts, sharper Crit (20%),
         # +1.75x dart base damage, and 3-5 dart-volley packs so Flayer Jungle & Dungeon bite.
         if mon_id.startswith("fetishblow"):
-            row["Crit"] = "20"
+            row["Crit"] = "12"
             row["MinGrp"] = "3"
             row["MaxGrp"] = "5"
             for col in ("A1MinD", "A1MaxD", "A1MinD(N)", "A1MaxD(N)", "A1MinD(H)", "A1MaxD(H)"):
@@ -1925,12 +1925,12 @@ def build_monstats(cfg: dict) -> str:
             "clawviper3", "thornhulk3", "reanimatedhorde5", "snowyeti4", "siegebeast3",
             "overseer1", "minionspawner1",
         ):
-            row["Crit"] = "18"
+            row["Crit"] = "12"
             row["aidist"], row["aidist(N)"], row["aidist(H)"] = "42", "46", "50"
             for i in range(1, 9):
                 sk_lvl = parse_int(row.get(f"Sk{i}lvl", "0"))
                 if sk_lvl > 0:
-                    row[f"Sk{i}lvl"] = str(sk_lvl + 2)
+                    row[f"Sk{i}lvl"] = str(sk_lvl + 1)
 
         # Scale HP progressively across Normal, Nightmare (+10%), and Hell (+20%)
         for sfx, prog in (("", 1.00), ("(N)", 1.10), ("(H)", 1.20)):
@@ -2376,7 +2376,7 @@ def build_difficultylevels(cfg: dict) -> str:
     headers, rows = read_tsv("difficultylevels.txt")
     static_mins = {"Normal": "25", "Nightmare": "33", "Hell": "50"}
     elite_dmg_bonus = {"Normal": "100", "Nightmare": "110", "Hell": "120"}
-    monster_skill_bonus = {"Normal": "0", "Nightmare": "6", "Hell": "12"}
+    monster_skill_bonus = {"Normal": "0", "Nightmare": "4", "Hell": "8"}
     for row in rows:
         name = row.get("Name", "").strip()
         if name not in static_mins:

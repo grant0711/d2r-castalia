@@ -483,6 +483,10 @@ def build_levels(cfg: dict) -> str:
         if not name or name == "Expansion" or zid in FIXED_SKIP_ZONE_IDS:
             continue
 
+        van_md_n = parse_int(row.get("MonDen", ""))
+        van_md_nm = parse_int(row.get("MonDen(N)", ""))
+        van_md_h = parse_int(row.get("MonDen(H)", ""))
+
         # Strictly 1 Random Unique Boss Pack per combat zone (including preset floors & Bloody Foothills)
         for u_col in ("MonUMin", "MonUMax", "MonUMin(N)", "MonUMax(N)", "MonUMin(H)", "MonUMax(H)"):
             if parse_int(row.get(u_col, "")) > 0 or name == "Act 5 - Siege 1":
@@ -580,23 +584,35 @@ def build_levels(cfg: dict) -> str:
                     if cur_m in OPT_MONSTER_REMAP:
                         row[col] = OPT_MONSTER_REMAP[cur_m]
 
-        # 4b. Act 1 Normal Curated Expedition Levels Matrix:
-        #     Curated zone rosters (mon1..N copied to umon1..N for 100% vanilla Unique/Champion behavior),
-        #     curated density multiplier, and (MonUMin, MonUMax) elite count budget.
+        # 4b. Act 1 Curated Expedition Levels Matrix (synced across Normal, Nightmare & Hell):
+        #     - 100% identical monster composition (mon1..N copied to nmon1..N & umon1..N)
+        #     - Density anchored to curated Normal MonDen: 1.00x N -> 1.05x NM -> 1.10x H (capped <= vanilla)
+        #     - Unique/Champ pack budget: Normal (u_min..u_max) -> NM +1U (cap 4) -> Hell +2U (cap 5)
         if zid in ACT1_NORMAL_LEVEL_MATRIX:
             n_dens_mult, n_roster, (u_min, u_max) = ACT1_NORMAL_LEVEL_MATRIX[zid]
             row["NumMon"] = str(len(n_roster))
             for i in range(1, 26):
                 m_val = n_roster[i - 1] if i <= len(n_roster) else ""
                 row[f"mon{i}"] = m_val
+                row[f"nmon{i}"] = m_val
                 row[f"umon{i}"] = m_val
             row["MonUMin"] = str(u_min)
             row["MonUMax"] = str(u_max)
-            # Scale Normal MonDen from vanilla baseline using Act 1 matrix multiplier (strictly <= vanilla)
-            van_md_n = parse_int(row.get("MonDen", ""))
+            if u_max == 0:
+                row["MonUMin(N)"], row["MonUMax(N)"] = "1", "1"
+                row["MonUMin(H)"], row["MonUMax(H)"] = "1", "2"
+            else:
+                row["MonUMin(N)"] = str(min(4, u_min + 1))
+                row["MonUMax(N)"] = str(min(4, u_max + 1))
+                row["MonUMin(H)"] = str(min(5, u_min + 2))
+                row["MonUMax(H)"] = str(min(5, u_max + 2))
             if van_md_n > 0:
-                orig_md = max(1, int(round(van_md_n / tier_mult))) if tier_mult > 0 else van_md_n
-                row["MonDen"] = str(max(1, int(round(orig_md * n_dens_mult))))
+                cur_md = max(1, int(round(van_md_n * n_dens_mult)))
+                row["MonDen"] = str(cur_md)
+                if van_md_nm > 0:
+                    row["MonDen(N)"] = str(min(van_md_nm, max(1, int(round(cur_md * 1.05)))))
+                if van_md_h > 0:
+                    row["MonDen(H)"] = str(min(van_md_h, max(1, int(round(cur_md * 1.10)))))
             # Optional dungeons Hole (11,15) and Pit (12,16) sit +1 aLv above their parent overland zones
             # (Black Marsh aLv 6 -> Hole aLv 7; Tamoe Highland aLv 8 -> Pit aLv 9).
             if zid in ("11", "15"):
@@ -608,7 +624,7 @@ def build_levels(cfg: dict) -> str:
                 if "MonLvlEx" in row:
                     row["MonLvlEx"] = "9"
 
-        # 4c. Act 2, Act 3, Act 4 & Act 5 Normal Curated Expedition Levels Matrix:
+        # 4c. Act 2, Act 3, Act 4 & Act 5 Curated Expedition Levels Matrix (synced across N/NM/H):
         _curated_act_map = (
             ACT2_NORMAL_LEVEL_MATRIX.get(zid)
             or ACT3_NORMAL_LEVEL_MATRIX.get(zid)
@@ -621,13 +637,26 @@ def build_levels(cfg: dict) -> str:
             for i in range(1, 26):
                 m_val = n_roster[i - 1] if i <= len(n_roster) else ""
                 row[f"mon{i}"] = m_val
+                row[f"nmon{i}"] = m_val
                 row[f"umon{i}"] = m_val
             row["MonUMin"] = str(u_min)
             row["MonUMax"] = str(u_max)
-            van_md_n = parse_int(row.get("MonDen", ""))
-            if van_md_n > 0:
-                orig_md = max(1, int(round(van_md_n / tier_mult))) if tier_mult > 0 else van_md_n
-                row["MonDen"] = str(max(1, int(round(orig_md * n_dens_mult))))
+            if u_max == 0:
+                row["MonUMin(N)"], row["MonUMax(N)"] = "1", "1"
+                row["MonUMin(H)"], row["MonUMax(H)"] = "1", "2"
+            else:
+                row["MonUMin(N)"] = str(min(4, u_min + 1))
+                row["MonUMax(N)"] = str(min(4, u_max + 1))
+                row["MonUMin(H)"] = str(min(5, u_min + 2))
+                row["MonUMax(H)"] = str(min(5, u_max + 2))
+            base_md = van_md_n if van_md_n > 0 else (van_md_nm if name == "Act 5 - Siege 1" else 0)
+            if base_md > 0:
+                cur_md = max(1, int(round(base_md * n_dens_mult)))
+                row["MonDen"] = str(cur_md)
+                if van_md_nm > 0:
+                    row["MonDen(N)"] = str(min(van_md_nm, max(1, int(round(cur_md * 1.05)))))
+                if van_md_h > 0:
+                    row["MonDen(H)"] = str(min(van_md_h, max(1, int(round(cur_md * 1.10)))))
             row["MonLvl"] = str(n_alvl)
             if "MonLvlEx" in row:
                 row["MonLvlEx"] = str(n_alvl)
@@ -1714,6 +1743,11 @@ def build_monstats(cfg: dict) -> str:
         # Progressive Off-Screen AI Aggro Distance (1.1x Normal -> 1.2x Nightmare -> 1.3x Hell
         # over D2R's default 35-subtile AI radius: 38 / 42 / 46 subtiles)
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "38", "42", "46"
+        # Sharper Nightmare (-15%) & Hell (-25%) AI decision cadence (floor 5 frames; zero extra screen clutter)
+        for col, mult in (("aidel(N)", 0.85), ("aidel(H)", 0.75)):
+            av = parse_int(row.get(col, "0"))
+            if av > 5:
+                row[col] = str(max(5, int(round(av * mult))))
         ai_type = row.get("AI", "").strip()
         ai_dist_col = {
             "Zombie": "aip2",
@@ -2335,7 +2369,7 @@ def build_difficultylevels(cfg: dict) -> str:
     headers, rows = read_tsv("difficultylevels.txt")
     static_mins = {"Normal": "25", "Nightmare": "33", "Hell": "50"}
     elite_dmg_bonus = {"Normal": "100", "Nightmare": "110", "Hell": "120"}
-    monster_skill_bonus = {"Normal": "0", "Nightmare": "5", "Hell": "10"}
+    monster_skill_bonus = {"Normal": "0", "Nightmare": "6", "Hell": "12"}
     for row in rows:
         name = row.get("Name", "").strip()
         if name not in static_mins:

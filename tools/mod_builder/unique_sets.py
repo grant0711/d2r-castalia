@@ -107,6 +107,18 @@ BESPOKE_UNIQUE_PROPS: Dict[str, List[Tuple[str, str, str, str]]] = {
     "Bloodmoon": [("rep-dur", "5", "", "")],
 }
 
+# Hand-curated bespoke Castalia mechanics on standalone underwhelming Set items.
+BESPOKE_SETITEM_PROPS: Dict[str, List[Tuple[str, str, str, str]]] = {
+    "Milabrega's Robe": [("stand-dr%", "", "10", "10")],
+    "Haemosu's Adament": [("stand-dr%", "", "15", "15")],
+    "Spiritual Custodian": [("first-hit-dr", "", "25", "25")],  # Dark Adherent (Dusk Shroud)
+    "Sazabi's Ghost Liberator": [("recoup-life", "", "15", "20")],
+    "Dangoon's Teaching": [("missing-hp-dmg%", "", "140", "140")],
+    "Ondal's Almighty": [("recoup-life", "", "15", "20")],
+    "M'avina's Embrace": [("stand-dmg%", "", "100", "100")],
+    "Heaven's Taebaek": [("mana-block", "", "20", "25")],       # Taebaek's Glory (Ward)
+}
+
 # Curated Heavy 2H & Crossbow Uniques that retain Knockback
 CURATED_KNOCK_UNIQUES = {
     "Langer Briser", "Hellcast", "Buriza-Do Kyanon", "Hellrack",
@@ -426,6 +438,11 @@ def build_setitems(cfg: dict) -> str:
                 new_props.append((p, par, g_min, g_max))
             else:
                 new_props.append((p, par, mn, mx))
+        idx_name = r.get("index", "").strip()
+        if idx_name in BESPOKE_SETITEM_PROPS:
+            for bp in BESPOKE_SETITEM_PROPS[idx_name]:
+                if len(new_props) < 9:
+                    new_props.append(bp)
         _set_props(r, new_props[:9], 9)
 
         # Apply the same narrow boundary rules to partial set bonuses (aprop1a..5b)

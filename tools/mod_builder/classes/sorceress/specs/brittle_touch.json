@@ -15,7 +15,7 @@
         "skills.txt": {
           "Shiver Armor": {
             "passive": "1",
-            "calc1": "max(1, 100 * lvl * lvl * lvl / (lvl * lvl * lvl + 729))",
+            "calc1": "max(1, 100 * lvl * lvl / (lvl * lvl + 49))",
             "*calc1 desc": "Lingering Effect Duration +% (logistic S-curve, 100% cap, midpoint lvl 9)",
             "leftskill": "0",
             "rightskill": "0",
@@ -43,7 +43,7 @@
             "lvlmana": "0",
             "passivestate": "sorc_passive_stasis",
             "passivestat1": "conversion_maxhp",
-            "passivecalc1": "max(1, 100 * lvl * lvl * lvl / (lvl * lvl * lvl + 729))",
+            "passivecalc1": "max(1, 100 * lvl * lvl / (lvl * lvl + 49))",
             "aurastat1": "",
             "aurastatcalc1": "",
             "aurastat2": "",

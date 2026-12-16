@@ -15,7 +15,7 @@
         "skills.txt": {
           "Telekinesis": {
             "passive": "1",
-            "calc1": "max(1, 75 * lvl * lvl * lvl / (lvl * lvl * lvl + 729))",
+            "calc1": "max(1, 75 * lvl * lvl / (lvl * lvl + 49))",
             "*calc1 desc": "Spell Range +% (logistic S-curve, 75% cap, midpoint lvl 9)",
             "calc2": "min(3, lvl / 6)",
             "*calc2 desc": "Bonus Chains & Bolts (+1 every 6 lvls, cap +3)",
@@ -45,7 +45,7 @@
             "lvlmana": "0",
             "passivestate": "sorc_passive_arc",
             "passivestat1": "lifetap_level",
-            "passivecalc1": "max(1, 75 * lvl * lvl * lvl / (lvl * lvl * lvl + 729))",
+            "passivecalc1": "max(1, 75 * lvl * lvl / (lvl * lvl + 49))",
             "passivestat2": "conversion_level",
             "passivecalc2": "min(3, lvl / 6)",
             "aurastat1": "",

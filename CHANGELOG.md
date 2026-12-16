@@ -8,6 +8,60 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.24] - 2026-12-16
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Vanilla-baseline Unique & Set reset with transparent global rules, 20s Self-Repair skill charge replenishment (active & swap), 4-second Mana & Life Recoup (50% cap), uncapped Missing-Life Enhanced Damage, True On-Block Shield & Gear Perks, Stand-Your-Ground (1.5s stationary), First-Hit Guard (4s untouched), and full Host + Joiner Co-Op parity.
+
+## [v1.0.23] - 2026-12-15
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Combat Stamina Engine (weapon-weight swing drain, front-loaded recovery, Crossbow exemption, diminishing returns on Slower Stamina Drain, <33% Stamina Knockback gate, Stamina-on-Kill & true On-Block); 33-Rune shuffle (new r15 Vigorous rune, Truesight flat AR, Poise %AR); Potion & Elixir cooldown markers + simplified vanilla-style tooltips; Atmosphere & Immersion bundle (cave pupil dark adaptation, pure-black loading screens, per-Act HDR lighting passes, continuous Act 1 stage-1 progression, Harrogath alpine lighting + light snow flurry, all under one Atmosphere toggle); Abyss/Oblivion Knight cast fix.
+
+## [v1.0.22] - 2026-12-13
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Hotfix: Prevents hidden Castalia Core charms from ever spilling into visible inventory on existing characters, and automatically removes & re-seats any misplaced Castalia Core charm back into hidden storage on game join.
+
+## [v1.0.21] - 2026-12-13
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Fixes Andariel/Tyrael quest exit portals in Expedition Mode (T-011), adds player velocity debuff floors (FCR -50%, FRW -45%, IAS -35%, FHR/FBR -25%) so stacked Cryostasis + Stamina Fatigue stays playable, and moves starter kits, hidden Core Charms, and Expedition Summoning Stones to native runtime ItemService provisioning with unified Level 1–60+ inventory layouts and 3/5/7/9 Personal Stash rune/gem crafting kits.
+
+## [v1.0.20] - 2026-12-12
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Hotfix: Restores the Expedition Mode Summoning Stone's name and inventory sprite so it no longer appears invisible or labeled 'An evil force'.
+
+## [v1.0.19] - 2026-12-12
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Hotfix: fixed Lightning Nova & Frost Nova hitting monsters twice on a single wave, and restored the Expedition Summoning Stone's proper name and visible sprite on existing characters.
+
+## [v1.0.18] - 2026-12-12
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Hotfix: restored Heart of Darkness per-zone weather & lighting table (levels.tsv) so towns stay calm and storms progress cleanly across each Act instead of falling back to default rain/thunder in Act 1 Town.
+
+## [v1.0.17] - 2026-12-12
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Unified D2RL::StatService reactive engine for Sorceress Conduction (Players, Mercenaries & Summons) and Stamina Fatigue, Hidden Column-10 Castalia Core & 7-slot Mercenary UI with Solo/Host/Co-Op respawn re-arm, Dual-Aura Paladin Redemption & accelerated Sanctuary cadence, Sorceress Conduction/Stance DR overhaul & wider Nova/Frost Nova hitboxes, restored item_aura tooltips (Azurewrath), and Launcher SHA-256 manifest auto-heal.
+
+## [v1.0.16] - 2026-12-10
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Fix Co-Op Host playit.gg tunnel restarting every 5 minutes during live sessions (fixed datetime.datetime.strptime call and removed mid-game tunnel refresh from Host heartbeats).
+
 ## [v1.0.15] - 2026-12-08
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

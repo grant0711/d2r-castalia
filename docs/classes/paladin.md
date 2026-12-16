@@ -67,7 +67,7 @@
 | 3.3 | 16 | **Resist Lightning** (`resist_lightning`) | `done` / `final` | `func -/65` `aura` `state:resistlight` `Conduction` | when active, aura decreases lightning damage / done to you and your party |
 | 4.2 | 24 | **Vigor** (`vigor`) | `done` / `final` | `func -/65` `aura` `state:stamina` `Conduction` | when active, aura increases movement speed and hit recovery / for you and your party to swiftly reposition in battle |
 | 5.1 | 32 | **Meditation** (`meditation`) | `done` / `final` | `func -/65` `aura` `state:meditation` `Conduction` | when active, aura increases mana recovery / for you and your party |
-| 6.2 | 40 | **Redemption** (`redemption`) | `done` / `final` | `func -/82` `aura` `state:redemption` `Conduction` | when active, aura restores life and mana after each kill / while periodically redeeming nearby slain enemies |
+| 6.2 | 40 | **Redemption** (`redemption`) | `done` / `final` | `func -/65` `aura` `state:redemption` `Conduction` | when active, aura restores life and mana after each kill for your party / while periodically redeeming nearby corpses for you |
 | 6.3 | 40 | **Salvation** (`salvation`) | `done` / `final` | `func -/65` `aura` `state:resistall` `Conduction` | when active, aura decreases fire, cold and lightning damage / done to you and your party |
 
 ### Shared Helpers (`specs/_shared.json` — variant `final`)

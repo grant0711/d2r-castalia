@@ -17,7 +17,8 @@
             "Param2": "11",
             "Param3": "2",
             "Param7": "8",
-            "Param8": "6"
+            "Param8": "6",
+            "ResultFlags": ""
           }
         },
         "skilldesc.txt": {
@@ -43,7 +44,7 @@
         [
           0,
           "skillld126",
-          "powerful blow that knocks back target"
+          "heavy martial strike scaling with stamina"
         ]
       ]
     }

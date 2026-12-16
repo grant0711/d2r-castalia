@@ -13,6 +13,12 @@
 #include <windows.h>
 #include "castalia_modules.h"
 #include <D2RLPlugin/api.h>
+#include <D2RLPlugin/inventory.h>
+#include <D2RLPlugin/item.h>
+#include <D2RLPlugin/lifecycle_events.h>
+#include <D2RLPlugin/network.h>
+#include <D2RLPlugin/stats.h>
+#include <D2RLPlugin/threads.h>
 
 #include <algorithm>
 #include <atomic>
@@ -20,11 +26,15 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fstream>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -184,11 +194,25 @@ static bool IsQuestExitPortalLevel(int32_t lvl) {
 	return lvl == 37 || lvl == 73;
 }
 
+static constexpr uint16_t kSummonAllySkillId          = 411;
+static constexpr uint32_t kSummonAllyCastWindowFrames = 50; // 2.0s @ 25 FPS
+static uint32_t           gLastSummonAllyCastTick     = 0;
+static int32_t            gLastSummonAllyCastLevel    = -1;
+
 static bool IsTownPortalAlreadyTracked(uint32_t townGuid) {
 	for (const auto& tp : gTimedPortals) {
 		if (tp.townGuid == townGuid) return true;
 	}
+	for (uint32_t ig : gIgnoredQuestPortals) {
+		if (ig == townGuid) return true;
+	}
 	return false;
+}
+
+static bool WasSummonAllyCastRecentlyOnLevel(int32_t lvl) {
+	return gLastSummonAllyCastTick != 0 &&
+	       gLastSummonAllyCastLevel == lvl &&
+	       (gTickCount - gLastSummonAllyCastTick) <= kSummonAllyCastWindowFrames;
 }
 
 static uint32_t FindTwinTownPortal(Game* game, uint32_t fieldGuid) {
@@ -646,8 +670,9 @@ struct StatProbeVals {
 	int32_t str = 0, ene = 0, dex = 0, vit = 0;
 	int32_t level = 0, def = 0;
 	int32_t fres = 0, lres = 0, cres = 0, pres = 0;
+	uint32_t exp = 0;
 	bool hasStr = false, hasEne = false, hasDex = false, hasVit = false;
-	bool hasLevel = false, hasDef = false;
+	bool hasLevel = false, hasDef = false, hasExp = false;
 	bool hasFres = false, hasLres = false, hasCres = false, hasPres = false;
 };
 
@@ -677,6 +702,7 @@ static bool ScanStatArrayEx(uintptr_t statListPtr, int32_t arrOff, int32_t strid
 			case 10: out->st    = val; break;
 			case 11: out->maxSt = val; break;
 			case 12: out->level = val; out->hasLevel = true; break;
+			case 13: out->exp   = valU; out->hasExp  = true; break;
 			case 31: out->def   = val; out->hasDef   = true; break;
 			case 39: out->fres  = val; out->hasFres  = true; break;
 			case 41: out->lres  = val; out->hasLres  = true; break;
@@ -872,6 +898,28 @@ static void DiscoverRoomsNearLayout(Room* room, RoomLevelFn roomLevel) {
 	LogLine("[Expedition] Note: Room1::pRoomsNear layout not matched; falling back to single-room scan.");
 }
 
+static void CheckAnyPlayerSummonAllyCb(Game* /*game*/, Unit* player, void* /*ctx*/) {
+	if (!player || gInfoOff < 0 || !gBase) return;
+	uint32_t dwMode = 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
+	if (!IsActionMode(dwMode)) return;
+	uintptr_t infoPtr = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gInfoOff, &infoPtr) || infoPtr <= 0x10000) return;
+	uintptr_t pUsed = 0;
+	SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x18, &pUsed);
+	uint16_t usedId = 0xFFFF;
+	if (ReadSkillNodeId(pUsed, &usedId) && usedId == kSummonAllySkillId) {
+		auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+		auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+		Room* r = unitRoom(player);
+		const int32_t lvl = r ? roomLevel(r) : -1;
+		if (lvl > 0) {
+			gLastSummonAllyCastTick  = gTickCount;
+			gLastSummonAllyCastLevel = lvl;
+		}
+	}
+}
+
 static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) {
 	if (!targetRoom) return;
 	const int32_t lvl = roomLevel(targetRoom);
@@ -898,15 +946,21 @@ static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) 
 				}
 			} else if (uClass == 59 && !IsPortalTracked(uGuid)) {
 				const uint32_t townGuid = FindTwinTownPortal(game, uGuid);
-				if (townGuid == 0 && IsQuestExitPortalLevel(lvl)) {
-					// One-sided quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
-					// has no Town twin -> leave clickable and never vanish!
+				if (IsQuestExitPortalLevel(lvl) && !WasSummonAllyCastRecentlyOnLevel(lvl)) {
+					// Boss quest exit portal (Andariel Catacombs 4 / Tyrael Duriel Tomb):
+					// no player cast Summon Ally (411) on this level -> leave clickable & permanent!
 					gIgnoredQuestPortals.push_back(uGuid);
-					LogLine("[Expedition] Ignoring one-sided quest portal guid=%u (lvl=%d, town=0)",
-						uGuid, lvl);
+					if (townGuid != 0) {
+						gIgnoredQuestPortals.push_back(townGuid);
+					}
+					LogLine("[Expedition] Ignoring quest exit portal field=%u town=%u (lvl=%d, no Summon Ally cast)",
+						uGuid, townGuid, lvl);
 				} else {
-					// Every Object 59 portal outside Catacombs 4 / Duriel's Lair (or with a town twin)
-					// is a Summoning Stone portal: lock one-way immediately even if town twin spawns a tick later.
+					if (WasSummonAllyCastRecentlyOnLevel(lvl)) {
+						gLastSummonAllyCastTick  = 0;
+						gLastSummonAllyCastLevel = -1;
+					}
+					// Summoning Stone portal: lock one-way immediately and expire both ends after 15s.
 					MakeFieldPortalOneWay(reinterpret_cast<Unit*>(cur), uGuid, lvl);
 					gTimedPortals.push_back({ uGuid, townGuid, gTickCount + kPortalDurationFrames });
 					LogLine("[Expedition] Tracked Summoning Stone portal pair field=%u town=%u (lvl=%d, expires at tick %u)",
@@ -1210,7 +1264,8 @@ static bool BuildPlaytestSnapshotJson(const std::string& note, std::string* outJ
 }
 
 static void AppendPlaytestNote(const std::string& json) {
-	FILE* nf = std::fopen("mods/castalia/d2rloader/logs/playtest-notes.jsonl", "a");
+	const std::string notePath = castalia::GetModD2RLoaderDir() + "/logs/playtest-notes.jsonl";
+	FILE* nf = std::fopen(notePath.c_str(), "a");
 	if (!nf) nf = std::fopen("playtest-notes.jsonl", "a");
 	if (nf) {
 		std::fwrite(json.data(), 1, json.size(), nf);
@@ -1222,14 +1277,15 @@ static void AppendPlaytestNote(const std::string& json) {
 static void WriteLiveContextSnapshot() {
 	std::string json;
 	if (!BuildPlaytestSnapshotJson("", &json, nullptr)) return;
-	FILE* lf = std::fopen("mods/castalia/d2rloader/logs/live-context.json.tmp", "w");
+	const std::string baseLogs = castalia::GetModD2RLoaderDir() + "/logs";
+	const std::string tmpPath = baseLogs + "/live-context.json.tmp";
+	const std::string dstPath = baseLogs + "/live-context.json";
+	FILE* lf = std::fopen(tmpPath.c_str(), "w");
 	if (lf) {
 		std::fwrite(json.data(), 1, json.size(), lf);
 		std::fflush(lf);
 		std::fclose(lf);
-		MoveFileExA("mods/castalia/d2rloader/logs/live-context.json.tmp",
-		            "mods/castalia/d2rloader/logs/live-context.json",
-		            MOVEFILE_REPLACE_EXISTING);
+		MoveFileExA(tmpPath.c_str(), dstPath.c_str(), MOVEFILE_REPLACE_EXISTING);
 	}
 }
 
@@ -1269,6 +1325,410 @@ static auto __cdecl OnConsoleNoteCommand(D2R::Game::Client* /*client*/, const D2
 	return D2RL::ConsoleCommandResult::Handled;
 }
 
+static const D2RL::InventoryService* gInvSvc = nullptr;
+static const D2RL::ItemService*      gItemSvc = nullptr;
+static const D2RL::ThreadService*    gThreadSvc = nullptr;
+static const D2RL::NetworkService*   gNetSvc = nullptr;
+static const D2RL::LifecycleService* gLifeSvc = nullptr;
+static const D2RL::StatService*      gStatSvc = nullptr;
+static D2RL::Network::ChannelHandle  gCoreNetChan = D2RL::Network::InvalidChannelHandle;
+static std::atomic<bool>             gCoreNetConnected{ false };
+static std::atomic<bool>             gCorePendingNetSend{ false };
+static bool                          gCorePlayerWasDead = false;
+static uint32_t                      gPendingCoreRearmTick = 0;
+
+struct PendingPeerRearm {
+	D2RL::Network::PeerHandle peer;
+	uint32_t                  dueTick;
+};
+static std::mutex                       gPeerRearmMutex;
+static std::vector<PendingPeerRearm>    gPendingPeerRearms;
+static std::unordered_map<uint64_t, uint64_t> gLastRearmMsByPlayer;
+
+// ── Unified ItemService Starter-Kit & System-Item Provisioning ──────────────
+struct PendingPeerStarter {
+	D2RL::Network::PeerHandle peer;
+	std::string               json;
+	uint32_t                  playerGuid;
+	uint32_t                  dueTick;
+};
+static std::mutex                        gStarterMutex;
+static std::vector<PendingPeerStarter>   gPendingPeerStarters;
+static std::unordered_map<uint32_t, bool> gPlayerExpZeroByGuid;
+static uint32_t                          gLocalJoinerPlayerId = 0;
+static uint32_t                          gPendingLocalStarterTick = 0;
+static bool                              gLocalStarterCheckedThisGame = false;
+static std::string                       gLocalPlayerName;
+static bool                              gLocalPlayerExpZero = false;
+static std::string                       gPendingJoinerSidecarPath;
+static std::atomic<bool>                 gPendingJoinerStarterSend { false };
+
+static std::string ToLowerAscii(const std::string& s) {
+	std::string out = s;
+	for (char& c : out) {
+		if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+	}
+	return out;
+}
+
+static std::string ReadPlayerNameSafe(Unit* player) {
+	if (!player) return {};
+	uintptr_t pData = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + 0x10, &pData) || pData <= 0x10000 || (pData & 0x7) != 0) {
+		return {};
+	}
+	char buf[20] = {};
+	const uint8_t* pd = reinterpret_cast<const uint8_t*>(pData);
+	for (int i = 0; i < 16; i += 4) {
+		uint32_t w = 0;
+		if (!SafeReadU32(pd + i, &w)) return {};
+		std::memcpy(buf + i, &w, 4);
+	}
+	buf[16] = '\0';
+	std::string name;
+	for (int i = 0; i < 16 && buf[i] != '\0'; ++i) {
+		const char c = buf[i];
+		if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+			name.push_back(c);
+		} else {
+			return {};
+		}
+	}
+	return (name.size() >= 2 && name.size() <= 15) ? name : std::string();
+}
+
+static std::string ReadTextFileSmall(const std::string& path) {
+	std::ifstream ifs(path, std::ios::binary);
+	if (!ifs.is_open()) return {};
+	std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	return content;
+}
+
+static std::string ReadLaunchIntentSelectedChar() {
+	const std::string p = castalia::GetModD2RLoaderDir() + "/config/castalia_launch_intent.json";
+	const std::string raw = ReadTextFileSmall(p);
+	if (raw.empty()) return {};
+	const std::string key = "\"selected_char\"";
+	size_t pos = raw.find(key);
+	if (pos == std::string::npos) return {};
+	pos = raw.find(':', pos + key.size());
+	if (pos == std::string::npos) return {};
+	pos = raw.find('"', pos + 1);
+	if (pos == std::string::npos) return {};
+	size_t end = raw.find('"', pos + 1);
+	if (end == std::string::npos || end <= pos + 1) return {};
+	return raw.substr(pos + 1, end - pos - 1);
+}
+
+static std::string StarterSidecarPathFor(const std::string& charName) {
+	if (charName.empty()) return {};
+	return castalia::GetModD2RLoaderDir() + "/config/starter_kits/" + ToLowerAscii(charName) + ".json";
+}
+
+struct StarterItemSpec {
+	uint32_t                   code      = 0;
+	D2RL::Items::ItemContainer container = D2RL::Items::ItemContainer::Inventory;
+	int32_t                    x         = -1;
+	int32_t                    y         = -1;
+	D2RL::Items::Quality       quality   = D2RL::Items::Quality::Normal;
+};
+
+static bool ExtractJsonStrField(const std::string& obj, const char* key, std::string* out) {
+	const std::string needle = std::string("\"") + key + "\"";
+	size_t pos = obj.find(needle);
+	if (pos == std::string::npos) return false;
+	pos = obj.find(':', pos + needle.size());
+	if (pos == std::string::npos) return false;
+	pos = obj.find('"', pos + 1);
+	if (pos == std::string::npos) return false;
+	size_t end = obj.find('"', pos + 1);
+	if (end == std::string::npos) return false;
+	*out = obj.substr(pos + 1, end - pos - 1);
+	return true;
+}
+
+static bool ExtractJsonIntField(const std::string& obj, const char* key, int32_t* out) {
+	const std::string needle = std::string("\"") + key + "\"";
+	size_t pos = obj.find(needle);
+	if (pos == std::string::npos) return false;
+	pos = obj.find(':', pos + needle.size());
+	if (pos == std::string::npos) return false;
+	++pos;
+	while (pos < obj.size() && (obj[pos] == ' ' || obj[pos] == '\t')) ++pos;
+	if (pos >= obj.size()) return false;
+	char* endPtr = nullptr;
+	long v = std::strtol(obj.c_str() + pos, &endPtr, 10);
+	if (endPtr == obj.c_str() + pos) return false;
+	*out = static_cast<int32_t>(v);
+	return true;
+}
+
+static void ParseStarterKitJson(const std::string& json, std::vector<StarterItemSpec>& out) {
+	const size_t arrKey = json.find("\"items\"");
+	if (arrKey == std::string::npos) return;
+	const size_t arrStart = json.find('[', arrKey);
+	if (arrStart == std::string::npos) return;
+	size_t pos = arrStart + 1;
+	while (pos < json.size()) {
+		const size_t objStart = json.find('{', pos);
+		const size_t arrEnd = json.find(']', pos);
+		if (objStart == std::string::npos || (arrEnd != std::string::npos && arrEnd < objStart)) break;
+		const size_t objEnd = json.find('}', objStart + 1);
+		if (objEnd == std::string::npos) break;
+		const std::string obj = json.substr(objStart, objEnd - objStart + 1);
+		pos = objEnd + 1;
+
+		std::string codeStr, contStr, qualStr;
+		if (!ExtractJsonStrField(obj, "code", &codeStr) || codeStr.size() < 3 || codeStr.size() > 4) continue;
+		char code4[4] = { ' ', ' ', ' ', ' ' };
+		for (size_t i = 0; i < codeStr.size() && i < 4; ++i) code4[i] = codeStr[i];
+
+		StarterItemSpec spec{};
+		spec.code = D2RL::Items::MakeItemCode(code4[0], code4[1], code4[2], code4[3]);
+		if (ExtractJsonStrField(obj, "container", &contStr)) {
+			if (contStr == "belt")       spec.container = D2RL::Items::ItemContainer::Belt;
+			else if (contStr == "stash") spec.container = D2RL::Items::ItemContainer::PersonalStash;
+			else if (contStr == "cube")  spec.container = D2RL::Items::ItemContainer::Cube;
+			else                         spec.container = D2RL::Items::ItemContainer::Inventory;
+		}
+		int32_t vx = -1, vy = -1;
+		if (ExtractJsonIntField(obj, "x", &vx)) spec.x = vx;
+		if (ExtractJsonIntField(obj, "y", &vy)) spec.y = vy;
+		if (ExtractJsonStrField(obj, "quality", &qualStr) && qualStr == "unique") {
+			spec.quality = D2RL::Items::Quality::Unique;
+		}
+		out.push_back(spec);
+	}
+}
+
+struct StarterPresence {
+	bool hasCc[4]       = { false, false, false, false };
+	bool anyCcMisplaced = false;
+	bool hasCwg         = false;
+	bool hasEst         = false;
+	bool hasBox         = false;
+};
+
+static D2RL::Inventory::IterationAction __cdecl CollectStarterPresenceCb(
+	const D2RL::PluginContext* /*ctx*/,
+	const D2RL::Items::ItemInfo* info,
+	void* userData
+) noexcept {
+	if (!info || !userData) return D2RL::Inventory::IterationAction::Continue;
+	auto* p = static_cast<StarterPresence*>(userData);
+	static constexpr uint32_t kCc[4] = {
+		D2RL::Items::MakeItemCode("cc1"),
+		D2RL::Items::MakeItemCode("cc2"),
+		D2RL::Items::MakeItemCode("cc3"),
+		D2RL::Items::MakeItemCode("cc4"),
+	};
+	for (int i = 0; i < 4; ++i) {
+		if (info->code == kCc[i]) {
+			p->hasCc[i] = true;
+			if (info->container != D2RL::Items::ItemContainer::Inventory || info->x != 10) {
+				p->anyCcMisplaced = true;
+			}
+		}
+	}
+	if (info->code == D2RL::Items::MakeItemCode("cwg")) p->hasCwg = true;
+	if (info->code == D2RL::Items::MakeItemCode("est")) p->hasEst = true;
+	if (info->code == D2RL::Items::MakeItemCode("box")) p->hasBox = true;
+	return D2RL::Inventory::IterationAction::Continue;
+}
+
+static void RearmCastaliaCoreCharmsForPlayer(D2RL::PlayerHandle player, const char* source);
+
+static bool SpawnOneStarterItem(D2RL::PlayerHandle player, const StarterItemSpec& s) {
+	if (!gCtx || !gItemSvc || !gItemSvc->createItem) return false;
+	auto tryCreate = [&](D2RL::Items::ItemContainer cont, D2RL::Items::Placement plc, uint32_t x, uint32_t y) -> D2RL::Items::Result {
+		D2RL::Items::ItemCreateSpec spec{};
+		spec.structSize      = D2RL::Items::ItemCreateSpecSize;
+		spec.flags           = D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::StartItem);
+		if (s.quality == D2RL::Items::Quality::Unique) {
+			spec.flags |= D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::AllowDuplicateUnique);
+		}
+		spec.code            = s.code;
+		spec.quality         = s.quality;
+		spec.qualityRecordId = D2RL::Items::RandomQualityRecord;
+		spec.itemLevel       = 1;
+		spec.seedMode        = D2RL::Items::SeedMode::Random;
+		spec.quantity        = D2RL::Items::DefaultValue;
+		spec.durability      = D2RL::Items::DefaultValue;
+		spec.socketCount     = 0;
+		spec.stateFlags      = D2RL::Items::ItemStateIdentified;
+		spec.propertyCount   = 0;
+		spec.properties      = nullptr;
+		spec.destination.structSize = D2RL::Items::ItemDestinationSize;
+		spec.destination.flags      = 0;
+		spec.destination.container  = cont;
+		spec.destination.placement  = plc;
+		spec.destination.x          = x;
+		spec.destination.y          = y;
+		D2RL::ItemHandle outHandle = D2RL::InvalidItemHandle;
+		return gItemSvc->createItem(gCtx, player, &spec, &outHandle);
+	};
+
+	const bool hasExact = (s.x >= 0 && s.y >= 0);
+	const auto plc = hasExact ? D2RL::Items::Placement::Exact : D2RL::Items::Placement::Automatic;
+	auto rc = tryCreate(s.container, plc, hasExact ? static_cast<uint32_t>(s.x) : 0u, hasExact ? static_cast<uint32_t>(s.y) : 0u);
+	if (rc == D2RL::Items::Result::Success) return true;
+
+	// If Belt or Exact placement failed (e.g. Belt unsupported by SDK or cell occupied), fall back to Inventory Automatic.
+	if (s.container == D2RL::Items::ItemContainer::Belt || hasExact) {
+		const auto fbCont = (s.container == D2RL::Items::ItemContainer::PersonalStash)
+			? D2RL::Items::ItemContainer::PersonalStash
+			: D2RL::Items::ItemContainer::Inventory;
+		auto rc2 = tryCreate(fbCont, D2RL::Items::Placement::Automatic, 0u, 0u);
+		if (rc2 == D2RL::Items::Result::Success) return true;
+		LogLine("[CastaliaStarter] createItem code=0x%08X cont=%u failed rc=%u fb_rc=%u",
+			s.code, static_cast<unsigned>(s.container), static_cast<unsigned>(rc), static_cast<unsigned>(rc2));
+		return false;
+	}
+	LogLine("[CastaliaStarter] createItem code=0x%08X cont=%u failed rc=%u",
+		s.code, static_cast<unsigned>(s.container), static_cast<unsigned>(rc));
+	return false;
+}
+
+static bool ProvisionPlayerOnJoin(
+	D2RL::PlayerHandle player,
+	const char* source,
+	const std::string& starterJson,
+	bool isExpZero
+) {
+	if (!gCtx || !gInvSvc || !gItemSvc || player == D2RL::InvalidPlayerHandle) return false;
+	if (!gInvSvc->forEachInventoryItem || !gItemSvc->createItem) return false;
+
+	StarterPresence pres{};
+	gInvSvc->forEachInventoryItem(gCtx, player, nullptr, &CollectStarterPresenceCb, &pres);
+
+	// 1. Always ensure all 4 hidden Castalia Core charms sit cleanly in Column 10 (x=10, y=3..0).
+	// If any core charm is missing OR misplaced outside x=10, re-arm all 4 via RearmCastaliaCoreCharmsForPlayer
+	// (never falling back to Placement::Automatic, which could drop a hidden core charm into visible x=0..9).
+	uint32_t coresCreated = 0;
+	const bool anyCoreMissing = !pres.hasCc[0] || !pres.hasCc[1] || !pres.hasCc[2] || !pres.hasCc[3];
+	if (anyCoreMissing || pres.anyCcMisplaced) {
+		RearmCastaliaCoreCharmsForPlayer(player, source);
+		coresCreated = 4;
+	}
+
+	uint32_t kitCreated = 0;
+	bool usedSidecar = false;
+	if (!starterJson.empty()) {
+		// 2A. One-shot Launcher / d2r-char starter kit JSON sidecar (any level 1..99).
+		std::vector<StarterItemSpec> items;
+		ParseStarterKitJson(starterJson, items);
+		usedSidecar = true;
+		for (const auto& it : items) {
+			if (it.code == D2RL::Items::MakeItemCode("cwg") && pres.hasCwg) continue;
+			if (it.code == D2RL::Items::MakeItemCode("est") && (pres.hasEst || !gExpeditionEnabled)) continue;
+			if (it.code == D2RL::Items::MakeItemCode("box") && pres.hasBox) continue;
+			if (SpawnOneStarterItem(player, it)) {
+				++kitCreated;
+				if (it.code == D2RL::Items::MakeItemCode("cwg")) pres.hasCwg = true;
+				if (it.code == D2RL::Items::MakeItemCode("est")) pres.hasEst = true;
+				if (it.code == D2RL::Items::MakeItemCode("box")) pres.hasBox = true;
+			}
+		}
+	} else if (isExpZero) {
+		// 2B. Fresh in-game Level 1 character (exp == 0, no sidecar): spawn exact Tier-0 parity kit.
+		if (!pres.hasCwg) {
+			const uint32_t cHp1 = D2RL::Items::MakeItemCode("hp1");
+			const uint32_t cMp1 = D2RL::Items::MakeItemCode("mp1");
+			const uint32_t cVps = D2RL::Items::MakeItemCode("vps");
+			const uint32_t cIsc = D2RL::Items::MakeItemCode("isc");
+			const uint32_t cCwg = D2RL::Items::MakeItemCode("cwg");
+			const StarterItemSpec kTier0[] = {
+				// Col 1 bottom (x=0, y=2..3): 2x Stamina Elixirs (leaving x=0..1, y=0..1 free for Horadric Cube)
+				{ cVps, D2RL::Items::ItemContainer::Inventory, 0, 2, D2RL::Items::Quality::Normal },
+				{ cVps, D2RL::Items::ItemContainer::Inventory, 0, 3, D2RL::Items::Quality::Normal },
+				// Col 2 bottom (x=1, y=2..3): 2x Mana Potions
+				{ cMp1, D2RL::Items::ItemContainer::Inventory, 1, 2, D2RL::Items::Quality::Normal },
+				{ cMp1, D2RL::Items::ItemContainer::Inventory, 1, 3, D2RL::Items::Quality::Normal },
+				// Col 3 (x=2, y=0..3): vertical stack of 4x Healing Potions
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 0, D2RL::Items::Quality::Normal },
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 1, D2RL::Items::Quality::Normal },
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 2, D2RL::Items::Quality::Normal },
+				{ cHp1, D2RL::Items::ItemContainer::Inventory, 2, 3, D2RL::Items::Quality::Normal },
+				// Col 4 (x=3, y=0..3): vertical stack of 4x Identify Scrolls
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 0, D2RL::Items::Quality::Normal },
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 1, D2RL::Items::Quality::Normal },
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 2, D2RL::Items::Quality::Normal },
+				{ cIsc, D2RL::Items::ItemContainer::Inventory, 3, 3, D2RL::Items::Quality::Normal },
+				// Upper-left (x=0..1, y=0..1): 2x2 Letter of the Departed Magister (fresh Lvl 1 has no Cube)
+				{ cCwg, D2RL::Items::ItemContainer::Inventory, 0, 0, D2RL::Items::Quality::Normal },
+			};
+			for (const auto& it : kTier0) {
+				if (SpawnOneStarterItem(player, it)) ++kitCreated;
+			}
+			pres.hasCwg = true;
+		}
+		if (gExpeditionEnabled && !pres.hasEst) {
+			StarterItemSpec estSpec{
+				D2RL::Items::MakeItemCode("est"),
+				D2RL::Items::ItemContainer::Inventory,
+				4, 2,
+				D2RL::Items::Quality::Unique
+			};
+			if (SpawnOneStarterItem(player, estSpec)) {
+				++kitCreated;
+				pres.hasEst = true;
+			}
+		}
+	}
+
+	if (coresCreated > 0 || kitCreated > 0 || usedSidecar) {
+		LogLine("[CastaliaStarter] Provision (%s) sidecar=%d exp0=%d cores=%u kit=%u",
+			source, usedSidecar ? 1 : 0, isExpZero ? 1 : 0, coresCreated, kitCreated);
+	}
+	return true;
+}
+
+static void __cdecl ProvisionLocalPlayerCb(const D2RL::PluginContext* /*ctx*/, void* /*userData*/) noexcept {
+	if (!gCtx || !gInvSvc || !gInvSvc->getLocalPlayer) return;
+	D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
+	if (gInvSvc->getLocalPlayer(gCtx, &player) != D2RL::Inventory::Result::Success || player == D2RL::InvalidPlayerHandle) {
+		return;
+	}
+	std::string nameCopy;
+	bool expZero = false;
+	{
+		std::lock_guard<std::mutex> lk(gStarterMutex);
+		nameCopy = gLocalPlayerName;
+		expZero = gLocalPlayerExpZero;
+	}
+	const std::string sidecarPath = StarterSidecarPathFor(nameCopy);
+	const std::string sidecarJson = sidecarPath.empty() ? std::string() : ReadTextFileSmall(sidecarPath);
+	if (ProvisionPlayerOnJoin(player, "local", sidecarJson, expZero) && !sidecarJson.empty()) {
+		std::remove(sidecarPath.c_str());
+		LogLine("[CastaliaStarter] Consumed & deleted starter sidecar: %s", sidecarPath.c_str());
+	}
+}
+
+struct PeerStarterTask {
+	D2RL::Network::PeerHandle peer;
+	std::string               json;
+	uint32_t                  playerGuid;
+};
+
+static void __cdecl ProvisionPeerPlayerCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<PeerStarterTask> task(static_cast<PeerStarterTask*>(userData));
+	if (!ctx || !task || !gNetSvc || !gNetSvc->getPeerPlayer || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
+	if (gNetSvc->getPeerPlayer(ctx, gCoreNetChan, task->peer, &player) != D2RL::Network::Result::Success || player == D2RL::InvalidPlayerHandle) {
+		return;
+	}
+	bool isExpZero = false;
+	if (task->json.empty() && task->playerGuid != 0) {
+		std::lock_guard<std::mutex> lk(gStarterMutex);
+		auto it = gPlayerExpZeroByGuid.find(task->playerGuid);
+		if (it != gPlayerExpZeroByGuid.end()) isExpZero = it->second;
+	}
+	const bool ok = ProvisionPlayerOnJoin(player, "peer", task->json, isExpZero);
+	if (ok && !task->json.empty() && gNetSvc->sendToClient) {
+		gNetSvc->sendToClient(ctx, gCoreNetChan, task->peer, 3, nullptr, 0);
+	}
+}
+
 static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	if (!player || !gBase) return;
 	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
@@ -1279,6 +1739,14 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	uint32_t pGuid = 0;
 	if (SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &pGuid) && pGuid != 0) {
 		if (gTrackedPlayerGuid == 0) gTrackedPlayerGuid = pGuid;
+		if (pGuid != gTrackedPlayerGuid && gStatProbed) {
+			StatProbeVals pPools {};
+			if (ReadPlayerPools(player, &pPools)) {
+				const bool peerExpZero = (!pPools.hasExp && pPools.level <= 1) || (pPools.hasExp && pPools.exp == 0);
+				std::lock_guard<std::mutex> slk(gStarterMutex);
+				gPlayerExpZeroByGuid[pGuid] = peerExpZero;
+			}
+		}
 		if (pGuid == gTrackedPlayerGuid && lvl > 0) {
 			if (!gStatProbed) DiscoverStatListLayout(player, pGuid);
 			if (!gInfoProbed) DiscoverSkillListLayout(player);
@@ -1291,6 +1759,28 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 					gLastLoggedLvl = lvl;
 					gVisit.Reset(lvl, !hasPools || pools.hp > 0);
 					LogLine("[Castalia] zone=%d", lvl);
+				}
+				if (hasPools) {
+					if (!gLocalStarterCheckedThisGame) {
+						gLocalStarterCheckedThisGame = true;
+						const std::string pName = ReadPlayerNameSafe(player);
+						const bool isExpZero = (!pools.hasExp && pools.level <= 1) || (pools.hasExp && pools.exp == 0);
+						{
+							std::lock_guard<std::mutex> slk(gStarterMutex);
+							gLocalPlayerName = pName;
+							gLocalPlayerExpZero = isExpZero;
+							gPendingLocalStarterTick = gTickCount + 12;
+						}
+						LogLine("[CastaliaStarter] Scheduled local provision for '%s' (lvl=%d exp0=%d)",
+							pName.c_str(), pools.level, isExpZero ? 1 : 0);
+					}
+					if (pools.hp <= 0) {
+						gCorePlayerWasDead = true;
+					} else if (gCorePlayerWasDead && IsTownLevel(lvl)) {
+						gCorePlayerWasDead = false;
+						gPendingCoreRearmTick = gTickCount + 10;
+						LogLine("[CastaliaCore] Respawn detected in town (lvl=%d) -> scheduling charm rearm", lvl);
+					}
 				}
 				if (hasPools && !IsTownLevel(lvl)) {
 					if (pools.hp <= 0) {
@@ -1426,6 +1916,794 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 	}
 }
 
+struct CoreCharmMatch {
+	D2RL::ItemHandle handle;
+	uint32_t         code;
+	int32_t          y;
+};
+
+static D2RL::Inventory::IterationAction __cdecl CollectCoreCharmsCb(
+	const D2RL::PluginContext* /*context*/,
+	const D2RL::Items::ItemInfo* item,
+	void* userData
+) noexcept {
+	if (!item || !userData) return D2RL::Inventory::IterationAction::Continue;
+	static constexpr uint32_t kCC1 = D2RL::Items::MakeItemCode("cc1");
+	static constexpr uint32_t kCC2 = D2RL::Items::MakeItemCode("cc2");
+	static constexpr uint32_t kCC3 = D2RL::Items::MakeItemCode("cc3");
+	static constexpr uint32_t kCC4 = D2RL::Items::MakeItemCode("cc4");
+	if (item->container == D2RL::Items::ItemContainer::Inventory &&
+		(item->code == kCC1 || item->code == kCC2 || item->code == kCC3 || item->code == kCC4)) {
+		auto* out = static_cast<std::vector<CoreCharmMatch>*>(userData);
+		out->push_back({ item->handle, item->code, item->y });
+	}
+	return D2RL::Inventory::IterationAction::Continue;
+}
+
+static void RearmCastaliaCoreCharmsForPlayer(D2RL::PlayerHandle player, const char* source) {
+	if (!gCtx || !gInvSvc || !gItemSvc) return;
+	if (player == D2RL::InvalidPlayerHandle) return;
+	if (!gInvSvc->forEachInventoryItem || !gItemSvc->destroyItem || !gItemSvc->createItem) return;
+
+	const uint64_t nowMs = GetTickCount64();
+	auto it = gLastRearmMsByPlayer.find(static_cast<uint64_t>(player));
+	if (it != gLastRearmMsByPlayer.end() && (nowMs - it->second) < 1500ULL) {
+		LogLine("[CastaliaCore] Rearm deduped (%s, player=0x%llx)", source, (unsigned long long)player);
+		return;
+	}
+	gLastRearmMsByPlayer[static_cast<uint64_t>(player)] = nowMs;
+
+	std::vector<CoreCharmMatch> found;
+	auto iterRc = gInvSvc->forEachInventoryItem(gCtx, player, nullptr, &CollectCoreCharmsCb, &found);
+	LogLine("[CastaliaCore] forEachInventoryItem (%s) rc=%u found=%zu", source, static_cast<uint32_t>(iterRc), found.size());
+
+	uint32_t destroyed = 0;
+	for (const auto& m : found) {
+		if (gItemSvc->destroyItem(gCtx, player, m.handle, D2RL::Items::SocketedItemPolicy::DestroyContents) == D2RL::Items::Result::Success) {
+			++destroyed;
+		}
+	}
+
+	struct CoreDef { uint32_t code; uint32_t y; };
+	static constexpr CoreDef kCores[4] = {
+		{ D2RL::Items::MakeItemCode("cc1"), 3 },
+		{ D2RL::Items::MakeItemCode("cc2"), 2 },
+		{ D2RL::Items::MakeItemCode("cc3"), 1 },
+		{ D2RL::Items::MakeItemCode("cc4"), 0 },
+	};
+
+	uint32_t created = 0;
+	for (const auto& c : kCores) {
+		D2RL::Items::ItemCreateSpec spec{};
+		spec.structSize      = D2RL::Items::ItemCreateSpecSize;
+		spec.flags           = static_cast<uint32_t>(D2RL::Items::ItemCreateFlag::AllowDuplicateUnique);
+		spec.code            = c.code;
+		spec.quality         = D2RL::Items::Quality::Unique;
+		spec.qualityRecordId = D2RL::Items::RandomQualityRecord;
+		spec.itemLevel       = 1;
+		spec.seedMode        = D2RL::Items::SeedMode::Random;
+		spec.quantity        = D2RL::Items::DefaultValue;
+		spec.durability      = D2RL::Items::DefaultValue;
+		spec.socketCount     = 0;
+		spec.stateFlags      = D2RL::Items::ItemStateIdentified;
+		spec.propertyCount   = 0;
+		spec.properties      = nullptr;
+		spec.destination.structSize = D2RL::Items::ItemDestinationSize;
+		spec.destination.flags      = 0;
+		spec.destination.container  = D2RL::Items::ItemContainer::Inventory;
+		spec.destination.placement  = D2RL::Items::Placement::Exact;
+		spec.destination.x          = 10;
+		spec.destination.y          = c.y;
+
+		D2RL::ItemHandle newItem = D2RL::InvalidItemHandle;
+		auto res = gItemSvc->createItem(gCtx, player, &spec, &newItem);
+		if (res == D2RL::Items::Result::Success) {
+			++created;
+		} else {
+			LogLine("[CastaliaCore] createItem (%s) y=%u failed rc=%u", source, c.y, static_cast<uint32_t>(res));
+		}
+	}
+	LogLine("[CastaliaCore] Respawn rearm complete (%s): destroyed=%u created=%u/4", source, destroyed, created);
+}
+
+static void __cdecl RearmCastaliaCoreCharmsCb(const D2RL::PluginContext* /*ctx*/, void* /*userData*/) noexcept {
+	if (!gCtx || !gInvSvc || !gInvSvc->getLocalPlayer) return;
+	D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
+	if (gInvSvc->getLocalPlayer(gCtx, &player) != D2RL::Inventory::Result::Success || player == D2RL::InvalidPlayerHandle) {
+		LogLine("[CastaliaCore] Rearm skipped: getLocalPlayer unavailable");
+		return;
+	}
+	RearmCastaliaCoreCharmsForPlayer(player, "local");
+}
+
+static void __cdecl RearmPeerCoreCharmsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	if (!ctx || !gNetSvc || !gNetSvc->getPeerPlayer || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	const auto peer = static_cast<D2RL::Network::PeerHandle>(reinterpret_cast<uintptr_t>(userData));
+	D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
+	auto rc = gNetSvc->getPeerPlayer(ctx, gCoreNetChan, peer, &player);
+	if (rc != D2RL::Network::Result::Success || player == D2RL::InvalidPlayerHandle) {
+		LogLine("[CastaliaCore] getPeerPlayer(peer=%llu) failed rc=%u", (unsigned long long)peer, static_cast<uint32_t>(rc));
+		return;
+	}
+	RearmCastaliaCoreCharmsForPlayer(player, "peer");
+}
+
+struct CastaliaBuffSyncPacket {
+	uint32_t guid;
+	uint8_t  planted;
+	uint8_t  guarded;
+	uint16_t reserved;
+	uint32_t rem4sMs;
+	uint32_t rem3sMs;
+	int32_t  dmgPct;
+	int32_t  firePct;
+	int32_t  ltngPct;
+	int32_t  coldPct;
+	int32_t  fcr;
+	int32_t  frw;
+};
+
+static std::mutex gPeerTrackMutex;
+static std::unordered_map<D2RL::Network::PeerHandle, uint32_t> gConnectedPeers;
+static std::unordered_map<uint32_t, D2RL::Network::PeerHandle> gGuidToPeer;
+
+static void RegisterConnectedPeer(D2RL::Network::PeerHandle peer, uint32_t guid) noexcept {
+	std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+	auto& slot = gConnectedPeers[peer];
+	if (guid != 0) {
+		slot = guid;
+		gGuidToPeer[guid] = peer;
+	}
+}
+
+static void ApplyJoinerBuffSync(const D2RL::PluginContext* ctx, const CastaliaBuffSyncPacket& pkt) noexcept;
+
+static void __cdecl OnCoreNetHostMessage(
+	const D2RL::PluginContext* /*ctx*/,
+	D2RL::Network::ChannelHandle /*channel*/,
+	D2RL::Network::PeerHandle peer,
+	uint16_t messageId,
+	const void* data,
+	uint32_t size,
+	void* /*userData*/
+) noexcept {
+	if (messageId == 1) {
+		RegisterConnectedPeer(peer, 0);
+		LogLine("[CastaliaCore] Host received respawn rearm request from peer=%llu", (unsigned long long)peer);
+		std::lock_guard<std::mutex> lk(gPeerRearmMutex);
+		gPendingPeerRearms.push_back({ peer, gTickCount + 10 });
+	} else if (messageId == 2 && data && size > 0 && size <= 4096) {
+		RegisterConnectedPeer(peer, 0);
+		std::string json(static_cast<const char*>(data), static_cast<size_t>(size));
+		LogLine("[CastaliaStarter] Host received starter kit (%u bytes) from peer=%llu", size, (unsigned long long)peer);
+		std::lock_guard<std::mutex> lk(gStarterMutex);
+		gPendingPeerStarters.push_back({ peer, std::move(json), 0u, gTickCount + 10 });
+	} else if (messageId == 4) {
+		uint32_t peerGuid = 0;
+		if (data && size >= sizeof(uint32_t)) {
+			std::memcpy(&peerGuid, data, sizeof(uint32_t));
+		}
+		RegisterConnectedPeer(peer, peerGuid);
+		LogLine("[CastaliaStarter] Host received fresh-char check (guid=%u) from peer=%llu", peerGuid, (unsigned long long)peer);
+		std::lock_guard<std::mutex> lk(gStarterMutex);
+		gPendingPeerStarters.push_back({ peer, std::string(), peerGuid, gTickCount + 12 });
+	} else if (messageId == 5 && data && size >= sizeof(uint32_t)) {
+		uint32_t peerGuid = 0;
+		std::memcpy(&peerGuid, data, sizeof(uint32_t));
+		RegisterConnectedPeer(peer, peerGuid);
+		LogLine("[CastaliaCore] Host registered peer=%llu guid=%u for Co-Op sync", (unsigned long long)peer, peerGuid);
+	}
+}
+
+static void __cdecl OnCoreNetClientMessage(
+	const D2RL::PluginContext* ctx,
+	D2RL::Network::ChannelHandle /*channel*/,
+	uint16_t messageId,
+	const void* data,
+	uint32_t size,
+	void* /*userData*/
+) noexcept {
+	if (messageId == 3) {
+		std::string path;
+		{
+			std::lock_guard<std::mutex> lk(gStarterMutex);
+			path.swap(gPendingJoinerSidecarPath);
+		}
+		if (!path.empty()) {
+			std::remove(path.c_str());
+			LogLine("[CastaliaStarter] Joiner received ACK -> deleted starter sidecar: %s", path.c_str());
+		}
+	} else if (messageId == 6 && data && size == sizeof(CastaliaBuffSyncPacket)) {
+		CastaliaBuffSyncPacket pkt{};
+		std::memcpy(&pkt, data, sizeof(pkt));
+		ApplyJoinerBuffSync(ctx, pkt);
+	}
+}
+
+static void SendPendingJoinerStarterToHost(const D2RL::PluginContext* ctx) {
+	if (!gNetSvc || !gNetSvc->sendToHost || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	// Only Joiners (no local server game) send starter kits over the network; Host handles itself locally.
+	if (gLastGame != nullptr) return;
+	const std::string sel = ReadLaunchIntentSelectedChar();
+	const std::string path = StarterSidecarPathFor(sel);
+	const std::string json = path.empty() ? std::string() : ReadTextFileSmall(path);
+	if (!json.empty() && json.size() <= 4096) {
+		{
+			std::lock_guard<std::mutex> lk(gStarterMutex);
+			gPendingJoinerSidecarPath = path;
+		}
+		auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 2, json.data(), static_cast<uint32_t>(json.size()));
+		LogLine("[CastaliaStarter] Joiner sent starter sidecar (%zu bytes) to host rc=%u", json.size(), static_cast<uint32_t>(sr));
+	} else {
+		uint32_t pid = gLocalJoinerPlayerId;
+		auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 4, &pid, static_cast<uint32_t>(sizeof(pid)));
+		LogLine("[CastaliaStarter] Joiner sent fresh-char check (guid=%u) to host rc=%u", pid, static_cast<uint32_t>(sr));
+	}
+}
+
+static void __cdecl OnCoreNetConnectionState(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Network::ConnectionEvent* event,
+	void* /*userData*/
+) noexcept {
+	if (!event) return;
+	const bool connected = (event->state == D2RL::Network::ConnectionState::Connected);
+	gCoreNetConnected.store(connected, std::memory_order_relaxed);
+	LogLine("[CastaliaCore] Net channel state=%u reason=%u",
+		static_cast<unsigned>(event->state), static_cast<unsigned>(event->reason));
+	if (connected && gCorePendingNetSend.exchange(false, std::memory_order_acq_rel)) {
+		if (gNetSvc && gNetSvc->sendToHost && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+			auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 1, nullptr, 0);
+			LogLine("[CastaliaCore] Flushed pending respawn rearm to host rc=%u", static_cast<uint32_t>(sr));
+		}
+	}
+	if (connected && gPendingJoinerStarterSend.exchange(false, std::memory_order_acq_rel)) {
+		SendPendingJoinerStarterToHost(ctx);
+	}
+	if (connected && gLastGame == nullptr && gLocalJoinerPlayerId != 0 &&
+		gNetSvc && gNetSvc->sendToHost && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+		uint32_t pid = gLocalJoinerPlayerId;
+		gNetSvc->sendToHost(ctx, gCoreNetChan, 5, &pid, static_cast<uint32_t>(sizeof(pid)));
+	}
+}
+
+static std::atomic<uint64_t> gCaveLightAdaptStartMs { 0 };
+static constexpr uint64_t    kCaveLightAdaptHoldMs     = 500;
+static constexpr uint64_t    kCaveLightAdaptDurationMs = 3200;
+
+static bool IsOutdoorLevel(int lvl) {
+	switch (lvl) {
+	// Act 1 outdoors & town
+	case 1: case 2: case 3: case 4: case 5: case 6: case 7:
+	case 17: case 26: case 27: case 32: case 38: case 39:
+	// Act 2 outdoors & town
+	case 40: case 41: case 42: case 43: case 44: case 45: case 46:
+	// Act 3 outdoors & town
+	case 75: case 76: case 77: case 78: case 79: case 80: case 81: case 82: case 83:
+	// Act 4 outdoors & town
+	case 103: case 104: case 105: case 106: case 107:
+	// Act 5 outdoors & town
+	case 109: case 110: case 111: case 112: case 117: case 120:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool IsAtmospherePluginLoaded() noexcept {
+	return GetModuleHandleA("d2rl-horror-night.dll") != nullptr;
+}
+
+static int32_t CurrentCaveLightAdaptPenalty() noexcept {
+	if (!IsAtmospherePluginLoaded()) return 0;
+	const uint64_t startMs = gCaveLightAdaptStartMs.load(std::memory_order_relaxed);
+	if (startMs == 0) return 0;
+	const uint64_t nowMs = GetTickCount64();
+	if (nowMs < startMs) return 0;
+	const uint64_t dtMs = nowMs - startMs;
+	if (dtMs <= kCaveLightAdaptHoldMs) return -10;
+	const uint64_t elapsed = dtMs - kCaveLightAdaptHoldMs;
+	if (elapsed >= kCaveLightAdaptDurationMs) return 0;
+	// Hold -10 for 500ms while loading screen clears, then bloom -10 -> 0 over 3.2s
+	const uint64_t rem = kCaveLightAdaptDurationMs - elapsed;
+	return -static_cast<int32_t>((10ULL * rem + (kCaveLightAdaptDurationMs / 2)) / kCaveLightAdaptDurationMs);
+}
+
+static void __cdecl OnCoreGameplayEvent(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Lifecycle::GameplayEvent* event,
+	void* /*userData*/
+) noexcept {
+	if (!event) return;
+	if (event->kind == D2RL::Lifecycle::GameplayEventKind::LevelChanged) {
+		const int prevLv = event->previousValue;
+		const int curLv  = event->currentValue;
+		if (IsAtmospherePluginLoaded() && prevLv > 0 && curLv > 0 && IsOutdoorLevel(prevLv) && !IsOutdoorLevel(curLv) && !IsTownLevel(curLv)) {
+			gCaveLightAdaptStartMs.store(GetTickCount64(), std::memory_order_relaxed);
+		} else {
+			gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
+		}
+		return;
+	}
+	if (event->kind == D2RL::Lifecycle::GameplayEventKind::GameLeft) {
+		gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
+		return;
+	}
+	if (!gNetSvc || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady ||
+		event->kind == D2RL::Lifecycle::GameplayEventKind::TownChanged) {
+		if (event->kind == D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady) {
+			gLocalJoinerPlayerId = event->playerId;
+			if (gCoreNetConnected.load(std::memory_order_relaxed)) {
+				SendPendingJoinerStarterToHost(ctx);
+			} else {
+				gPendingJoinerStarterSend.store(true, std::memory_order_release);
+			}
+		}
+		if (!gCoreNetConnected.load(std::memory_order_relaxed) && gNetSvc->connectToHost) {
+			auto cr = gNetSvc->connectToHost(ctx, gCoreNetChan);
+			LogLine("[CastaliaCore] connectToHost(kind=%u) rc=%u",
+				static_cast<unsigned>(event->kind), static_cast<uint32_t>(cr));
+		}
+	} else if (event->kind == D2RL::Lifecycle::GameplayEventKind::PlayerResurrected) {
+		LogLine("[CastaliaCore] PlayerResurrected event fired (connected=%d)",
+			gCoreNetConnected.load(std::memory_order_relaxed) ? 1 : 0);
+		if (gCoreNetConnected.load(std::memory_order_relaxed) && gNetSvc->sendToHost) {
+			auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 1, nullptr, 0);
+			LogLine("[CastaliaCore] sendToHost(rearm) rc=%u", static_cast<uint32_t>(sr));
+		} else if (gNetSvc->connectToHost) {
+			gCorePendingNetSend.store(true, std::memory_order_release);
+			auto cr = gNetSvc->connectToHost(ctx, gCoreNetChan);
+			LogLine("[CastaliaCore] connectToHost(on-resurrect) rc=%u", static_cast<uint32_t>(cr));
+		}
+	}
+}
+
+static std::atomic<bool> gLocalPlayerHasCrossbow { false };
+static std::atomic<uint32_t> gOnBlockLogCount { 0 };
+static std::atomic<uint32_t> gOnKillLogCount  { 0 };
+
+struct OnBlockBuffState {
+	uint64_t expire4sMs = 0; // 4000ms for dmg%, fire%, ltng%, cold%, fcr
+	uint64_t expire3sMs = 0; // 3000ms for frw
+	int32_t  dmgPct  = 0;
+	int32_t  firePct = 0;
+	int32_t  ltngPct = 0;
+	int32_t  coldPct = 0;
+	int32_t  fcr     = 0;
+	int32_t  frw     = 0;
+};
+
+static std::mutex gOnBlockBuffMutex;
+static std::unordered_map<uint32_t, OnBlockBuffState> gOnBlockBuffs;
+static std::atomic<void*> gLastServerPlayerUnit{ nullptr };
+static std::atomic<void*> gLastClientPlayerUnit{ nullptr };
+
+static void RefreshUnitStatsBothSides(
+	const D2RL::PluginContext* ctx,
+	Unit* serverPlayer,
+	uint32_t guid,
+	std::initializer_list<uint16_t> stats
+) noexcept {
+	if (!ctx || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	if (serverPlayer) {
+		for (uint16_t sid : stats) {
+			gStatSvc->refreshUnitStat(ctx, serverPlayer, sid);
+		}
+	}
+	if (guid == gTrackedPlayerGuid) {
+		void* clientUnit = gLastClientPlayerUnit.load(std::memory_order_relaxed);
+		if (clientUnit && clientUnit != static_cast<void*>(serverPlayer)) {
+			for (uint16_t sid : stats) {
+				gStatSvc->refreshUnitStat(ctx, clientUnit, sid);
+			}
+		}
+	}
+}
+
+static std::mutex gStandMutex;
+static std::unordered_map<uint32_t, bool> gStandPlanted;
+static constexpr uint32_t kStandPlantedTicks = 38; // 1.52s at 25 Hz
+
+static bool IsPlayerPlanted(uint32_t guid) noexcept {
+	if (guid == 0) return false;
+	std::lock_guard<std::mutex> lk(gStandMutex);
+	auto it = gStandPlanted.find(guid);
+	return (it != gStandPlanted.end() && it->second);
+}
+
+static void SetPlayerPlanted(uint32_t guid, bool planted) noexcept {
+	std::lock_guard<std::mutex> lk(gStandMutex);
+	if (planted) {
+		gStandPlanted[guid] = true;
+	} else {
+		gStandPlanted.erase(guid);
+	}
+}
+
+struct RefreshOnBlockTask {
+	Game*    game;
+	uint32_t guid;
+};
+
+static void SendBuffSyncToPeerIfRemote(const D2RL::PluginContext* ctx, uint32_t guid) noexcept;
+
+static void __cdecl RefreshStandStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	RefreshUnitStatsBothSides(ctx, player, task->guid, { 17, 18, 36, 93, 143, 145, 149 });
+	SendBuffSyncToPeerIfRemote(ctx, task->guid);
+}
+
+static void QueueRefreshStandStats(Game* game, uint32_t guid) {
+	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new RefreshOnBlockTask{ game, guid };
+	if (gThreadSvc->runOnGameThread(gCtx, &RefreshStandStatsCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
+static std::mutex gFirstHitMutex;
+static std::unordered_map<uint32_t, bool> gFirstHitGuarded;
+static constexpr uint64_t kFirstHitGuardDelayMs = 4000;
+
+static bool IsPlayerFirstHitGuarded(uint32_t guid) noexcept {
+	if (guid == 0) return false;
+	std::lock_guard<std::mutex> lk(gFirstHitMutex);
+	auto it = gFirstHitGuarded.find(guid);
+	return (it != gFirstHitGuarded.end() && it->second);
+}
+
+static void SetPlayerFirstHitGuarded(uint32_t guid, bool guarded) noexcept {
+	std::lock_guard<std::mutex> lk(gFirstHitMutex);
+	if (guarded) {
+		gFirstHitGuarded[guid] = true;
+	} else {
+		gFirstHitGuarded.erase(guid);
+	}
+}
+
+static void __cdecl RefreshFirstHitStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	RefreshUnitStatsBothSides(ctx, player, task->guid, { 34, 35 });
+	SendBuffSyncToPeerIfRemote(ctx, task->guid);
+}
+
+static void QueueRefreshFirstHitStats(Game* game, uint32_t guid) {
+	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new RefreshOnBlockTask{ game, guid };
+	if (gThreadSvc->runOnGameThread(gCtx, &RefreshFirstHitStatsCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
+static int32_t QueryOnBlockBonus(uint32_t guid, uint16_t statId) noexcept {
+	if (guid == 0) return 0;
+	const uint64_t nowMs = GetTickCount64();
+	std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+	auto it = gOnBlockBuffs.find(guid);
+	if (it == gOnBlockBuffs.end()) return 0;
+	const auto& b = it->second;
+	if (statId == 96) {
+		return (nowMs < b.expire3sMs) ? b.frw : 0;
+	}
+	if (nowMs >= b.expire4sMs) return 0;
+	switch (statId) {
+	case 17:
+	case 18:  return b.dmgPct;
+	case 105: return b.fcr;
+	case 329: return b.firePct;
+	case 330: return b.ltngPct;
+	case 331: return b.coldPct;
+	default:  return 0;
+	}
+}
+
+static void SendBuffSyncToPeerIfRemote(const D2RL::PluginContext* ctx, uint32_t guid) noexcept {
+	if (!ctx || guid == 0 || guid == gTrackedPlayerGuid || !gNetSvc || !gNetSvc->sendToClient ||
+		gCoreNetChan == D2RL::Network::InvalidChannelHandle) {
+		return;
+	}
+	D2RL::Network::PeerHandle peer = D2RL::Network::InvalidPeerHandle;
+	{
+		std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+		auto it = gGuidToPeer.find(guid);
+		if (it == gGuidToPeer.end()) return;
+		peer = it->second;
+	}
+	const uint64_t nowMs = GetTickCount64();
+	CastaliaBuffSyncPacket pkt{};
+	pkt.guid    = guid;
+	pkt.planted = IsPlayerPlanted(guid) ? 1 : 0;
+	pkt.guarded = IsPlayerFirstHitGuarded(guid) ? 1 : 0;
+	{
+		std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+		auto it = gOnBlockBuffs.find(guid);
+		if (it != gOnBlockBuffs.end()) {
+			const auto& b = it->second;
+			if (b.expire4sMs > nowMs) {
+				pkt.rem4sMs = static_cast<uint32_t>(b.expire4sMs - nowMs);
+				pkt.dmgPct  = b.dmgPct;
+				pkt.firePct = b.firePct;
+				pkt.ltngPct = b.ltngPct;
+				pkt.coldPct = b.coldPct;
+				pkt.fcr     = b.fcr;
+			}
+			if (b.expire3sMs > nowMs) {
+				pkt.rem3sMs = static_cast<uint32_t>(b.expire3sMs - nowMs);
+				pkt.frw     = b.frw;
+			}
+		}
+	}
+	gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 6, &pkt, static_cast<uint32_t>(sizeof(pkt)));
+}
+
+static void ApplyJoinerBuffSync(const D2RL::PluginContext* ctx, const CastaliaBuffSyncPacket& pkt) noexcept {
+	if (pkt.guid == 0) return;
+	SetPlayerPlanted(pkt.guid, pkt.planted != 0);
+	SetPlayerFirstHitGuarded(pkt.guid, pkt.guarded != 0);
+	const uint64_t nowMs = GetTickCount64();
+	{
+		std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+		if (pkt.rem4sMs == 0 && pkt.rem3sMs == 0) {
+			gOnBlockBuffs.erase(pkt.guid);
+		} else {
+			auto& b = gOnBlockBuffs[pkt.guid];
+			b.expire4sMs = (pkt.rem4sMs > 0) ? (nowMs + pkt.rem4sMs) : 0;
+			b.expire3sMs = (pkt.rem3sMs > 0) ? (nowMs + pkt.rem3sMs) : 0;
+			b.dmgPct  = pkt.dmgPct;
+			b.firePct = pkt.firePct;
+			b.ltngPct = pkt.ltngPct;
+			b.coldPct = pkt.coldPct;
+			b.fcr     = pkt.fcr;
+			b.frw     = pkt.frw;
+		}
+	}
+	if (ctx && gStatSvc && gStatSvc->refreshUnitStat) {
+		void* clientUnit = gLastClientPlayerUnit.load(std::memory_order_relaxed);
+		if (clientUnit) {
+			for (uint16_t sid : { static_cast<uint16_t>(17), static_cast<uint16_t>(18), static_cast<uint16_t>(34),
+			                      static_cast<uint16_t>(35), static_cast<uint16_t>(36), static_cast<uint16_t>(93),
+			                      static_cast<uint16_t>(96), static_cast<uint16_t>(105), static_cast<uint16_t>(143),
+			                      static_cast<uint16_t>(145), static_cast<uint16_t>(149), static_cast<uint16_t>(329),
+			                      static_cast<uint16_t>(330), static_cast<uint16_t>(331) }) {
+				gStatSvc->refreshUnitStat(ctx, clientUnit, sid);
+			}
+		}
+	}
+}
+
+static void __cdecl RefreshOnBlockStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	RefreshUnitStatsBothSides(ctx, player, task->guid, { 17, 18, 96, 105, 329, 330, 331 });
+	SendBuffSyncToPeerIfRemote(ctx, task->guid);
+}
+
+static void QueueRefreshOnBlockStats(Game* game, uint32_t guid) {
+	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new RefreshOnBlockTask{ game, guid };
+	if (gThreadSvc->runOnGameThread(gCtx, &RefreshOnBlockStatsCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
+static void __cdecl OnCastaliaStatRule(
+	const D2RL::PluginContext* ctx,
+	D2RL::Stats::StatRuleEvent* ev,
+	void* /*userData*/
+) noexcept {
+	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
+
+	// Track the local player's Client Unit* (both Host local client and Joiner client) so timed/stationary
+	// stat refreshes invalidate both Server combat stats and Client LCS display immediately.
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (gTrackedPlayerGuid != 0 && ev->owner.id == gTrackedPlayerGuid) {
+			void* srvPtr = gLastServerPlayerUnit.load(std::memory_order_relaxed);
+			if (srvPtr != nullptr && ev->ownerUnit != srvPtr) {
+				gLastClientPlayerUnit.store(ev->ownerUnit, std::memory_order_relaxed);
+			}
+		} else if (gLastGame == nullptr && gLocalJoinerPlayerId != 0 && ev->owner.id == gLocalJoinerPlayerId) {
+			gLastClientPlayerUnit.store(ev->ownerUnit, std::memory_order_relaxed);
+		}
+	}
+
+	// 0a. Stamina-Gated Knockback (stat 81 = item_knockback, Players only):
+	//     - Heavy 2H melee Knockback switches off below 33% Stamina (Castalia's universal Exhausted CC cutoff,
+	//       matching Smite, Charge, Shield Slam, and Leap Attack).
+	//     - Crossbows (mechanical stored tension) and Barbarian Bloodlust (skill_chillingarmor=168) are EXEMPT.
+	if (ev->statId == 81 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (ev->value > 0) {
+			int32_t bloodlust = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
+			const bool isXbow = (ev->owner.id == gTrackedPlayerGuid) && gLocalPlayerHasCrossbow.load(std::memory_order_relaxed);
+			if (bloodlust <= 0 && !isXbow) {
+				int32_t stam = 0, maxStam = 0;
+				gStatSvc->readUnitStat(ctx, ev->ownerUnit, 10, 0, D2RL::Stats::ValueKind::Effective, &stam);
+				gStatSvc->readUnitStat(ctx, ev->ownerUnit, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
+				if (maxStam >= 256) {
+					const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
+					if (stamPct < 33) {
+						ev->value = 0;
+					}
+				}
+			}
+		}
+		return;
+	}
+
+	// 0b. Dynamic Cave Pupil Light Radius Adaptation + Hard Floor (stat 89 = item_lightradius):
+	//    - When stepping from outdoors into an indoor cave, temporarily applies up to -10 Light Radius
+	//      easing back to 0 over 3.2s so the character's in-world light bubble physically blooms outward.
+	//    - Hard floor at -2 (with charstats base LightRadius = 8) guarantees minimum effective Light Radius = 6.
+	if (ev->statId == 89 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		const int32_t adaptPen = CurrentCaveLightAdaptPenalty();
+		if (adaptPen < 0) {
+			ev->value += adaptPen;
+		}
+		if (ev->value < -2) {
+			ev->value = -2;
+		}
+		return;
+	}
+
+	// 0c. Smooth Diminishing Returns on Slower Stamina Drain (stat 154 = item_staminadrainpct, Players only):
+	//     Prevents vanilla D2R's linear (100 - drainPct) sprint formula from reaching 0 drain at 100%+.
+	//     Curve: eff = (raw * 75) / (75 + raw)  ->  20%->16%, 50%->30%, 100%->43%, 150%->50%, asymptote 75%.
+	if (ev->statId == 154 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (ev->value > 0) {
+			ev->value = (ev->value * 75) / (75 + ev->value);
+		}
+		return;
+	}
+
+	// 0d. Missing-Life Linear Enhanced Damage & On-Block Riposte ED% (stat 17/18, Players only):
+	if ((ev->statId == 17 || ev->statId == 18) && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		int32_t maxBonusPct = 0;
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 313, 0, D2RL::Stats::ValueKind::Effective, &maxBonusPct);
+		if (maxBonusPct > 0) {
+			int32_t hp = 0, maxHp = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 6, 0, D2RL::Stats::ValueKind::Effective, &hp);
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp);
+			if (maxHp >= 256 && hp > 0 && hp < maxHp) {
+				const int64_t missing = static_cast<int64_t>(maxHp) - static_cast<int64_t>(hp);
+				const int32_t bonus = static_cast<int32_t>((static_cast<int64_t>(maxBonusPct) * missing) / maxHp);
+				if (bonus > 0) {
+					ev->value += bonus;
+				}
+			}
+		}
+		ev->value += QueryOnBlockBonus(ev->owner.id, ev->statId);
+		if (IsPlayerPlanted(ev->owner.id)) {
+			int32_t standDmg = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 295, 0, D2RL::Stats::ValueKind::Effective, &standDmg);
+			if (standDmg > 0) ev->value += standDmg;
+		}
+		return;
+	}
+
+	// 0e. Stand-Your-Ground Flat Elemental Absorb (stat 143=Fire, 145=Ltng, 149=Cold, Players only):
+	if ((ev->statId == 143 || ev->statId == 145 || ev->statId == 149) && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (IsPlayerPlanted(ev->owner.id)) {
+			int32_t standAbs = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 293, 0, D2RL::Stats::ValueKind::Effective, &standAbs);
+			if (standAbs > 0) ev->value += standAbs;
+		}
+		return;
+	}
+
+	// 0f. First-Hit Guard Flat PDR & MDR (stat 34=normal_damage_reduction, 35=magic_damage_reduction, Players only):
+	//     Active after 4.0s untouched; immediately drops for 4.0s upon taking any HP damage.
+	if ((ev->statId == 34 || ev->statId == 35) && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (IsPlayerFirstHitGuarded(ev->owner.id)) {
+			int32_t firstHitDr = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 292, 0, D2RL::Stats::ValueKind::Effective, &firstHitDr);
+			if (firstHitDr > 0) ev->value += firstHitDr;
+		}
+		return;
+	}
+
+	int32_t delta = 0;
+
+	// 1. Stamina Fatigue speed penalties (Players only; Barbarian Bloodlust [skill_chillingarmor=168] exempt)
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player &&
+		(ev->statId == 96 || ev->statId == 93 || ev->statId == 105 || ev->statId == 99 || ev->statId == 102)) {
+		int32_t stam = 0, maxStam = 0, bloodlust = 0;
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 10, 0, D2RL::Stats::ValueKind::Effective, &stam);
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
+		if (maxStam >= 256 && bloodlust <= 0) {
+			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
+			if (stamPct < 65) {
+				const int32_t e = std::clamp(1000 / (stamPct + 13) - 10, 0, 45);
+				switch (ev->statId) {
+				case 96:  delta -= (e * 8) / 9; break; // item_fastermovevelocity
+				case 93:  delta -= (e * 3) / 4; break; // item_fasterattackrate
+				case 105: delta -= (e * 4) / 5; break; // item_fastercastrate
+				case 99:  delta -= (e * 2) / 5; break; // item_fastergethitrate
+				case 102: delta -= (e * 2) / 5; break; // item_fasterblockrate
+				default: break;
+				}
+			}
+		}
+	}
+
+	// 2. Sorceress Conduction Boons & Busts (Players, Mercenaries & Summons)
+	int32_t target0 = 0;
+	if (gStatSvc->readUnitStat(ctx, ev->ownerUnit, 173, 0, D2RL::Stats::ValueKind::Effective, &target0) == D2RL::Stats::Result::Success) {
+		const int32_t stance = target0 / 1000;
+		if (stance >= 1 && stance <= 3) {
+			int32_t packed = 0;
+			if (gStatSvc->readUnitStat(ctx, ev->ownerUnit, 84, 0, D2RL::Stats::ValueKind::Effective, &packed) == D2RL::Stats::Result::Success && packed > 0) {
+				const int32_t pBoon = packed / 1000;
+				const int32_t pBust = std::max(0, (packed - pBoon * 1000) - 1);
+				switch (ev->statId) {
+				case 329: if (stance == 1) delta += pBoon; break;                                     // passive_fire_mastery
+				case 330: if (stance == 2) delta += pBoon; break;                                     // passive_ltng_mastery
+				case 331: if (stance == 3) delta += pBoon; break;                                     // passive_cold_mastery
+				case 36:  if (stance == 3) delta += (pBoon * 5) / 6;
+				          else if (stance == 1) delta -= (pBust * 5) / 6; break;                      // damageresist
+				case 16:  if (stance == 3) delta += (pBoon * 20) / 3;
+				          else if (stance == 2) delta -= (pBust * 10) / 3; break;                     // item_armor_percent
+				case 27:  if (stance == 1) delta += (pBoon * 11) / 3; break;                          // manarecoverybonus
+				case 96:  if (stance == 2) delta += (pBoon * 4) / 3;
+				          else if (stance == 3) delta -= pBust; break;                                // item_fastermovevelocity
+				case 105: if (stance == 1) delta += (pBoon * 4) / 3;
+				          else if (stance == 3) delta -= (pBust * 2) / 3; break;                      // item_fastercastrate
+				case 99:  if (stance == 2) delta += (pBoon * 4) / 3; break;                           // item_fastergethitrate
+				case 102: if (stance == 2) delta += (pBoon * 4) / 3; break;                           // item_fasterblockrate
+				default: break;
+				}
+			}
+		}
+	}
+
+	// 3. Timed On-Block Shield Perks (Players only: FCR=105, FRW=96, Fire/Ltng/Cold Mastery=329/330/331)
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player &&
+		(ev->statId == 96 || ev->statId == 105 || ev->statId == 329 || ev->statId == 330 || ev->statId == 331)) {
+		delta += QueryOnBlockBonus(ev->owner.id, ev->statId);
+	}
+
+	// 4. Stand-Your-Ground Perks (Players only: Physical DR=36, IAS=93)
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player &&
+		(ev->statId == 36 || ev->statId == 93) && IsPlayerPlanted(ev->owner.id)) {
+		const uint16_t srcStat = (ev->statId == 36) ? static_cast<uint16_t>(303) : static_cast<uint16_t>(294);
+		int32_t standVal = 0;
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, srcStat, 0, D2RL::Stats::ValueKind::Effective, &standVal);
+		if (standVal > 0) delta += standVal;
+	}
+
+	if (delta != 0) {
+		if (delta < 0 && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+			int32_t floorVal = INT32_MIN;
+			switch (ev->statId) {
+			case 105: floorVal = -50; break; // item_fastercastrate
+			case 96:  floorVal = -45; break; // item_fastermovevelocity
+			case 93:  floorVal = -35; break; // item_fasterattackrate
+			case 99:  floorVal = -25; break; // item_fastergethitrate
+			case 102: floorVal = -25; break; // item_fasterblockrate
+			default: break;
+			}
+			if (floorVal != INT32_MIN) {
+				const int32_t target = ev->value + delta;
+				ev->value = std::max(std::min(ev->value, floorVal), target);
+				return;
+			}
+		}
+		ev->value += delta;
+	}
+}
+
 static void ExpireTimedPortals(Game* game) {
 	if (gTimedPortals.empty()) return;
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
@@ -1469,6 +2747,862 @@ static void ExpireTimedPortals(Game* game) {
 	}
 }
 
+// =============================================================================
+// Castalia Combat & Tactical Stamina Engine (25 Hz, All Players: Solo/Host/P2-P8)
+//   1. Physical melee/ranged swings drain % of CURRENT Stamina (exponential
+//      soft-landing curve — immediately visible, never slams to a 0% cliff):
+//        * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 4.0% / swing
+//        * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  6.0% / swing
+//        * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):   10.0% / swing
+//   2. Mobility dash skills (Paladin Charge 107, Barbarian Shield Slam 139,
+//      Assassin Dragon Flight 275) drain % of MAX Stamina (hard traversal cost):
+//        * 4.0% upfront + 6.0%/sec while dashing.
+//   3. Front-Loaded Exponential Recovery (NEUTRAL=1 / WALK=2 outside Town):
+//        * Below 55% Stamina: boosts recovery up to ~2x vanilla (0->50% in ~1.6s).
+//        * Above 65% Stamina: gently tapers vanilla recovery (-25% near 100%).
+//   4. Running (RUN=3): pure vanilla linear drain (weight-scaled, predictable).
+//   - Spells (CAST=10), Town levels, and Barbarian Leap/Leap Attack/WW are excluded.
+//   - Drain scaled down by Slower Stamina Drain (item_staminadrainpct=154);
+//     recovery boost scaled up by Heal Stamina Plus (staminarecoverybonus=28).
+// =============================================================================
+static constexpr uint32_t kLightWeaponCodes[] = {
+	D2RL::Items::MakeItemCode("6cb"), D2RL::Items::MakeItemCode("6hb"), D2RL::Items::MakeItemCode("6l7"), D2RL::Items::MakeItemCode("6lb"), D2RL::Items::MakeItemCode("6lw"), D2RL::Items::MakeItemCode("6s7"), D2RL::Items::MakeItemCode("6sb"), D2RL::Items::MakeItemCode("6sw"), D2RL::Items::MakeItemCode("7ar"), D2RL::Items::MakeItemCode("7bl"),
+	D2RL::Items::MakeItemCode("7bw"), D2RL::Items::MakeItemCode("7cs"), D2RL::Items::MakeItemCode("7dg"), D2RL::Items::MakeItemCode("7di"), D2RL::Items::MakeItemCode("7gw"), D2RL::Items::MakeItemCode("7kr"), D2RL::Items::MakeItemCode("7lw"), D2RL::Items::MakeItemCode("7qr"), D2RL::Items::MakeItemCode("7tw"), D2RL::Items::MakeItemCode("7wb"),
+	D2RL::Items::MakeItemCode("7wn"), D2RL::Items::MakeItemCode("7xf"), D2RL::Items::MakeItemCode("7yw"), D2RL::Items::MakeItemCode("8cb"), D2RL::Items::MakeItemCode("8hb"), D2RL::Items::MakeItemCode("8l8"), D2RL::Items::MakeItemCode("8lb"), D2RL::Items::MakeItemCode("8lw"), D2RL::Items::MakeItemCode("8s8"), D2RL::Items::MakeItemCode("8sb"),
+	D2RL::Items::MakeItemCode("8sw"), D2RL::Items::MakeItemCode("9ar"), D2RL::Items::MakeItemCode("9bl"), D2RL::Items::MakeItemCode("9bw"), D2RL::Items::MakeItemCode("9cs"), D2RL::Items::MakeItemCode("9dg"), D2RL::Items::MakeItemCode("9di"), D2RL::Items::MakeItemCode("9gw"), D2RL::Items::MakeItemCode("9kr"), D2RL::Items::MakeItemCode("9lw"),
+	D2RL::Items::MakeItemCode("9qr"), D2RL::Items::MakeItemCode("9tw"), D2RL::Items::MakeItemCode("9wb"), D2RL::Items::MakeItemCode("9wn"), D2RL::Items::MakeItemCode("9xf"), D2RL::Items::MakeItemCode("9yw"), D2RL::Items::MakeItemCode("am1"), D2RL::Items::MakeItemCode("am2"), D2RL::Items::MakeItemCode("am6"), D2RL::Items::MakeItemCode("am7"),
+	D2RL::Items::MakeItemCode("amb"), D2RL::Items::MakeItemCode("amc"), D2RL::Items::MakeItemCode("axf"), D2RL::Items::MakeItemCode("bld"), D2RL::Items::MakeItemCode("btl"), D2RL::Items::MakeItemCode("bwn"), D2RL::Items::MakeItemCode("cbw"), D2RL::Items::MakeItemCode("ces"), D2RL::Items::MakeItemCode("clw"), D2RL::Items::MakeItemCode("d33"),
+	D2RL::Items::MakeItemCode("dgr"), D2RL::Items::MakeItemCode("dir"), D2RL::Items::MakeItemCode("g33"), D2RL::Items::MakeItemCode("gpl"), D2RL::Items::MakeItemCode("gpm"), D2RL::Items::MakeItemCode("gps"), D2RL::Items::MakeItemCode("gwn"), D2RL::Items::MakeItemCode("hbw"), D2RL::Items::MakeItemCode("kri"), D2RL::Items::MakeItemCode("ktr"),
+	D2RL::Items::MakeItemCode("lbb"), D2RL::Items::MakeItemCode("lbw"), D2RL::Items::MakeItemCode("lwb"), D2RL::Items::MakeItemCode("opl"), D2RL::Items::MakeItemCode("opm"), D2RL::Items::MakeItemCode("ops"), D2RL::Items::MakeItemCode("sbb"), D2RL::Items::MakeItemCode("sbw"), D2RL::Items::MakeItemCode("skr"), D2RL::Items::MakeItemCode("swb"),
+	D2RL::Items::MakeItemCode("wnd"), D2RL::Items::MakeItemCode("wrb"), D2RL::Items::MakeItemCode("ywn"),
+};
+
+static constexpr uint32_t kHeavy2HWeaponCodes[] = {
+	D2RL::Items::MakeItemCode("6bs"), D2RL::Items::MakeItemCode("6cs"), D2RL::Items::MakeItemCode("6ls"), D2RL::Items::MakeItemCode("6ss"), D2RL::Items::MakeItemCode("6ws"), D2RL::Items::MakeItemCode("7ba"),
+	D2RL::Items::MakeItemCode("7br"), D2RL::Items::MakeItemCode("7bt"), D2RL::Items::MakeItemCode("7ga"), D2RL::Items::MakeItemCode("7gi"), D2RL::Items::MakeItemCode("7gm"), D2RL::Items::MakeItemCode("7h7"), D2RL::Items::MakeItemCode("7la"), D2RL::Items::MakeItemCode("7m7"), D2RL::Items::MakeItemCode("7o7"), D2RL::Items::MakeItemCode("7p7"),
+	D2RL::Items::MakeItemCode("7pa"), D2RL::Items::MakeItemCode("7s8"), D2RL::Items::MakeItemCode("7sr"), D2RL::Items::MakeItemCode("7st"), D2RL::Items::MakeItemCode("7tr"), D2RL::Items::MakeItemCode("7vo"), D2RL::Items::MakeItemCode("7wc"), D2RL::Items::MakeItemCode("8bs"), D2RL::Items::MakeItemCode("8cs"),
+	D2RL::Items::MakeItemCode("8ls"), D2RL::Items::MakeItemCode("8ss"), D2RL::Items::MakeItemCode("8ws"), D2RL::Items::MakeItemCode("9b7"), D2RL::Items::MakeItemCode("9ba"), D2RL::Items::MakeItemCode("9br"), D2RL::Items::MakeItemCode("9bt"),
+	D2RL::Items::MakeItemCode("9ga"), D2RL::Items::MakeItemCode("9gi"), D2RL::Items::MakeItemCode("9gm"), D2RL::Items::MakeItemCode("9h9"), D2RL::Items::MakeItemCode("9la"), D2RL::Items::MakeItemCode("9m9"), D2RL::Items::MakeItemCode("9p9"), D2RL::Items::MakeItemCode("9pa"), D2RL::Items::MakeItemCode("9s8"), D2RL::Items::MakeItemCode("9sr"),
+	D2RL::Items::MakeItemCode("9st"), D2RL::Items::MakeItemCode("9tr"), D2RL::Items::MakeItemCode("9vo"), D2RL::Items::MakeItemCode("9wc"), D2RL::Items::MakeItemCode("am3"), D2RL::Items::MakeItemCode("am4"), D2RL::Items::MakeItemCode("am8"), D2RL::Items::MakeItemCode("am9"), D2RL::Items::MakeItemCode("amd"), D2RL::Items::MakeItemCode("ame"),
+	D2RL::Items::MakeItemCode("bar"), D2RL::Items::MakeItemCode("bax"), D2RL::Items::MakeItemCode("brn"), D2RL::Items::MakeItemCode("bst"), D2RL::Items::MakeItemCode("btx"), D2RL::Items::MakeItemCode("cst"), D2RL::Items::MakeItemCode("gax"), D2RL::Items::MakeItemCode("gix"), D2RL::Items::MakeItemCode("gma"), D2RL::Items::MakeItemCode("hal"),
+	D2RL::Items::MakeItemCode("hst"), D2RL::Items::MakeItemCode("lax"), D2RL::Items::MakeItemCode("lst"), D2RL::Items::MakeItemCode("mau"), D2RL::Items::MakeItemCode("msf"), D2RL::Items::MakeItemCode("pax"), D2RL::Items::MakeItemCode("pik"),
+	D2RL::Items::MakeItemCode("scy"), D2RL::Items::MakeItemCode("spr"), D2RL::Items::MakeItemCode("spt"), D2RL::Items::MakeItemCode("sst"), D2RL::Items::MakeItemCode("tri"), D2RL::Items::MakeItemCode("vou"), D2RL::Items::MakeItemCode("wsc"), D2RL::Items::MakeItemCode("wst"),
+};
+
+static constexpr uint32_t kCrossbowCodes[] = {
+	D2RL::Items::MakeItemCode("lxb"), D2RL::Items::MakeItemCode("mxb"), D2RL::Items::MakeItemCode("hxb"), D2RL::Items::MakeItemCode("rxb"),
+	D2RL::Items::MakeItemCode("8lx"), D2RL::Items::MakeItemCode("8mx"), D2RL::Items::MakeItemCode("8hx"), D2RL::Items::MakeItemCode("8rx"),
+	D2RL::Items::MakeItemCode("6lx"), D2RL::Items::MakeItemCode("6mx"), D2RL::Items::MakeItemCode("6hx"), D2RL::Items::MakeItemCode("6rx"),
+};
+
+struct CombatStamState {
+	bool     inPhysAttack    = false;
+	uint32_t holdTicks       = 0;
+	uint32_t lastMode        = 0;
+	int32_t  lastSkillId     = -1;
+	bool     inBlock         = false;
+	uint32_t lastBlockTick   = 0;
+	uint32_t stationaryTicks = 0;
+	bool     isPlanted       = false;
+};
+
+static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
+
+static bool IsPhysicalAttackMode(uint32_t mode) {
+	switch (mode) {
+	case 7:  // ATTACK1
+	case 8:  // ATTACK2
+	case 11: // THROW
+	case 12: // KICK
+	case 13: // SKILL1
+	case 14: // SKILL2
+	case 15: // SKILL3
+	case 16: // SKILL4
+	case 18: // SEQUENCE
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool IsMobilityDashSkill(uint16_t sid) {
+	return sid == 107 || sid == 139 || sid == 275; // Charge, Shield Slam, Dragon Flight
+}
+
+static bool IsExcludedCombatStamSkill(uint16_t sid) {
+	// Barbarian Leap(132), Leap Attack(143), Whirlwind(151) already drain via Bar Stamina Reflex;
+	// also exclude utility/portal skills just in case.
+	return sid == 132 || sid == 143 || sid == 151 || sid == 219 || sid == 220 || sid == 221 || sid == 411;
+}
+
+static bool CodeInList(uint32_t code, const uint32_t* arr, size_t count) {
+	for (size_t i = 0; i < count; ++i) {
+		if (arr[i] == code) return true;
+	}
+	return false;
+}
+
+static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
+	// Prefer exact equipped weapon inspection for the local player via PluginSDK InventoryService/ItemService.
+	if (gCtx && gInvSvc && gInvSvc->getLocalPlayer && gInvSvc->getEquippedItem &&
+		gItemSvc && gItemSvc->getItemInfo && playerGuid == gTrackedPlayerGuid) {
+		D2RL::PlayerHandle hPlayer = D2RL::InvalidPlayerHandle;
+		if (gInvSvc->getLocalPlayer(gCtx, &hPlayer) == D2RL::Inventory::Result::Success &&
+			hPlayer != D2RL::InvalidPlayerHandle) {
+			// Check both weapon hand slots (4 = Right Arm, 5 = Left Arm) for Crossbows first:
+			// Crossbows are mechanical windlass weapons — exempt from firing Stamina consumption (0%).
+			for (uint8_t loc : { static_cast<uint8_t>(4), static_cast<uint8_t>(5) }) {
+				D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+				if (gInvSvc->getEquippedItem(gCtx, hPlayer, loc, &hItem) == D2RL::Inventory::Result::Success &&
+					hItem != D2RL::InvalidItemHandle) {
+					D2RL::Items::ItemInfo info{};
+					info.structSize = D2RL::Items::ItemInfoSize;
+					if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success && info.code != 0) {
+						if (CodeInList(info.code, kCrossbowCodes, sizeof(kCrossbowCodes) / sizeof(kCrossbowCodes[0]))) {
+							return 0; // Crossbows: 0% Stamina drain on fire
+						}
+					}
+				}
+			}
+			D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+			// BodyLoc 4 = Right Arm (rarm)
+			if (gInvSvc->getEquippedItem(gCtx, hPlayer, 4, &hItem) == D2RL::Inventory::Result::Success &&
+				hItem != D2RL::InvalidItemHandle) {
+				D2RL::Items::ItemInfo info{};
+				info.structSize = D2RL::Items::ItemInfoSize;
+				if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success && info.code != 0) {
+					if (CodeInList(info.code, kLightWeaponCodes, sizeof(kLightWeaponCodes) / sizeof(kLightWeaponCodes[0]))) {
+						return 40; // 4.0% Current Stamina
+					}
+					if (CodeInList(info.code, kHeavy2HWeaponCodes, sizeof(kHeavy2HWeaponCodes) / sizeof(kHeavy2HWeaponCodes[0]))) {
+						return 100; // 10.0% Current Stamina
+					}
+				}
+			}
+		}
+	}
+	// Fallback (and covers 2H Swords & remote P2-P8 players): secondary_maxdamage (stat 24) > 0 => Heavy 2H.
+	int32_t secMaxDmg = 0;
+	if (gStatSvc && gStatSvc->readUnitStat &&
+		gStatSvc->readUnitStat(gCtx, player, 24, 0, D2RL::Stats::ValueKind::Effective, &secMaxDmg) == D2RL::Stats::Result::Success &&
+		secMaxDmg > 0) {
+		return 100; // 10.0% Current Stamina
+	}
+	return 60; // 6.0% Current Stamina (Standard 1H)
+}
+
+struct CombatStamTask {
+	Game*    game;
+	uint32_t guid;
+	int32_t  signedDelta; // negative = drain, positive = boost
+	bool     allowZero;   // true for dashes/sprinting; false soft-floors swings at 1 Stamina (256)
+};
+
+static void __cdecl ApplyCombatStamCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<CombatStamTask> task(static_cast<CombatStamTask*>(userData));
+	if (!task || !ctx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+	if (!task->game || task->game != gLastGame) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	int32_t stam = 0, maxStam = 0;
+	if (gStatSvc->readUnitStat(ctx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
+	if (gStatSvc->readUnitStat(ctx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
+	if (maxStam < 256) return;
+
+	int64_t nextVal = static_cast<int64_t>(stam) + static_cast<int64_t>(task->signedDelta);
+	if (task->signedDelta < 0) {
+		const int64_t floorVal = task->allowZero ? 0 : std::min<int64_t>(stam, 256);
+		if (nextVal < floorVal) nextVal = floorVal;
+	} else {
+		if (nextVal > maxStam) nextVal = maxStam;
+	}
+	const int32_t newStam = static_cast<int32_t>(nextVal);
+	if (newStam != stam) {
+		gStatSvc->setUnitStat(ctx, player, 10, 0, newStam);
+	}
+}
+
+static void QueueCombatStamDelta(Game* game, uint32_t guid, int32_t signedDelta, bool allowZero) {
+	if (signedDelta == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new CombatStamTask{ game, guid, signedDelta, allowZero };
+	if (gThreadSvc->runOnGameThread(gCtx, &ApplyCombatStamCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
+struct RecoupHealTask {
+	Game*    game;
+	uint32_t guid;
+	int32_t  addLife256;
+	int32_t  addMana256;
+};
+
+static void __cdecl ApplyRecoupHealCb(const D2RL::PluginContext* ctx, void* userData) noexcept;
+
+static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, void* /*ctx*/) {
+	if (!player || !gCtx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+
+	uint32_t guid = 0;
+	uint32_t dwMode = 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &guid) || guid == 0) return;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
+
+	if (guid == gTrackedPlayerGuid) {
+		gLastServerPlayerUnit.store(static_cast<void*>(player), std::memory_order_relaxed);
+	}
+
+	// Expire timed On-Block buffs in ALL zones (including Town) so stats & LCS snap back cleanly at 3s / 4s
+	{
+		bool needRefresh = false;
+		const uint64_t nowMs = GetTickCount64();
+		{
+			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+			auto it = gOnBlockBuffs.find(guid);
+			if (it != gOnBlockBuffs.end()) {
+				auto& b = it->second;
+				if (b.expire4sMs != 0 && nowMs >= b.expire4sMs) {
+					b.expire4sMs = 0;
+					b.dmgPct = b.firePct = b.ltngPct = b.coldPct = b.fcr = 0;
+					needRefresh = true;
+				}
+				if (b.expire3sMs != 0 && nowMs >= b.expire3sMs) {
+					b.expire3sMs = 0;
+					b.frw = 0;
+					needRefresh = true;
+				}
+				if (b.expire4sMs == 0 && b.expire3sMs == 0) {
+					gOnBlockBuffs.erase(it);
+				}
+			}
+		}
+		if (needRefresh) {
+			QueueRefreshOnBlockStats(game, guid);
+		}
+	}
+
+	// Skip Town levels
+	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+	Room* room = unitRoom(player);
+	if (!room) return;
+	const int lvl = roomLevel(room);
+	if (lvl <= 0 || IsTownLevel(lvl)) {
+		auto it = gCombatStam.find(guid);
+		if (it != gCombatStam.end()) {
+			if (it->second.isPlanted) {
+				SetPlayerPlanted(guid, false);
+				QueueRefreshStandStats(game, guid);
+			}
+			it->second = CombatStamState{};
+		}
+		return;
+	}
+
+	auto& st = gCombatStam[guid];
+
+	// --- Stand-Your-Ground (Stationary 1.5s tracker, moving/dead modes clear immediately) ---
+	{
+		const bool movingOrDead = (dwMode == 0 || dwMode == 2 || dwMode == 3 || dwMode == 6 || dwMode == 17 || dwMode == 18);
+		if (movingOrDead) {
+			st.stationaryTicks = 0;
+			if (st.isPlanted) {
+				st.isPlanted = false;
+				SetPlayerPlanted(guid, false);
+				QueueRefreshStandStats(game, guid);
+			}
+		} else {
+			if (st.stationaryTicks < kStandPlantedTicks) {
+				++st.stationaryTicks;
+			}
+			if (st.stationaryTicks >= kStandPlantedTicks && !st.isPlanted) {
+				st.isPlanted = true;
+				SetPlayerPlanted(guid, true);
+				QueueRefreshStandStats(game, guid);
+			}
+		}
+	}
+
+	// Refresh cached crossbow state for local player (used lock-free by OnCastaliaStatRule stat 81)
+	if (guid == gTrackedPlayerGuid && (gTickCount % 5) == 0 &&
+		gInvSvc && gInvSvc->getLocalPlayer && gInvSvc->getEquippedItem && gItemSvc && gItemSvc->getItemInfo) {
+		bool xbow = false;
+		D2RL::PlayerHandle hPlayer = D2RL::InvalidPlayerHandle;
+		if (gInvSvc->getLocalPlayer(gCtx, &hPlayer) == D2RL::Inventory::Result::Success &&
+			hPlayer != D2RL::InvalidPlayerHandle) {
+			for (uint8_t loc : { static_cast<uint8_t>(4), static_cast<uint8_t>(5) }) {
+				D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+				if (gInvSvc->getEquippedItem(gCtx, hPlayer, loc, &hItem) == D2RL::Inventory::Result::Success &&
+					hItem != D2RL::InvalidItemHandle) {
+					D2RL::Items::ItemInfo info{};
+					info.structSize = D2RL::Items::ItemInfoSize;
+					if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success &&
+						CodeInList(info.code, kCrossbowCodes, sizeof(kCrossbowCodes) / sizeof(kCrossbowCodes[0]))) {
+						xbow = true;
+						break;
+					}
+				}
+			}
+		}
+		gLocalPlayerHasCrossbow.store(xbow, std::memory_order_relaxed);
+	}
+
+	// --- True On-Block Detection (PLRMODE_BLOCK = 9, rising edge with 6-tick debounce) ---
+	if (dwMode == 9) {
+		if (!st.inBlock && (gTickCount - st.lastBlockTick) >= 6) {
+			st.inBlock = true;
+			st.lastBlockTick = gTickCount;
+			int32_t stamBlock = 0, lifeBlock = 0, manaBlock = 0;
+			gStatSvc->readUnitStat(gCtx, player, 266, 0, D2RL::Stats::ValueKind::Effective, &stamBlock);
+			gStatSvc->readUnitStat(gCtx, player, 314, 0, D2RL::Stats::ValueKind::Effective, &lifeBlock);
+			gStatSvc->readUnitStat(gCtx, player, 296, 0, D2RL::Stats::ValueKind::Effective, &manaBlock);
+			if (stamBlock > 0) {
+				QueueCombatStamDelta(game, guid, stamBlock * 256, false);
+			}
+			if ((lifeBlock > 0 || manaBlock > 0) && gThreadSvc && gThreadSvc->runOnGameThread) {
+				auto* task = new RecoupHealTask{ game, guid, lifeBlock * 256, manaBlock * 256 };
+				if (gThreadSvc->runOnGameThread(gCtx, &ApplyRecoupHealCb, task) != D2RL::Threads::Result::Success) {
+					delete task;
+				}
+			}
+
+			int32_t bDmg = 0, bLtng = 0, bElem = 0, bCold = 0, bFcr = 0, bFrw = 0;
+			gStatSvc->readUnitStat(gCtx, player, 297, 0, D2RL::Stats::ValueKind::Effective, &bDmg);
+			gStatSvc->readUnitStat(gCtx, player, 298, 0, D2RL::Stats::ValueKind::Effective, &bLtng);
+			gStatSvc->readUnitStat(gCtx, player, 299, 0, D2RL::Stats::ValueKind::Effective, &bElem);
+			gStatSvc->readUnitStat(gCtx, player, 300, 0, D2RL::Stats::ValueKind::Effective, &bCold);
+			gStatSvc->readUnitStat(gCtx, player, 301, 0, D2RL::Stats::ValueKind::Effective, &bFcr);
+			gStatSvc->readUnitStat(gCtx, player, 302, 0, D2RL::Stats::ValueKind::Effective, &bFrw);
+			if (bDmg > 0 || bLtng > 0 || bElem > 0 || bCold > 0 || bFcr > 0 || bFrw > 0) {
+				const uint64_t nowMs = GetTickCount64();
+				{
+					std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+					auto& b = gOnBlockBuffs[guid];
+					if (bDmg > 0 || bLtng > 0 || bElem > 0 || bCold > 0 || bFcr > 0) {
+						b.expire4sMs = nowMs + 4000;
+						b.dmgPct  = bDmg;
+						b.firePct = bElem;
+						b.ltngPct = bLtng + bElem;
+						b.coldPct = bCold + bElem;
+						b.fcr     = bFcr;
+					}
+					if (bFrw > 0) {
+						b.expire3sMs = nowMs + 3000;
+						b.frw = bFrw;
+					}
+				}
+				QueueRefreshOnBlockStats(game, guid);
+			}
+			if (gOnBlockLogCount.fetch_add(1, std::memory_order_relaxed) < 20) {
+				LogLine("[Castalia] OnBlock guid=%u stam=+%d hp=+%d mp=+%d dmg=%d%% elem=%d/%d/%d%% fcr=%d frw=%d",
+					guid, stamBlock, lifeBlock, manaBlock, bDmg, bElem, bLtng + bElem, bCold + bElem, bFcr, bFrw);
+			}
+		}
+	} else {
+		st.inBlock = false;
+	}
+
+	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2); RUN=3 uses pure vanilla linear drain ---
+	if (!IsPhysicalAttackMode(dwMode)) {
+		st.inPhysAttack = false;
+		st.holdTicks = 0;
+		st.lastMode = dwMode;
+		st.lastSkillId = -1;
+
+		if (dwMode != 1 && dwMode != 2) return;
+		// Throttle continuous recovery shaping to 12.5 Hz (every 2 ticks) to keep game-thread queue light
+		if ((gTickCount & 1u) != 0) return;
+
+		int32_t stam = 0, maxStam = 0;
+		if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
+		if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
+		if (maxStam < 256 || stam >= maxStam) return;
+
+		const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
+		const int32_t modeScale = (dwMode == 1) ? 2 : 1; // Standing = 2x Walking (matches vanilla)
+		int32_t recBonus = 0;
+		gStatSvc->readUnitStat(gCtx, player, 28, 0, D2RL::Stats::ValueKind::Effective, &recBonus);
+		const int32_t clampedRec = std::clamp(recBonus, 0, 400);
+		// Vanilla 2-tick regen baseline: 0.78% * modeScale (NEUTRAL = 1.56%, WALK = 0.78%)
+		const int64_t baseTwoTick = (static_cast<int64_t>(maxStam) * 78 * modeScale * (100 + clampedRec)) / 1000000;
+
+		if (stamPct < 55) {
+			// Front-loaded boost: up to +100% extra at 0% Stamina, tapering to 0 at 55%
+			const int64_t boost = (baseTwoTick * (55 - stamPct)) / 55;
+			if (boost >= 1) {
+				QueueCombatStamDelta(game, guid, static_cast<int32_t>(boost), false);
+			}
+		} else if (stamPct > 65) {
+			// Gentle upper taper: dampens up to 25% of vanilla tick near 100% so 2-3s breathers still top off cleanly
+			const int64_t dampen = (baseTwoTick * 25 * (stamPct - 65)) / (100 * 35);
+			if (dampen >= 1 && stam > 256) {
+				QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dampen), false);
+			}
+		}
+		return;
+	}
+
+	// --- Physical Attack & Mobility Dash Modes ---
+	uint16_t usedId = 0xFFFF;
+	if (gInfoOff >= 0) {
+		uintptr_t infoPtr = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(player) + gInfoOff, &infoPtr) && infoPtr > 0x10000) {
+			uintptr_t pUsed = 0;
+			SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x18, &pUsed);
+			if (!ReadSkillNodeId(pUsed, &usedId)) {
+				uintptr_t pLeft = 0;
+				SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x08, &pLeft);
+				ReadSkillNodeId(pLeft, &usedId);
+			}
+		}
+	}
+
+	if (usedId != 0xFFFF && IsExcludedCombatStamSkill(usedId)) {
+		st.inPhysAttack = true;
+		st.lastMode = dwMode;
+		st.lastSkillId = static_cast<int32_t>(usedId);
+		return;
+	}
+
+	const bool isDash = (usedId != 0xFFFF && IsMobilityDashSkill(usedId));
+	const bool modeSwitched = st.inPhysAttack && !isDash && (dwMode != st.lastMode) && (st.holdTicks >= 6);
+	const bool freshAction = (!st.inPhysAttack) || (usedId != 0xFFFF && static_cast<int32_t>(usedId) != st.lastSkillId) || modeSwitched;
+
+	int32_t permilleX10 = 0; // units of 0.01% (e.g. 600 = 6.0%, 24 = 0.24%)
+	if (freshAction) {
+		st.inPhysAttack = true;
+		st.holdTicks = 1;
+		st.lastMode = dwMode;
+		st.lastSkillId = (usedId != 0xFFFF) ? static_cast<int32_t>(usedId) : -1;
+		if (isDash) {
+			permilleX10 = 400; // 4.0% MAX Stamina upfront on Charge / Shield Slam / Dragon Flight
+		} else {
+			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;
+		}
+	} else {
+		++st.holdTicks;
+		st.lastMode = dwMode;
+		if (isDash && (usedId == 107 || usedId == 139)) {
+			// Continuous travel drain while dashing (0.24%/tick = 6.0%/sec MAX Stamina at 25 Hz)
+			permilleX10 = 24;
+		} else if (!isDash && st.holdTicks >= 16) {
+			// Held-button repeat cadence (0.64s — safely longer than a single 13-15f swing so 1 click never double-triggers)
+			st.holdTicks = 0;
+			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;
+		}
+	}
+
+	if (permilleX10 <= 0) return;
+
+	int32_t stam = 0, maxStam = 0, drainPct = 0;
+	if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
+	if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
+	if (maxStam < 256 || stam <= 0) return;
+
+	gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &drainPct);
+	const int32_t clampedDrain = std::clamp(drainPct, 0, 200);
+
+	// Mobility dashes burn % of MAX Stamina (hard traversal cost); regular swings burn % of CURRENT Stamina.
+	const int64_t basePool = isDash ? static_cast<int64_t>(maxStam) : static_cast<int64_t>(stam);
+	int64_t cost = (basePool * permilleX10) / 10000;
+	cost = (cost * 100) / (100 + clampedDrain);
+	if (cost < 1) cost = 1;
+
+	QueueCombatStamDelta(game, guid, -static_cast<int32_t>(cost), isDash);
+}
+
+static std::unordered_map<uint64_t, uint32_t> gChargeReplenishSec;
+
+struct ChargeIncrementEntry {
+	uint32_t layer;
+	int32_t  oldVal;
+	int32_t  newVal;
+	int32_t  oldCur;
+	int32_t  maxChg;
+};
+
+struct ChargeIncrementBatch {
+	uint8_t              loc = 0;
+	uint32_t             intervalSec = 0;
+	int32_t              repRate = 0;
+	uint32_t             count = 0;
+	ChargeIncrementEntry entries[8]{};
+};
+
+static int PatchChargeInStatArray(uintptr_t statListPtr, int32_t arrOff, const ChargeIncrementEntry& e) noexcept {
+	if (statListPtr <= 0x10000 || arrOff < 0) return 0;
+	uintptr_t arrPtr = 0;
+	uint32_t countWord = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(statListPtr) + arrOff, &arrPtr)) return 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(statListPtr) + arrOff + 8, &countWord)) return 0;
+	const uint16_t count = static_cast<uint16_t>(countWord & 0xFFFF);
+	if (arrPtr <= 0x10000 || (arrPtr & 0x3) != 0 || count == 0 || count > 512) return 0;
+
+	int patched = 0;
+	for (uint16_t i = 0; i < count; ++i) {
+		uint32_t head = 0, valU = 0;
+		uint8_t* elem = reinterpret_cast<uint8_t*>(arrPtr) + static_cast<size_t>(i) * static_cast<size_t>(gStatStride);
+		if (!SafeReadU32(elem + gStatIdOff, &head) || !SafeReadU32(elem + gStatValOff, &valU)) return patched;
+		const uint16_t statId = static_cast<uint16_t>((head >> gStatIdShift) & 0xFFFF);
+		const int32_t val = static_cast<int32_t>(valU);
+		if (statId == 204 && val == e.oldVal) {
+			*reinterpret_cast<int32_t*>(elem + gStatValOff) = e.newVal;
+			++patched;
+		}
+	}
+	return patched;
+}
+
+static void __cdecl ApplyChargeIncrementCb(const D2RL::PluginContext* ctx, void* nativeItem, void* userData) noexcept {
+	if (!ctx || !nativeItem || !userData || !gStatProbed || gStatListOff < 0) return;
+	auto* batch = static_cast<ChargeIncrementBatch*>(userData);
+	uintptr_t slPtr = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(nativeItem) + gStatListOff, &slPtr) || slPtr <= 0x10000) {
+		return;
+	}
+	// Collect all unique StatList nodes reachable from StatListEx (+0x00..+0x120) and 1-hop links (+0x40..+0x70).
+	uintptr_t visited[48]{};
+	uint32_t  nVisited = 0;
+	auto addNode = [&](uintptr_t p) {
+		if (p <= 0x10000 || (p & 0x7) != 0 || p == slPtr || nVisited >= 48) return;
+		for (uint32_t k = 0; k < nVisited; ++k) {
+			if (visited[k] == p) return;
+		}
+		visited[nVisited++] = p;
+	};
+	for (int32_t pOff = 0x00; pOff <= 0x120; pOff += 0x08) {
+		if (pOff == gBaseStatArrOff || pOff == gFullStatArrOff) continue;
+		uintptr_t subPtr = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(slPtr) + pOff, &subPtr)) {
+			addNode(subPtr);
+		}
+	}
+	const uint32_t firstWave = nVisited;
+	for (uint32_t idx = 0; idx < firstWave && nVisited < 48; ++idx) {
+		for (int32_t pOff = 0x40; pOff <= 0x70; pOff += 0x08) {
+			uintptr_t nextPtr = 0;
+			if (SafeReadPtr(reinterpret_cast<const uint8_t*>(visited[idx]) + pOff, &nextPtr)) {
+				addNode(nextPtr);
+			}
+		}
+	}
+
+	for (uint32_t i = 0; i < batch->count; ++i) {
+		const auto& e = batch->entries[i];
+		int nFull = PatchChargeInStatArray(slPtr, gFullStatArrOff, e);
+		int nBase = PatchChargeInStatArray(slPtr, gBaseStatArrOff, e);
+		int nSub  = 0;
+		for (uint32_t k = 0; k < nVisited; ++k) {
+			nSub += PatchChargeInStatArray(visited[k], gBaseStatArrOff, e);
+			nSub += PatchChargeInStatArray(visited[k], gFullStatArrOff, e);
+		}
+		if (gStatSvc && gStatSvc->refreshUnitStat) {
+			gStatSvc->refreshUnitStat(ctx, nativeItem, 204);
+		}
+		LogLine("[Castalia] ChargeReplenish: loc=%u layer=%u %d->%d/%d (rep=%d every %us) patched(full=%d base=%d sub=%d nodes=%u)",
+			static_cast<unsigned>(batch->loc), e.layer, e.oldCur, e.oldCur + 1, e.maxChg,
+			batch->repRate, batch->intervalSec, nFull, nBase, nSub, nVisited);
+	}
+}
+
+static void ReplenishEquippedChargesForPlayer(const D2RL::PluginContext* ctx, D2RL::PlayerHandle hPlayer) noexcept {
+	// Scan all 12 equipped slots (1=Head .. 10=Gloves, plus 11=Swap Right Arm & 12=Swap Left Arm;
+	// excludes Inventory/Cube/Stash so items must be equipped in an active or swap slot to replenish).
+	for (uint8_t loc = 1; loc <= 12; ++loc) {
+		D2RL::ItemHandle hItem = D2RL::InvalidItemHandle;
+		if (gInvSvc->getEquippedItem(ctx, hPlayer, loc, &hItem) != D2RL::Inventory::Result::Success ||
+			hItem == D2RL::InvalidItemHandle) {
+			continue;
+		}
+		D2RL::Items::ItemDetails details{};
+		details.structSize = D2RL::Items::ItemDetailsSize;
+		D2RL::Items::ItemStatValue statsBuf[64]{};
+		auto drc = gItemSvc->getItemDetails(ctx, hItem, &details, statsBuf, 64);
+		if (drc != D2RL::Items::Result::Success || details.statCount == 0) {
+			continue;
+		}
+		const uint32_t nStats = std::min<uint32_t>(details.statCount, 64);
+		int32_t repRate = 0;
+		ChargeIncrementBatch batch{};
+		batch.loc = loc;
+		for (uint32_t i = 0; i < nStats; ++i) {
+			const auto& sv = statsBuf[i];
+			if (sv.statId == 252 || sv.statId == 253) { // item_replenish_durability / item_replenish_quantity
+				if (sv.value > repRate) repRate = sv.value;
+			} else if (sv.statId == 204 && batch.count < 8) { // item_charged_skill (Encode=3: low byte=cur, next byte=max)
+				const int32_t cur = sv.value & 0xFF;
+				const int32_t mx  = (sv.value >> 8) & 0xFF;
+				if (mx > 0 && cur < mx) {
+					auto& e = batch.entries[batch.count++];
+					e.layer  = sv.layer;
+					e.oldVal = sv.value;
+					e.oldCur = cur;
+					e.maxChg = mx;
+					e.newVal = (mx << 8) | (cur + 1);
+				}
+			}
+		}
+		const uint64_t key = static_cast<uint64_t>(hItem);
+		if (repRate <= 0 || batch.count == 0) {
+			gChargeReplenishSec.erase(key);
+			continue;
+		}
+		// Standardized Castalia cadence: 1 Skill Charge every 20 seconds (matching `of Fast Repair` durability).
+		const uint32_t intervalSec = 20;
+		batch.intervalSec = intervalSec;
+		batch.repRate     = repRate;
+		uint32_t& elapsed = gChargeReplenishSec[key];
+		++elapsed;
+		if (elapsed >= intervalSec) {
+			elapsed = 0;
+			gItemSvc->editNativeItem(ctx, hItem, &ApplyChargeIncrementCb, &batch);
+		}
+	}
+}
+
+static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!ctx || !gInvSvc || !gInvSvc->getLocalPlayer || !gInvSvc->getEquippedItem) return;
+	if (!gItemSvc || !gItemSvc->getItemDetails || !gItemSvc->editNativeItem) return;
+
+	D2RL::PlayerHandle hLocal = D2RL::InvalidPlayerHandle;
+	if (gInvSvc->getLocalPlayer(ctx, &hLocal) == D2RL::Inventory::Result::Success &&
+		hLocal != D2RL::InvalidPlayerHandle) {
+		ReplenishEquippedChargesForPlayer(ctx, hLocal);
+	}
+
+	if (gNetSvc && gNetSvc->getPeerPlayer && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+		std::vector<D2RL::Network::PeerHandle> peers;
+		{
+			std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+			peers.reserve(gConnectedPeers.size());
+			for (const auto& kv : gConnectedPeers) peers.push_back(kv.first);
+		}
+		for (auto peer : peers) {
+			D2RL::PlayerHandle hPeer = D2RL::InvalidPlayerHandle;
+			if (gNetSvc->getPeerPlayer(ctx, gCoreNetChan, peer, &hPeer) == D2RL::Network::Result::Success &&
+				hPeer != D2RL::InvalidPlayerHandle && hPeer != hLocal) {
+				ReplenishEquippedChargesForPlayer(ctx, hPeer);
+			}
+		}
+	}
+}
+
+static void __cdecl RefreshCaveLightAdaptCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	auto* game = static_cast<Game*>(userData);
+	if (!ctx || !game || game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	if (gTrackedPlayerGuid == 0) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(game, 0, gTrackedPlayerGuid);
+	if (player) {
+		gStatSvc->refreshUnitStat(ctx, player, 89); // item_lightradius
+	}
+}
+
+// =============================================================================
+// Castalia 4-Second Damage Recoup Engine (Life *ID 311 & Mana *ID 312)
+// Tracks post-mitigation ΔHP at 25 Hz per player and trickles clamped(pct, 0..50)%
+// of damage taken back as Life/Mana evenly across 100 ticks (4.0 seconds).
+// =============================================================================
+static constexpr uint16_t kStatRecoupLife = 311; // item_tohit_vs_monster
+static constexpr uint16_t kStatRecoupMana = 312; // item_tohit_percent_vs_monster
+static constexpr int32_t  kRecoupCapPct   = 50;  // Hard ceiling matching vanilla %DR (50%)
+static constexpr uint32_t kRecoupTicks    = 100; // 4.0 seconds at 25 Hz
+
+struct PlayerRecoupState {
+	int32_t  lastHp    = -1;
+	int32_t  lastMaxHp = -1;
+	int64_t  activeLifeScaled = 0; // units: (256ths * 10000) per tick
+	int64_t  activeManaScaled = 0;
+	int64_t  lifeAccum = 0;
+	int64_t  manaAccum = 0;
+	int32_t  pendingLife256 = 0;
+	int32_t  pendingMana256 = 0;
+	int64_t  expireLifeScaled[kRecoupTicks] = {};
+	int64_t  expireManaScaled[kRecoupTicks] = {};
+	uint64_t lastDamageMs = 0;
+	bool     firstHitGuarded = false;
+};
+
+static std::unordered_map<uint32_t, PlayerRecoupState> gPlayerRecoup;
+
+static void __cdecl ApplyRecoupHealCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RecoupHealTask> task(static_cast<RecoupHealTask*>(userData));
+	if (!task || !ctx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+	if (!task->game || task->game != gLastGame) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+
+	int32_t hp = 0, maxHp = 0;
+	if (gStatSvc->readUnitStat(ctx, player, 6, 0, D2RL::Stats::ValueKind::Effective, &hp) != D2RL::Stats::Result::Success) return;
+	if (gStatSvc->readUnitStat(ctx, player, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp) != D2RL::Stats::Result::Success) return;
+	if (hp <= 0 || maxHp < 256) return; // Never heal a dead player
+
+	if (task->addLife256 > 0 && hp < maxHp) {
+		const int64_t nextHp = std::min<int64_t>(maxHp, static_cast<int64_t>(hp) + task->addLife256);
+		if (nextHp > hp) {
+			gStatSvc->setUnitStat(ctx, player, 6, 0, static_cast<int32_t>(nextHp));
+		}
+	}
+	if (task->addMana256 > 0) {
+		int32_t mana = 0, maxMana = 0;
+		if (gStatSvc->readUnitStat(ctx, player, 8, 0, D2RL::Stats::ValueKind::Effective, &mana) == D2RL::Stats::Result::Success &&
+			gStatSvc->readUnitStat(ctx, player, 9, 0, D2RL::Stats::ValueKind::Effective, &maxMana) == D2RL::Stats::Result::Success &&
+			maxMana >= 256 && mana < maxMana) {
+			const int64_t nextMana = std::min<int64_t>(maxMana, static_cast<int64_t>(mana) + task->addMana256);
+			if (nextMana > mana) {
+				gStatSvc->setUnitStat(ctx, player, 8, 0, static_cast<int32_t>(nextMana));
+			}
+		}
+	}
+}
+
+static void __fastcall ProcessPlayerRecoupCb(Game* game, Unit* player, void* /*ctx*/) {
+	if (!player || !gCtx || !gBase || !gStatSvc || !gStatSvc->readUnitStat) return;
+
+	uint32_t guid = 0, dwMode = 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &guid) || guid == 0) return;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
+
+	if (guid == gTrackedPlayerGuid) {
+		gLastServerPlayerUnit.store(static_cast<void*>(player), std::memory_order_relaxed);
+	}
+
+	// Expire timed On-Block buffs in ALL zones (including Town) so stats & LCS snap back cleanly at 3s / 4s
+	{
+		bool needRefresh = false;
+		const uint64_t nowMs = GetTickCount64();
+		{
+			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+			auto it = gOnBlockBuffs.find(guid);
+			if (it != gOnBlockBuffs.end()) {
+				auto& b = it->second;
+				if (b.expire4sMs != 0 && nowMs >= b.expire4sMs) {
+					b.expire4sMs = 0;
+					b.dmgPct = b.firePct = b.ltngPct = b.coldPct = b.fcr = 0;
+					needRefresh = true;
+				}
+				if (b.expire3sMs != 0 && nowMs >= b.expire3sMs) {
+					b.expire3sMs = 0;
+					b.frw = 0;
+					needRefresh = true;
+				}
+				if (b.expire4sMs == 0 && b.expire3sMs == 0) {
+					gOnBlockBuffs.erase(it);
+				}
+			}
+		}
+		if (needRefresh) {
+			QueueRefreshOnBlockStats(game, guid);
+		}
+	}
+
+	int32_t hp = 0, maxHp = 0;
+	if (gStatSvc->readUnitStat(gCtx, player, 6, 0, D2RL::Stats::ValueKind::Effective, &hp) != D2RL::Stats::Result::Success) return;
+	if (gStatSvc->readUnitStat(gCtx, player, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp) != D2RL::Stats::Result::Success) return;
+
+	auto& st = gPlayerRecoup[guid];
+
+	// Reset all active recoup immediately on death (PLRMODE_DEATH=0, PLRMODE_DEAD=17, or hp<=0)
+	if (hp <= 0 || maxHp < 256 || dwMode == 0 || dwMode == 17) {
+		if (st.firstHitGuarded) {
+			SetPlayerFirstHitGuarded(guid, false);
+		}
+		st = PlayerRecoupState{};
+		return;
+	}
+
+	const uint32_t idx = gTickCount % kRecoupTicks;
+	// 1. Expire any 4-second recoup chunks completing on this tick
+	if (st.expireLifeScaled[idx] != 0) {
+		st.activeLifeScaled -= st.expireLifeScaled[idx];
+		if (st.activeLifeScaled < 0) st.activeLifeScaled = 0;
+		st.expireLifeScaled[idx] = 0;
+	}
+	if (st.expireManaScaled[idx] != 0) {
+		st.activeManaScaled -= st.expireManaScaled[idx];
+		if (st.activeManaScaled < 0) st.activeManaScaled = 0;
+		st.expireManaScaled[idx] = 0;
+	}
+
+	// 2. Detect post-mitigation HP loss (discounting maxHp drops from unequipping gear / BO expiry)
+	const uint64_t nowMs = GetTickCount64();
+	bool tookDamage = false;
+	if (st.lastHp > 0 && hp < st.lastHp) {
+		int64_t loss = static_cast<int64_t>(st.lastHp) - static_cast<int64_t>(hp);
+		if (st.lastMaxHp > maxHp) {
+			loss -= static_cast<int64_t>(st.lastMaxHp - maxHp);
+		}
+		if (loss > 0) {
+			tookDamage = true;
+			int32_t lifePct = 0, manaPct = 0;
+			gStatSvc->readUnitStat(gCtx, player, kStatRecoupLife, 0, D2RL::Stats::ValueKind::Effective, &lifePct);
+			gStatSvc->readUnitStat(gCtx, player, kStatRecoupMana, 0, D2RL::Stats::ValueKind::Effective, &manaPct);
+			if (lifePct > kRecoupCapPct) lifePct = kRecoupCapPct;
+			if (manaPct > kRecoupCapPct) manaPct = kRecoupCapPct;
+			if (lifePct > 0) {
+				const int64_t add = loss * static_cast<int64_t>(lifePct);
+				st.activeLifeScaled += add;
+				st.expireLifeScaled[idx] += add;
+			}
+			if (manaPct > 0) {
+				const int64_t add = loss * static_cast<int64_t>(manaPct);
+				st.activeManaScaled += add;
+				st.expireManaScaled[idx] += add;
+			}
+		}
+	}
+	st.lastHp = hp;
+	st.lastMaxHp = maxHp;
+
+	// 2b. First-Hit Guard (4s untouched tracker -> flat PDR + MDR on stat 34/35)
+	if (tookDamage) {
+		st.lastDamageMs = nowMs;
+		if (st.firstHitGuarded) {
+			st.firstHitGuarded = false;
+			SetPlayerFirstHitGuarded(guid, false);
+			QueueRefreshFirstHitStats(game, guid);
+		}
+	} else if (!st.firstHitGuarded && (st.lastDamageMs == 0 || (nowMs - st.lastDamageMs) >= kFirstHitGuardDelayMs)) {
+		st.firstHitGuarded = true;
+		SetPlayerFirstHitGuarded(guid, true);
+		QueueRefreshFirstHitStats(game, guid);
+	}
+
+	// 3. Accumulate this tick's exact fractional recoup (1/10000th of 256ths)
+	if (st.activeLifeScaled > 0) {
+		st.lifeAccum += st.activeLifeScaled;
+		const int32_t whole = static_cast<int32_t>(st.lifeAccum / 10000);
+		if (whole > 0) {
+			st.pendingLife256 += whole;
+			st.lifeAccum %= 10000;
+		}
+	} else {
+		st.lifeAccum = 0;
+	}
+	if (st.activeManaScaled > 0) {
+		st.manaAccum += st.activeManaScaled;
+		const int32_t whole = static_cast<int32_t>(st.manaAccum / 10000);
+		if (whole > 0) {
+			st.pendingMana256 += whole;
+			st.manaAccum %= 10000;
+		}
+	} else {
+		st.manaAccum = 0;
+	}
+
+	// 4. Flush pending recoup heal at 5 Hz (every 5 ticks = 0.2s) on the game thread
+	if ((gTickCount % 5) == 0 && (st.pendingLife256 > 0 || st.pendingMana256 > 0) &&
+		gThreadSvc && gThreadSvc->runOnGameThread) {
+		auto* task = new RecoupHealTask{ game, guid, st.pendingLife256, st.pendingMana256 };
+		st.pendingLife256 = 0;
+		st.pendingMana256 = 0;
+		if (gThreadSvc->runOnGameThread(gCtx, &ApplyRecoupHealCb, task) != D2RL::Threads::Result::Success) {
+			delete task;
+		}
+	}
+}
+
 static void FrameHook(Game* game) {
 	if (gOrigFrame) gOrigFrame(game);
 	if (!game || !gBase) return;
@@ -1483,17 +3617,162 @@ static void FrameHook(Game* game) {
 		gTickCount = 0;
 		gTrackedPlayerGuid = 0;
 		gLastLoggedLvl = -1;
+		gCorePlayerWasDead = false;
+		gPendingCoreRearmTick = 0;
+		gLocalStarterCheckedThisGame = false;
+		gPendingLocalStarterTick = 0;
+		{
+			std::lock_guard<std::mutex> lk(gStarterMutex);
+			gPendingPeerStarters.clear();
+			gPlayerExpZeroByGuid.clear();
+		}
+		{
+			std::lock_guard<std::mutex> lk(gPeerRearmMutex);
+			gPendingPeerRearms.clear();
+		}
+		gLastRearmMsByPlayer.clear();
+		gLastServerPlayerUnit.store(nullptr, std::memory_order_relaxed);
+		gLastClientPlayerUnit.store(nullptr, std::memory_order_relaxed);
+		gCombatStam.clear();
+		gPlayerRecoup.clear();
+		{
+			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+			gOnBlockBuffs.clear();
+		}
+		{
+			std::lock_guard<std::mutex> lk(gStandMutex);
+			gStandPlanted.clear();
+		}
+		{
+			std::lock_guard<std::mutex> lk(gFirstHitMutex);
+			gFirstHitGuarded.clear();
+		}
+		{
+			std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+			gConnectedPeers.clear();
+			gGuidToPeer.clear();
+		}
+		gChargeReplenishSec.clear();
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
+		gLastSummonAllyCastTick  = 0;
+		gLastSummonAllyCastLevel = -1;
 		ResetPlaytestBuffers();
 		LogLine("[Expedition] New server game=%p", game);
 	}
 	++gTickCount;
+	if (gPendingCoreRearmTick != 0 && gTickCount >= gPendingCoreRearmTick) {
+		gPendingCoreRearmTick = 0;
+		if (gThreadSvc && gThreadSvc->runOnGameThread) {
+			auto tr = gThreadSvc->runOnGameThread(gCtx, &RearmCastaliaCoreCharmsCb, nullptr);
+			if (tr != D2RL::Threads::Result::Success) {
+				LogLine("[CastaliaCore] runOnGameThread failed rc=%u", static_cast<uint32_t>(tr));
+			}
+		} else {
+			LogLine("[CastaliaCore] Rearm skipped: ThreadService unavailable");
+		}
+	}
+	{
+		std::vector<D2RL::Network::PeerHandle> readyPeers;
+		{
+			std::lock_guard<std::mutex> lk(gPeerRearmMutex);
+			for (size_t i = 0; i < gPendingPeerRearms.size(); ) {
+				if (gTickCount >= gPendingPeerRearms[i].dueTick) {
+					readyPeers.push_back(gPendingPeerRearms[i].peer);
+					gPendingPeerRearms.erase(gPendingPeerRearms.begin() + static_cast<ptrdiff_t>(i));
+				} else {
+					++i;
+				}
+			}
+		}
+		if (!readyPeers.empty() && gThreadSvc && gThreadSvc->runOnGameThread) {
+			for (auto peer : readyPeers) {
+				auto tr = gThreadSvc->runOnGameThread(gCtx, &RearmPeerCoreCharmsCb,
+					reinterpret_cast<void*>(static_cast<uintptr_t>(peer)));
+				if (tr != D2RL::Threads::Result::Success) {
+					LogLine("[CastaliaCore] runOnGameThread(peer=%llu) failed rc=%u",
+						(unsigned long long)peer, static_cast<uint32_t>(tr));
+				}
+			}
+		}
+	}
+	if (gPendingLocalStarterTick != 0 && gTickCount >= gPendingLocalStarterTick) {
+		gPendingLocalStarterTick = 0;
+		if (gThreadSvc && gThreadSvc->runOnGameThread) {
+			gThreadSvc->runOnGameThread(gCtx, &ProvisionLocalPlayerCb, nullptr);
+		}
+	}
+	{
+		std::vector<PendingPeerStarter> readyStarters;
+		{
+			std::lock_guard<std::mutex> lk(gStarterMutex);
+			for (size_t i = 0; i < gPendingPeerStarters.size(); ) {
+				if (gTickCount >= gPendingPeerStarters[i].dueTick) {
+					readyStarters.push_back(std::move(gPendingPeerStarters[i]));
+					gPendingPeerStarters.erase(gPendingPeerStarters.begin() + static_cast<ptrdiff_t>(i));
+				} else {
+					++i;
+				}
+			}
+		}
+		if (!readyStarters.empty() && gThreadSvc && gThreadSvc->runOnGameThread) {
+			for (auto& st : readyStarters) {
+				auto* task = new PeerStarterTask{ st.peer, std::move(st.json), st.playerGuid };
+				if (gThreadSvc->runOnGameThread(gCtx, &ProvisionPeerPlayerCb, task) != D2RL::Threads::Result::Success) {
+					delete task;
+				}
+			}
+		}
+	}
 	SamplePlayerSkills25Hz(game);
+	{
+		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
+		iterPlayers(game, &ProcessPlayerCombatStaminaCb, nullptr);
+		iterPlayers(game, &ProcessPlayerRecoupCb, nullptr);
+	}
+	if ((gTickCount % 25) == 0 && gThreadSvc && gThreadSvc->runOnGameThread) {
+		gThreadSvc->runOnGameThread(gCtx, &ReplenishEquippedChargesCb, nullptr);
+	}
+	if (gExpeditionEnabled) {
+		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
+		iterPlayers(game, &CheckAnyPlayerSummonAllyCb, nullptr);
+	}
 	if ((gTickCount % 5) == 0) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &ProcessPlayerRoom, nullptr);
 		if (gExpeditionEnabled) ExpireTimedPortals(game);
+		const uint64_t adaptStart = gCaveLightAdaptStartMs.load(std::memory_order_relaxed);
+		if (adaptStart != 0 && gThreadSvc && gThreadSvc->runOnGameThread) {
+			const uint64_t nowMs = GetTickCount64();
+			if (nowMs >= adaptStart + kCaveLightAdaptHoldMs + kCaveLightAdaptDurationMs) {
+				gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
+			}
+			gThreadSvc->runOnGameThread(gCtx, &RefreshCaveLightAdaptCb, game);
+		}
+	}
+}
+
+static void __cdecl OnCoreMonsterDeath(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Lifecycle::MonsterDeathEvent* event,
+	void* /*userData*/
+) noexcept {
+	if (!event || !ctx || !gBase || !gLastGame || !gStatSvc || !gStatSvc->readUnitStat) return;
+	if (!D2RL::Lifecycle::HasMonsterDeathEventField(event, D2RL::Lifecycle::MonsterDeathEventRequiredSize)) return;
+	if (event->killer.type != D2RL::Lifecycle::UnitType::Player || event->killer.id == 0) return;
+
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(gLastGame, 0, event->killer.id);
+	if (!player) return;
+
+	int32_t stamKill = 0;
+	if (gStatSvc->readUnitStat(ctx, player, 265, 0, D2RL::Stats::ValueKind::Effective, &stamKill) == D2RL::Stats::Result::Success &&
+		stamKill > 0) {
+		QueueCombatStamDelta(gLastGame, event->killer.id, stamKill * 256, false);
+		if (gOnKillLogCount.fetch_add(1, std::memory_order_relaxed) < 20) {
+			LogLine("[CastaliaStam] OnKill guid=%u monster=%u stamKill=+%d",
+				event->killer.id, event->monster.classId, stamKill);
+		}
 	}
 }
 
@@ -1502,13 +3781,233 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	gCtx = ctx;
 	gBase = ctx->exeBase ? static_cast<uintptr_t>(ctx->exeBase) : reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
 
-	gLogFile = std::fopen("mods/castalia/d2rloader/logs/castalia-expedition.log", "w");
+	const std::string logPath = castalia::GetModD2RLoaderDir() + "/logs/castalia-expedition.log";
+	gLogFile = std::fopen(logPath.c_str(), "w");
 	if (!gLogFile) {
 		gLogFile = std::fopen("castalia-expedition.log", "w");
 	}
 	LogLine("castalia-expedition v0.5.2 init: D2R base=0x%llx", (unsigned long long)gBase);
 
 	const D2RL::PluginApi* api = gCtx->GetApi();
+	if (auto querySvc = D2RL::ApiQueryService(api)) {
+		const void* rawInv = nullptr;
+		if (querySvc(gCtx, D2RL::InventoryService::Id, D2RL::InventoryService::AbiVersion, &rawInv) == D2RL::ServiceQueryResult::Success) {
+			gInvSvc = static_cast<const D2RL::InventoryService*>(rawInv);
+		}
+		const void* rawItem = nullptr;
+		if (querySvc(gCtx, D2RL::ItemService::Id, D2RL::ItemService::AbiVersion, &rawItem) == D2RL::ServiceQueryResult::Success) {
+			gItemSvc = static_cast<const D2RL::ItemService*>(rawItem);
+		}
+		const void* rawThread = nullptr;
+		if (querySvc(gCtx, D2RL::ThreadService::Id, D2RL::ThreadService::AbiVersion, &rawThread) == D2RL::ServiceQueryResult::Success) {
+			gThreadSvc = static_cast<const D2RL::ThreadService*>(rawThread);
+		}
+		const void* rawNet = nullptr;
+		if (querySvc(gCtx, D2RL::NetworkService::Id, D2RL::NetworkService::AbiVersion, &rawNet) == D2RL::ServiceQueryResult::Success) {
+			gNetSvc = static_cast<const D2RL::NetworkService*>(rawNet);
+		}
+		const void* rawLife = nullptr;
+		if (querySvc(gCtx, D2RL::LifecycleService::Id, D2RL::LifecycleService::AbiVersion, &rawLife) == D2RL::ServiceQueryResult::Success) {
+			gLifeSvc = static_cast<const D2RL::LifecycleService*>(rawLife);
+		}
+		const void* rawStat = nullptr;
+		if (querySvc(gCtx, D2RL::StatService::Id, D2RL::StatService::AbiVersion, &rawStat) == D2RL::ServiceQueryResult::Success) {
+			gStatSvc = static_cast<const D2RL::StatService*>(rawStat);
+		}
+		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d net=%d life=%d stat=%d",
+			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0, gLifeSvc ? 1 : 0, gStatSvc ? 1 : 0);
+
+		if (gStatSvc && gStatSvc->registerStatRule) {
+			static constexpr uint32_t kConductionOnlyStats[6] = { 329, 330, 331, 36, 16, 27 };
+			static constexpr uint32_t kSpeedAndCondStats[5]   = { 96, 93, 105, 99, 102 };
+			uint32_t ok = 0;
+			for (uint32_t sid : kConductionOnlyStats) {
+				D2RL::Stats::StatRule rule{};
+				rule.structSize      = D2RL::Stats::StatRuleSize;
+				rule.flags           = 0;
+				rule.priority        = 0;
+				rule.statId          = sid;
+				rule.unitMask        = D2RL::Stats::RulePlayers | D2RL::Stats::RuleMonsters;
+				rule.dependencyCount = 2;
+				rule.dependencies[0] = 173; // target0
+				rule.dependencies[1] = 84;  // unsentparam1
+				rule.callback        = &OnCastaliaStatRule;
+				rule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &rule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			for (uint32_t sid : kSpeedAndCondStats) {
+				D2RL::Stats::StatRule rule{};
+				rule.structSize      = D2RL::Stats::StatRuleSize;
+				rule.flags           = 0;
+				rule.priority        = 0;
+				rule.statId          = sid;
+				rule.unitMask        = (sid == 93) ? D2RL::Stats::RulePlayers : (D2RL::Stats::RulePlayers | D2RL::Stats::RuleMonsters);
+				rule.dependencyCount = 5;
+				rule.dependencies[0] = 173; // target0
+				rule.dependencies[1] = 84;  // unsentparam1
+				rule.dependencies[2] = 10;  // stamina
+				rule.dependencies[3] = 11;  // maxstamina
+				rule.dependencies[4] = 168; // skill_chillingarmor (Bloodlust)
+				rule.callback        = &OnCastaliaStatRule;
+				rule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &rule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			{
+				D2RL::Stats::StatRule lrRule{};
+				lrRule.structSize      = D2RL::Stats::StatRuleSize;
+				lrRule.flags           = 0;
+				lrRule.priority        = 0;
+				lrRule.statId          = 89; // item_lightradius
+				lrRule.unitMask        = D2RL::Stats::RulePlayers;
+				lrRule.dependencyCount = 0;
+				lrRule.callback        = &OnCastaliaStatRule;
+				lrRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &lrRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			{
+				D2RL::Stats::StatRule kbRule{};
+				kbRule.structSize      = D2RL::Stats::StatRuleSize;
+				kbRule.flags           = 0;
+				kbRule.priority        = 0;
+				kbRule.statId          = 81; // item_knockback
+				kbRule.unitMask        = D2RL::Stats::RulePlayers;
+				kbRule.dependencyCount = 3;
+				kbRule.dependencies[0] = 10;  // stamina
+				kbRule.dependencies[1] = 11;  // maxstamina
+				kbRule.dependencies[2] = 168; // skill_chillingarmor (Bloodlust)
+				kbRule.callback        = &OnCastaliaStatRule;
+				kbRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &kbRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			{
+				D2RL::Stats::StatRule sdRule{};
+				sdRule.structSize      = D2RL::Stats::StatRuleSize;
+				sdRule.flags           = 0;
+				sdRule.priority        = 0;
+				sdRule.statId          = 154; // item_staminadrainpct
+				sdRule.unitMask        = D2RL::Stats::RulePlayers;
+				sdRule.dependencyCount = 0;
+				sdRule.callback        = &OnCastaliaStatRule;
+				sdRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &sdRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			for (uint16_t dmgStat : { static_cast<uint16_t>(17), static_cast<uint16_t>(18) }) {
+				D2RL::Stats::StatRule mhRule{};
+				mhRule.structSize      = D2RL::Stats::StatRuleSize;
+				mhRule.flags           = 0;
+				mhRule.priority        = 0;
+				mhRule.statId          = dmgStat; // item_maxdamage_percent / item_mindamage_percent
+				mhRule.unitMask        = D2RL::Stats::RulePlayers;
+				mhRule.dependencyCount = 3;
+				mhRule.dependencies[0] = 6;   // hitpoints
+				mhRule.dependencies[1] = 7;   // maxhp
+				mhRule.dependencies[2] = 313; // item_ac_vs_monster (Missing-Life ED%)
+				mhRule.callback        = &OnCastaliaStatRule;
+				mhRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &mhRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			for (uint16_t absStat : { static_cast<uint16_t>(143), static_cast<uint16_t>(145), static_cast<uint16_t>(149) }) {
+				D2RL::Stats::StatRule abRule{};
+				abRule.structSize      = D2RL::Stats::StatRuleSize;
+				abRule.flags           = 0;
+				abRule.priority        = 0;
+				abRule.statId          = absStat; // item_absorbfire / item_absorblight / item_absorbcold
+				abRule.unitMask        = D2RL::Stats::RulePlayers;
+				abRule.dependencyCount = 1;
+				abRule.dependencies[0] = 293; // item_find_magic_bytime (Stand-Your-Ground Flat Absorb)
+				abRule.callback        = &OnCastaliaStatRule;
+				abRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &abRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			for (uint16_t fhStat : { static_cast<uint16_t>(34), static_cast<uint16_t>(35) }) {
+				D2RL::Stats::StatRule fhRule{};
+				fhRule.structSize      = D2RL::Stats::StatRuleSize;
+				fhRule.flags           = 0;
+				fhRule.priority        = 0;
+				fhRule.statId          = fhStat; // normal_damage_reduction / magic_damage_reduction
+				fhRule.unitMask        = D2RL::Stats::RulePlayers;
+				fhRule.dependencyCount = 1;
+				fhRule.dependencies[0] = 292; // item_find_gold_bytime (First-Hit Guard Flat PDR & MDR)
+				fhRule.callback        = &OnCastaliaStatRule;
+				fhRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &fhRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			LogLine("[CastaliaCore] StatService unified rules registered: %u/21", ok);
+		}
+
+		if (gNetSvc && gNetSvc->registerChannel) {
+			D2RL::Network::ChannelRegistration reg{};
+			reg.structSize         = D2RL::Network::ChannelRegistrationSize;
+			reg.flags              = 0;
+			reg.localChannelId     = 1;
+			reg.reserved           = 0;
+			reg.reserved2          = 0;
+			reg.compatibilityToken = 0x43415354434F5245ULL;
+			reg.hostMessage        = &OnCoreNetHostMessage;
+			reg.clientMessage      = &OnCoreNetClientMessage;
+			reg.connectionState    = &OnCoreNetConnectionState;
+			reg.userData           = nullptr;
+			auto cr = gNetSvc->registerChannel(gCtx, &reg, &gCoreNetChan);
+			LogLine("[CastaliaCore] registerChannel rc=%u chan=%llu",
+				static_cast<uint32_t>(cr), (unsigned long long)gCoreNetChan);
+		}
+		if (gLifeSvc && gLifeSvc->registerGameplayEventListener) {
+			static constexpr D2RL::Lifecycle::GameplayEventKind kKinds[5] = {
+				D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady,
+				D2RL::Lifecycle::GameplayEventKind::TownChanged,
+				D2RL::Lifecycle::GameplayEventKind::PlayerResurrected,
+				D2RL::Lifecycle::GameplayEventKind::LevelChanged,
+				D2RL::Lifecycle::GameplayEventKind::GameLeft,
+			};
+			for (auto kind : kKinds) {
+				D2RL::Lifecycle::GameplayEventListener lst{};
+				lst.structSize = D2RL::Lifecycle::GameplayEventListenerSize;
+				lst.flags      = 0;
+				lst.kind       = kind;
+				lst.reserved   = 0;
+				lst.callback   = &OnCoreGameplayEvent;
+				lst.userData   = nullptr;
+				D2RL::Lifecycle::ListenerHandle h = D2RL::Lifecycle::InvalidHandle;
+				auto lr = gLifeSvc->registerGameplayEventListener(gCtx, &lst, &h);
+				LogLine("[CastaliaCore] registerGameplayEvent(kind=%u) rc=%u",
+					static_cast<unsigned>(kind), static_cast<uint32_t>(lr));
+			}
+		}
+		if (gLifeSvc && gLifeSvc->registerMonsterDeathListener) {
+			D2RL::Lifecycle::MonsterDeathListener md{};
+			md.structSize = D2RL::Lifecycle::MonsterDeathListenerSize;
+			md.flags      = 0;
+			md.callback   = &OnCoreMonsterDeath;
+			md.userData   = nullptr;
+			D2RL::Lifecycle::ListenerHandle hMd = D2RL::Lifecycle::InvalidHandle;
+			auto mr = gLifeSvc->registerMonsterDeathListener(gCtx, &md, &hMd);
+			LogLine("[CastaliaCore] registerMonsterDeathListener rc=%u", static_cast<uint32_t>(mr));
+		}
+	}
 	D2RL::InlineHookRegistration hook = D2RL::MakeInlineHook(
 		kRvaFrame,
 		kFrameEntry,
@@ -1550,6 +4049,7 @@ static void ShutdownPlugin() {
 	gWatchdogRunning.store(false, std::memory_order_relaxed);
 	if (gWatchdogThread.joinable()) gWatchdogThread.join();
 	FlushZoneVisit();
+	gCombatStam.clear();
 	gTimedPortals.clear();
 	gIgnoredQuestPortals.clear();
 	if (gLogFile) {

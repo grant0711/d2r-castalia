@@ -307,6 +307,123 @@ def build_itemstatcost(cfg: dict) -> str:
             r["op stat1"] = "maxdamage"
             r["op stat2"] = "secondary_maxdamage"
             r["op stat3"] = "item_throw_maxdamage"
+        elif st == "item_absorb_slash_percent":
+            # Castalia repurposed stat (*ID 265): Flat Stamina After Each Kill (castalia.dll MonsterDeathListener)
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["descpriority"] = "16"
+            r["descfunc"] = "19"
+            r["descstrpos"] = "ModCastaliaStamKill"
+            r["descstrneg"] = "ModCastaliaStamKill"
+        elif st == "item_absorb_crush_percent":
+            # Castalia repurposed stat (*ID 266): Flat Stamina on Block (castalia.dll PLRMODE_BLOCK=9)
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["descpriority"] = "16"
+            r["descfunc"] = "19"
+            r["descstrpos"] = "ModCastaliaStamBlock"
+            r["descstrneg"] = "ModCastaliaStamBlock"
+        elif st == "item_absorb_thrust_percent":
+            # Castalia repurposed stat (*ID 267): Inert non-op Stamina Elixir active marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+        elif st == "item_find_gems_bytime":
+            # Castalia repurposed stat (*ID 304): Inert non-op Mana Potion cooldown marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Encode"] = ""
+        elif st == "item_damage_vs_monster":
+            # Castalia repurposed stat (*ID 309): Inert non-op Thawing Elixir active marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["damagerelated"] = ""
+        elif st == "item_damage_percent_vs_monster":
+            # Castalia repurposed stat (*ID 310): Inert non-op Antidote Elixir active marker (=1) for UsageConditionCalc
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["damagerelated"] = ""
+        elif st == "item_tohit_vs_monster":
+            # Castalia repurposed stat (*ID 311): % Damage Taken Recouped as Life over 4s (castalia.dll 25Hz ring buffer)
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["damagerelated"] = ""
+            r["descpriority"] = "25"
+            r["descfunc"] = "19"
+            r["descstrpos"] = "ModCastaliaRecoupLife"
+            r["descstrneg"] = "ModCastaliaRecoupLife"
+        elif st == "item_tohit_percent_vs_monster":
+            # Castalia repurposed stat (*ID 312): % Damage Taken Recouped as Mana over 4s (replaces dmg-to-mana)
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["damagerelated"] = ""
+            r["descpriority"] = "25"
+            r["descfunc"] = "19"
+            r["descstrpos"] = "ModCastaliaRecoupMana"
+            r["descstrneg"] = "ModCastaliaRecoupMana"
+        elif st == "item_ac_vs_monster":
+            # Castalia repurposed stat (*ID 313): Up to +X% Enhanced Damage Based on Missing Life (StatService stat 17/18)
+            r["Signed"] = "0"
+            r["Send Bits"] = "10"
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["descpriority"] = "26"
+            r["descfunc"] = "19"
+            r["descstrpos"] = "ModCastaliaMissingHpDmg"
+            r["descstrneg"] = "ModCastaliaMissingHpDmg"
+        elif st in (
+            "item_ac_percent_vs_monster",
+            "item_damage_demon_bytime",
+            "item_damage_undead_bytime",
+            "item_tohit_demon_bytime",
+            "item_tohit_undead_bytime",
+            "item_crushingblow_bytime",
+            "item_openwounds_bytime",
+            "item_kick_damage_bytime",
+            "item_deadlystrike_bytime",
+            "item_stamina_bytime",
+            "item_regenstamina_bytime",
+            "item_find_magic_bytime",
+            "item_find_gold_bytime",
+        ):
+            # Castalia repurposed On-Block, Stand-Your-Ground & First-Hit perk stats (*ID 314, 292..303)
+            _onblock_cfg = {
+                "item_ac_percent_vs_monster": ("8", "ModCastaliaLifeBlock"),
+                "item_damage_demon_bytime":   ("8", "ModCastaliaManaBlock"),
+                "item_damage_undead_bytime":  ("9", "ModCastaliaBlockDmg"),
+                "item_tohit_demon_bytime":    ("8", "ModCastaliaBlockLtng"),
+                "item_tohit_undead_bytime":   ("8", "ModCastaliaBlockElem"),
+                "item_crushingblow_bytime":   ("8", "ModCastaliaBlockCold"),
+                "item_openwounds_bytime":     ("8", "ModCastaliaBlockFcr"),
+                "item_kick_damage_bytime":    ("8", "ModCastaliaBlockFrw"),
+                "item_deadlystrike_bytime":   ("8", "ModCastaliaStandDr"),
+                "item_stamina_bytime":        ("9", "ModCastaliaStandDmg"),
+                "item_regenstamina_bytime":   ("8", "ModCastaliaStandIas"),
+                "item_find_magic_bytime":     ("8", "ModCastaliaStandAbs"),
+                "item_find_gold_bytime":      ("8", "ModCastaliaFirstHitDr"),
+            }
+            sbits, skey = _onblock_cfg[st]
+            r["Signed"] = "0"
+            r["Send Bits"] = sbits
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["1.09-Save Bits"] = ""
+            r["1.09-Save Add"] = ""
+            r["Encode"] = ""
+            r["op"] = ""
+            r["op stat1"] = ""
+            r["damagerelated"] = ""
+            r["descpriority"] = "24"
+            r["descfunc"] = "19"
+            r["descstrpos"] = skey
+            r["descstrneg"] = skey
         elif st == "item_absorb_slash":
             # Constant 1 base stat on Fists of Fire (ass_fof_passive) for item_slash_damage (op=2)
             r["Signed"] = "1"
@@ -907,6 +1024,23 @@ def build_magicprefix(cfg: dict) -> str:
             lr["mod1max"] = lval
             rows.append(lr)
 
+    # Castalia Stamina-Gated Knockback & Standardized 20s Self-Repair:
+    # - Restrict `of the Bear` suffix strictly to Heavy 2H (`2hml`) and Crossbows (`xbow`) at freq=1.
+    # - Disable `of Self-Repair` (33s) so all self-repairing affixes (`of Fast Repair`) and skill
+    #   charge replenishment share a single clean 20-second cadence (without altering `of Fast Repair` weight).
+    for r in rows:
+        if r.get("Name") == "of the Bear" and r.get("mod1code") == "knock":
+            r["itype1"] = "2hml"
+            r["itype2"] = "xbow"
+            for i in range(3, 8):
+                r[f"itype{i}"] = ""
+            r["frequency"] = "1"
+        elif r.get("Name") == "of Self-Repair" and r.get("mod1code") == "rep-dur":
+            r["spawnable"] = "0"
+        elif r.get("mod1code") == "dmg-to-mana":
+            # Castalia Mana Recoup is Unique/Set-only: disable Vulpine & Dun prefixes.
+            r["spawnable"] = "0"
+
     # Single-slider Field Affix Boost (excludes vendor-shopped 'vshp' items)
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
     _apply_field_affix_boost(rows, boost_pct)
@@ -1366,6 +1500,23 @@ def build_magicsuffix(cfg: dict) -> str:
                 )
             )
     rows.extend(sun_tors_rows)
+
+    # Castalia Stamina-Gated Knockback & Standardized 20s Self-Repair:
+    # - Restrict `of the Bear` suffix strictly to Heavy 2H (`2hml`) and Crossbows (`xbow`) at freq=1.
+    # - Disable `of Self-Repair` (33s) so all self-repairing affixes (`of Fast Repair`) and skill
+    #   charge replenishment share a single clean 20-second cadence (without altering `of Fast Repair` weight).
+    for r in rows:
+        if r.get("Name") == "of the Bear" and r.get("mod1code") == "knock":
+            r["itype1"] = "2hml"
+            r["itype2"] = "xbow"
+            for i in range(3, 8):
+                r[f"itype{i}"] = ""
+            r["frequency"] = "1"
+        elif r.get("Name") == "of Self-Repair" and r.get("mod1code") == "rep-dur":
+            r["spawnable"] = "0"
+        elif r.get("mod1code") == "dmg-to-mana":
+            # Castalia Mana Recoup is Unique/Set-only: disable Vulpine & Dun prefixes.
+            r["spawnable"] = "0"
 
     # Single-slider Field Affix Boost (excludes vendor-shopped 'vshp' items)
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
@@ -1919,7 +2070,31 @@ def build_affix_strings(cfg: dict) -> str:
         (60098, "Solar", "Solar"),
         (60099, "Slotted", "Slotted"),
     ]
-    return update_mod_strings_json("item-nameaffixes.json", updates)
+    p_aff = update_mod_strings_json("item-nameaffixes.json", updates)
+    p_mod = update_mod_strings_json(
+        "item-modifiers.json",
+        [
+            (63520, "ModCastaliaStamKill", "+%d Stamina After Each Kill"),
+            (63521, "ModCastaliaStamBlock", "+%d Stamina on Block"),
+            (63523, "ModCastaliaRecoupLife", "%d%% of Damage Taken Recouped as Life (4 Seconds)"),
+            (63524, "ModCastaliaRecoupMana", "%d%% of Damage Taken Recouped as Mana (4 Seconds)"),
+            (63525, "ModCastaliaMissingHpDmg", "Up to +%d%% Enhanced Damage Based on Missing Life"),
+            (63526, "ModCastaliaLifeBlock", "+%d Life on Block"),
+            (63527, "ModCastaliaManaBlock", "+%d Mana on Block"),
+            (63528, "ModCastaliaBlockDmg", "+%d%% Enhanced Damage (4s After Blocking)"),
+            (63529, "ModCastaliaBlockLtng", "+%d%% Lightning Skill Damage (4s After Blocking)"),
+            (63530, "ModCastaliaBlockElem", "+%d%% Fire, Cold & Lightning Skill Damage (4s After Blocking)"),
+            (63531, "ModCastaliaBlockCold", "+%d%% Cold Skill Damage (4s After Blocking)"),
+            (63532, "ModCastaliaBlockFcr", "+%d%% Faster Cast Rate (4s After Blocking)"),
+            (63533, "ModCastaliaBlockFrw", "+%d%% Faster Run/Walk (3s After Blocking)"),
+            (63534, "ModCastaliaStandDr", "Damage Reduced by %d%% (While Stationary 1.5s)"),
+            (63535, "ModCastaliaStandDmg", "+%d%% Enhanced Damage (While Stationary 1.5s)"),
+            (63536, "ModCastaliaStandIas", "+%d%% Increased Attack Speed (While Stationary 1.5s)"),
+            (63537, "ModCastaliaStandAbs", "+%d Fire, Cold & Lightning Absorb (While Stationary 1.5s)"),
+            (63538, "ModCastaliaFirstHitDr", "All Damage Reduced by %d (First Hit After 4s Untouched)"),
+        ],
+    )
+    return f"{p_aff}, {p_mod}"
 
 
 def build_properties_txt(cfg: dict) -> str:
@@ -2043,6 +2218,43 @@ def build_properties_txt(cfg: dict) -> str:
         nr["*Notes"] = "Castalia hidden attackedinmelee/kill trigger clearing stun_fatigue"
         nr["*eol"] = "0"
         rows.append(nr)
+    # Repoint vanilla `dmg-to-mana` to Castalia's inert Mana Recoup stat (*ID 312)
+    # so all 7 Uniques + 7 Set items with vanilla dmg-to-mana become 4-second Mana Recoup.
+    for r in rows:
+        if r.get("code") == "dmg-to-mana":
+            r["stat1"] = "item_tohit_percent_vs_monster"
+            r["*Tooltip"] = "#% of Damage Taken Recouped as Mana (4 Seconds)"
+            r["*Notes"] = "Castalia Mana Recoup (*ID 312, replaces vanilla dmg-to-mana)"
+    for pcode, pstat, pnote in (
+        ("stam-kill", "item_absorb_slash_percent", "Castalia Flat Stamina After Each Kill (*ID 265)"),
+        ("stam-block", "item_absorb_crush_percent", "Castalia Flat Stamina on Block (*ID 266)"),
+        ("recoup-life", "item_tohit_vs_monster", "Castalia Life Recoup % over 4s (*ID 311)"),
+        ("missing-hp-dmg%", "item_ac_vs_monster", "Castalia Missing-Life Linear Enhanced Damage % (*ID 313)"),
+        ("life-block", "item_ac_percent_vs_monster", "Castalia Flat Life on Block (*ID 314)"),
+        ("mana-block", "item_damage_demon_bytime", "Castalia Flat Mana on Block (*ID 296)"),
+        ("block-dmg%", "item_damage_undead_bytime", "Castalia Riposte ED% 4s After Blocking (*ID 297)"),
+        ("block-ltng%", "item_tohit_demon_bytime", "Castalia Lightning Skill Dmg% 4s After Blocking (*ID 298)"),
+        ("block-elem%", "item_tohit_undead_bytime", "Castalia Tri-Elem Skill Dmg% 4s After Blocking (*ID 299)"),
+        ("block-cold%", "item_crushingblow_bytime", "Castalia Cold Skill Dmg% 4s After Blocking (*ID 300)"),
+        ("block-fcr", "item_openwounds_bytime", "Castalia FCR% 4s After Blocking (*ID 301)"),
+        ("block-frw", "item_kick_damage_bytime", "Castalia FRW% 3s After Blocking (*ID 302)"),
+        ("stand-dr%", "item_deadlystrike_bytime", "Castalia Physical DR% While Stationary 1.5s (*ID 303)"),
+        ("stand-dmg%", "item_stamina_bytime", "Castalia ED% While Stationary 1.5s (*ID 295)"),
+        ("stand-ias", "item_regenstamina_bytime", "Castalia IAS% While Stationary 1.5s (*ID 294)"),
+        ("stand-abs", "item_find_magic_bytime", "Castalia Flat Tri-Elem Absorb While Stationary 1.5s (*ID 293)"),
+        ("first-hit-dr", "item_find_gold_bytime", "Castalia Flat PDR & MDR on First Hit After 4s Untouched (*ID 292)"),
+    ):
+        if not any(r.get("code") == pcode for r in rows):
+            max_id = max((int(r["*Id"]) for r in rows if (r.get("*Id") or "").isdigit()), default=283)
+            nr = {h: "" for h in headers}
+            nr["code"] = pcode
+            nr["*Id"] = str(max_id + 1)
+            nr["*Enabled"] = "1"
+            nr["func1"] = "1"
+            nr["stat1"] = pstat
+            nr["*Notes"] = pnote
+            nr["*eol"] = "0"
+            rows.append(nr)
     return write_excel_tsv("properties.txt", headers, rows)
 
 

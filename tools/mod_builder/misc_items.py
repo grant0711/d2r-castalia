@@ -96,21 +96,25 @@ def build_misc(cfg: dict) -> str:
             # Slot 2 (Act 4-5): Light Healing Potion unlocked in Normal Act 4-5 and stays in NM & Hell
             _set_vendor_stock(hrow, act4_5_pot_vendors, "1", "1")
 
-        # Mana Potion mp1..mp5: restores ~2/3 of HP potion cap over 75 frames (3.0s) and blocks re-drinking while active
+        # Mana Potion mp1..mp5: uses pSpell=6 with custom state `mp_cooldown` (75 frames = 3.0s)
+        # so the engine does NOT cancel early at 100% Mana, restores mp_cap over 3.0s via flat
+        # manarecovery (1/256 mana/frame), and sets inert marker *ID 304 to block re-drinking ("Impossible").
         mcode = f"mp{tier}"
         mrow = rows_by_code[mcode]
         mrow["cost"] = cost
-        mrow["pSpell"] = "3"
-        mrow["state"] = "manapot"
+        mrow["pSpell"] = "6"
+        mrow["state"] = "mp_cooldown"
         mrow["cstate1"] = ""
         mrow["cstate2"] = ""
         mrow["len"] = "75"
         mrow["stat1"] = "manarecovery"
-        mrow["calc1"] = str(mp_cap)
+        mrow["calc1"] = str(int(round(mp_cap * 256 / 75)))
+        mrow["stat2"] = "item_find_gems_bytime"
+        mrow["calc2"] = "1"
         mrow["spelldesc"] = "1"
         mrow["spelldescstr"] = f"ModMpPotDesc{tier}"
         mrow["spelldesccalc"] = ""
-        mrow["UsageConditionCalc"] = "(stat('manarecovery'.accr)<200)"
+        mrow["UsageConditionCalc"] = "(stat('item_find_gems_bytime'.accr)<1)"
         _clear_vendors(mrow)
         mrow["NightmareUpgrade"] = "xxx"
         mrow["HellUpgrade"] = "xxx"
@@ -233,6 +237,12 @@ def build_misc(cfg: dict) -> str:
     wms["calc1"] = "25"
     wms["stat2"] = "maxcoldresist"
     wms["calc2"] = "4"
+    wms["stat3"] = "item_damage_vs_monster"
+    wms["calc3"] = "1"
+    wms["UsageConditionCalc"] = "(stat('item_damage_vs_monster'.accr)<1)"
+    wms["spelldesc"] = "1"
+    wms["spelldescstr"] = "ModElixirDesc"
+    wms["spelldesccalc"] = ""
     _clear_vendors(wms)
     _set_vendor_stock(wms, elixir_vendors, "1", "1")
     wms["NightmareUpgrade"] = "wm2"
@@ -271,6 +281,12 @@ def build_misc(cfg: dict) -> str:
     yps["calc1"] = "25"
     yps["stat2"] = "maxpoisonresist"
     yps["calc2"] = "4"
+    yps["stat3"] = "item_damage_percent_vs_monster"
+    yps["calc3"] = "1"
+    yps["UsageConditionCalc"] = "(stat('item_damage_percent_vs_monster'.accr)<1)"
+    yps["spelldesc"] = "1"
+    yps["spelldescstr"] = "ModElixirDesc"
+    yps["spelldesccalc"] = ""
     _clear_vendors(yps)
     _set_vendor_stock(yps, elixir_vendors, "1", "1")
     yps["NightmareUpgrade"] = "yp2"
@@ -300,21 +316,29 @@ def build_misc(cfg: dict) -> str:
     new_rows.extend([yp2, yp3])
 
     # 5c. Stamina Elixir (vps -> vp2 -> vp3)
-    # Uses valid itemstatcost.txt stats:
-    # - stat1: staminarecoverybonus (+75% / +110% / +150% -> 7.0s / 5.8s / 4.9s standing refill breather)
-    # - stat2: item_staminadrainpct (60% / 70% / 80% slower stamina drain -> 2.5x / 3.33x / 5.0x run duration)
-    # - stat3: skill_staminapercent (+50% / +75% / +100% Max Stamina -> 1.5x / 1.75x / 2.0x stamina pool)
+    # Uses pSpell=6 + state=staminapot + dedicated non-op marker stat3 (item_absorb_thrust_percent=1):
+    # - stat1: staminarecoverybonus (+40% / +65% / +90% Stamina Recovery)
+    # - stat2: item_staminadrainpct (35% / 50% / 65% Slower Stamina Drain, shaped by stat 154 DR)
+    # - stat3: item_absorb_thrust_percent (1, inert marker gating UsageConditionCalc -> "Impossible" for 5 min)
     vps = rows_by_code["vps"]
     vps["name"] = "Minor Stamina Elixir"
     vps["cost"] = "600"
     vps["autobelt"] = "1"
+    vps["pSpell"] = "6"
+    vps["state"] = "staminapot"
+    vps["cstate1"] = ""
+    vps["cstate2"] = ""
     vps["len"] = "7500"
     vps["stat1"] = "staminarecoverybonus"
-    vps["calc1"] = "75"
+    vps["calc1"] = "40"
     vps["stat2"] = "item_staminadrainpct"
-    vps["calc2"] = "60"
-    vps["stat3"] = "skill_staminapercent"
-    vps["calc3"] = "50"
+    vps["calc2"] = "35"
+    vps["stat3"] = "item_absorb_thrust_percent"
+    vps["calc3"] = "1"
+    vps["UsageConditionCalc"] = "(stat('item_absorb_thrust_percent'.accr)<1)"
+    vps["spelldesc"] = "1"
+    vps["spelldescstr"] = "ModElixirDesc"
+    vps["spelldesccalc"] = ""
     _clear_vendors(vps)
     _set_vendor_stock(vps, elixir_vendors, "1", "1")
     vps["NightmareUpgrade"] = "vp2"
@@ -325,9 +349,8 @@ def build_misc(cfg: dict) -> str:
     vp2["code"] = "vp2"
     vp2["namestr"] = "vp2"
     vp2["cost"] = "2000"
-    vp2["calc1"] = "110"
-    vp2["calc2"] = "70"
-    vp2["calc3"] = "75"
+    vp2["calc1"] = "65"
+    vp2["calc2"] = "50"
     _clear_vendors(vp2)
     vp2["NightmareUpgrade"] = "xxx"
     vp2["HellUpgrade"] = "vp3"
@@ -337,9 +360,8 @@ def build_misc(cfg: dict) -> str:
     vp3["code"] = "vp3"
     vp3["namestr"] = "vp3"
     vp3["cost"] = "5000"
-    vp3["calc1"] = "150"
-    vp3["calc2"] = "80"
-    vp3["calc3"] = "100"
+    vp3["calc1"] = "90"
+    vp3["calc2"] = "65"
     _clear_vendors(vp3)
     vp3["NightmareUpgrade"] = "xxx"
     vp3["HellUpgrade"] = "xxx"
@@ -492,6 +514,45 @@ def build_misc(cfg: dict) -> str:
     wrow["spelldesccolor"] = "0"
     new_rows.append(wrow)
 
+    # ── Castalia Core I..IV (cc1..cc4) — Hidden Column 10 Player Charms ──────
+    # Spawned auto-identified in column 10 (x=10, y=0..3) via charstats.txt (quality=7).
+    # misc.txt spawnable=0 prevents monster drops; uniqueitems.txt spawnable=1 allows charstats minting.
+    cm1_tpl = next(r for r in rows if r.get("code") == "cm1")
+    for idx, code in enumerate(("cc1", "cc2", "cc3", "cc4"), start=1):
+        cr = dict(cm1_tpl)
+        cr["name"] = f"Castalia Core {idx}"
+        cr["code"] = code
+        cr["namestr"] = "cm1"
+        cr["spawnable"] = "0"
+        cr["unique"] = "1"
+        cr["quest"] = ""
+        cr["nodurability"] = "1"
+        cr["cost"] = "0"
+        cr["invfile"] = "castalia_hidden"
+        cr["uniqueinvfile"] = "castalia_hidden"
+        new_rows.append(cr)
+
+    # ── Merc Core I..III (mc1..mc3) — Co-Opted Hidden Mercenary Jewelry ──────
+    # Equipped in hidden Mercenary neck/rrin/lrin via Launcher/d2r-char .d2s auto-sync.
+    # spawnable=1 allows Cube minting for fixture generation; absent from all TCs so monsters never drop them.
+    amu_tpl = next(r for r in rows if r.get("code") == "amu")
+    rin_tpl = next(r for r in rows if r.get("code") == "rin")
+    for code, tpl, label, nstr in (
+        ("mc1", amu_tpl, "Merc Core I", "amu"),
+        ("mc2", rin_tpl, "Merc Core II", "rin"),
+        ("mc3", rin_tpl, "Merc Core III", "rin"),
+    ):
+        mr = dict(tpl)
+        mr["name"] = label
+        mr["code"] = code
+        mr["namestr"] = nstr
+        mr["spawnable"] = "1"
+        mr["unique"] = "1"
+        mr["quest"] = ""
+        mr["nodurability"] = "1"
+        mr["cost"] = "0"
+        new_rows.append(mr)
+
     rows.extend(new_rows)
     return write_excel_tsv("misc.txt", headers, rows)
 
@@ -530,6 +591,15 @@ def build_hd_items_json(cfg: dict) -> str:
         ("ky2", LOCKBOX_TIER_INFO[2]["key_asset"]),
         ("ky3", LOCKBOX_TIER_INFO[3]["key_asset"]),
         ("cwg", "quest/scroll_of_horadric_quest_info"),
+        ("cc1", "misc/castalia_hidden"),
+        ("cc2", "misc/castalia_hidden"),
+        ("cc3", "misc/castalia_hidden"),
+        ("cc4", "misc/castalia_hidden"),
+        ("mc1", "amulet/amulet"),
+        ("mc2", "ring/ring"),
+        ("mc3", "ring/ring"),
+        # Expedition Mode Summoning Stone (always shipped so toggling Expedition never leaves an invisible sprite)
+        ("est", "charm/charm_medium"),
     ]
     for entry in get_lockbox_registry():
         additions.append((str(entry["code"]), str(entry["box_asset"])))
@@ -574,6 +644,9 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
         (61982, "m2c", "Light Mana Potion"),
         (61983, "m2d", "Light Mana Potion"),
         (63510, "cwg", "ÿc4A Letter From the Departed Magister"),
+        # Expedition Mode Summoning Stone (always shipped so toggling Expedition never shows "An evil force")
+        (63500, "est", "Stone"),
+        (63501, "Summoning Stone", "Summoning"),
     ]
     next_lb_id = 62000
     for entry in get_lockbox_registry():
@@ -584,17 +657,18 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
     # 2. item-modifiers.json
     mod_updates = [
         (0, "Charmdes", ""),
-        (60010, "ModHpPotDesc1", "Restores 120 Life over 3 Seconds (3s Cooldown)"),
-        (60011, "ModHpPotDesc2", "Restores 250 Life over 3 Seconds (3s Cooldown)"),
-        (60012, "ModHpPotDesc3", "Restores 400 Life over 3 Seconds (3s Cooldown)"),
-        (60013, "ModHpPotDesc4", "Restores 800 Life over 3 Seconds (3s Cooldown)"),
-        (60014, "ModHpPotDesc5", "Restores 1500 Life over 3 Seconds (3s Cooldown)"),
-        (60015, "ModMpPotDesc1", "Restores 80 Mana over 3 Seconds (3s Cooldown)"),
-        (60016, "ModMpPotDesc2", "Restores 165 Mana over 3 Seconds (3s Cooldown)"),
-        (60017, "ModMpPotDesc3", "Restores 270 Mana over 3 Seconds (3s Cooldown)"),
-        (60018, "ModMpPotDesc4", "Restores 530 Mana over 3 Seconds (3s Cooldown)"),
-        (60019, "ModMpPotDesc5", "Restores 1000 Mana over 3 Seconds (3s Cooldown)"),
+        (60010, "ModHpPotDesc1", "Restores 120 Life (3 Seconds)"),
+        (60011, "ModHpPotDesc2", "Restores 250 Life (3 Seconds)"),
+        (60012, "ModHpPotDesc3", "Restores 400 Life (3 Seconds)"),
+        (60013, "ModHpPotDesc4", "Restores 800 Life (3 Seconds)"),
+        (60014, "ModHpPotDesc5", "Restores 1500 Life (3 Seconds)"),
+        (60015, "ModMpPotDesc1", "Restores 80 Mana (3 Seconds)"),
+        (60016, "ModMpPotDesc2", "Restores 165 Mana (3 Seconds)"),
+        (60017, "ModMpPotDesc3", "Restores 270 Mana (3 Seconds)"),
+        (60018, "ModMpPotDesc4", "Restores 530 Mana (3 Seconds)"),
+        (60019, "ModMpPotDesc5", "Restores 1000 Mana (3 Seconds)"),
         (60020, "ModMalusDesc1", "Transmute with Gear + Perfect Skull to Add Sockets (Magic 2-3, Rare/Craft 1-2, Unique/Set 1)"),
+        (63522, "ModElixirDesc", "Duration: 5 Minutes"),
         (
             63511,
             "ModWelcomeScrollDesc",

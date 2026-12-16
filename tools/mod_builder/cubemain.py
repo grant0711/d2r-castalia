@@ -118,10 +118,10 @@ GEM_TIER_MULTS: List[Tuple[float, float]] = [
     (0.90, 1.00),
 ]
 
-# Tier 1 Gem-Amplified Rune Scaling (r01, r03..r08 — excludes r02 Featherweight):
+# Tier 1 Gem-Amplified Rune Scaling (r01..r07: Truesight, Siphoning, Reaping, Mighty, Deft, Stalwart, Mystic):
 # Low-level Normal runes scale up to 1.70x-2.00x with Flawless/Perfect Gems so they remain
 # competitive late-game crafts in Nightmare & Hell without inflating early Normal crafts.
-TIER1_AMPLIFIED_RUNES = {"r01", "r03", "r04", "r05", "r06", "r07", "r08"}
+TIER1_AMPLIFIED_RUNES = {"r01", "r02", "r03", "r04", "r05", "r06", "r07"}
 TIER1_GEM_TIER_MULTS: List[Tuple[float, float]] = [
     (0.25, 0.35),
     (0.50, 0.65),
@@ -278,6 +278,21 @@ DISTILL_AFFIX_CAPS: Dict[str, Tuple[int, int]] = {
     "demon-heal": (1, 5),
     "mana-kill": (1, 5),
     "dmg-to-mana": (2, 15),
+    "recoup-life": (2, 12),
+    "missing-hp-dmg%": (10, 50),
+    "life-block": (2, 8),
+    "mana-block": (2, 8),
+    "block-dmg%": (10, 40),
+    "block-ltng%": (2, 8),
+    "block-elem%": (2, 6),
+    "block-cold%": (3, 10),
+    "block-fcr": (3, 10),
+    "block-frw": (3, 12),
+    "stand-dr%": (2, 6),
+    "stand-dmg%": (15, 45),
+    "stand-ias": (4, 12),
+    "stand-abs": (2, 6),
+    "first-hit-dr": (3, 12),
     "att%": (2, 25),
     "att%/lvl": (1, 2),
     "att": (5, 100),
@@ -331,7 +346,8 @@ _AFFIX_PRIORITY_TIERS: List[Tuple[int, List[str]]] = [
     (2, ["crush"]),
     (3, ["deadly", "deadly/lvl"]),
     (4, ["openwounds"]),
-    (5, ["pierce-fire", "pierce-ltng", "pierce-cold", "pierce-pois", "pierce-mag", "pierce-dmg"]),
+    (5, ["recoup-life", "missing-hp-dmg%", "life-block", "mana-block", "block-dmg%", "block-ltng%", "block-elem%", "block-cold%", "block-fcr", "block-frw", "stand-dr%", "stand-dmg%", "stand-ias", "stand-abs", "first-hit-dr"]),
+    (6, ["pierce-fire", "pierce-ltng", "pierce-cold", "pierce-pois", "pierce-mag", "pierce-dmg"]),
     (6, ["extra-fire", "extra-ltng", "extra-cold", "extra-pois", "extra-mag"]),
     (7, ["ignore-ac"]),
     (8, ["pierce"]),
@@ -668,8 +684,8 @@ def _build_distillation_rows(
             if qual_tag == "set" and raw_lvl >= 100:
                 continue
             bcode = row.get(code_col, "").strip()
-            if bcode in ("jew", "cjw", "cm1", "cm2", "cm3", "cs2"):
-                # Exclude Unique Jewels and Unique Charms from Jewel Distillation
+            if bcode in ("jew", "cjw", "cm1", "cm2", "cm3", "cs2", "cc1", "cc2", "cc3", "cc4", "mc1", "mc2", "mc3"):
+                # Exclude Unique Jewels, Unique Charms, and Hidden Castalia/Merc Cores from Jewel Distillation
                 continue
             if bcode:
                 code_counts[bcode] = code_counts.get(bcode, 0) + 1

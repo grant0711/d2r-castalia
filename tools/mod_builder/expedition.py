@@ -150,38 +150,45 @@ def _ensure_summoning_stone_tables(
             stone_added = 1
     _write_tsv_path(misc_path, m_headers, m_rows)
 
-    # C. uniqueitems.txt: add `Summoning Stone` (carry1=1099, 7 charges of Townportal O Skill 411)
+    # C. uniqueitems.txt: update `Summoning Stone` IN-PLACE at reserved slot *ID=483 so Castalia Core I..IV (484..487) never shift!
     u_path = os.path.join(target_excel, "uniqueitems.txt")
     v_u = os.path.join(ref_excel, "uniqueitems.txt")
     unique_added = 0
     if os.path.isfile(u_path) or os.path.isfile(v_u):
         u_headers, u_rows = _read_tsv_path(u_path if os.path.isfile(u_path) else v_u)
-        u_rows = [r for r in u_rows if (r.get("index") or "").strip() != SUMMON_STONE_NAME]
+        stone_idx = next((i for i, r in enumerate(u_rows) if (r.get("index") or "").strip() == SUMMON_STONE_NAME), None)
+        urow = {h: "" for h in u_headers}
+        urow["index"] = SUMMON_STONE_NAME
+        urow["*ID"] = SUMMON_STONE_UNIQUE_ID
+        urow["version"] = "100"
+        urow["firstLadderSeason"] = ""
+        urow["lastLadderSeason"] = ""
+        urow["rarity"] = "1"
+        urow["nolimit"] = "1"
+        urow["lvl"] = "1"
+        urow["lvl req"] = "1"
+        urow["*ItemName"] = SUMMON_STONE_NAME
+        urow["carry1"] = SUMMON_STONE_CARRY1
+        urow["cost mult"] = "1"
+        urow["cost add"] = "0"
+        urow["*eol"] = "0"
         if enabled:
-            urow = {h: "" for h in u_headers}
-            urow["index"] = SUMMON_STONE_NAME
-            urow["*ID"] = SUMMON_STONE_UNIQUE_ID
-            urow["version"] = "100"
             urow["disabled"] = ""
             urow["spawnable"] = "1"
-            urow["firstLadderSeason"] = ""
-            urow["lastLadderSeason"] = ""
-            urow["rarity"] = "1"
-            urow["nolimit"] = "1"
-            urow["lvl"] = "1"
-            urow["lvl req"] = "1"
             urow["code"] = SUMMON_STONE_CODE
-            urow["*ItemName"] = SUMMON_STONE_NAME
-            urow["carry1"] = SUMMON_STONE_CARRY1
-            urow["cost mult"] = "1"
-            urow["cost add"] = "0"
             urow["prop1"] = "charged"
             urow["par1"] = SUMMON_ALLY_SKILL_ID
             urow["min1"] = SUMMON_STONE_CHARGES
             urow["max1"] = "1"
-            urow["*eol"] = "0"
-            u_rows.append(urow)
             unique_added = 1
+        else:
+            urow["disabled"] = "1"
+            urow["spawnable"] = "0"
+            urow["code"] = "cm2"
+        if stone_idx is not None:
+            u_rows[stone_idx] = urow
+        elif enabled:
+            u_rows.append(urow)
         _write_tsv_path(u_path, u_headers, u_rows)
 
     # D. skills.txt: tune `Townportal O Skill` (*Id 411) charge repair cost (~3,500g/charge)
@@ -230,7 +237,7 @@ def apply_expedition_mode(
     enabled: bool = True,
     excel_dir: Optional[str] = None,
     vanilla_excel_dir: Optional[str] = None,
-    update_strings: bool = True,
+    update_strings: bool = False,
     seed_recipe: bool = False,
 ) -> Dict[str, int]:
     """
@@ -330,9 +337,18 @@ def apply_expedition_mode(
                         automap_wps_cleared += 1
         _write_tsv_path(automap_path, a_headers, a_rows)
 
-    # 5. Strings & HD asset mapping
+    # 5. Strings & HD asset mapping (resolved relative to target_excel's <mod>.mpq root so
+    # Windows Launcher & Linux release-worktree always update the live <D2R>/mods/<mod>/ files!)
     if update_strings:
-        update_mod_hd_items_json([(SUMMON_STONE_CODE, "charm/charm_medium")])
+        norm_excel = os.path.normpath(os.path.abspath(target_excel))
+        # Expect .../castalia.mpq/data/global/excel -> 3 levels up is .../castalia.mpq
+        target_mpq_root = None
+        if os.path.basename(norm_excel).lower() == "excel":
+            d_global = os.path.dirname(norm_excel)
+            d_data = os.path.dirname(d_global)
+            if os.path.basename(d_global).lower() == "global" and os.path.basename(d_data).lower() == "data":
+                target_mpq_root = os.path.dirname(d_data)
+        update_mod_hd_items_json([(SUMMON_STONE_CODE, "charm/charm_medium")], mod_root=target_mpq_root)
         update_mod_strings_json(
             "item-names.json",
             [
@@ -340,19 +356,15 @@ def apply_expedition_mode(
                 (63500, SUMMON_STONE_CODE, "Stone"),
                 (63501, SUMMON_STONE_NAME, "Summoning"),
             ],
+            mod_root=target_mpq_root,
         )
         update_mod_strings_json(
             "skills.json",
             [
-                (5008, "skillan219", "Summon Ally" if enabled else "Town Portal"),
-                (
-                    5007,
-                    "skillld219",
-                    "Opens a 15-second one-way portal from Town for fallen allies"
-                    if enabled
-                    else "create a magic portal to the nearest town",
-                ),
+                (5008, "skillan219", "Summon Ally"),
+                (5007, "skillld219", "Opens a 15-second one-way portal from Town for fallen allies"),
             ],
+            mod_root=target_mpq_root,
         )
 
     return {

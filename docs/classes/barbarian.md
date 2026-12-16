@@ -142,7 +142,7 @@ calc1 = clc5 + ((EXHAUST_PCT) * clc6) / 100
 
 | r.c | Lvl | Skill (`slug`) | Status / Variant | Engine Hooks | In-Game Description |
 | :---: | :---: | :--- | :--- | :--- | :--- |
-| 1.1 | 1 | **Strike** (`bash`) | `done` / `final` | `func 32/2` | powerful blow that knocks back target |
+| 1.1 | 1 | **Strike** (`bash`) | `done` / `final` | `func 32/2` `RF:none` | heavy martial strike scaling with stamina |
 | 1.3 | 1 | **Flurry** (`double_swing`) | `done` / `final` | `func 68/70` | rapidly attacks with two weapons / deals more damage as stamina is depleted |
 | 2.2 | 8 | **Leap** (`leap`) | `done` / `final` | `func 40/170` `Conduction` | leaps and knocks back nearby enemies / consumes stamina |
 | 3.1 | 16 | **Concentrate** (`concentrate`) | `done` / `final` | `func 32/2` `state:concentrate` | uninterruptible attack that improves defense |

@@ -87,7 +87,7 @@ Contrasting directly with the co-op-focused Druid, the Amazon is Castalia's **pu
 | 14 | R2C2 | 8 | Power Strike | **Riposte** — Spear/Jav reactive counter (`3s` `attackedinmelee` window, massive `%ED`/AR/Stun) |
 | 15 | R2C3 | 8 | Poison Javelin | **Poison Javelin** — Poison opener (grants 4s `Sighted` for melee/throw follow-up!) |
 | 19 | R3C1 | 16 | Impale | **Impale** — `0` Mana, heavy spear **Opener** (grants 4s `Sighted` + 33% Stun rule) |
-| 20 | R3C3 | 16 | Lightning Bolt | **Javelin Barrage** — `0` Mana, **rapid-fire physical Javelin Throw** (`Strafe` hook `srvstfunc = 8` / `srvdofunc = 12`, `itypea1 = jave`, `anim = TH`, Stamina-scaled, `Sighted` payoff; *1-variable check on `TH` rollback; fallback `Multiple Shot` `srvdofunc = 8` fan*) |
+| 20 | R3C3 | 16 | Lightning Bolt | **Javelin Barrage** — `0` Mana, **manual-aim channeled rapid-fire physical Javelin Throw** (`Blade Fury` engine `srvstfunc = 26 / cltstfunc = 8`, `srvdofunc = 48 / cltdofunc = 6`, `itypea1 = jave`, `SrcDam = 96..128`, `anim = SQ` bound via `statemachine.py` to Amazon `TH` throw animation, 6-frame cadence, zero auto-aim, Stamina-scaled, `Sighted` payoff; *1-variable check on `range = none` to prevent direct-click monster target-lock; fallback `Arctic Blast` `srvdofunc = 19` or accelerated `Throw` `srvdofunc = 3`*) |
 | 24 | R4C2 | 24 | Charged Strike | **Charged Strike** — Close-range Lightning boss melter (`Sighted` bonus, tuned for Hell) |
 | 25 | R4C3 | 24 | Plague Javelin | **Plague Javelin** — Poison cloud zone denial (Mana) |
 | 30 | R5C1 | 32 | Fend | **Fend** — `0` Mana, multi-target spear **Payoff** (`Sighted` bonus, Stamina-scaled) |
@@ -97,6 +97,7 @@ Contrasting directly with the co-op-focused Druid, the Amazon is Castalia's **pu
 ---
 
 ## 5. Next Decisions & 1-Variable Prototypes to Lock In
-1. **Bow & Crossbow Slot Budget (10 slots):** To fit **`Countershot`** + **2 Crossbow-only skills** (`Siege Bolt`, `Ballista/Heavy Quarrel`), consolidate vanilla Bow stepping stones (`Ice Arrow` + `Fire Arrow` → keeping `Cold Arrow` → `Freezing Arrow` and `Exploding Arrow` → `Immolation Arrow`).
-2. **`Javelin Barrage` (`Strafe` `srvstfunc = 8` / `srvdofunc = 12` on `itypea1 = jave`):** Run a 1-variable in-game test to confirm `Strafe`'s rapid frame-rollback (`cltdofunc = 20`) plays cleanly with throwing animation `anim = TH` and javelin projectiles (with `Multiple Shot` `srvdofunc = 8` fan as verified backup).
-3. **Conduction Co-Op Hooks:** Decide which Amazon Fire/Cold Bow & Lightning Javelin skills receive Sorceress Conduction upgrades (matching Paladin & Assassin).
+1. **Castalia Core & `D2RL::StatService` Integration:** Wire `attackedinmelee` → `Ama Riposte Window` (`3s`) and `damagedbymissile` → `Ama Countershot Window` (`3s`) directly on `Castalia Core II` (`cc2`, zero gear-slot dependency, class-gated via `blvl > 0`), optionally add an `ama_sighted` IAS/FRW burst via `D2RL::StatService` (`RulePlayers`), and note that `Valkyrie` already receives full Conduction Boons/Busts automatically via `D2RL::StatService` (`RuleMonsters`).
+2. **Bow & Crossbow Slot Budget (10 slots):** To fit **`Countershot`** + **2 Crossbow-only skills** (`Siege Bolt`, `Ballista/Heavy Quarrel`), consolidate vanilla Bow stepping stones (`Ice Arrow` + `Fire Arrow` → keeping `Cold Arrow` → `Freezing Arrow` and `Exploding Arrow` → `Immolation Arrow`).
+3. **`Javelin Barrage` (`Blade Fury` `srvstfunc = 26 / srvdofunc = 48` on `itypea1 = jave`):** Run a 1-variable in-game test to confirm 6-frame physical javelin channeling, check whether `range = none` disables monster target-lock on direct click, and bind Amazon's `1ht` `PLRMODE_SEQUENCE` (`modeId = 18`) to her `TH` throw animation via `statemachine.py`.
+4. **Conduction Co-Op Hooks:** Decide which Amazon Fire/Cold Bow & Lightning Javelin skills receive Sorceress Conduction upgrades (matching Paladin & Assassin).

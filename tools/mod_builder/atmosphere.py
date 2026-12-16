@@ -97,16 +97,18 @@ SNOW_VFX = "data/hd/vfx/particles/env/common/weather/Snow.particles"
 # defaults to (100, 0) — creepy dark interior with muffled exterior ambience.
 HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     # ── Act 1: Open Meadow -> Creepy Burial Grounds -> Dark Wood -> Howling Monastery ──
+    # Act 1 runs continuously on stage 1 (dawn2 <-> day) so every step is monotonically darker
+    # and lightning flashes push stage 1 strictly upward toward day (zero stage jumps, zero dark flashes).
     1:   (0,   0),   # Rogue Encampment (bright, safe camp)
     2:   (0,   0),   # Blood Moor (bright open meadow)
-    3:   (15,  0),   # Cold Plains (subtle overcast chill)
-    17:  (50,  25),  # Burial Grounds (eerie twilight + light mist/drizzle)
-    4:   (30,  15),  # Stony Field (gathering clouds, light drizzle)
-    5:   (58,  50),  # Dark Wood (deep twilight + steady rain & mist)
-    6:   (70,  65),  # Black Marsh (heavy dusk + heavy rain/fog)
-    7:   (82,  75),  # Tamoe Highland (near-night highland + building storm)
-    26:  (88,  85),  # Monastery Gate (dark storm approach)
-    27:  (94,  92),  # Outer Cloister (oppressive near-pitch dark + howling rain)
+    3:   (10,  0),   # Cold Plains (subtle overcast chill)
+    17:  (50,  25),  # Burial Grounds (eerie twilight pocket + light mist/drizzle)
+    4:   (22,  15),  # Stony Field (gathering clouds, light drizzle)
+    5:   (45,  50),  # Dark Wood (encroaching dusk + steady rain; >=45 keeps bright lightning flashes)
+    6:   (60,  65),  # Black Marsh (deepening twilight + heavy rain/fog)
+    7:   (75,  75),  # Tamoe Highland (heavy dusk highland + building storm)
+    26:  (86,  85),  # Monastery Gate (dark storm approach)
+    27:  (94,  92),  # Outer Cloister (deep storm courtyard)
     32:  (100, 100), # Inner Cloister (Travincal-grade pitch dark + torrential storm)
     38:  (100, 100), # Tristram
     39:  (0,   0),   # Moo Moo Farm
@@ -131,16 +133,16 @@ HEART_OF_DARKNESS_PROFILES: Dict[int, tuple] = {
     82:  (96,  95),  # Kurast Causeway
     83:  (100, 100), # Travincal (near-perfect pitch dark + full torrential monsoon)
 
-    # ── Act 4: Dark & Escalating Hellscape ──
+    # ── Act 4: Dark & Escalating Hellscape (ashstorm density ramped ~20% gentler) ──
     103: (100, 0),   # Pandemonium Fortress (sheltered, muffled ash wind)
-    104: (78,  55),  # Outer Steppes (ash haze building)
-    105: (85,  70),  # Plains of Despair
-    106: (91,  85),  # City of the Damned
-    107: (96,  95),  # River of Flame
-    108: (100, 100), # Chaos Sanctuary (Travincal-grade pitch dark + volcanic ash storm)
+    104: (78,  44),  # Outer Steppes (ash haze building)
+    105: (85,  56),  # Plains of Despair
+    106: (91,  68),  # City of the Damned
+    107: (96,  76),  # River of Flame
+    108: (100, 80),  # Chaos Sanctuary (oppressive dark + volcanic ash storm, dialed back ~20%)
 
     # ── Act 5: Crisp Mountain Daylight -> Pitch-Dark Howling Blizzard After Crystalline Passage ──
-    109: (0,   0),   # Harrogath
+    109: (0,   15),  # Harrogath (bright crisp alpine air + same light snow flurry as Bloody Foothills)
     110: (0,   15),  # Bloody Foothills (bright crisp air, light flurries)
     111: (15,  25),  # Frigid Highlands (cool mountain flurries)
     112: (30,  35),  # Arreat Plateau (gathering alpine snow)
@@ -345,14 +347,17 @@ def build_atmosphere_addon(
     """
     Generate:
       1. Optional HD lighting vis pack under `mods/castalia/atmosphere_addon/data/hd/env/vis/`
-      2. Plugin level table at `castalia.mpq/data/global/excel/d2rloader/horror-night/levels.tsv`
+      2. Optional pure-black loading screen layouts under `mods/castalia/atmosphere_addon/data/global/ui/layouts/`
+      3. Plugin level table at `castalia.mpq/data/global/excel/d2rloader/horror-night/levels.tsv`
     """
     src_vis = vanilla_vis_dir or os.path.join(VANILLA_ROOT, "data/hd/env/vis")
     if addon_out_dir is None:
         mod_parent = os.path.dirname(MOD_ROOT)
-        addon_vis = os.path.join(mod_parent, "atmosphere_addon/data/hd/env/vis")
+        addon_root = os.path.join(mod_parent, "atmosphere_addon")
+        addon_vis = os.path.join(addon_root, "data/hd/env/vis")
     else:
         addon_vis = addon_out_dir
+        addon_root = os.path.dirname(addon_out_dir)
     tsv_path = levels_tsv_out or os.path.join(MOD_EXCEL, "d2rloader/horror-night/levels.tsv")
 
     os.makedirs(addon_vis, exist_ok=True)
@@ -385,8 +390,9 @@ def build_atmosphere_addon(
             elif is_town:
                 keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.65, 1.8, 0.45, 1.38, 0.20, None
             elif family == "act1_court":
-                # Outer/Inner Cloister: extra-dark oppressive storm courtyard so rain & lightning flashes pop
-                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.08, 0.04, 0.14, 0.85, 0.65, 0.035
+                # Outer/Inner Cloister: closely aligned with act1_outdoors night darkness so crossing
+                # from Monastery Gate into Outer Cloister is a smooth diegetic step (no 2x darkness cliff).
+                keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.13, 0.07, 0.17, 0.92, 0.50, 0.06
             else:
                 keep, key_cap, monster_keep, radius_scale, fog_amt, ibl_cap = 0.15, 0.08, 0.18, 0.94, 0.48, 0.07
 
@@ -394,31 +400,75 @@ def build_atmosphere_addon(
                 original = _load_vis(f"{family}_{stage}") or night
 
                 # Stage 4 (`dusk2`) on outdoor families = BRIGHT, CRISP DAYLIGHT
-                # Used by the Castalia Atmosphere plugin whenever `dark == 0` in Heart of Darkness mode!
-                if stage == "dusk2" and not is_indoor:
+                # Used by Acts 2/3/5 whenever `dark == 0` in Heart of Darkness mode.
+                # For Act 1 outdoor families (act1_outdoors, act1_court, act1_tristram), stage 1 blends
+                # dawn2 (dark) <-> day (bright), so we also put the bright Act 1 daylight profile on `day`
+                # (serving seamlessly as both Act 1 daylight at dark=0 and bright lightning flashes in storms).
+                is_act1_outdoor = family in ("act1_outdoors", "act1_court", "act1_tristram")
+                if (stage == "dusk2" or (stage == "day" and is_act1_outdoor)) and not is_indoor:
                     out = copy.deepcopy(day_vanilla if day_vanilla and day_vanilla.get("entities") else original)
                     _preserve_entity_ids(out, original)
                     # Lift overcast vanilla daylight slightly and clear heavy distance fog so bright
                     # zones feel genuinely open and contrast starkly with Heart of Darkness zones.
                     bdata = _vis_data(out)
                     is_act2_desert = family in ("act2_town", "act2_outdoors", "act2_ruin", "act2_bigcliff")
+                    is_act1_frontier = family == "act1_outdoors"
+                    is_act5_alpine = family in (
+                        "expansion_town", "expansion_siege_town", "expansion_siege",
+                        "expansion_ruins", "expansion_ruins_snow",
+                    )
                     if bdata:
                         if isinstance(bdata.get("iblIntensity"), (int, float)):
                             if is_act2_desert:
                                 bdata["iblIntensity"] = round(max(0.75, bdata["iblIntensity"] * 2.0), 5)
+                            elif is_act5_alpine:
+                                # Match Bloody Foothills crisp alpine sky ambient (1.05) across Harrogath town too
+                                # (vanilla expansion_siege_town has ibl=0.0, which made Harrogath shadows harsh).
+                                bdata["iblIntensity"] = round(max(1.05, bdata["iblIntensity"] * 1.4), 5)
                             else:
                                 bdata["iblIntensity"] = round(bdata["iblIntensity"] * 1.4, 5)
                         if isinstance(bdata.get("depthFogDensity"), (int, float)):
-                            bdata["depthFogDensity"] = round(min(bdata["depthFogDensity"], 0.08 if is_act2_desert else 0.16), 5)
+                            fog_cap = 0.08 if is_act2_desert else (0.10 if is_act5_alpine else 0.16)
+                            bdata["depthFogDensity"] = round(min(bdata["depthFogDensity"], fog_cap), 5)
                         if isinstance(bdata.get("heightFogDensity"), (int, float)):
                             bdata["heightFogDensity"] = round(min(bdata["heightFogDensity"], 0.05 if is_act2_desert else 0.12), 5)
                         if isinstance(bdata.get("playerUnitLightDistanceScaler"), (int, float)):
                             bdata["playerUnitLightDistanceScaler"] = round(max(bdata["playerUnitLightDistanceScaler"], 1.45), 5)
+                        if is_act2_desert:
+                            # HDR highlight bloom: lower threshold + warm soft glare on sunlit sand/stone/steel
+                            # while keeping shaded walls and midtones crisp and high-contrast.
+                            bdata["bloomCutoff"] = 0.72
+                            bdata["bloomIntensity"] = 1.55
+                            bdata["bloomSoftness"] = 0.25
+                        elif is_act5_alpine:
+                            # Act 5 crisp alpine snow glare (Harrogath -> Arreat Plateau; Frozen Tundra/Summit
+                            # stay 100% dark blizzard via stage 5 / storm blend).
+                            bdata["bloomCutoff"] = 0.78
+                            bdata["bloomIntensity"] = 1.35
+                            bdata["bloomSoftness"] = 0.18
+                        elif is_act1_frontier:
+                            # Act 1 chilly autumn morning frontier: subtle cool slate ground mist + matte non-glaring finish
+                            # contrasting sharply against Act 2's scorching golden desert glare.
+                            bdata["depthFogColor"] = {"x": 0.72, "y": 0.78, "z": 0.85}
+                            bdata["heightFogColor"] = {"x": 0.62, "y": 0.70, "z": 0.78}
+                            bdata["heightFogDensity"] = 0.09
+                            if not (isinstance(bdata.get("heightFogPlane"), (int, float)) and bdata["heightFogPlane"] > 0):
+                                bdata["heightFogPlane"] = 12.0
+                            bdata["bloomCutoff"] = 1.15
+                            bdata["bloomIntensity"] = 0.85
                     bkey = _light(out, "global_key_light")
                     if bkey and isinstance(bkey.get("power"), (int, float)):
                         if is_act2_desert:
-                            bkey["power"] = round(max(85.0, bkey["power"] * 1.6), 5)
+                            bkey["power"] = round(max(120.0, bkey["power"] * 2.0), 5)
                             bkey["color"] = {"x": 1.0, "y": 0.95, "z": 0.76}
+                            bkey["specularContribution"] = 1.35
+                        elif is_act5_alpine:
+                            bkey["power"] = round(max(55.0, bkey["power"] * 1.6), 5)
+                            bkey["color"] = {"x": 1.0, "y": 0.99, "z": 0.97}
+                            bkey["specularContribution"] = 1.35
+                        elif is_act1_frontier:
+                            bkey["power"] = 22.0
+                            bkey["color"] = {"x": 0.96, "y": 0.94, "z": 0.88}
                         else:
                             bkey["power"] = round(bkey["power"] * 1.25, 5)
                     if is_act2_desert:
@@ -426,6 +476,16 @@ def build_atmosphere_addon(
                         if bfill and isinstance(bfill.get("power"), (int, float)):
                             bfill["power"] = round(max(6.0, bfill["power"]), 5)
                             bfill["color"] = {"x": 0.95, "y": 0.85, "z": 0.65}
+                    elif is_act5_alpine:
+                        bfill = _light(out, "global_fill_light")
+                        if bfill and isinstance(bfill.get("power"), (int, float)):
+                            bfill["power"] = round(max(3.0, bfill["power"]), 5)
+                            bfill["color"] = {"x": 0.88, "y": 0.92, "z": 0.98}
+                    elif is_act1_frontier:
+                        bfill = _light(out, "global_fill_light")
+                        if bfill and isinstance(bfill.get("power"), (int, float)):
+                            bfill["power"] = 3.5
+                            bfill["color"] = {"x": 0.68, "y": 0.78, "z": 0.92}
                 else:
                     out = copy.deepcopy(night)
                     if stage != "night":
@@ -487,6 +547,12 @@ def build_atmosphere_addon(
                             key_color={"x": 1.00, "y": 0.50, "z": 0.25},
                             thick=0.55,
                         )
+                    if family in ("act4_lava", "act4_diab", "act4_fort"):
+                        # Tame blinding HDR bloom halo off emissive lava pools while keeping lava rich orange-red.
+                        ldata = _vis_data(out)
+                        if ldata:
+                            ldata["bloomCutoff"] = 1.65
+                            ldata["bloomIntensity"] = 0.55
 
                 with open(os.path.join(addon_vis, f"{family}_{stage}.json"), "w", encoding="utf-8") as f:
                     json.dump(out, f, separators=(",", ":"))
@@ -500,10 +566,15 @@ def build_atmosphere_addon(
             # Keep vanilla Tainted Sun dramatic without over-crushing it
             if name == "act2_tainted_sun":
                 _darken(out, keep=0.72, key_cap=1.6, monster_keep=0.45, radius_scale=1.33)
+            elif name == "visbox_harrograth_vis":
+                # Keep Harrogath town bright & crisp (matching Bloody Foothills alpine daylight, not darkened!)
+                hdata = _vis_data(out)
+                if hdata and isinstance(hdata.get("iblIntensity"), (int, float)):
+                    hdata["iblIntensity"] = round(max(1.05, hdata["iblIntensity"]), 5)
             elif name == "visbox_monastry_vis":
-                # Match act1_court_night so Inner Cloister stays dark & lightning yields flash bright (never dark!)
-                _darken(out, keep=0.08, key_cap=0.04, monster_keep=0.14, radius_scale=0.85, ibl_cap=0.035)
-                _add_fog(out, 0.65)
+                # Match act1_court_night so Outer/Inner Cloister stays seamless & lightning yields flash bright
+                _darken(out, keep=0.13, key_cap=0.07, monster_keep=0.17, radius_scale=0.92, ibl_cap=0.06)
+                _add_fog(out, 0.50)
             else:
                 _darken(out, keep=0.52, key_cap=1.6, monster_keep=0.35, radius_scale=1.33)
                 _add_fog(out, 0.25)
@@ -613,12 +684,133 @@ def build_atmosphere_addon(
     with open(tsv_path, "w", encoding="utf-8", newline="") as f:
         f.write(mod_header + "\r\n" + col_header + "\r\n" + "\r\n".join(tsv_lines) + "\r\n")
 
+    # Bundle pure-black loading screens inside atmosphere_addon so the single Atmosphere toggle
+    # cleanly enables/disables Atmosphere HDR lighting, pure-black loading screens, and cave pupil adaptation together.
+    write_pure_black_loading_screen(addon_root)
+
     return {
         "vis_written": vis_written,
         "addon_vis_dir": addon_vis,
+        "addon_layouts_dir": os.path.join(addon_root, "data", "global", "ui", "layouts"),
         "levels_tsv": tsv_path,
         "level_count": len(tsv_lines),
     }
+
+
+def write_pure_black_loading_screen(mod_root: str) -> None:
+    """Emit minimalist pure-black LoadScreenPanel overrides (HD + SD) into mod_root.
+
+    Keeps every expected C++ widget node intact while hiding the Wanderer door sprite,
+    loading bar, and LOADING text so zone transitions fade seamlessly from black.
+    """
+    layouts_dir = os.path.join(mod_root, "data", "global", "ui", "layouts")
+    os.makedirs(layouts_dir, exist_ok=True)
+    hidden_rect = {"x": -99999, "y": -99999, "width": 0, "height": 0}
+    transparent = {"r": 0, "g": 0, "b": 0, "a": 0}
+    opaque_black = {"r": 0, "g": 0, "b": 0, "a": 255}
+
+    hd_panel = {
+        "type": "LoadScreenPanel",
+        "name": "LoadScreenPanel",
+        "fields": {
+            "fitToParent": True,
+            "englishFilename": "Loading/loadingscreen_blank",
+            "nonEnglishFilename": "Loading/loadingscreen_blank",
+        },
+        "children": [
+            {
+                "type": "RectangleWidget",
+                "name": "LoadBackground",
+                "fields": {"fitToScreen": True, "color": opaque_black},
+            },
+            {
+                "type": "ImageWidget",
+                "name": "LoadingScreenImage",
+                "fields": {"rect": hidden_rect, "anchor": {"x": 0.5, "y": 0.5}, "color": transparent},
+            },
+            {
+                "type": "RectangleWidget",
+                "name": "LoadingBarBorder",
+                "fields": {"rect": hidden_rect, "anchor": {"x": 0.5, "y": 1.0}, "color": transparent},
+                "children": [
+                    {
+                        "type": "ImageWidget",
+                        "name": "LoadingBarBorder",
+                        "fields": {
+                            "rect": hidden_rect,
+                            "filename": "\\Loading\\loadingBar_border",
+                            "anchor": {"x": 0, "y": 0},
+                            "color": transparent,
+                        },
+                    }
+                ],
+            },
+            {
+                "type": "ProgressBarWidget",
+                "name": "LoadingBar",
+                "fields": {
+                    "rect": hidden_rect,
+                    "anchor": {"x": 0.5, "y": 1.0},
+                    "filename": "\\Loading\\loadingBar",
+                    "color": transparent,
+                },
+            },
+            {
+                "type": "TextBoxWidget",
+                "name": "Loading",
+                "fields": {
+                    "rect": hidden_rect,
+                    "anchor": {"x": 0.5, "y": 0.5},
+                    "text": "",
+                    "style": {
+                        "alignment": {"h": "center", "v": "center"},
+                        "fontColor": transparent,
+                        "pointSize": "$ExtraLargeFontSize",
+                        "spacing": "$MinimumSpacing",
+                    },
+                },
+            },
+        ],
+    }
+
+    sd_panel = {
+        "type": "LoadScreenPanel",
+        "name": "LoadScreenPanel",
+        "fields": {
+            "fitToParent": True,
+            "englishFilename": "Loading/loadingscreen_eng",
+            "nonEnglishFilename": "Loading/loadingscreen_blank",
+        },
+        "children": [
+            {
+                "type": "RectangleWidget",
+                "name": "LoadBackground",
+                "fields": {"fitToScreen": True, "color": opaque_black},
+            },
+            {
+                "type": "ImageWidget",
+                "name": "LoadingScreenImage",
+                "fields": {"rect": hidden_rect, "anchor": {"x": 0.5, "y": 0.5}, "color": transparent},
+            },
+            {
+                "type": "RectangleWidget",
+                "name": "LoadingBarBorder",
+                "fields": {"rect": hidden_rect, "anchor": {"x": 0.5, "y": 1.0}, "borderColor": transparent},
+            },
+            {
+                "type": "ProgressBarWidget",
+                "name": "LoadingBar",
+                "fields": {"rect": hidden_rect, "anchor": {"x": 0.5, "y": 1}, "color": transparent},
+            },
+        ],
+    }
+
+    with open(os.path.join(layouts_dir, "loadscreenpanelhd.json"), "w", encoding="utf-8") as f:
+        json.dump(hd_panel, f, indent=4)
+        f.write("\n")
+    with open(os.path.join(layouts_dir, "loadscreenpanel.json"), "w", encoding="utf-8") as f:
+        json.dump(sd_panel, f, indent=4)
+        f.write("\n")
 
 
 if __name__ == "__main__":

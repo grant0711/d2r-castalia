@@ -22,6 +22,10 @@ while [ $# -gt 0 ]; do
             MOD_NAME="$2"
             shift 2
             ;;
+        --dev)
+            MOD_NAME="castalia-dev"
+            shift
+            ;;
         *)
             break
             ;;
@@ -55,6 +59,11 @@ if [ "${DIRECT_MODE}" = "1" ]; then
     run_proton "${D2R_WIN_EXE}" -uid osi -mod "${MOD_NAME}" -txt -resetofflinemaps "$@"
 else
     D2R_LOADER_EXE='C:\Program Files (x86)\Diablo II Resurrected\D2RLoader.exe'
+    # Keep D2RLoader's default_mod aligned with --mod/--dev when invoked directly
+    LOADER_TOML="${GAME_DIR}/d2rloader/config/d2rloader.toml"
+    if [ -f "${LOADER_TOML}" ]; then
+        sed -i -E "s|^default_mod[[:space:]]*=.*|default_mod = \"${MOD_NAME}\"|" "${LOADER_TOML}" || true
+    fi
     echo "[d2r-mod] Launching D2RLoader.exe (in-game Mod Selector & TCP/IP enabled, default_mod=${MOD_NAME})..."
     echo "[d2r-mod] Config: ${GAME_DIR}/d2rloader/config/d2rloader.toml"
     echo "[d2r-mod] Mod directory: ${GAME_DIR}/mods/${MOD_NAME}/${MOD_NAME}.mpq"

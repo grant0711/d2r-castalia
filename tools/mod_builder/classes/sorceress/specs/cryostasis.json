@@ -53,7 +53,7 @@
             "Param6": "3",
             "Param7": "250",
             "Param8": "5",
-            "calc2": "5+(lvl-1)*25/19",
+            "calc2": "5+(42*(lvl-1))/(lvl+12)",
             "*calc2 desc": "Cold Skill Damage % (5 -> 30 at lvl 20)",
             "calc3": "min(50,3+(lvl-1)*22/19)",
             "*calc3 desc": "Physical Damage Reduction % (3 -> 25, cap 50)",

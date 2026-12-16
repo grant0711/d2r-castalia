@@ -134,6 +134,7 @@ def _curve_lev_brackets(
 PALADIN_PASSIVE_STATES = [
     "pal_might",
     "hp_cooldown",
+    "mp_cooldown",
 ]
 
 GLOBAL_STATES = [
@@ -238,6 +239,8 @@ def build_states(cfg: dict) -> str:
     from mod_builder.classes.sorceress import engine as sorc_engine
 
     sorc_engine.apply_table_patches("states.txt", headers, rows)
+    from mod_builder.classes.paladin.engine import ENGINE as pal_engine
+    pal_engine.apply_table_patches("states.txt", headers, rows)
     return write_excel_tsv("states.txt", headers, rows)
 
 

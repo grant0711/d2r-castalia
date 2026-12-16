@@ -14,11 +14,11 @@
         },
         "skills.txt": {
           "Warmth": {
-            "calc1": "max(1, 50 * lvl * lvl * lvl / (lvl * lvl * lvl + 729))",
+            "calc1": "max(1, 50 * lvl * lvl / (lvl * lvl + 49))",
             "*calc1 desc": "Spell AoE Radius +% (logistic S-curve, 50% cap, midpoint lvl 9)",
             "passivestate": "sorc_passive_expansion",
             "passivestat1": "ironmaiden_level",
-            "passivecalc1": "max(1, 50 * lvl * lvl * lvl / (lvl * lvl * lvl + 729))",
+            "passivecalc1": "max(1, 50 * lvl * lvl / (lvl * lvl + 49))",
             "passivestat2": "",
             "passivecalc2": ""
           }

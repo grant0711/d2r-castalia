@@ -5,33 +5,85 @@
       "description": "layout only; vanilla Redemption behaviour"
     },
     "final": {
-      "description": "Redemption (Redemption)",
+      "description": "Dual-aura Redemption (T-007): Party Aura (srvdofunc=65, aurafilter=73731) grants Party LAEK (event 28) + Party MAEK (event 17) + inert marker source_unit_id=1, activating zero-overlay item_aura Pal Corpse Reap (srvdofunc=82, perdelay=50->35 w/ Conduction Arc, radius synced w/ lvl + Expansion). Base 7..36 Life / 3..18 Mana synergized by Prayer (+7%/lvl Life) and Meditation (+7%/lvl Mana).",
       "tables": {
+        "states.txt": {
+          "pal_corpse_reap": {
+            "_clone": "redemption",
+            "group": "",
+            "plrstaydeath": "1",
+            "monstaydeath": "1",
+            "overlay1": "",
+            "overlay2": "",
+            "castoverlay": "",
+            "removerlay": "",
+            "onsound": "",
+            "offsound": ""
+          }
+        },
         "skills.txt": {
           "Redemption": {
+            "srvdofunc": "65",
+            "aurafilter": "73731",
+            "aurastate": "redemption",
+            "auratargetstate": "redemption",
             "aurarangecalc": "((ln12)*(100+((stat('target0'.accr)-(stat('target0'.accr)/1000)*1000)*2)/3))/100",
+            "aurastat1": "item_healafterkill",
+            "aurastatcalc1": "((6 + lvl * 3 / 2) * (100 + skill('Prayer'.blvl) * par7)) / 100",
+            "aurastat2": "item_manaafterkill",
+            "aurastatcalc2": "((6 + lvl * 3 / 2) * (100 + skill('Meditation'.blvl) * par8)) / 200",
+            "aurastat3": "source_unit_id",
+            "aurastatcalc3": "1",
+            "auraevent1": "kill",
+            "auraeventfunc1": "28",
             "auraevent2": "kill",
-            "auraeventfunc2": "28",
-            "passivestat1": "item_healafterkill",
-            "passivecalc1": "21+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*75/310",
-            "passivestat2": "item_manaafterkill",
-            "passivecalc2": "(21+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*75/310)*2/3",
+            "auraeventfunc2": "17",
+            "auraevent3": "",
+            "auraeventfunc3": "",
+            "passivestat1": "",
+            "passivecalc1": "",
+            "passivestat2": "",
+            "passivecalc2": "",
             "immediate": "1",
             "calc2": "0",
             "calc3": "0",
             "Param2": "1",
-            "Param3": "25"
+            "Param3": "25",
+            "Param7": "7",
+            "*Param7 Description": "Life restored synergy % from Prayer",
+            "Param8": "7",
+            "*Param8 Description": "Mana restored synergy % from Meditation"
           }
         },
         "skilldesc.txt": {
           "redemption": {
+            "descline1": "74",
             "desctexta1": "StrSkill109",
-            "desccalca1": "dm34",
-            "desctexta2": "ModitemHPaK",
-            "desccalca2": "21+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*75/310",
+            "desccalca1": "min(90, 35 + blvl * 3)",
+            "descline2": "74",
+            "desctexta2": "ModPalRedempLife",
+            "desccalca2": "((6 + lvl * 3 / 2) * (100 + skill('Prayer'.blvl) * par7)) / 100",
             "descline3": "74",
-            "desctexta3": "ModStr5f",
-            "desccalca3": "(21+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*75/310)*2/3"
+            "desctexta3": "ModPalRedempMana",
+            "desccalca3": "((6 + lvl * 3 / 2) * (100 + skill('Meditation'.blvl) * par8)) / 200",
+            "descline4": "",
+            "desctexta4": "",
+            "desccalca4": "",
+            "descline5": "",
+            "desctexta5": "",
+            "desccalca5": "",
+            "dsc3line1": "40",
+            "dsc3texta1": "Sksyn",
+            "dsc3textb1": "skillname124",
+            "dsc3calca1": "2",
+            "dsc3line2": "76",
+            "dsc3texta2": "ModSynLifePerLev",
+            "dsc3textb2": "skillname99",
+            "dsc3calca2": "par7",
+            "dsc3line3": "76",
+            "dsc3texta3": "ModSynManaPerLev",
+            "dsc3textb3": "skillname120",
+            "dsc3calca3": "par8"
           }
         }
       },
@@ -39,7 +91,27 @@
         [
           0,
           "skillxld124",
-          "when active, aura restores life and mana after each kill\nwhile periodically redeeming nearby slain enemies"
+          "when active, aura restores life and mana after each kill for your party\nwhile periodically redeeming nearby corpses for you"
+        ],
+        [
+          61110,
+          "ModPalRedempLife",
+          "Life Restored (Party Kill / Corpse): +%d"
+        ],
+        [
+          61111,
+          "ModPalRedempMana",
+          "Mana Restored (Party Kill / Corpse): +%d"
+        ],
+        [
+          61112,
+          "ModSynLifePerLev",
+          "%s: %+d%% Life Restored per Level"
+        ],
+        [
+          61113,
+          "ModSynManaPerLev",
+          "%s: %+d%% Mana Restored per Level"
         ]
       ]
     }

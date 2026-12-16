@@ -287,6 +287,51 @@ ACT3_NORMAL_LEVEL_MATRIX = {
     "102": (0.50, ["vampire4", "blunderbore3"], (1, 1), 27),                                  # Durance of Hate Level 3 (Mephisto)
 }
 
+# Act 4 Normal Curated Expedition Levels Matrix (Hellfire & Brimstone):
+# - Outer Steppes (104) is the Act 4 breather (NumMon=2, no Gloams/Finger Mages).
+# - Plains of Despair (105) introduces Gloams (willowisp3) alongside Doom Knights & Regurgitators.
+# - City (106) -> River (107) -> Chaos Sanctuary (108) ramp cleanly to 1-2U elites.
+ACT4_NORMAL_LEVEL_MATRIX = {
+    "104": (0.40, ["vilemother1", "doomknight1"], (1, 1), 26),                                # Outer Steppes (Act 4 Breather)
+    "105": (0.45, ["regurgitator1", "doomknight1", "willowisp3"], (1, 1), 27),                # Plains of Despair (Izual)
+    "106": (0.50, ["bighead5", "doomknight2", "fingermage2"], (1, 1), 28),                    # City of the Damned
+    "107": (0.55, ["vilemother3", "blunderbore4", "doomknight2"], (1, 2), 28),                # River of Flame (Hephasto)
+    "108": (0.60, ["fingermage3", "doomknight3", "megademon3"], (1, 2), 29),                  # Chaos Sanctuary (Diablo)
+}
+
+# Act 5 Normal Curated Expedition Levels Matrix (Frozen Highlands, Ice Caves & Worldstone):
+# - Bloody Foothills (110) is the Act 5 breather (NumMon=2).
+# - Restores 1-2U elites across Halls (122-124) and Worldstone Keep / Throne (128-131).
+# - Optional side vaults (Drifter Cavern 116, Icy Cellar 119, Abaddon/Acheron/Infernal Pit 125-127)
+#   spike with +2 aLv and guaranteed 2U elites.
+ACT5_NORMAL_LEVEL_MATRIX = {
+    # Siege Foothills & Highlands
+    "110": (0.40, ["minion1", "deathmauler1"], (1, 1), 29),                                   # Bloody Foothills (Act 5 Breather)
+    "111": (0.50, ["minion1", "imp1", "siegebeast2"], (1, 1), 30),                            # Frigid Highlands (Eldritch)
+    "112": (0.50, ["minion2", "siegebeast2", "overseer2"], (1, 1), 31),                       # Arreat Plateau
+    # Ice Caves & Optional Vaults
+    "113": (0.55, ["reanimatedhorde1", "frozenhorror1", "succubus3"], (1, 1), 32),            # Crystalline Passage
+    "114": (0.55, ["reanimatedhorde1", "frozenhorror1", "succubus5"], (1, 2), 33),            # Frozen River (Anya)
+    "115": (0.55, ["snowyeti2", "frozenhorror2", "deathmauler3"], (1, 1), 33),                # Glacial Trail
+    "116": (0.60, ["snowyeti1", "succubus2", "bloodlord3"], (2, 2), 35),                      # Drifter Cavern (OPT 2U)
+    "117": (0.55, ["snowyeti2", "frozenhorror3", "deathmauler3"], (1, 1), 34),                # Frozen Tundra
+    "118": (0.55, ["frozenhorror3", "deathmauler3", "bloodlord1"], (1, 2), 35),               # Ancients' Way
+    "119": (0.60, ["snowyeti3", "succubus6", "reanimatedhorde6"], (2, 2), 37),                # Icy Cellar (OPT 2U)
+    # Nihlathak's Halls
+    "122": (0.55, ["reanimatedhorde3", "bloodlord2", "putriddefiler1"], (1, 1), 36),          # Halls of Anguish
+    "123": (0.55, ["reanimatedhorde4", "bloodlord2", "putriddefiler2"], (1, 2), 37),          # Halls of Pain
+    "124": (0.55, ["reanimatedhorde4", "bloodlord2", "succubus4"], (1, 2), 38),               # Halls of Vaught (Nihlathak)
+    # Optional Hell Portals
+    "125": (0.60, ["bloodlord3", "imp2"], (2, 2), 35),                                        # Abaddon (OPT 2U)
+    "126": (0.60, ["bloodlord4", "overseer5"], (2, 2), 36),                                   # Pit of Acheron (OPT 2U)
+    "127": (0.60, ["imp6", "overseer4"], (2, 2), 38),                                         # Infernal Pit (OPT 2U)
+    # Worldstone Keep & Throne
+    "128": (0.60, ["reanimatedhorde5", "bloodlord5", "succubuswitch2"], (1, 2), 39),          # Worldstone Keep Level 1
+    "129": (0.60, ["reanimatedhorde5", "bloodlord5", "putriddefiler3"], (1, 2), 40),          # Worldstone Keep Level 2
+    "130": (0.60, ["bloodlord5", "succubuswitch2", "putriddefiler4"], (1, 2), 41),            # Worldstone Keep Level 3
+    "131": (0.60, ["bloodlord5", "succubuswitch3", "willowisp4"], (1, 2), 42),                # Throne of Destruction
+}
+
 # Stationary nest/spawner -> mobile counterpart for umon1..3 (since nests can't spawn as Uniques)
 UMON_REPLACEMENTS = {
     "crownest1": "foulcrow1",
@@ -563,10 +608,15 @@ def build_levels(cfg: dict) -> str:
                 if "MonLvlEx" in row:
                     row["MonLvlEx"] = "9"
 
-        # 4c. Act 2 & Act 3 Normal Curated Expedition Levels Matrix:
-        if zid in ACT2_NORMAL_LEVEL_MATRIX or zid in ACT3_NORMAL_LEVEL_MATRIX:
-            matrix_map = ACT2_NORMAL_LEVEL_MATRIX if zid in ACT2_NORMAL_LEVEL_MATRIX else ACT3_NORMAL_LEVEL_MATRIX
-            n_dens_mult, n_roster, (u_min, u_max), n_alvl = matrix_map[zid]
+        # 4c. Act 2, Act 3, Act 4 & Act 5 Normal Curated Expedition Levels Matrix:
+        _curated_act_map = (
+            ACT2_NORMAL_LEVEL_MATRIX.get(zid)
+            or ACT3_NORMAL_LEVEL_MATRIX.get(zid)
+            or ACT4_NORMAL_LEVEL_MATRIX.get(zid)
+            or ACT5_NORMAL_LEVEL_MATRIX.get(zid)
+        )
+        if _curated_act_map is not None:
+            n_dens_mult, n_roster, (u_min, u_max), n_alvl = _curated_act_map
             row["NumMon"] = str(len(n_roster))
             for i in range(1, 26):
                 m_val = n_roster[i - 1] if i <= len(n_roster) else ""

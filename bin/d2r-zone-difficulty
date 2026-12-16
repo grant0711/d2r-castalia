@@ -402,7 +402,11 @@ def monster_combat_stats(
     el1_type = (mr.get("El1Type") or "").strip().lower()
     player_res = PLAYER_ELEM_RES.get(diff, 0.15)
     if el1_avg > 0 and el1_pct > 0:
-        if el1_type == "pois":
+        if el1_type in ("stam", "mana", "stun", ""):
+            # Non-HP utility drains (e.g. mosquito1 El1Type=stam 428-514, willowisp1 El1Type=mana)
+            # do not deal direct HP damage.
+            el1_eff = 0.0
+        elif el1_type == "pois":
             dur_s = max(1.0, parse_int(mr.get(f"El1Dur{diff_sfx}", "25"), 25) / 25.0)
             el1_eff = el1_avg * el1_pct * min(2.5, 0.6 + 0.35 * dur_s) * (1.0 - player_res)
         else:

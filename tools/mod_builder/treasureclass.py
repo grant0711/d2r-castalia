@@ -14,9 +14,10 @@ Step 4: Build treasureclassex.txt implementing the 4-tier deterministic loot hie
 - Tier 4 (Act Bosses: Andariel, Duriel, Mephisto, Diablo, Baal & q variants): Picks = -6, NoDrop = 0 ->
   2 Guaranteed Gem/Rune + 3 Guaranteed Boss Equip + 1 Dedicated Unique Boss Charm roll
 """
+import os
 from typing import Dict, List, Tuple
 
-from mod_builder.common import read_excel_tsv, write_excel_tsv
+from mod_builder.common import MOD_EXCEL, read_excel_tsv, write_excel_tsv
 
 ACTS = [
     # (act_prefix, gem_minority_30pct, gem_majority_70pct, rune_tc_early, rune_tc_late, equip_fallback)
@@ -837,12 +838,192 @@ def build_treasureclass(cfg: dict) -> str:
             by_tc[tc_skel] = sr
     rows.extend(skel_cloned_rows)
 
-    # Clone monster TC groups (7..10, 13, 15..19, 36..39 and Skeleton groups 107..109, 113, 115, 136, 137)
+    # 11b. Diegetic Archetype Drop Bias (Brute / Cast / Swarm — 50% Standard Equip + 50% Archetype Gear):
+    # Strictly replaces ONLY the equipment sub-TC reference inside cloned monster/Champ/Unique TCs,
+    # leaving NoDrop, Gold, Junk (scrolls/keys), Potions, Good (Gems/Runes/Jewelry) 100% mathematically unchanged!
+    def _load_item_table(fname: str) -> List[Dict[str, str]]:
+        p = os.path.join(MOD_EXCEL, fname)
+        if os.path.isfile(p):
+            with open(p, "r", encoding="utf-8", errors="replace", newline="") as fh:
+                lines = [ln for ln in fh.read().splitlines() if ln]
+            hdr = lines[0].split("\t")
+            return [dict(zip(hdr, ln.split("\t"))) for ln in lines[1:]]
+        _, vrows = read_excel_tsv(fname)
+        return vrows
+
+    arch_buckets: Dict[str, Dict[int, List[str]]] = {"Brute": {}, "Cast": {}, "Swarm": {}}
+    for r in _load_item_table("weapons.txt"):
+        if r.get("spawnable") != "1" or not r.get("code") or not r.get("level", "").isdigit():
+            continue
+        code, tp, lvl, twoh = r["code"], r.get("type", ""), int(r["level"]), r.get("2handed", "") == "1"
+        tc = ((lvl - 1) // 3 + 1) * 3
+        if tp in ("staf", "wand", "scep", "orb"):
+            arch_buckets["Cast"].setdefault(tc, []).append(code)
+        elif twoh and tp in ("axe", "hamm", "mace", "pole", "spea", "swor", "club"):
+            arch_buckets["Brute"].setdefault(tc, []).append(code)
+        elif tp in ("knif", "jave", "tkni", "taxe", "h2h", "h2h2", "bow", "xbow", "ajav", "abow"):
+            arch_buckets["Swarm"].setdefault(tc, []).append(code)
+
+    for r in _load_item_table("armor.txt"):
+        if r.get("spawnable") != "1" or not r.get("code") or not r.get("level", "").isdigit():
+            continue
+        code, tp, lvl = r["code"], r.get("type", ""), int(r["level"])
+        spd = int(r.get("speed") or "0")
+        tc = ((lvl - 1) // 3 + 1) * 3
+        if tp in ("circ", "head", "pelt"):
+            arch_buckets["Cast"].setdefault(tc, []).append(code)
+        elif tp == "tors":
+            if spd >= 5:
+                arch_buckets["Brute"].setdefault(tc, []).append(code)
+            else:
+                arch_buckets["Cast"].setdefault(tc, []).append(code)
+                arch_buckets["Swarm"].setdefault(tc, []).append(code)
+        elif tp in ("helm", "phlm", "shie", "ashd"):
+            if spd >= 5 or tp == "phlm":
+                arch_buckets["Brute"].setdefault(tc, []).append(code)
+            else:
+                arch_buckets["Swarm"].setdefault(tc, []).append(code)
+        elif tp in ("glov", "boot", "belt"):
+            arch_buckets["Swarm"].setdefault(tc, []).append(code)
+
+    arch_sub_rows: List[Dict[str, str]] = []
+    for arch_name in ("Brute", "Cast", "Swarm"):
+        prefix = arch_name.lower()
+        for tc_lvl, codes in sorted(arch_buckets[arch_name].items()):
+            tc_key = f"{prefix}{tc_lvl}"
+            if len(codes) <= 10:
+                trow = _make_blank_row(headers, tc_key)
+                trow["Picks"] = "1"
+                trow["NoDrop"] = "0"
+                _set_items(trow, [(c, "1") for c in codes])
+                arch_sub_rows.append(trow)
+                by_tc[tc_key] = trow
+            else:
+                chunks = [codes[i : i + 10] for i in range(0, len(codes), 10)]
+                parent_entries: List[Tuple[str, str]] = []
+                for idx, ch in enumerate(chunks):
+                    ckey = f"{tc_key}_{chr(97 + idx)}"
+                    crow = _make_blank_row(headers, ckey)
+                    crow["Picks"] = "1"
+                    crow["NoDrop"] = "0"
+                    _set_items(crow, [(c, "1") for c in ch])
+                    arch_sub_rows.append(crow)
+                    by_tc[ckey] = crow
+                    parent_entries.append((ckey, str(len(ch))))
+                trow = _make_blank_row(headers, tc_key)
+                trow["Picks"] = "1"
+                trow["NoDrop"] = "0"
+                _set_items(trow, parent_entries)
+                arch_sub_rows.append(trow)
+                by_tc[tc_key] = trow
+
+    # Build '<Act X Equip Y> {Brute|Cast|Swarm}Pool' and 50/50 '<Act X Equip Y> {Brute|Cast|Swarm}'
+    equip_rows = [r for r in rows if " Equip " in r.get("Treasure Class", "") and r.get("Treasure Class", "").endswith((" A", " B", " C"))]
+    for eq_r in equip_rows:
+        eq_tc = eq_r["Treasure Class"]
+        for arch_name in ("Brute", "Cast", "Swarm"):
+            prefix = arch_name.lower()
+            pool_entries: Dict[str, int] = {}
+            for i in range(1, 11):
+                it = eq_r.get(f"Item{i}", "").strip()
+                pr = int(eq_r.get(f"Prob{i}") or "0")
+                if not it or pr <= 0:
+                    continue
+                if it.startswith(("weap", "armo")) and it[4:].isdigit():
+                    mapped = f"{prefix}{it[4:]}"
+                    if mapped in by_tc:
+                        pool_entries[mapped] = pool_entries.get(mapped, 0) + pr
+                elif " Equip " in it and f"{it} {arch_name}Pool" in by_tc:
+                    mapped = f"{it} {arch_name}Pool"
+                    pool_entries[mapped] = pool_entries.get(mapped, 0) + pr
+            if pool_entries:
+                pool_name = f"{eq_tc} {arch_name}Pool"
+                prow = _make_blank_row(headers, pool_name)
+                prow["Picks"] = "1"
+                prow["NoDrop"] = "0"
+                _set_items(prow, [(k, str(v)) for k, v in list(pool_entries.items())[:10]])
+                arch_sub_rows.append(prow)
+                by_tc[pool_name] = prow
+
+                mix_name = f"{eq_tc} {arch_name}"
+                mrow = _make_blank_row(headers, mix_name)
+                mrow["Picks"] = "1"
+                mrow["NoDrop"] = "0"
+                _set_items(mrow, [(eq_tc, "50"), (pool_name, "50")])
+                arch_sub_rows.append(mrow)
+                by_tc[mix_name] = mrow
+            else:
+                mix_name = f"{eq_tc} {arch_name}"
+                mrow = _make_blank_row(headers, mix_name)
+                mrow["Picks"] = "1"
+                mrow["NoDrop"] = "0"
+                _set_items(mrow, [(eq_tc, "100")])
+                arch_sub_rows.append(mrow)
+                by_tc[mix_name] = mrow
+
+    # Build Archetype variants of Uitem / Citem / Cpot / Cpot25 (standard, Skel, and Opt)
+    sub_item_bases = [
+        r for r in rows
+        if any(tok in r.get("Treasure Class", "") for tok in (" Uitem ", " Citem ", " Cpot ", " Cpot25 "))
+        and not r.get("Treasure Class", "").endswith((" Brute", " Cast", " Swarm"))
+    ]
+    for sr in sub_item_bases:
+        base_name = sr["Treasure Class"]
+        for arch_name in ("Brute", "Cast", "Swarm"):
+            aname = f"{base_name} {arch_name}"
+            if aname in by_tc:
+                continue
+            arow = dict(sr)
+            arow["Treasure Class"] = aname
+            arow["group"] = ""
+            arow["level"] = ""
+            changed = False
+            for i in range(1, 11):
+                it = arow.get(f"Item{i}", "").strip()
+                if " Equip " in it and f"{it} {arch_name}" in by_tc:
+                    arow[f"Item{i}"] = f"{it} {arch_name}"
+                    changed = True
+            if changed:
+                arch_sub_rows.append(arow)
+                by_tc[aname] = arow
+    rows.extend(arch_sub_rows)
+
+    # Clone monster TC groups (7, 8, 9, 13, 15 + Skel 107, 108, 109, 113, 115) for Brute (+200), Cast (+400), Swarm (+600)
+    arch_base_groups = ("7", "8", "9", "13", "15", "107", "108", "109", "113", "115")
+    arch_cloned_rows: List[Dict[str, str]] = []
+    for arch_name, grp_offset in (("Brute", 200), ("Cast", 400), ("Swarm", 600)):
+        for grp in arch_base_groups:
+            grp_rows = [r for r in rows if r.get("group") == grp]
+            new_grp = str(int(grp) + grp_offset)
+            for r in grp_rows:
+                ar = dict(r)
+                tc_orig = r["Treasure Class"]
+                tc_arch = f"{tc_orig} {arch_name}"
+                ar["Treasure Class"] = tc_arch
+                ar["group"] = new_grp
+                if grp in ("7", "8", "9", "107", "108", "109"):
+                    for i in range(1, 11):
+                        iv = ar.get(f"Item{i}", "").strip()
+                        if " Equip " in iv and f"{iv} {arch_name}" in by_tc:
+                            ar[f"Item{i}"] = f"{iv} {arch_name}"
+                elif grp in ("13", "15", "113", "115"):
+                    for i in (1, 2):
+                        iv = ar.get(f"Item{i}", "").strip()
+                        if iv and f"{iv} {arch_name}" in by_tc:
+                            ar[f"Item{i}"] = f"{iv} {arch_name}"
+                arch_cloned_rows.append(ar)
+                by_tc[tc_arch] = ar
+    rows.extend(arch_cloned_rows)
+
+    # Clone monster TC groups (standard, Skeleton, and Archetype Brute/Cast/Swarm)
     # into contiguous Optional Dungeon TC groups (+50) so D2R's (group, level) auto-upgrading in Nightmare/Hell
     # works identically while delivering +30% rewards.
     opt_tc_groups = (
         "7", "8", "9", "10", "13", "15", "16", "17", "18", "19", "36", "37", "38", "39",
         "107", "108", "109", "113", "115", "136", "137",
+        "207", "208", "209", "213", "215", "307", "308", "309", "313", "315",
+        "407", "408", "409", "413", "415", "507", "508", "509", "513", "515",
+        "607", "608", "609", "613", "615", "707", "708", "709", "713", "715",
     )
     opt_cloned_rows: List[Dict[str, str]] = []
     for grp in opt_tc_groups:
@@ -854,7 +1035,10 @@ def build_treasureclass(cfg: dict) -> str:
             tc_opt = f"{tc_orig} Opt"
             opt_r["Treasure Class"] = tc_opt
             opt_r["group"] = new_grp
-            if grp in ("7", "8", "9", "10", "16", "17", "107", "108", "109"):
+            if grp in ("7", "8", "9", "10", "16", "17", "107", "108", "109",
+                       "207", "208", "209", "307", "308", "309",
+                       "407", "408", "409", "507", "508", "509",
+                       "607", "608", "609", "707", "708", "709"):
                 # Normal Monster Opt TCs: reduce NoDrop so total denominator (W_items + NoDrop) shrinks by 1/1.30,
                 # increasing per-kill drop probability of Equip, Good (Gems/Runes/Jewelry), and Gold by +30% (1.30x)
                 w_items = sum(
@@ -870,7 +1054,10 @@ def build_treasureclass(cfg: dict) -> str:
                 opt_r["Set"] = "300"
                 opt_r["Rare"] = "400"
                 opt_r["Magic"] = "600"
-            elif grp in ("13", "15", "113", "115"):
+            elif grp in ("13", "15", "113", "115",
+                         "213", "215", "313", "315",
+                         "413", "415", "513", "515",
+                         "613", "615", "713", "715"):
                 # Champion & Unique Opt TCs: upgrade 2x Cpot25 (25%) -> 2x Cpot (50%) -> 2.00 vs 1.50 drops at P1 (+33%), 2.50 P2, 2.94 P5
                 it2 = opt_r.get("Item2", "").strip()
                 if " Cpot25 " in it2:
@@ -879,9 +1066,10 @@ def build_treasureclass(cfg: dict) -> str:
                         opt_r["Item2"] = upgraded
                 elif it2 and f"{it2} Opt" in by_tc:
                     opt_r["Item2"] = f"{it2} Opt"
-                opt_r["Unique"] = "950" if grp in ("15", "115") else "920"
-                opt_r["Set"] = "950" if grp in ("15", "115") else "920"
-                opt_r["Rare"] = "990" if grp in ("15", "115") else "970"
+                is_unique_grp = (int(grp) % 100) == 15
+                opt_r["Unique"] = "950" if is_unique_grp else "920"
+                opt_r["Set"] = "950" if is_unique_grp else "920"
+                opt_r["Rare"] = "990" if is_unique_grp else "970"
             elif grp in ("18", "19"):
                 # SuperUnique Opt TCs: 1 Uitem + 1 Cpot Opt (95.2%) + 3 Cpot (50%) + 1 Gold = 3.45 at P1 -> 4.25 P2 -> 4.91 P5
                 uitem_tc = opt_r.get("Item1", "").strip()

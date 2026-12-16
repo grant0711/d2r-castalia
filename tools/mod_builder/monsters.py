@@ -1634,7 +1634,21 @@ def _format_monster_affinity_desc(
 
 
 def build_monstats(cfg: dict) -> str:
+    import os
+    from mod_builder.common import MOD_EXCEL
+
     headers, rows = read_tsv("monstats.txt")
+    # Load valid TreasureClass names from built treasureclassex.txt so archetype suffixes (Brute/Cast/Swarm)
+    # are only assigned when the exact target TC exists.
+    valid_tcs: set[str] = set()
+    tc_path = os.path.join(MOD_EXCEL, "treasureclassex.txt")
+    if os.path.isfile(tc_path):
+        with open(tc_path, "r", encoding="utf-8", errors="replace") as tcf:
+            next(tcf, None)
+            for line in tcf:
+                tname = line.split("\t", 1)[0].strip()
+                if tname:
+                    valid_tcs.add(tname)
     desc_pool = _get_descstr_pool()
     text_to_key: dict[str, str] = {}
     pool_idx = 0
@@ -1834,6 +1848,24 @@ def build_monstats(cfg: dict) -> str:
                 tval = row.get(tcol, "").strip()
                 if tval and not tval.endswith(" Skel"):
                     row[tcol] = f"{tval} Skel"
+
+        # Assign Diegetic Archetype Equipment Bias TCs ('<TC> Brute', '<TC> Cast', '<TC> Swarm')
+        # across Regular, Champion, and Unique rolls (50% Standard Equip + 50% Archetype Gear; 0% consumable change)
+        arch_tc_sfx = (
+            " Brute" if base_id in HEAVY_BRUTE_BASES
+            else (" Cast" if base_id in ARCANE_CASTER_BASES
+                  else (" Swarm" if base_id in SWARMER_BASES else ""))
+        )
+        if arch_tc_sfx and valid_tcs:
+            for tcol in (
+                "TreasureClass", "TreasureClassChamp", "TreasureClassUnique",
+                "TreasureClass(N)", "TreasureClassChamp(N)", "TreasureClassUnique(N)",
+                "TreasureClass(H)", "TreasureClassChamp(H)", "TreasureClassUnique(H)",
+            ):
+                tval = row.get(tcol, "").strip()
+                cand = f"{tval}{arch_tc_sfx}"
+                if tval and not tval.endswith(arch_tc_sfx) and cand in valid_tcs:
+                    row[tcol] = cand
 
         # Classify into 4 Archetypes (strictly clamping group/party sizes to never exceed vanilla)
         van_min_grp = parse_int(row.get("MinGrp", ""), 1)

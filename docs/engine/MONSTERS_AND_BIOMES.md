@@ -36,6 +36,7 @@ Single source of truth for **every monster, zone, and difficulty modification** 
 - **XP Multiplier:** `3.84x` on progression monsters (`mod_config.json` `normal_monster_xp_multiplier`) to keep 1–99 leveling smooth under lower zone density.
 - **Defense (`AC`):** `1.15x` Normal / `1.25x` Nightmare / `1.35x` Hell.
 - **Why modest swarmers + lower density:** Slightly larger swarmer packs (`+1` over vanilla, cap `4–5`) combined with reduced zone density create **localized overwhelming pockets** separated by readable tactical space — never wall-to-wall screen chaos.
+- **Diegetic Archetype Equipment Bias (`treasureclass.py` + `monsters.py`, Option B):** On Regular, Champion, and Unique equipment rolls, Heavy Brutes (`Brute`), Arcane Casters (`Cast`), and Swarmers (`Swarm`) split **50% Standard `Act X Equip` + 50% Archetype Gear** (auto-generated from `weapons.txt`/`armor.txt` matching the exact Act/Difficulty `ilvl` band; composes cleanly with `Skel` and `Opt` TCs). **`NoDrop`, Gold, Junk, Potions, Scrolls, Gems, and Runes are 100% untouched** (zero impact on Expedition consumable economy).
 
 ---
 

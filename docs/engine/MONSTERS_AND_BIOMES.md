@@ -26,7 +26,7 @@ Single source of truth for **every monster, zone, and difficulty modification** 
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Heavy Brutes** | `1–2` *(party `1–1`)* | `3.40x` | `1.70x` | `1.50x` | `10%` | `-1` *(<= van)* | `+1 → +4` |
 | **Elite Infantry** | `2–4` *(party `1–2`; Scarabs `3–4 + 2–3p`)* | `2.50x` | `1.45x` | `1.40x` | `8%` | `0` | `+1 → +4` |
-| **Arcane Casters** | `2–3` *(party `2–3`; Shamans vanilla)* | `2.15x` | `1.50x` | `1.35x` | `8%` | `0` | `+1 → +5` |
+| **Arcane Casters** | `2–3` *(party `2–3`; Shamans vanilla)* | `2.15x` | `1.50x` | `1.35x` | `8%` | `0` | `+2 → +5` |
 | **Swarmers** | **Vanilla `+1`** *(cap `4–5`)* | `1.30x` | `1.20x` | `1.25x` | `7%` *(Blowguns `12%`)* | `+2` | `+0 → +2` |
 | **Optional Dungeons** | Half-sized elite packs | `1.20x` arch | `1.00–1.20x` | `1.20x` arch | arch | arch | arch |
 | **Dedicated SuperUniques** | Boss class | arch | arch | arch | `12%` | arch | `+1` extra |
@@ -51,6 +51,6 @@ Single source of truth for **every monster, zone, and difficulty modification** 
 | **Extra AR Scaling** | `1.00x` | `1.08x` | `1.15x` | Applies to `A1TH/A2TH/S1TH` |
 | **AI Aggro Radius (`aidist`)** | `38` *(Boss `45`)* | `42` *(Boss `50`)* | `46` *(Boss `55`)* | Vanilla default is `35` |
 | **AI Reaction Delay (`aidel`)** | Vanilla (`~15f`) | **`-15%`** (`~12f`, floor `5f`) | **`-25%`** (`~10f`, floor `5f`) | Sharper flanking & casting with zero extra clutter |
-| **`MonsterSkillBonus`** | `+0` | **`+4`** | **`+8`** | Prevents caster one-shot double-dipping (`difficultylevels.txt`) |
+| **`MonsterSkillBonus`** | `+0` | **`+7`** | **`+14`** | Scales NM/Hell monster spells against 600–1,200 HP & 50–75% player resists (`difficultylevels.txt`) |
 | **Unique / Champ Dmg Bonus** | `100%` | `110%` | `120%` | `difficultylevels.txt` |
 | **Terror Zones & Heralds** | **Disabled** | **Disabled** | **Disabled** | Empty `data/hd/global/excel/desecratedzones.json` + Launcher `Settings.json` lock (`Offline Desecrated Zones Enabled = 0`) |

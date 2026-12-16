@@ -12,7 +12,7 @@ Generates:
   - monumod.txt (Curated Champion/Unique HP & modifier constants)
   - superuniques.txt (Solo-tuned Baal Throne waves & Superuniques)
   - monequip.txt (4-Tier Custom Unique Equipment for Valkyrie, Shadow Warrior, Shadow Master)
-  - difficultylevels.txt (Merc/Pet boss damage multipliers, Static Field floors, MonsterSkillBonus 0/+4/+8)
+  - difficultylevels.txt (Merc/Pet boss damage multipliers, Static Field floors, MonsterSkillBonus 0/+7/+14)
   - hireling.txt (4 Distinct Act Mercenary Identities, 9 Act 2 Auras, no curse-overwriting Barb skills)
   - experience.txt (Solo Level 1-99 ExpRatio curve)
   - charstats.txt (2 SkillsPerLevel, 2.5x LifePerLevel, 1.75x ManaPerMagic, tactical Stamina)
@@ -1912,7 +1912,7 @@ def build_monstats(cfg: dict) -> str:
                     row["PartyMax"] = str(min(van_p_max, 3))
             row["Crit"] = "8"
             hp_mult, dmg_mult, ar_mult = 2.15, 1.50, 1.35
-            sk_base, sk_slope = 1.0, 0.10   # +1 at Lvl 1 -> +5 at Lvl 40
+            sk_base, sk_slope = 2.0, 0.075  # +2 at Lvl 1 -> +5 at Lvl 40
         else:
             # Elite Infantry (Scarabs get slightly livelier desert packs: 3-4 + 2-3p vs 2-4 + 1-2p)
             grp_min_cap = 3 if base_id == "scarab1" else 2
@@ -1930,8 +1930,8 @@ def build_monstats(cfg: dict) -> str:
             sk_base, sk_slope = 1.0, 0.075  # +1 at Lvl 1 -> +4 at Lvl 40
 
         # Scale monster skill levels smoothly by Normal Level (1..40) & archetype
-        # (Swarmers +0..+2, Brutes/Infantry +1..+4, Arcane Casters +1..+5);
-        # difficultylevels.txt adds +0 N / +4 NM / +8 H on top.
+        # (Swarmers +0..+2, Brutes/Infantry +1..+4, Arcane Casters +2..+5);
+        # difficultylevels.txt adds +0 N / +7 NM / +14 H on top.
         n_lvl = max(1, min(40, parse_int(row.get("Level", "1"), 1)))
         sk_bonus = int(round(sk_base + n_lvl * sk_slope))
         for i in range(1, 9):
@@ -2414,7 +2414,7 @@ def build_difficultylevels(cfg: dict) -> str:
     headers, rows = read_tsv("difficultylevels.txt")
     static_mins = {"Normal": "25", "Nightmare": "33", "Hell": "50"}
     elite_dmg_bonus = {"Normal": "100", "Nightmare": "110", "Hell": "120"}
-    monster_skill_bonus = {"Normal": "0", "Nightmare": "4", "Hell": "8"}
+    monster_skill_bonus = {"Normal": "0", "Nightmare": "7", "Hell": "14"}
     for row in rows:
         name = row.get("Name", "").strip()
         if name not in static_mins:

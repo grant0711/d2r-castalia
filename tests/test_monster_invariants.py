@@ -192,10 +192,10 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                         f"Zone {zid} ({r.get('LevelName')}) mon{i} != nmon{i}",
                     )
 
-        # Verify MonsterSkillBonus in difficultylevels.txt (0 / +4 / +8)
+        # Verify MonsterSkillBonus in difficultylevels.txt (0 / +7 / +14)
         _, diff_rows = read_mod_tsv("difficultylevels.txt")
         diff_by_name = {r.get("Name", "").strip(): r for r in diff_rows if r.get("Name")}
-        for dname, expected_bonus in (("Normal", "0"), ("Nightmare", "4"), ("Hell", "8")):
+        for dname, expected_bonus in (("Normal", "0"), ("Nightmare", "7"), ("Hell", "14")):
             self.assertEqual(diff_by_name[dname].get("MonsterSkillBonus"), expected_bonus)
 
         # Verify Terror Zones & Heralds are disabled via empty DesecratedZonesConfigs JSON

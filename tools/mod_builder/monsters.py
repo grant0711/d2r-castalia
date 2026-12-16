@@ -159,7 +159,7 @@ ACT1_NORMAL_LEVEL_MATRIX = {
     "2":  (0.65, ["zombie1", "fallen1"], (0, 0)),                           # Blood Moor (Breather)
     "8":  (0.75, ["zombie1", "brute1", "fallenshaman1"], (0, 0)),           # Den of Evil (Corpsefire)
     "3":  (0.70, ["corruptrogue1", "quillrat1", "fallenshaman1"], (0, 0)),  # Cold Plains (Bishibosh)
-    "17": (0.70, ["corruptrogue1", "cr_lancer1", "fallenshaman1"], (0, 0)), # Burial Grounds (Blood Raven)
+    "17": (0.70, ["skeleton1", "zombie1"], (0, 0)),                         # Burial Grounds (Blood Raven — pure undead)
     "9":  (0.85, ["zombie2", "brute2", "cr_archer6"], (0, 0)),              # Cave 1 (Opt, Coldcrow)
     "13": (0.90, ["zombie2", "brute2", "cr_archer6"], (0, 0)),              # Cave 2 (Opt Vault, .ds1 chest pack)
     "18": (0.95, ["skeleton6", "zombie2"], (0, 0)),                         # Crypt (Opt, Bonebreaker)
@@ -169,7 +169,7 @@ ACT1_NORMAL_LEVEL_MATRIX = {
     "14": (0.85, ["skeleton6", "corruptrogue2", "cr_archer6"], (0, 0)),     # Underground Passage 2 (Opt Vault, .ds1 chest pack)
     "5":  (0.80, ["quillrat2", "goatman2", "sk_archer1"], (1, 1)),          # Dark Wood (Treehead + 1 Elite)
     "38": (0.95, ["fallenshaman2", "goatman2", "sk_archer1"], (2, 2)),      # Tristram (Griswold + 2 Elites)
-    "6":  (0.60, ["foulcrow2", "goatman3", "wraith1"], (1, 1)),             # Black Marsh (1 Elite; 0.60x balances foulcrow2 swarmers)
+    "6":  (0.60, ["foulcrow2", "goatman3", "brute1"], (1, 1)),              # Black Marsh (1 Elite; Ghosts stay strictly indoors)
     "11": (0.85, ["fallen6", "brute2", "cr_archer7"], (1, 1)),              # Hole 1 (Opt, 1 Elite)
     "15": (0.90, ["fallen6", "brute2", "cr_archer7"], (1, 1)),              # Hole 2 (Opt Vault, 1 roaming + 1 .ds1 chest)
     "21": (0.90, ["fallen3", "goatman3", "wraith1"], (0, 0)),               # Tower Cellar 1 (Immune Wraiths)
@@ -191,7 +191,7 @@ ACT1_NORMAL_LEVEL_MATRIX = {
     "34": (0.95, ["zombie3", "bighead1", "fallenshaman4"], (1, 1)),         # Catacombs 1 (1 Elite)
     "35": (0.95, ["zombie3", "bighead1", "fallenshaman4"], (1, 1)),         # Catacombs 2 (1 Elite)
     "36": (0.95, ["zombie3", "bighead1", "vampire5"], (1, 1)),              # Catacombs 3 (1 Elite)
-    "37": (0.95, ["zombie3", "bighead1", "vampire5"], (0, 0)),              # Catacombs 4 (Andariel)
+    "37": (0.95, ["zombie3", "bighead1"], (0, 0)),                          # Catacombs 4 (Andariel — vanilla Ghoul/Dark One anteroom)
 }
 
 # Act 2 Normal Curated Expedition Levels Matrix:
@@ -256,7 +256,7 @@ ACT3_NORMAL_LEVEL_MATRIX = {
     # Jungle Openers & Spider Caves
     "76": (0.50, ["baboon3", "mosquito1"], (1, 1), 21),                                       # Spider Forest (Breather, No Thorn Hulks)
     "84": (0.55, ["arach2", "arach6", "batdemon6"], (1, 2), 22),                              # Spider Cave (OPT)
-    "85": (0.55, ["arach3", "thornhulk1", "batdemon2"], (1, 1), 22),                          # Spider Cavern (Sszark)
+    "85": (0.55, ["arach3", "arach4", "batdemon2"], (1, 1), 22),                              # Spider Cavern (Sszark — spiders & cave bats only)
     # Great Marsh & Swampy Pit (OPT)
     "77": (0.55, ["frogdemon1", "thornhulk2", "willowisp1"], (1, 1), 22),                     # Great Marsh
     "86": (0.55, ["mummy6", "bonefetish6", "willowisp2"], (1, 1), 23),                        # Swampy Pit Level 1 (OPT)

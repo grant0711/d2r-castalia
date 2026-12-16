@@ -8,6 +8,30 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.1.0] - 2026-12-16
+
+**Save Compatibility:** 🟡 Save-Compatible (Respec Recommended)
+
+### Changes
+- Tune monster spell progression: Arcane Caster +2..+5 & MonsterSkillBonus 0/+7/+14 (7bf075c)
+- Add 50/50 diegetic archetype equipment drop bias (Brute/Cast/Swarm) with 0% consumable drift (d37c1cf)
+- Document Act 3 Zakarum & Unraveler Magic checks in MONSTERS_AND_BIOMES.md (f7cef83)
+- Document Monster & Biome Design Contract and enforce ±35/±70 grid & N/NM/H roster parity in tests (24644a1)
+- Focus Frozen Tundra (117) on Crush Beasts & Demon Tricksters with 2U/3U/4U elites (4b90c7a)
+- Restore vanilla-faithful rosters in Burial Grounds, Black Marsh, Catacombs 4 & Spider Cavern (dca6086)
+- Restore Crush Beasts, Demon Tricksters & Death Maulers to Frozen Tundra (117) (2cc454f)
+- Dial back monster Crit chances and caster skill-level double-dipping to curb one-shots (8e7e1d3)
+- Temper swarmer pack sizes (+1 over vanilla, cap 4-5) and bump Scarab packs to 3-4 (+2-3p) (9a07fb1)
+- Resolve Gloombat (Weak Phys / Res Ltng) and Spear Cat (Neutral) flavor dissonance (5dc9293)
+- Disable Terror Zones & Heralds via empty desecratedzones.json + Launcher Settings.json lock (cbf6932)
+- Lock NM/Hell rosters to Normal with +1U/+2U elites, 1.05x/1.10x density, +6/+12 skills & sharper aidel (4b17c20)
+- Tune 5-act biome elemental affinities with ±35/±70 moderation passes (affb47c)
+- feat(v1.1): add Act 4 & Act 5 curated level matrices and fix non-HP El1Type difficulty scoring (2e959bf)
+- Merge branch 'master' into feat/v1.1-biome-monster-scaling (5086506)
+- feat(telemetry): connect Difficulty Index calibration, always-remote telemetry, and 3-stage pipeline doc (074db3c)
+- feat(v1.1): level-scaled Sk*lvl, venom Flayer Blowguns & 4-pillar difficulty index (1a3f13e)
+- wip(v1.1): Acts 1-3 curated levels matrix, diegetic affinities, crowd guardrail, decoupled Mon* skills & zone difficulty CLI (7813957)
+
 ## [v1.0.24] - 2026-12-16
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

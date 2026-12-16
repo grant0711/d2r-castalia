@@ -2917,6 +2917,163 @@ static void __cdecl RefreshCaveLightAdaptCb(const D2RL::PluginContext* ctx, void
 	}
 }
 
+// =============================================================================
+// Castalia 4-Second Damage Recoup Engine (Life *ID 311 & Mana *ID 312)
+// Tracks post-mitigation ΔHP at 25 Hz per player and trickles clamped(pct, 0..50)%
+// of damage taken back as Life/Mana evenly across 100 ticks (4.0 seconds).
+// =============================================================================
+static constexpr uint16_t kStatRecoupLife = 311; // item_tohit_vs_monster
+static constexpr uint16_t kStatRecoupMana = 312; // item_tohit_percent_vs_monster
+static constexpr int32_t  kRecoupCapPct   = 50;  // Hard ceiling matching vanilla %DR (50%)
+static constexpr uint32_t kRecoupTicks    = 100; // 4.0 seconds at 25 Hz
+
+struct PlayerRecoupState {
+	int32_t  lastHp    = -1;
+	int32_t  lastMaxHp = -1;
+	int64_t  activeLifeScaled = 0; // units: (256ths * 10000) per tick
+	int64_t  activeManaScaled = 0;
+	int64_t  lifeAccum = 0;
+	int64_t  manaAccum = 0;
+	int32_t  pendingLife256 = 0;
+	int32_t  pendingMana256 = 0;
+	int64_t  expireLifeScaled[kRecoupTicks] = {};
+	int64_t  expireManaScaled[kRecoupTicks] = {};
+};
+
+static std::unordered_map<uint32_t, PlayerRecoupState> gPlayerRecoup;
+
+struct RecoupHealTask {
+	Game*    game;
+	uint32_t guid;
+	int32_t  addLife256;
+	int32_t  addMana256;
+};
+
+static void __cdecl ApplyRecoupHealCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RecoupHealTask> task(static_cast<RecoupHealTask*>(userData));
+	if (!task || !ctx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+	if (!task->game || task->game != gLastGame) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+
+	int32_t hp = 0, maxHp = 0;
+	if (gStatSvc->readUnitStat(ctx, player, 6, 0, D2RL::Stats::ValueKind::Effective, &hp) != D2RL::Stats::Result::Success) return;
+	if (gStatSvc->readUnitStat(ctx, player, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp) != D2RL::Stats::Result::Success) return;
+	if (hp <= 0 || maxHp < 256) return; // Never heal a dead player
+
+	if (task->addLife256 > 0 && hp < maxHp) {
+		const int64_t nextHp = std::min<int64_t>(maxHp, static_cast<int64_t>(hp) + task->addLife256);
+		if (nextHp > hp) {
+			gStatSvc->setUnitStat(ctx, player, 6, 0, static_cast<int32_t>(nextHp));
+		}
+	}
+	if (task->addMana256 > 0) {
+		int32_t mana = 0, maxMana = 0;
+		if (gStatSvc->readUnitStat(ctx, player, 8, 0, D2RL::Stats::ValueKind::Effective, &mana) == D2RL::Stats::Result::Success &&
+			gStatSvc->readUnitStat(ctx, player, 9, 0, D2RL::Stats::ValueKind::Effective, &maxMana) == D2RL::Stats::Result::Success &&
+			maxMana >= 256 && mana < maxMana) {
+			const int64_t nextMana = std::min<int64_t>(maxMana, static_cast<int64_t>(mana) + task->addMana256);
+			if (nextMana > mana) {
+				gStatSvc->setUnitStat(ctx, player, 8, 0, static_cast<int32_t>(nextMana));
+			}
+		}
+	}
+}
+
+static void __fastcall ProcessPlayerRecoupCb(Game* game, Unit* player, void* /*ctx*/) {
+	if (!player || !gCtx || !gBase || !gStatSvc || !gStatSvc->readUnitStat) return;
+
+	uint32_t guid = 0, dwMode = 0;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &guid) || guid == 0) return;
+	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
+
+	int32_t hp = 0, maxHp = 0;
+	if (gStatSvc->readUnitStat(gCtx, player, 6, 0, D2RL::Stats::ValueKind::Effective, &hp) != D2RL::Stats::Result::Success) return;
+	if (gStatSvc->readUnitStat(gCtx, player, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp) != D2RL::Stats::Result::Success) return;
+
+	auto& st = gPlayerRecoup[guid];
+
+	// Reset all active recoup immediately on death (PLRMODE_DEATH=0, PLRMODE_DEAD=17, or hp<=0)
+	if (hp <= 0 || maxHp < 256 || dwMode == 0 || dwMode == 17) {
+		st = PlayerRecoupState{};
+		return;
+	}
+
+	const uint32_t idx = gTickCount % kRecoupTicks;
+	// 1. Expire any 4-second recoup chunks completing on this tick
+	if (st.expireLifeScaled[idx] != 0) {
+		st.activeLifeScaled -= st.expireLifeScaled[idx];
+		if (st.activeLifeScaled < 0) st.activeLifeScaled = 0;
+		st.expireLifeScaled[idx] = 0;
+	}
+	if (st.expireManaScaled[idx] != 0) {
+		st.activeManaScaled -= st.expireManaScaled[idx];
+		if (st.activeManaScaled < 0) st.activeManaScaled = 0;
+		st.expireManaScaled[idx] = 0;
+	}
+
+	// 2. Detect post-mitigation HP loss (discounting maxHp drops from unequipping gear / BO expiry)
+	if (st.lastHp > 0 && hp < st.lastHp) {
+		int64_t loss = static_cast<int64_t>(st.lastHp) - static_cast<int64_t>(hp);
+		if (st.lastMaxHp > maxHp) {
+			loss -= static_cast<int64_t>(st.lastMaxHp - maxHp);
+		}
+		if (loss > 0) {
+			int32_t lifePct = 0, manaPct = 0;
+			gStatSvc->readUnitStat(gCtx, player, kStatRecoupLife, 0, D2RL::Stats::ValueKind::Effective, &lifePct);
+			gStatSvc->readUnitStat(gCtx, player, kStatRecoupMana, 0, D2RL::Stats::ValueKind::Effective, &manaPct);
+			if (lifePct > kRecoupCapPct) lifePct = kRecoupCapPct;
+			if (manaPct > kRecoupCapPct) manaPct = kRecoupCapPct;
+			if (lifePct > 0) {
+				const int64_t add = loss * static_cast<int64_t>(lifePct);
+				st.activeLifeScaled += add;
+				st.expireLifeScaled[idx] += add;
+			}
+			if (manaPct > 0) {
+				const int64_t add = loss * static_cast<int64_t>(manaPct);
+				st.activeManaScaled += add;
+				st.expireManaScaled[idx] += add;
+			}
+		}
+	}
+	st.lastHp = hp;
+	st.lastMaxHp = maxHp;
+
+	// 3. Accumulate this tick's exact fractional recoup (1/10000th of 256ths)
+	if (st.activeLifeScaled > 0) {
+		st.lifeAccum += st.activeLifeScaled;
+		const int32_t whole = static_cast<int32_t>(st.lifeAccum / 10000);
+		if (whole > 0) {
+			st.pendingLife256 += whole;
+			st.lifeAccum %= 10000;
+		}
+	} else {
+		st.lifeAccum = 0;
+	}
+	if (st.activeManaScaled > 0) {
+		st.manaAccum += st.activeManaScaled;
+		const int32_t whole = static_cast<int32_t>(st.manaAccum / 10000);
+		if (whole > 0) {
+			st.pendingMana256 += whole;
+			st.manaAccum %= 10000;
+		}
+	} else {
+		st.manaAccum = 0;
+	}
+
+	// 4. Flush pending recoup heal at 5 Hz (every 5 ticks = 0.2s) on the game thread
+	if ((gTickCount % 5) == 0 && (st.pendingLife256 > 0 || st.pendingMana256 > 0) &&
+		gThreadSvc && gThreadSvc->runOnGameThread) {
+		auto* task = new RecoupHealTask{ game, guid, st.pendingLife256, st.pendingMana256 };
+		st.pendingLife256 = 0;
+		st.pendingMana256 = 0;
+		if (gThreadSvc->runOnGameThread(gCtx, &ApplyRecoupHealCb, task) != D2RL::Threads::Result::Success) {
+			delete task;
+		}
+	}
+}
+
 static void FrameHook(Game* game) {
 	if (gOrigFrame) gOrigFrame(game);
 	if (!game || !gBase) return;
@@ -2946,6 +3103,7 @@ static void FrameHook(Game* game) {
 		}
 		gLastRearmMsByPlayer.clear();
 		gCombatStam.clear();
+		gPlayerRecoup.clear();
 		gChargeReplenishSec.clear();
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
@@ -3022,6 +3180,7 @@ static void FrameHook(Game* game) {
 	{
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &ProcessPlayerCombatStaminaCb, nullptr);
+		iterPlayers(game, &ProcessPlayerRecoupCb, nullptr);
 	}
 	if ((gTickCount % 25) == 0 && gThreadSvc && gThreadSvc->runOnGameThread) {
 		gThreadSvc->runOnGameThread(gCtx, &ReplenishEquippedChargesCb, nullptr);

@@ -55,6 +55,17 @@ REWORKED_SORC_STANCE_OR_PASSIVE_REFS = {
     "Fire Mastery", "Lightning Mastery", "Cold Mastery", "Lower Resist",
 }
 
+# Hand-curated bespoke Castalia Unique mechanics layered cleanly onto the vanilla baseline.
+BESPOKE_UNIQUE_PROPS: Dict[str, List[Tuple[str, str, str, str]]] = {
+    # Life Recoup over 4 Seconds (Normal -> NM -> Hell, 50% hard cap in castalia.dll)
+    "Bverrit Keep": [("recoup-life", "", "15", "20")],
+    "Spiritforge": [("recoup-life", "", "15", "20")],
+    "Saracen's Chance": [("recoup-life", "", "15", "20")],
+    "Corpsemourn": [("recoup-life", "", "20", "25")],
+    "Veil of Steel": [("recoup-life", "", "15", "20")],
+    "Templar's Might": [("recoup-life", "", "25", "30")],
+}
+
 # Curated Heavy 2H & Crossbow Uniques that retain Knockback
 CURATED_KNOCK_UNIQUES = {
     "Langer Briser", "Hellcast", "Buriza-Do Kyanon", "Hellrack",
@@ -187,6 +198,11 @@ def build_uniqueitems(cfg: dict) -> Tuple[str, List[Tuple[int, str, str]]]:
         if idx_name in CURATED_KNOCK_UNIQUES and not any(p == "knock" for p, _, _, _ in new_props):
             if len(new_props) < 12:
                 new_props.append(("knock", "", "1", "1"))
+
+        if idx_name in BESPOKE_UNIQUE_PROPS:
+            for bp in BESPOKE_UNIQUE_PROPS[idx_name]:
+                if len(new_props) < 12:
+                    new_props.append(bp)
 
         _set_props(r, new_props[:12], 12)
 

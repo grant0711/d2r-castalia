@@ -346,6 +346,28 @@ def build_itemstatcost(cfg: dict) -> str:
             r["Signed"] = "0"
             r["Send Bits"] = "8"
             r["damagerelated"] = ""
+        elif st == "item_tohit_vs_monster":
+            # Castalia repurposed stat (*ID 311): % Damage Taken Recouped as Life over 4s (castalia.dll 25Hz ring buffer)
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["damagerelated"] = ""
+            r["descpriority"] = "25"
+            r["descfunc"] = "19"
+            r["descstrpos"] = "ModCastaliaRecoupLife"
+            r["descstrneg"] = "ModCastaliaRecoupLife"
+        elif st == "item_tohit_percent_vs_monster":
+            # Castalia repurposed stat (*ID 312): % Damage Taken Recouped as Mana over 4s (replaces dmg-to-mana)
+            r["Signed"] = "0"
+            r["Send Bits"] = "8"
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["damagerelated"] = ""
+            r["descpriority"] = "25"
+            r["descfunc"] = "19"
+            r["descstrpos"] = "ModCastaliaRecoupMana"
+            r["descstrneg"] = "ModCastaliaRecoupMana"
         elif st == "item_absorb_slash":
             # Constant 1 base stat on Fists of Fire (ass_fof_passive) for item_slash_damage (op=2)
             r["Signed"] = "1"
@@ -959,6 +981,9 @@ def build_magicprefix(cfg: dict) -> str:
             r["frequency"] = "1"
         elif r.get("Name") == "of Self-Repair" and r.get("mod1code") == "rep-dur":
             r["spawnable"] = "0"
+        elif r.get("mod1code") == "dmg-to-mana":
+            # Castalia Mana Recoup is Unique/Set-only: disable Vulpine & Dun prefixes.
+            r["spawnable"] = "0"
 
     # Single-slider Field Affix Boost (excludes vendor-shopped 'vshp' items)
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
@@ -1432,6 +1457,9 @@ def build_magicsuffix(cfg: dict) -> str:
                 r[f"itype{i}"] = ""
             r["frequency"] = "1"
         elif r.get("Name") == "of Self-Repair" and r.get("mod1code") == "rep-dur":
+            r["spawnable"] = "0"
+        elif r.get("mod1code") == "dmg-to-mana":
+            # Castalia Mana Recoup is Unique/Set-only: disable Vulpine & Dun prefixes.
             r["spawnable"] = "0"
 
     # Single-slider Field Affix Boost (excludes vendor-shopped 'vshp' items)
@@ -1992,6 +2020,8 @@ def build_affix_strings(cfg: dict) -> str:
         [
             (63520, "ModCastaliaStamKill", "+%d Stamina After Each Kill"),
             (63521, "ModCastaliaStamBlock", "+%d Stamina on Block"),
+            (63523, "ModCastaliaRecoupLife", "%d%% of Damage Taken Recouped as Life (4 Seconds)"),
+            (63524, "ModCastaliaRecoupMana", "%d%% of Damage Taken Recouped as Mana (4 Seconds)"),
         ],
     )
     return f"{p_aff}, {p_mod}"
@@ -2118,9 +2148,17 @@ def build_properties_txt(cfg: dict) -> str:
         nr["*Notes"] = "Castalia hidden attackedinmelee/kill trigger clearing stun_fatigue"
         nr["*eol"] = "0"
         rows.append(nr)
+    # Repoint vanilla `dmg-to-mana` to Castalia's inert Mana Recoup stat (*ID 312)
+    # so all 7 Uniques + 7 Set items with vanilla dmg-to-mana become 4-second Mana Recoup.
+    for r in rows:
+        if r.get("code") == "dmg-to-mana":
+            r["stat1"] = "item_tohit_percent_vs_monster"
+            r["*Tooltip"] = "#% of Damage Taken Recouped as Mana (4 Seconds)"
+            r["*Notes"] = "Castalia Mana Recoup (*ID 312, replaces vanilla dmg-to-mana)"
     for pcode, pstat, pnote in (
         ("stam-kill", "item_absorb_slash_percent", "Castalia Flat Stamina After Each Kill (*ID 265)"),
         ("stam-block", "item_absorb_crush_percent", "Castalia Flat Stamina on Block (*ID 266)"),
+        ("recoup-life", "item_tohit_vs_monster", "Castalia Life Recoup % over 4s (*ID 311)"),
     ):
         if not any(r.get("code") == pcode for r in rows):
             max_id = max((int(r["*Id"]) for r in rows if (r.get("*Id") or "").isdigit()), default=283)

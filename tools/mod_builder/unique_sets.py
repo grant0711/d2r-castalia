@@ -70,6 +70,18 @@ BESPOKE_UNIQUE_PROPS: Dict[str, List[Tuple[str, str, str, str]]] = {
     "Toothrow": [("missing-hp-dmg%", "", "150", "150")],
     "Giantskull": [("missing-hp-dmg%", "", "120", "120")],
     "Hellslayer": [("missing-hp-dmg%", "", "200", "200")],
+    # True On-Block Perks (PLRMODE_BLOCK=9 rising-edge in castalia.dll)
+    "Steelclash": [("life-block", "", "8", "12")],
+    "The Ward": [("life-block", "", "12", "16")],
+    "Visceratuant": [("mana-block", "", "12", "18")],
+    "Spirit Ward": [("mana-block", "", "20", "30")],
+    "Swordback Hold": [("block-dmg%", "", "75", "75")],
+    "Spike Thorn": [("block-dmg%", "", "125", "125")],
+    "Stormchaser": [("block-ltng%", "", "15", "20")],
+    "Tiamat's Rebuke": [("block-elem%", "", "12", "15")],
+    "Medusa's Gaze": [("block-cold%", "", "20", "25")],
+    "Radimant's Sphere": [("block-fcr", "", "25", "25")],
+    "Blackoak Shield": [("block-frw", "", "30", "30")],
 }
 
 # Curated Heavy 2H & Crossbow Uniques that retain Knockback

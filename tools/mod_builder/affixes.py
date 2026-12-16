@@ -378,6 +378,42 @@ def build_itemstatcost(cfg: dict) -> str:
             r["descfunc"] = "19"
             r["descstrpos"] = "ModCastaliaMissingHpDmg"
             r["descstrneg"] = "ModCastaliaMissingHpDmg"
+        elif st in (
+            "item_ac_percent_vs_monster",
+            "item_damage_demon_bytime",
+            "item_damage_undead_bytime",
+            "item_tohit_demon_bytime",
+            "item_tohit_undead_bytime",
+            "item_crushingblow_bytime",
+            "item_openwounds_bytime",
+            "item_kick_damage_bytime",
+        ):
+            # Castalia repurposed On-Block perk stats (*ID 314, 296..302)
+            _onblock_cfg = {
+                "item_ac_percent_vs_monster": ("8", "ModCastaliaLifeBlock"),
+                "item_damage_demon_bytime":   ("8", "ModCastaliaManaBlock"),
+                "item_damage_undead_bytime":  ("9", "ModCastaliaBlockDmg"),
+                "item_tohit_demon_bytime":    ("8", "ModCastaliaBlockLtng"),
+                "item_tohit_undead_bytime":   ("8", "ModCastaliaBlockElem"),
+                "item_crushingblow_bytime":   ("8", "ModCastaliaBlockCold"),
+                "item_openwounds_bytime":     ("8", "ModCastaliaBlockFcr"),
+                "item_kick_damage_bytime":    ("8", "ModCastaliaBlockFrw"),
+            }
+            sbits, skey = _onblock_cfg[st]
+            r["Signed"] = "0"
+            r["Send Bits"] = sbits
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["1.09-Save Bits"] = ""
+            r["1.09-Save Add"] = ""
+            r["Encode"] = ""
+            r["op"] = ""
+            r["op stat1"] = ""
+            r["damagerelated"] = ""
+            r["descpriority"] = "24"
+            r["descfunc"] = "19"
+            r["descstrpos"] = skey
+            r["descstrneg"] = skey
         elif st == "item_absorb_slash":
             # Constant 1 base stat on Fists of Fire (ass_fof_passive) for item_slash_damage (op=2)
             r["Signed"] = "1"
@@ -2033,6 +2069,14 @@ def build_affix_strings(cfg: dict) -> str:
             (63523, "ModCastaliaRecoupLife", "%d%% of Damage Taken Recouped as Life (4 Seconds)"),
             (63524, "ModCastaliaRecoupMana", "%d%% of Damage Taken Recouped as Mana (4 Seconds)"),
             (63525, "ModCastaliaMissingHpDmg", "Up to +%d%% Enhanced Damage Based on Missing Life"),
+            (63526, "ModCastaliaLifeBlock", "+%d Life on Block"),
+            (63527, "ModCastaliaManaBlock", "+%d Mana on Block"),
+            (63528, "ModCastaliaBlockDmg", "+%d%% Enhanced Damage (4s After Blocking)"),
+            (63529, "ModCastaliaBlockLtng", "+%d%% Lightning Skill Damage (4s After Blocking)"),
+            (63530, "ModCastaliaBlockElem", "+%d%% Fire, Cold & Lightning Skill Damage (4s After Blocking)"),
+            (63531, "ModCastaliaBlockCold", "+%d%% Cold Skill Damage (4s After Blocking)"),
+            (63532, "ModCastaliaBlockFcr", "+%d%% Faster Cast Rate (4s After Blocking)"),
+            (63533, "ModCastaliaBlockFrw", "+%d%% Faster Run/Walk (3s After Blocking)"),
         ],
     )
     return f"{p_aff}, {p_mod}"
@@ -2171,6 +2215,14 @@ def build_properties_txt(cfg: dict) -> str:
         ("stam-block", "item_absorb_crush_percent", "Castalia Flat Stamina on Block (*ID 266)"),
         ("recoup-life", "item_tohit_vs_monster", "Castalia Life Recoup % over 4s (*ID 311)"),
         ("missing-hp-dmg%", "item_ac_vs_monster", "Castalia Missing-Life Linear Enhanced Damage % (*ID 313)"),
+        ("life-block", "item_ac_percent_vs_monster", "Castalia Flat Life on Block (*ID 314)"),
+        ("mana-block", "item_damage_demon_bytime", "Castalia Flat Mana on Block (*ID 296)"),
+        ("block-dmg%", "item_damage_undead_bytime", "Castalia Riposte ED% 4s After Blocking (*ID 297)"),
+        ("block-ltng%", "item_tohit_demon_bytime", "Castalia Lightning Skill Dmg% 4s After Blocking (*ID 298)"),
+        ("block-elem%", "item_tohit_undead_bytime", "Castalia Tri-Elem Skill Dmg% 4s After Blocking (*ID 299)"),
+        ("block-cold%", "item_crushingblow_bytime", "Castalia Cold Skill Dmg% 4s After Blocking (*ID 300)"),
+        ("block-fcr", "item_openwounds_bytime", "Castalia FCR% 4s After Blocking (*ID 301)"),
+        ("block-frw", "item_kick_damage_bytime", "Castalia FRW% 3s After Blocking (*ID 302)"),
     ):
         if not any(r.get("code") == pcode for r in rows):
             max_id = max((int(r["*Id"]) for r in rows if (r.get("*Id") or "").isdigit()), default=283)

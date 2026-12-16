@@ -2216,6 +2216,68 @@ static std::atomic<bool> gLocalPlayerHasCrossbow { false };
 static std::atomic<uint32_t> gOnBlockLogCount { 0 };
 static std::atomic<uint32_t> gOnKillLogCount  { 0 };
 
+struct OnBlockBuffState {
+	uint64_t expire4sMs = 0; // 4000ms for dmg%, fire%, ltng%, cold%, fcr
+	uint64_t expire3sMs = 0; // 3000ms for frw
+	int32_t  dmgPct  = 0;
+	int32_t  firePct = 0;
+	int32_t  ltngPct = 0;
+	int32_t  coldPct = 0;
+	int32_t  fcr     = 0;
+	int32_t  frw     = 0;
+};
+
+static std::mutex gOnBlockBuffMutex;
+static std::unordered_map<uint32_t, OnBlockBuffState> gOnBlockBuffs;
+
+static int32_t QueryOnBlockBonus(uint32_t guid, uint16_t statId) noexcept {
+	if (guid == 0) return 0;
+	const uint64_t nowMs = GetTickCount64();
+	std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+	auto it = gOnBlockBuffs.find(guid);
+	if (it == gOnBlockBuffs.end()) return 0;
+	const auto& b = it->second;
+	if (statId == 96) {
+		return (nowMs < b.expire3sMs) ? b.frw : 0;
+	}
+	if (nowMs >= b.expire4sMs) return 0;
+	switch (statId) {
+	case 17:
+	case 18:  return b.dmgPct;
+	case 105: return b.fcr;
+	case 329: return b.firePct;
+	case 330: return b.ltngPct;
+	case 331: return b.coldPct;
+	default:  return 0;
+	}
+}
+
+struct RefreshOnBlockTask {
+	Game*    game;
+	uint32_t guid;
+};
+
+static void __cdecl RefreshOnBlockStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	for (uint16_t sid : { static_cast<uint16_t>(17), static_cast<uint16_t>(18), static_cast<uint16_t>(96),
+	                      static_cast<uint16_t>(105), static_cast<uint16_t>(329), static_cast<uint16_t>(330),
+	                      static_cast<uint16_t>(331) }) {
+		gStatSvc->refreshUnitStat(ctx, player, sid);
+	}
+}
+
+static void QueueRefreshOnBlockStats(Game* game, uint32_t guid) {
+	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new RefreshOnBlockTask{ game, guid };
+	if (gThreadSvc->runOnGameThread(gCtx, &RefreshOnBlockStatsCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
 static void __cdecl OnCastaliaStatRule(
 	const D2RL::PluginContext* ctx,
 	D2RL::Stats::StatRuleEvent* ev,
@@ -2272,9 +2334,7 @@ static void __cdecl OnCastaliaStatRule(
 		return;
 	}
 
-	// 0d. Missing-Life Linear Enhanced Damage (stat 17=item_maxdamage_percent, 18=item_mindamage_percent, Players only):
-	//     Reads repurposed stat 313 (item_ac_vs_monster, uncapped) and adds
-	//     maxBonusPct * (maxHp - hp) / maxHp linearly as life drops.
+	// 0d. Missing-Life Linear Enhanced Damage & On-Block Riposte ED% (stat 17/18, Players only):
 	if ((ev->statId == 17 || ev->statId == 18) && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
 		int32_t maxBonusPct = 0;
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 313, 0, D2RL::Stats::ValueKind::Effective, &maxBonusPct);
@@ -2290,6 +2350,7 @@ static void __cdecl OnCastaliaStatRule(
 				}
 			}
 		}
+		ev->value += QueryOnBlockBonus(ev->owner.id, ev->statId);
 		return;
 	}
 
@@ -2346,6 +2407,12 @@ static void __cdecl OnCastaliaStatRule(
 				}
 			}
 		}
+	}
+
+	// 3. Timed On-Block Shield Perks (Players only: FCR=105, FRW=96, Fire/Ltng/Cold Mastery=329/330/331)
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player &&
+		(ev->statId == 96 || ev->statId == 105 || ev->statId == 329 || ev->statId == 330 || ev->statId == 331)) {
+		delta += QueryOnBlockBonus(ev->owner.id, ev->statId);
 	}
 
 	if (delta != 0) {
@@ -2594,6 +2661,15 @@ static void QueueCombatStamDelta(Game* game, uint32_t guid, int32_t signedDelta,
 	}
 }
 
+struct RecoupHealTask {
+	Game*    game;
+	uint32_t guid;
+	int32_t  addLife256;
+	int32_t  addMana256;
+};
+
+static void __cdecl ApplyRecoupHealCb(const D2RL::PluginContext* ctx, void* userData) noexcept;
+
 static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, void* /*ctx*/) {
 	if (!player || !gCtx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
 
@@ -2647,17 +2723,83 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 		if (!st.inBlock && (gTickCount - st.lastBlockTick) >= 6) {
 			st.inBlock = true;
 			st.lastBlockTick = gTickCount;
-			int32_t stamBlock = 0;
+			int32_t stamBlock = 0, lifeBlock = 0, manaBlock = 0;
 			gStatSvc->readUnitStat(gCtx, player, 266, 0, D2RL::Stats::ValueKind::Effective, &stamBlock);
+			gStatSvc->readUnitStat(gCtx, player, 314, 0, D2RL::Stats::ValueKind::Effective, &lifeBlock);
+			gStatSvc->readUnitStat(gCtx, player, 296, 0, D2RL::Stats::ValueKind::Effective, &manaBlock);
 			if (stamBlock > 0) {
 				QueueCombatStamDelta(game, guid, stamBlock * 256, false);
 			}
+			if ((lifeBlock > 0 || manaBlock > 0) && gThreadSvc && gThreadSvc->runOnGameThread) {
+				auto* task = new RecoupHealTask{ game, guid, lifeBlock * 256, manaBlock * 256 };
+				if (gThreadSvc->runOnGameThread(gCtx, &ApplyRecoupHealCb, task) != D2RL::Threads::Result::Success) {
+					delete task;
+				}
+			}
+
+			int32_t bDmg = 0, bLtng = 0, bElem = 0, bCold = 0, bFcr = 0, bFrw = 0;
+			gStatSvc->readUnitStat(gCtx, player, 297, 0, D2RL::Stats::ValueKind::Effective, &bDmg);
+			gStatSvc->readUnitStat(gCtx, player, 298, 0, D2RL::Stats::ValueKind::Effective, &bLtng);
+			gStatSvc->readUnitStat(gCtx, player, 299, 0, D2RL::Stats::ValueKind::Effective, &bElem);
+			gStatSvc->readUnitStat(gCtx, player, 300, 0, D2RL::Stats::ValueKind::Effective, &bCold);
+			gStatSvc->readUnitStat(gCtx, player, 301, 0, D2RL::Stats::ValueKind::Effective, &bFcr);
+			gStatSvc->readUnitStat(gCtx, player, 302, 0, D2RL::Stats::ValueKind::Effective, &bFrw);
+			if (bDmg > 0 || bLtng > 0 || bElem > 0 || bCold > 0 || bFcr > 0 || bFrw > 0) {
+				const uint64_t nowMs = GetTickCount64();
+				{
+					std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+					auto& b = gOnBlockBuffs[guid];
+					if (bDmg > 0 || bLtng > 0 || bElem > 0 || bCold > 0 || bFcr > 0) {
+						b.expire4sMs = nowMs + 4000;
+						b.dmgPct  = bDmg;
+						b.firePct = bElem;
+						b.ltngPct = bLtng + bElem;
+						b.coldPct = bCold + bElem;
+						b.fcr     = bFcr;
+					}
+					if (bFrw > 0) {
+						b.expire3sMs = nowMs + 3000;
+						b.frw = bFrw;
+					}
+				}
+				QueueRefreshOnBlockStats(game, guid);
+			}
 			if (gOnBlockLogCount.fetch_add(1, std::memory_order_relaxed) < 20) {
-				LogLine("[CastaliaStam] OnBlock guid=%u mode=9 stamBlock=+%d", guid, stamBlock);
+				LogLine("[Castalia] OnBlock guid=%u stam=+%d hp=+%d mp=+%d dmg=%d%% elem=%d/%d/%d%% fcr=%d frw=%d",
+					guid, stamBlock, lifeBlock, manaBlock, bDmg, bElem, bLtng + bElem, bCold + bElem, bFcr, bFrw);
 			}
 		}
 	} else {
 		st.inBlock = false;
+	}
+
+	// Expire timed On-Block buffs cleanly so stats & LCS snap back immediately at 3s / 4s
+	{
+		bool needRefresh = false;
+		const uint64_t nowMs = GetTickCount64();
+		{
+			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+			auto it = gOnBlockBuffs.find(guid);
+			if (it != gOnBlockBuffs.end()) {
+				auto& b = it->second;
+				if (b.expire4sMs != 0 && nowMs >= b.expire4sMs) {
+					b.expire4sMs = 0;
+					b.dmgPct = b.firePct = b.ltngPct = b.coldPct = b.fcr = 0;
+					needRefresh = true;
+				}
+				if (b.expire3sMs != 0 && nowMs >= b.expire3sMs) {
+					b.expire3sMs = 0;
+					b.frw = 0;
+					needRefresh = true;
+				}
+				if (b.expire4sMs == 0 && b.expire3sMs == 0) {
+					gOnBlockBuffs.erase(it);
+				}
+			}
+		}
+		if (needRefresh) {
+			QueueRefreshOnBlockStats(game, guid);
+		}
 	}
 
 	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2); RUN=3 uses pure vanilla linear drain ---
@@ -2963,13 +3105,6 @@ struct PlayerRecoupState {
 
 static std::unordered_map<uint32_t, PlayerRecoupState> gPlayerRecoup;
 
-struct RecoupHealTask {
-	Game*    game;
-	uint32_t guid;
-	int32_t  addLife256;
-	int32_t  addMana256;
-};
-
 static void __cdecl ApplyRecoupHealCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
 	std::unique_ptr<RecoupHealTask> task(static_cast<RecoupHealTask*>(userData));
 	if (!task || !ctx || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
@@ -3125,6 +3260,10 @@ static void FrameHook(Game* game) {
 		gLastRearmMsByPlayer.clear();
 		gCombatStam.clear();
 		gPlayerRecoup.clear();
+		{
+			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+			gOnBlockBuffs.clear();
+		}
 		gChargeReplenishSec.clear();
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();

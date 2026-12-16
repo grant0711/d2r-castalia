@@ -1851,11 +1851,11 @@ def build_monstats(cfg: dict) -> str:
             hp_mult, dmg_mult, ar_mult = 3.40, 1.70, 1.50
             sk_base, sk_slope = 1.0, 0.125  # +1 at Lvl 1 -> +6 at Lvl 40
         elif base_id in SWARMER_BASES:
-            # Lively Swarmer packs (4-6 mobs for non-party swarmers like Skeletons, Quill Rats, Foul Crows;
-            # Fallen already spawn 2-3 + 2-3 party = 4-6) so swarmers contrast sharply with 1-2 Heavy Brutes!
+            # Modestly larger Swarmer packs (+1 over vanilla, capped at 4-5) so lowered zone density
+            # creates localized overwhelming pockets without wall-to-wall screen chaos.
             if van_p_min == 0 and row.get("MinGrp", "") and row.get("MaxGrp", ""):
-                row["MinGrp"] = str(max(van_min_grp, 3))
-                row["MaxGrp"] = str(max(van_max_grp, 6))
+                row["MinGrp"] = str(min(4, van_min_grp + 1))
+                row["MaxGrp"] = str(min(5, van_max_grp + 1))
             row["Velocity"] = str(min(15, vel + 2))
             if parse_int(row.get("Run", "")) > 0:
                 row["Run"] = str(min(18, parse_int(row["Run"]) + 2))
@@ -1876,14 +1876,17 @@ def build_monstats(cfg: dict) -> str:
             hp_mult, dmg_mult, ar_mult = 2.15, 1.50, 1.35
             sk_base, sk_slope = 2.0, 0.15   # +2 at Lvl 1 -> +8 at Lvl 40
         else:
-            # Elite Infantry
+            # Elite Infantry (Scarabs get slightly livelier desert packs: 3-4 + 2-3p vs 2-4 + 1-2p)
+            grp_min_cap = 3 if base_id == "scarab1" else 2
+            party_min_cap = 2 if base_id == "scarab1" else 1
+            party_max_cap = 3 if base_id == "scarab1" else 2
             if row.get("MinGrp", ""):
-                row["MinGrp"] = str(min(van_min_grp, 2))
+                row["MinGrp"] = str(min(van_min_grp, grp_min_cap))
             if row.get("MaxGrp", ""):
                 row["MaxGrp"] = str(min(van_max_grp, 4))
             if van_p_min > 0:
-                row["PartyMin"] = str(min(van_p_min, 1))
-                row["PartyMax"] = str(min(van_p_max, 2))
+                row["PartyMin"] = str(min(van_p_min, party_min_cap))
+                row["PartyMax"] = str(min(van_p_max, party_max_cap))
             row["Crit"] = "12"
             hp_mult, dmg_mult, ar_mult = 2.50, 1.45, 1.40
             sk_base, sk_slope = 1.0, 0.125  # +1 at Lvl 1 -> +6 at Lvl 40

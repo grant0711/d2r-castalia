@@ -95,6 +95,16 @@ BESPOKE_UNIQUE_PROPS: Dict[str, List[Tuple[str, str, str, str]]] = {
     "Darksight Helm": [("first-hit-dr", "", "25", "25")],
     "Atma's Wail": [("first-hit-dr", "", "30", "30")],
     "Shadowdancer": [("first-hit-dr", "", "35", "35")],
+    # Underwhelming Vanilla Unique Revivals (using existing Castalia bespoke mechanics)
+    "Victors Silk": [("dmg-to-mana", "", "20", "25")],
+    "Flamebellow": [("dmg-to-mana", "", "25", "30")],
+    "Halaberd's Reign": [("recoup-life", "", "15", "20")],
+    "Demonhorn's Edge": [("missing-hp-dmg%", "", "120", "120")],
+    "Viperfork": [("missing-hp-dmg%", "", "160", "160")],
+    "Ghostflame": [("first-hit-dr", "", "30", "30")],
+    "Steelshade": [("life-block", "", "12", "16")],
+    "Hellmouth": [("block-dmg%", "", "90", "90")],
+    "Bloodmoon": [("rep-dur", "5", "", "")],
 }
 
 # Curated Heavy 2H & Crossbow Uniques that retain Knockback

@@ -2230,6 +2230,47 @@ struct OnBlockBuffState {
 static std::mutex gOnBlockBuffMutex;
 static std::unordered_map<uint32_t, OnBlockBuffState> gOnBlockBuffs;
 
+static std::mutex gStandMutex;
+static std::unordered_map<uint32_t, bool> gStandPlanted;
+static constexpr uint32_t kStandPlantedTicks = 38; // 1.52s at 25 Hz
+
+static bool IsPlayerPlanted(uint32_t guid) noexcept {
+	if (guid == 0) return false;
+	std::lock_guard<std::mutex> lk(gStandMutex);
+	auto it = gStandPlanted.find(guid);
+	return (it != gStandPlanted.end() && it->second);
+}
+
+static void SetPlayerPlanted(uint32_t guid, bool planted) noexcept {
+	std::lock_guard<std::mutex> lk(gStandMutex);
+	if (planted) {
+		gStandPlanted[guid] = true;
+	} else {
+		gStandPlanted.erase(guid);
+	}
+}
+
+static void __cdecl RefreshStandStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	for (uint16_t sid : { static_cast<uint16_t>(17), static_cast<uint16_t>(18), static_cast<uint16_t>(36),
+	                      static_cast<uint16_t>(93), static_cast<uint16_t>(143), static_cast<uint16_t>(145),
+	                      static_cast<uint16_t>(149) }) {
+		gStatSvc->refreshUnitStat(ctx, player, sid);
+	}
+}
+
+static void QueueRefreshStandStats(Game* game, uint32_t guid) {
+	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new RefreshOnBlockTask{ game, guid };
+	if (gThreadSvc->runOnGameThread(gCtx, &RefreshStandStatsCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
 static int32_t QueryOnBlockBonus(uint32_t guid, uint16_t statId) noexcept {
 	if (guid == 0) return 0;
 	const uint64_t nowMs = GetTickCount64();
@@ -2351,6 +2392,21 @@ static void __cdecl OnCastaliaStatRule(
 			}
 		}
 		ev->value += QueryOnBlockBonus(ev->owner.id, ev->statId);
+		if (IsPlayerPlanted(ev->owner.id)) {
+			int32_t standDmg = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 295, 0, D2RL::Stats::ValueKind::Effective, &standDmg);
+			if (standDmg > 0) ev->value += standDmg;
+		}
+		return;
+	}
+
+	// 0e. Stand-Your-Ground Flat Elemental Absorb (stat 143=Fire, 145=Ltng, 149=Cold, Players only):
+	if ((ev->statId == 143 || ev->statId == 145 || ev->statId == 149) && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (IsPlayerPlanted(ev->owner.id)) {
+			int32_t standAbs = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 293, 0, D2RL::Stats::ValueKind::Effective, &standAbs);
+			if (standAbs > 0) ev->value += standAbs;
+		}
 		return;
 	}
 
@@ -2413,6 +2469,15 @@ static void __cdecl OnCastaliaStatRule(
 	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player &&
 		(ev->statId == 96 || ev->statId == 105 || ev->statId == 329 || ev->statId == 330 || ev->statId == 331)) {
 		delta += QueryOnBlockBonus(ev->owner.id, ev->statId);
+	}
+
+	// 4. Stand-Your-Ground Perks (Players only: Physical DR=36, IAS=93)
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player &&
+		(ev->statId == 36 || ev->statId == 93) && IsPlayerPlanted(ev->owner.id)) {
+		const uint16_t srcStat = (ev->statId == 36) ? static_cast<uint16_t>(303) : static_cast<uint16_t>(294);
+		int32_t standVal = 0;
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, srcStat, 0, D2RL::Stats::ValueKind::Effective, &standVal);
+		if (standVal > 0) delta += standVal;
 	}
 
 	if (delta != 0) {
@@ -2528,12 +2593,14 @@ static constexpr uint32_t kCrossbowCodes[] = {
 };
 
 struct CombatStamState {
-	bool     inPhysAttack  = false;
-	uint32_t holdTicks     = 0;
-	uint32_t lastMode      = 0;
-	int32_t  lastSkillId   = -1;
-	bool     inBlock       = false;
-	uint32_t lastBlockTick = 0;
+	bool     inPhysAttack    = false;
+	uint32_t holdTicks       = 0;
+	uint32_t lastMode        = 0;
+	int32_t  lastSkillId     = -1;
+	bool     inBlock         = false;
+	uint32_t lastBlockTick   = 0;
+	uint32_t stationaryTicks = 0;
+	bool     isPlanted       = false;
 };
 
 static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
@@ -2687,12 +2754,38 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	if (lvl <= 0 || IsTownLevel(lvl)) {
 		auto it = gCombatStam.find(guid);
 		if (it != gCombatStam.end()) {
+			if (it->second.isPlanted) {
+				SetPlayerPlanted(guid, false);
+				QueueRefreshStandStats(game, guid);
+			}
 			it->second = CombatStamState{};
 		}
 		return;
 	}
 
 	auto& st = gCombatStam[guid];
+
+	// --- Stand-Your-Ground (Stationary 1.5s tracker, moving/dead modes clear immediately) ---
+	{
+		const bool movingOrDead = (dwMode == 0 || dwMode == 2 || dwMode == 3 || dwMode == 6 || dwMode == 17 || dwMode == 18);
+		if (movingOrDead) {
+			st.stationaryTicks = 0;
+			if (st.isPlanted) {
+				st.isPlanted = false;
+				SetPlayerPlanted(guid, false);
+				QueueRefreshStandStats(game, guid);
+			}
+		} else {
+			if (st.stationaryTicks < kStandPlantedTicks) {
+				++st.stationaryTicks;
+			}
+			if (st.stationaryTicks >= kStandPlantedTicks && !st.isPlanted) {
+				st.isPlanted = true;
+				SetPlayerPlanted(guid, true);
+				QueueRefreshStandStats(game, guid);
+			}
+		}
+	}
 
 	// Refresh cached crossbow state for local player (used lock-free by OnCastaliaStatRule stat 81)
 	if (guid == gTrackedPlayerGuid && (gTickCount % 5) == 0 &&
@@ -3264,6 +3357,10 @@ static void FrameHook(Game* game) {
 			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
 			gOnBlockBuffs.clear();
 		}
+		{
+			std::lock_guard<std::mutex> lk(gStandMutex);
+			gStandPlanted.clear();
+		}
 		gChargeReplenishSec.clear();
 		gTimedPortals.clear();
 		gIgnoredQuestPortals.clear();
@@ -3536,7 +3633,23 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 					++ok;
 				}
 			}
-			LogLine("[CastaliaCore] StatService unified rules registered: %u/16", ok);
+			for (uint16_t absStat : { static_cast<uint16_t>(143), static_cast<uint16_t>(145), static_cast<uint16_t>(149) }) {
+				D2RL::Stats::StatRule abRule{};
+				abRule.structSize      = D2RL::Stats::StatRuleSize;
+				abRule.flags           = 0;
+				abRule.priority        = 0;
+				abRule.statId          = absStat; // item_absorbfire / item_absorblight / item_absorbcold
+				abRule.unitMask        = D2RL::Stats::RulePlayers;
+				abRule.dependencyCount = 1;
+				abRule.dependencies[0] = 293; // item_find_magic_bytime (Stand-Your-Ground Flat Absorb)
+				abRule.callback        = &OnCastaliaStatRule;
+				abRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &abRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			LogLine("[CastaliaCore] StatService unified rules registered: %u/19", ok);
 		}
 
 		if (gNetSvc && gNetSvc->registerChannel) {

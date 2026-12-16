@@ -387,8 +387,12 @@ def build_itemstatcost(cfg: dict) -> str:
             "item_crushingblow_bytime",
             "item_openwounds_bytime",
             "item_kick_damage_bytime",
+            "item_deadlystrike_bytime",
+            "item_stamina_bytime",
+            "item_regenstamina_bytime",
+            "item_find_magic_bytime",
         ):
-            # Castalia repurposed On-Block perk stats (*ID 314, 296..302)
+            # Castalia repurposed On-Block & Stand-Your-Ground perk stats (*ID 314, 293..303)
             _onblock_cfg = {
                 "item_ac_percent_vs_monster": ("8", "ModCastaliaLifeBlock"),
                 "item_damage_demon_bytime":   ("8", "ModCastaliaManaBlock"),
@@ -398,6 +402,10 @@ def build_itemstatcost(cfg: dict) -> str:
                 "item_crushingblow_bytime":   ("8", "ModCastaliaBlockCold"),
                 "item_openwounds_bytime":     ("8", "ModCastaliaBlockFcr"),
                 "item_kick_damage_bytime":    ("8", "ModCastaliaBlockFrw"),
+                "item_deadlystrike_bytime":   ("8", "ModCastaliaStandDr"),
+                "item_stamina_bytime":        ("9", "ModCastaliaStandDmg"),
+                "item_regenstamina_bytime":   ("8", "ModCastaliaStandIas"),
+                "item_find_magic_bytime":     ("8", "ModCastaliaStandAbs"),
             }
             sbits, skey = _onblock_cfg[st]
             r["Signed"] = "0"
@@ -2077,6 +2085,10 @@ def build_affix_strings(cfg: dict) -> str:
             (63531, "ModCastaliaBlockCold", "+%d%% Cold Skill Damage (4s After Blocking)"),
             (63532, "ModCastaliaBlockFcr", "+%d%% Faster Cast Rate (4s After Blocking)"),
             (63533, "ModCastaliaBlockFrw", "+%d%% Faster Run/Walk (3s After Blocking)"),
+            (63534, "ModCastaliaStandDr", "Damage Reduced by %d%% (While Stationary 1.5s)"),
+            (63535, "ModCastaliaStandDmg", "+%d%% Enhanced Damage (While Stationary 1.5s)"),
+            (63536, "ModCastaliaStandIas", "+%d%% Increased Attack Speed (While Stationary 1.5s)"),
+            (63537, "ModCastaliaStandAbs", "+%d Fire, Cold & Lightning Absorb (While Stationary 1.5s)"),
         ],
     )
     return f"{p_aff}, {p_mod}"
@@ -2223,6 +2235,10 @@ def build_properties_txt(cfg: dict) -> str:
         ("block-cold%", "item_crushingblow_bytime", "Castalia Cold Skill Dmg% 4s After Blocking (*ID 300)"),
         ("block-fcr", "item_openwounds_bytime", "Castalia FCR% 4s After Blocking (*ID 301)"),
         ("block-frw", "item_kick_damage_bytime", "Castalia FRW% 3s After Blocking (*ID 302)"),
+        ("stand-dr%", "item_deadlystrike_bytime", "Castalia Physical DR% While Stationary 1.5s (*ID 303)"),
+        ("stand-dmg%", "item_stamina_bytime", "Castalia ED% While Stationary 1.5s (*ID 295)"),
+        ("stand-ias", "item_regenstamina_bytime", "Castalia IAS% While Stationary 1.5s (*ID 294)"),
+        ("stand-abs", "item_find_magic_bytime", "Castalia Flat Tri-Elem Absorb While Stationary 1.5s (*ID 293)"),
     ):
         if not any(r.get("code") == pcode for r in rows):
             max_id = max((int(r["*Id"]) for r in rows if (r.get("*Id") or "").isdigit()), default=283)

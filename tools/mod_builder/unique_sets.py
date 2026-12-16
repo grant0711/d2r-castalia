@@ -82,6 +82,13 @@ BESPOKE_UNIQUE_PROPS: Dict[str, List[Tuple[str, str, str, str]]] = {
     "Medusa's Gaze": [("block-cold%", "", "20", "25")],
     "Radimant's Sphere": [("block-fcr", "", "25", "25")],
     "Blackoak Shield": [("block-frw", "", "30", "30")],
+    # Stand-Your-Ground (Stationary 1.5s in castalia.dll)
+    "Tearhaunch": [("stand-dr%", "", "12", "12")],
+    "Steel Carapice": [("stand-dr%", "", "20", "20")],
+    "Cliffkiller": [("stand-dmg%", "", "120", "120")],
+    "Hellrack": [("stand-dmg%", "", "150", "150")],
+    "Steelpillar": [("stand-ias", "", "30", "30")],
+    "Black Hades": [("stand-abs", "", "10", "15")],
 }
 
 # Curated Heavy 2H & Crossbow Uniques that retain Knockback

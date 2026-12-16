@@ -1,16 +1,22 @@
 """
 monsters.py
-Step 10: Monsters, Zones, Bosses, Mercenaries, Summon Equipment, Experience & Character Stats.
+Step 10: Monsters, Zones, Bosses, Mercenaries, Summon Equipment, Experience, Character Stats & Desecrated Zones.
+Canonical design contract: docs/engine/MONSTERS_AND_BIOMES.md (enforced by tests/test_monster_invariants.py).
+
 Generates:
-  - levels.txt (Deterministic 3-monster rosters, no guest soup, 0.42x MonDen, 1 random Unique boss pack)
-  - monstats.txt (4 Monster Archetypes, 9-Biome Resist/Weakness Matrix, 5 Capstone Bosses, 5 Baal Waves, Summon buffs)
+  - levels.txt (Curated 5-Act rosters locked identically across N/NM/H, 1.00x/1.05x/1.10x density <= vanilla,
+    curated Unique/Champ budgets +1U NM / +2U Hell, 26 Optional Exploration Dungeons)
+  - monstats.txt (4 Monster Archetypes, strict ±35%/±70% 2-step 5-Act Biome Matrix, 5 Capstone Bosses,
+    Quest Bosses, 5 Baal Waves, Summon buffs, -15%/-25% NM/Hell aidel, moderated Crit & Sk*lvl scaling)
   - monprop.txt (Boss & monster properties)
+  - monumod.txt (Curated Champion/Unique HP & modifier constants)
   - superuniques.txt (Solo-tuned Baal Throne waves & Superuniques)
   - monequip.txt (4-Tier Custom Unique Equipment for Valkyrie, Shadow Warrior, Shadow Master)
-  - difficultylevels.txt (Merc/Pet boss damage multipliers, Static Field floors)
+  - difficultylevels.txt (Merc/Pet boss damage multipliers, Static Field floors, MonsterSkillBonus 0/+4/+8)
   - hireling.txt (4 Distinct Act Mercenary Identities, 9 Act 2 Auras, no curse-overwriting Barb skills)
   - experience.txt (Solo Level 1-99 ExpRatio curve)
   - charstats.txt (2 SkillsPerLevel, 2.5x LifePerLevel, 1.75x ManaPerMagic, tactical Stamina)
+  - data/hd/global/excel/desecratedzones.json (Empty DesecratedZonesConfigs disabling Terror Zones & Heralds)
 """
 from mod_builder.common import (
     read_excel_tsv as read_tsv,
@@ -1892,8 +1898,8 @@ def build_monstats(cfg: dict) -> str:
             sk_base, sk_slope = 1.0, 0.075  # +1 at Lvl 1 -> +4 at Lvl 40
 
         # Scale monster skill levels smoothly by Normal Level (1..40) & archetype
-        # (Swarmers +1..+4, Brutes/Infantry +1..+6, Arcane Casters +2..+8);
-        # difficultylevels.txt adds +0 N / +5 NM / +10 H on top.
+        # (Swarmers +0..+2, Brutes/Infantry +1..+4, Arcane Casters +1..+5);
+        # difficultylevels.txt adds +0 N / +4 NM / +8 H on top.
         n_lvl = max(1, min(40, parse_int(row.get("Level", "1"), 1)))
         sk_bonus = int(round(sk_base + n_lvl * sk_slope))
         for i in range(1, 9):

@@ -4,6 +4,7 @@
 - **Project Status & Next Queue:** [`docs/ROADMAP.md`](file:///home/grant/games/d2r/docs/ROADMAP.md)
 - **System Architecture, Launcher, Plugins & Release Pipeline:** [`docs/ARCHITECTURE.md`](file:///home/grant/games/d2r/docs/ARCHITECTURE.md)
 - **1-Variable Diagnostic Protocol, Repurposed Stat IDs & Verified D2R C++ Pitfalls:** [`docs/engine/STATS_AND_PITFALLS.md`](file:///home/grant/games/d2r/docs/engine/STATS_AND_PITFALLS.md) — **always check before claiming a stat ID, `states.txt`/`automagic.txt`/`itemtypes.txt` slot, or assuming a vanilla `srvdofunc`/`itemevent` behavior.**
+- **Monster, Biome & Difficulty Design Contract:** [`docs/engine/MONSTERS_AND_BIOMES.md`](file:///home/grant/games/d2r/docs/engine/MONSTERS_AND_BIOMES.md) — **always check before editing `monsters.py`, zone rosters, pack sizes, or monster resistances (enforces strict `±35%`/`±70%` resistance grid, 5-Act metas, `mon == nmon` parity, and zero-chaos NM/Hell scaling).**
 - **Engine Function Lookup:** [`docs/engine/FUNCTIONS.md`](file:///home/grant/games/d2r/docs/engine/FUNCTIONS.md)
 - **Per-Class Technical Docs:** [`docs/classes/`](file:///home/grant/games/d2r/docs/classes) (`paladin.md`, `barbarian.md`, `assassin.md`, `sorceress.md`, `amazon.md`).
 - **Active Pre-Build Design Plans (`docs/plans/`):** Temporary design docs live under `docs/plans/<feature>.md` while being built. Once shipped, fold their permanent facts into `ARCHITECTURE.md`, `STATS_AND_PITFALLS.md`, and `README.md`, then delete the plan file.

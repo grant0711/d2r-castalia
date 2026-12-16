@@ -92,12 +92,18 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                 else:
                     self.assertEqual(dstr_key, "")
                 for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
-                    for sfx in ("", "(N)", "(H)"):
+                    for sfx, base_res in (("", 10), ("(N)", 20), ("(H)", 30)):
                         rval = int(r.get(f"Res{rtype}{sfx}") or "0")
                         if bid in {"wraith1", "swarm1"} and rtype == "Dm":
                             self.assertEqual(rval, 150, f"Incorporeal/swarm {mid} must have ResDm=150 across N/NM/H")
                         else:
                             self.assertLess(rval, 100, f"{mid} Res{rtype}{sfx}={rval} >= 100")
+                            if not (rval == 99 and base_res + 70 >= 99):
+                                self.assertIn(
+                                    rval - base_res,
+                                    (-70, -35, 0, 35, 70),
+                                    f"{mid} Res{rtype}{sfx}={rval} violates strict ±35%/±70% resistance grid (base {base_res})",
+                                )
 
             ad_n, ad_nm, ad_h = int(r.get("aidist") or "0"), int(r.get("aidist(N)") or "0"), int(r.get("aidist(H)") or "0")
             self.assertTrue(38 <= ad_n < ad_nm < ad_h)
@@ -160,6 +166,37 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
         self.assertTrue(umod_consts.get("1", 0) < umod_consts.get("2", 0) < umod_consts.get("3", 0))
         self.assertTrue(umod_consts.get("4", 0) < umod_consts.get("5", 0) < umod_consts.get("6", 0))
         self.assertTrue(umod_consts.get("7", 0) < umod_consts.get("8", 0) < umod_consts.get("9", 0))
+
+        # Verify 100% mon == nmon roster parity on all curated Act 1-5 zones
+        from mod_builder.monsters import (
+            ACT1_NORMAL_LEVEL_MATRIX,
+            ACT2_NORMAL_LEVEL_MATRIX,
+            ACT3_NORMAL_LEVEL_MATRIX,
+            ACT4_NORMAL_LEVEL_MATRIX,
+            ACT5_NORMAL_LEVEL_MATRIX,
+        )
+        curated_zids = (
+            set(ACT1_NORMAL_LEVEL_MATRIX)
+            | set(ACT2_NORMAL_LEVEL_MATRIX)
+            | set(ACT3_NORMAL_LEVEL_MATRIX)
+            | set(ACT4_NORMAL_LEVEL_MATRIX)
+            | set(ACT5_NORMAL_LEVEL_MATRIX)
+        )
+        for r in mod_lvl_rows:
+            zid = r.get("Id", "")
+            if zid in curated_zids:
+                for i in range(1, 26):
+                    self.assertEqual(
+                        r.get(f"mon{i}", ""),
+                        r.get(f"nmon{i}", ""),
+                        f"Zone {zid} ({r.get('LevelName')}) mon{i} != nmon{i}",
+                    )
+
+        # Verify MonsterSkillBonus in difficultylevels.txt (0 / +4 / +8)
+        _, diff_rows = read_mod_tsv("difficultylevels.txt")
+        diff_by_name = {r.get("Name", "").strip(): r for r in diff_rows if r.get("Name")}
+        for dname, expected_bonus in (("Normal", "0"), ("Nightmare", "4"), ("Hell", "8")):
+            self.assertEqual(diff_by_name[dname].get("MonsterSkillBonus"), expected_bonus)
 
         # Verify Terror Zones & Heralds are disabled via empty DesecratedZonesConfigs JSON
         dz_path = os.path.join(MOD_ROOT, "data", "hd", "global", "excel", "desecratedzones.json")

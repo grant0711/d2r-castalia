@@ -161,6 +161,14 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
         self.assertTrue(umod_consts.get("4", 0) < umod_consts.get("5", 0) < umod_consts.get("6", 0))
         self.assertTrue(umod_consts.get("7", 0) < umod_consts.get("8", 0) < umod_consts.get("9", 0))
 
+        # Verify Terror Zones & Heralds are disabled via empty DesecratedZonesConfigs JSON
+        dz_path = os.path.join(MOD_ROOT, "data", "hd", "global", "excel", "desecratedzones.json")
+        self.assertTrue(os.path.isfile(dz_path), f"Missing {dz_path}")
+        with open(dz_path, "r", encoding="utf-8") as dzf:
+            dz_data = json.load(dzf)
+        self.assertEqual(dz_data.get("type"), "DesecratedZonesConfigs")
+        self.assertEqual(dz_data.get("desecrated_zones"), [])
+
     def test_cubemain_distillation_and_hireling_9_aura_matrix(self):
         cfg = load_config()
         if not cfg.get("economy", {}).get("qa_cube_starter_kit", False):

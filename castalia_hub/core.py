@@ -3389,7 +3389,9 @@ class CastaliaHub:
                 "game_port": target_port,
             },
         }
-        settings_overrides: Dict[str, Any] = {}
+        settings_overrides: Dict[str, Any] = {
+            "Offline Desecrated Zones Enabled": 0,
+        }
 
         # Host-only log hooks (auto-LIVE listener detection + local system events like deaths/joins)
         # Note: d2rloader.log stays strictly local on the Host machine; personal chat is never uploaded or stored.
@@ -4409,6 +4411,7 @@ class CastaliaHub:
             elif not campaign and not dry_run:
                 try:
                     self._apply_d2rloader_toml_overrides({"d2rloader": {"default_mod": self.mod_name}})
+                    self._apply_settings_json_overrides({"Offline Desecrated Zones Enabled": 0})
                     self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
                     self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
                 except Exception:

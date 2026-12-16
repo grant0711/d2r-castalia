@@ -2734,6 +2734,40 @@ def print_monster_summary(cfg: dict) -> None:
         print(f"  {sid:14s} | N: [{n_str}] | NM: [{nm_str}] | H: [{h_str}]")
 
 
+def build_desecratedzones(cfg: dict) -> str:
+    """
+    Ship an empty DesecratedZonesConfigs JSON in data/hd/global/excel/desecratedzones.json.
+    In D2R, this single file drives both Terror Zones and Heralds; setting desecrated_zones=[]
+    guarantees neither can activate even if a player toggles Terror Zones in D2R's UI.
+    """
+    import json
+    import os
+    from mod_builder.common import MOD_ROOT
+
+    out_path = os.path.join(MOD_ROOT, "data", "hd", "global", "excel", "desecratedzones.json")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    payload = {
+        "dependencies": {
+            "particles": [],
+            "models": [],
+            "skeletons": [],
+            "animations": [],
+            "textures": [],
+            "physics": [],
+            "json": [],
+            "variantdata": [],
+            "objecteffects": [],
+            "other": [],
+        },
+        "type": "DesecratedZonesConfigs",
+        "name": "desecratedzones",
+        "desecrated_zones": [],
+    }
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(payload, f, separators=(",", ":"))
+    return out_path
+
+
 def build_monsters_all(cfg: dict) -> list[str]:
     return [
         build_monstats(cfg),
@@ -2746,4 +2780,5 @@ def build_monsters_all(cfg: dict) -> list[str]:
         build_hireling(cfg),
         build_experience(cfg),
         build_charstats(cfg),
+        build_desecratedzones(cfg),
     ]

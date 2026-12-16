@@ -391,8 +391,9 @@ def build_itemstatcost(cfg: dict) -> str:
             "item_stamina_bytime",
             "item_regenstamina_bytime",
             "item_find_magic_bytime",
+            "item_find_gold_bytime",
         ):
-            # Castalia repurposed On-Block & Stand-Your-Ground perk stats (*ID 314, 293..303)
+            # Castalia repurposed On-Block, Stand-Your-Ground & First-Hit perk stats (*ID 314, 292..303)
             _onblock_cfg = {
                 "item_ac_percent_vs_monster": ("8", "ModCastaliaLifeBlock"),
                 "item_damage_demon_bytime":   ("8", "ModCastaliaManaBlock"),
@@ -406,6 +407,7 @@ def build_itemstatcost(cfg: dict) -> str:
                 "item_stamina_bytime":        ("9", "ModCastaliaStandDmg"),
                 "item_regenstamina_bytime":   ("8", "ModCastaliaStandIas"),
                 "item_find_magic_bytime":     ("8", "ModCastaliaStandAbs"),
+                "item_find_gold_bytime":      ("8", "ModCastaliaFirstHitDr"),
             }
             sbits, skey = _onblock_cfg[st]
             r["Signed"] = "0"
@@ -2089,6 +2091,7 @@ def build_affix_strings(cfg: dict) -> str:
             (63535, "ModCastaliaStandDmg", "+%d%% Enhanced Damage (While Stationary 1.5s)"),
             (63536, "ModCastaliaStandIas", "+%d%% Increased Attack Speed (While Stationary 1.5s)"),
             (63537, "ModCastaliaStandAbs", "+%d Fire, Cold & Lightning Absorb (While Stationary 1.5s)"),
+            (63538, "ModCastaliaFirstHitDr", "All Damage Reduced by %d (First Hit After 4s Untouched)"),
         ],
     )
     return f"{p_aff}, {p_mod}"
@@ -2239,6 +2242,7 @@ def build_properties_txt(cfg: dict) -> str:
         ("stand-dmg%", "item_stamina_bytime", "Castalia ED% While Stationary 1.5s (*ID 295)"),
         ("stand-ias", "item_regenstamina_bytime", "Castalia IAS% While Stationary 1.5s (*ID 294)"),
         ("stand-abs", "item_find_magic_bytime", "Castalia Flat Tri-Elem Absorb While Stationary 1.5s (*ID 293)"),
+        ("first-hit-dr", "item_find_gold_bytime", "Castalia Flat PDR & MDR on First Hit After 4s Untouched (*ID 292)"),
     ):
         if not any(r.get("code") == pcode for r in rows):
             max_id = max((int(r["*Id"]) for r in rows if (r.get("*Id") or "").isdigit()), default=283)

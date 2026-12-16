@@ -89,6 +89,12 @@ BESPOKE_UNIQUE_PROPS: Dict[str, List[Tuple[str, str, str, str]]] = {
     "Hellrack": [("stand-dmg%", "", "150", "150")],
     "Steelpillar": [("stand-ias", "", "30", "30")],
     "Black Hades": [("stand-abs", "", "10", "15")],
+    # First-Hit Guard (Flat PDR + MDR after 4s untouched in castalia.dll)
+    "Blinkbats Form": [("first-hit-dr", "", "12", "12")],
+    "Gloomstrap": [("first-hit-dr", "", "20", "20")],
+    "Darksight Helm": [("first-hit-dr", "", "25", "25")],
+    "Atma's Wail": [("first-hit-dr", "", "30", "30")],
+    "Shadowdancer": [("first-hit-dr", "", "35", "35")],
 }
 
 # Curated Heavy 2H & Crossbow Uniques that retain Knockback

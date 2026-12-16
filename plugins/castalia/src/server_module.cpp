@@ -2276,6 +2276,44 @@ static void QueueRefreshStandStats(Game* game, uint32_t guid) {
 	}
 }
 
+static std::mutex gFirstHitMutex;
+static std::unordered_map<uint32_t, bool> gFirstHitGuarded;
+static constexpr uint64_t kFirstHitGuardDelayMs = 4000;
+
+static bool IsPlayerFirstHitGuarded(uint32_t guid) noexcept {
+	if (guid == 0) return false;
+	std::lock_guard<std::mutex> lk(gFirstHitMutex);
+	auto it = gFirstHitGuarded.find(guid);
+	return (it != gFirstHitGuarded.end() && it->second);
+}
+
+static void SetPlayerFirstHitGuarded(uint32_t guid, bool guarded) noexcept {
+	std::lock_guard<std::mutex> lk(gFirstHitMutex);
+	if (guarded) {
+		gFirstHitGuarded[guid] = true;
+	} else {
+		gFirstHitGuarded.erase(guid);
+	}
+}
+
+static void __cdecl RefreshFirstHitStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	gStatSvc->refreshUnitStat(ctx, player, 34); // normal_damage_reduction (flat PDR)
+	gStatSvc->refreshUnitStat(ctx, player, 35); // magic_damage_reduction (flat MDR)
+}
+
+static void QueueRefreshFirstHitStats(Game* game, uint32_t guid) {
+	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new RefreshOnBlockTask{ game, guid };
+	if (gThreadSvc->runOnGameThread(gCtx, &RefreshFirstHitStatsCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
 static int32_t QueryOnBlockBonus(uint32_t guid, uint16_t statId) noexcept {
 	if (guid == 0) return 0;
 	const uint64_t nowMs = GetTickCount64();
@@ -2406,6 +2444,17 @@ static void __cdecl OnCastaliaStatRule(
 			int32_t standAbs = 0;
 			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 293, 0, D2RL::Stats::ValueKind::Effective, &standAbs);
 			if (standAbs > 0) ev->value += standAbs;
+		}
+		return;
+	}
+
+	// 0f. First-Hit Guard Flat PDR & MDR (stat 34=normal_damage_reduction, 35=magic_damage_reduction, Players only):
+	//     Active after 4.0s untouched; immediately drops for 4.0s upon taking any HP damage.
+	if ((ev->statId == 34 || ev->statId == 35) && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		if (IsPlayerFirstHitGuarded(ev->owner.id)) {
+			int32_t firstHitDr = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 292, 0, D2RL::Stats::ValueKind::Effective, &firstHitDr);
+			if (firstHitDr > 0) ev->value += firstHitDr;
 		}
 		return;
 	}
@@ -3194,6 +3243,8 @@ struct PlayerRecoupState {
 	int32_t  pendingMana256 = 0;
 	int64_t  expireLifeScaled[kRecoupTicks] = {};
 	int64_t  expireManaScaled[kRecoupTicks] = {};
+	uint64_t lastDamageMs = 0;
+	bool     firstHitGuarded = false;
 };
 
 static std::unordered_map<uint32_t, PlayerRecoupState> gPlayerRecoup;
@@ -3245,6 +3296,9 @@ static void __fastcall ProcessPlayerRecoupCb(Game* game, Unit* player, void* /*c
 
 	// Reset all active recoup immediately on death (PLRMODE_DEATH=0, PLRMODE_DEAD=17, or hp<=0)
 	if (hp <= 0 || maxHp < 256 || dwMode == 0 || dwMode == 17) {
+		if (st.firstHitGuarded) {
+			SetPlayerFirstHitGuarded(guid, false);
+		}
 		st = PlayerRecoupState{};
 		return;
 	}
@@ -3263,12 +3317,15 @@ static void __fastcall ProcessPlayerRecoupCb(Game* game, Unit* player, void* /*c
 	}
 
 	// 2. Detect post-mitigation HP loss (discounting maxHp drops from unequipping gear / BO expiry)
+	const uint64_t nowMs = GetTickCount64();
+	bool tookDamage = false;
 	if (st.lastHp > 0 && hp < st.lastHp) {
 		int64_t loss = static_cast<int64_t>(st.lastHp) - static_cast<int64_t>(hp);
 		if (st.lastMaxHp > maxHp) {
 			loss -= static_cast<int64_t>(st.lastMaxHp - maxHp);
 		}
 		if (loss > 0) {
+			tookDamage = true;
 			int32_t lifePct = 0, manaPct = 0;
 			gStatSvc->readUnitStat(gCtx, player, kStatRecoupLife, 0, D2RL::Stats::ValueKind::Effective, &lifePct);
 			gStatSvc->readUnitStat(gCtx, player, kStatRecoupMana, 0, D2RL::Stats::ValueKind::Effective, &manaPct);
@@ -3288,6 +3345,20 @@ static void __fastcall ProcessPlayerRecoupCb(Game* game, Unit* player, void* /*c
 	}
 	st.lastHp = hp;
 	st.lastMaxHp = maxHp;
+
+	// 2b. First-Hit Guard (4s untouched tracker -> flat PDR + MDR on stat 34/35)
+	if (tookDamage) {
+		st.lastDamageMs = nowMs;
+		if (st.firstHitGuarded) {
+			st.firstHitGuarded = false;
+			SetPlayerFirstHitGuarded(guid, false);
+			QueueRefreshFirstHitStats(game, guid);
+		}
+	} else if (!st.firstHitGuarded && (st.lastDamageMs == 0 || (nowMs - st.lastDamageMs) >= kFirstHitGuardDelayMs)) {
+		st.firstHitGuarded = true;
+		SetPlayerFirstHitGuarded(guid, true);
+		QueueRefreshFirstHitStats(game, guid);
+	}
 
 	// 3. Accumulate this tick's exact fractional recoup (1/10000th of 256ths)
 	if (st.activeLifeScaled > 0) {
@@ -3360,6 +3431,10 @@ static void FrameHook(Game* game) {
 		{
 			std::lock_guard<std::mutex> lk(gStandMutex);
 			gStandPlanted.clear();
+		}
+		{
+			std::lock_guard<std::mutex> lk(gFirstHitMutex);
+			gFirstHitGuarded.clear();
 		}
 		gChargeReplenishSec.clear();
 		gTimedPortals.clear();
@@ -3649,7 +3724,23 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 					++ok;
 				}
 			}
-			LogLine("[CastaliaCore] StatService unified rules registered: %u/19", ok);
+			for (uint16_t fhStat : { static_cast<uint16_t>(34), static_cast<uint16_t>(35) }) {
+				D2RL::Stats::StatRule fhRule{};
+				fhRule.structSize      = D2RL::Stats::StatRuleSize;
+				fhRule.flags           = 0;
+				fhRule.priority        = 0;
+				fhRule.statId          = fhStat; // normal_damage_reduction / magic_damage_reduction
+				fhRule.unitMask        = D2RL::Stats::RulePlayers;
+				fhRule.dependencyCount = 1;
+				fhRule.dependencies[0] = 292; // item_find_gold_bytime (First-Hit Guard Flat PDR & MDR)
+				fhRule.callback        = &OnCastaliaStatRule;
+				fhRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &fhRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			LogLine("[CastaliaCore] StatService unified rules registered: %u/21", ok);
 		}
 
 		if (gNetSvc && gNetSvc->registerChannel) {

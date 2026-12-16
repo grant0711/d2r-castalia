@@ -2250,6 +2250,11 @@ static void SetPlayerPlanted(uint32_t guid, bool planted) noexcept {
 	}
 }
 
+struct RefreshOnBlockTask {
+	Game*    game;
+	uint32_t guid;
+};
+
 static void __cdecl RefreshStandStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
 	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
 	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
@@ -2292,11 +2297,6 @@ static int32_t QueryOnBlockBonus(uint32_t guid, uint16_t statId) noexcept {
 	default:  return 0;
 	}
 }
-
-struct RefreshOnBlockTask {
-	Game*    game;
-	uint32_t guid;
-};
 
 static void __cdecl RefreshOnBlockStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
 	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));

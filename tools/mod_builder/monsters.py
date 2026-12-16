@@ -813,15 +813,15 @@ NEUTRAL_FAMILIES = {
     "sandleaper1",    # Sand Leaper -> Cliff Lurker (5)
     "fetish1",        # Rat Man -> Soul Killer (5) — wet jungle tribesmen (Neutral)
     "fetishblow1",    # Rat Man / Fetish / Flayer Blowdart (5) — wet jungle tribesmen (Neutral)
-    "deathmauler1",   # Death Mauler -> Death Brigadier (5)
+    "imp1",           # Demon Imps (8) — neutral nuisance skirmishers
+    "vilemother1",    # Flesh Spawner -> Grotesque (3) — Act 4 Hell brood-mothers (Neutral)
+    "regurgitator1",  # Corpse Spitter -> Maw Fiend (3) — Act 4 scavenger beasts (Neutral)
     "painworm1",      # Pain Worm -> Anguish Worm (5)
     "vilechild1",     # Flesh Beast -> Grotesque Wyrm (3)
     "maggotbaby1",    # Sand Maggot Young -> World Killer Young (hatched children)
 }
 
 NEUTRAL_MONSTER_IDS = {
-    "minion1",
-    "minion2",
     "suicideminion1",
     "suicideminion2",
     "arach1",
@@ -867,15 +867,15 @@ def _get_monster_affinity(
     if base_id in {"brute2", "hellbovine", "blunderbore1"}:
         return (None, 0, "Dm", t_res if base_id != "blunderbore1" else 2)
     if base_id in {"pantherwoman1", "slinger1", "slinger5"}:
-        return (None, 0, "Fi", t_res)
+        return ("Co", 1, "Fi", 1)
     if base_id == "zealot1":
         return ("Li", t_weak, "Ma", t_res)
-    if base_id in {"overseer1", "imp1", "fallenshaman1"}:
+    if base_id in {"overseer1", "fallenshaman1"}:
         return (None, 0, "Fi", 2 if base_id == "fallenshaman1" else t_res)
     if base_id in {"wraith1", "swarm1"}:
         return (None, 0, "Dm", 2)
     if base_id == "thornhulk1":
-        return (None, 0, "Dm", 1)
+        return ("Li", 1, "Dm", 1)
     if base_id == "willowisp1":
         return (None, 0, "Li", 2)
 
@@ -883,11 +883,17 @@ def _get_monster_affinity(
     if base_id == "vampire1":
         return ("Ma", 2, None, 0)
     if base_id == "batdemon1":
-        return ("Co", t_weak, None, 0)
+        return ("Li", 1, None, 0)
     if base_id == "mosquito1":
         return ("Li", t_weak, None, 0)
-    if base_id in {"succubus1", "succubuswitch1"}:
-        return ("Dm", t_weak if base_id == "succubus1" else 2, None, 0)
+    if base_id == "deathmauler1":
+        return ("Po", 1, None, 0)
+    if base_id == "minion1":
+        return ("Po", 1, "Co", 1)
+    if base_id == "succubus1":
+        return ("Dm", t_weak, None, 0)
+    if base_id == "succubuswitch1":
+        return ("Dm", 1, "Ma", 1)
 
     # 3. BOTH ("Vulnerable: <Element> | Resists: <Element>") (~1/2 = 49.8%, 150/301 progression monsters)
     # Aquatic / swamp bog creatures (frogdemon1..3, tentacle1..3): double weak to Lightning, resistant to Poison
@@ -903,10 +909,10 @@ def _get_monster_affinity(
         return ("Dm", 2, "Co", 2)
     if base_id == "skmage_ltng1":
         return ("Dm", 2, "Li", 2)
-    if base_id in {"zombie1", "mummy1", "vilemother1", "putriddefiler1"}:
+    if base_id in {"zombie1", "mummy1", "putriddefiler1"}:
         return ("Fi", 2, "Po", 2)
     if base_id == "sandmaggot1":
-        return ("Fi", t_weak, "Po", 2)
+        return (None, 0, "Po", 1)
     if base_id == "arach1":
         if mon_id == "arach4":  # Flame Spider
             return ("Co", 2, "Fi", 2)
@@ -914,27 +920,33 @@ def _get_monster_affinity(
     if base_id in {"fetishshaman1", "councilmember1", "megademon1", "baalhighpriest", "venomlord"}:
         return ("Co", 2, "Fi", 2)
     if base_id == "bighead1":
+        if mon_id == "bighead5":
+            return ("Co", 1, "Li", 1)
         return ("Co", t_weak, "Li", 2)
     if base_id == "scarab1":
         return ("Co", 2, "Li", 2)
     if base_id in {"siegebeast1", "bloodlord1"}:
         return ("Ma", 2, "Dm", 2)
     if base_id == "clawviper1":
-        return ("Fi", t_weak, "Co", 2)
+        return (None, 0, "Co", 2)
     if base_id in {"reanimatedhorde1", "snowyeti1", "frozenhorror1"}:
         return ("Fi", 2, "Co", 2)
     if base_id == "unraveler1":
-        return ("Fi", 2, "Ma", 2)
+        return (None, 0, "Ma", 2)
     if base_id == "bonefetish1":
         return ("Dm", 2, "Po", 2)
-    if base_id in {"cantor1", "fingermage1", "doomknight3"}:
-        return ("Dm", 2, "Ma", 2)
-    if base_id == "regurgitator1":
-        return ("Li", 2, "Po", 2)
-    if base_id in {"doomknight1", "baalminion1"}:
+    if base_id == "cantor1":
+        return ("Li", 1, "Ma", 1)
+    if base_id == "fingermage1":
+        return ("Ma", 1, "Dm", 1)
+    if base_id == "doomknight1":
+        return ("Ma", 1, "Fi", 1)
+    if base_id == "baalminion1":
         return ("Ma", 2, "Fi", 2)
     if base_id == "doomknight2":
-        return ("Co", 2, "Li", 2)
+        return ("Co", 1, "Li", 1)
+    if base_id == "doomknight3":
+        return ("Dm", 1, "Co", 2)
     if base_id in {"minion1", "suicideminion1"}:
         if any(mon_id.endswith(s) for s in ("3", "6", "8")):
             return ("Fi", 2, "Co", 2)

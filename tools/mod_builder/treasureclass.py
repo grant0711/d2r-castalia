@@ -272,22 +272,7 @@ def build_treasureclass(cfg: dict) -> str:
             custom_rows.append(gds_row)
             by_tc[good_skel_name] = gds_row
 
-    boss_charm_tcs = [
-        ("Act Boss Charm 1", [("Signet of the Maiden", "15")]),
-        ("Act Boss Charm 2", [("Signet of the Maiden", "5"), ("Gheed's Fortune", "10")]),
-        ("Act Boss Charm 3", [("Signet of the Maiden", "3"), ("Gheed's Fortune", "5"), ("Carapace of Pain", "7")]),
-        ("Act Boss Charm 4", [("Gheed's Fortune", "3"), ("Carapace of Pain", "5"), ("Soulstone Shard", "7")]),
-        ("Act Boss Charm 5", [("Carapace of Pain", "3"), ("Soulstone Shard", "5"), ("Eye of Destruction", "7")]),
-    ]
-    for ctc_name, ctc_items in boss_charm_tcs:
-        if ctc_name not in by_tc:
-            charm_row = _make_blank_row(headers, ctc_name)
-            charm_row["Picks"] = "1"
-            charm_row["Unique"] = "1024"
-            charm_row["NoDrop"] = "85"
-            _set_items(charm_row, ctc_items)
-            custom_rows.append(charm_row)
-            by_tc[ctc_name] = charm_row
+    # (Unique Boss Charms retired — Castalia disables all Unique Charms & Jewels.)
 
     # 5b. Build cascading Lockbox TCs (Act 1 Lockbox .. Act 5 (H) Lockbox) across all 536 Unique/Set Lockboxes:
     # - Normal (Act 1..5 Lockbox): drops only Tier 1 ("Crude Wooden Lockbox")
@@ -589,16 +574,16 @@ def build_treasureclass(cfg: dict) -> str:
         by_tc["Corpsefire"] = cf_row
 
     # 9. Tier 4 — Act Bosses (Andariel, Duriel, Mephisto, Diablo, Baal + q & Desecrated):
-    # 3 Guaranteed Rolls + 1 Bonus (50%) Roll + 1 Unique Boss Charm roll + 1 Guaranteed Gold Pile
+    # 2 Uitem Rolls + 3 Cpot Rolls (Guaranteed Gold/Gems/Runes/Gear, no Unique Boss Charms)
     boss_configs = [
-        ("Andariel", ("", "Act 2 Uitem A", "Act 2 Cpot A", "Act Boss Charm 1"), (" (N)", "Act 2 (N) Uitem A", "Act 2 (N) Cpot A", "Act Boss Charm 3"), (" (H)", "Act 2 (H) Uitem A", "Act 2 (H) Cpot A", "Act Boss Charm 4")),
-        ("Duriel", ("", "Act 3 Uitem A", "Act 3 Cpot A", "Act Boss Charm 1"), (" (N)", "Act 3 (N) Uitem A", "Act 3 (N) Cpot A", "Act Boss Charm 3"), (" (H)", "Act 3 (H) Uitem A", "Act 3 (H) Cpot A", "Act Boss Charm 5")),
-        ("Mephisto", ("", "Act 4 Uitem A", "Act 4 Cpot A", "Act Boss Charm 2"), (" (N)", "Act 4 (N) Uitem A", "Act 4 (N) Cpot A", "Act Boss Charm 3"), (" (H)", "Act 4 (H) Uitem A", "Act 4 (H) Cpot A", "Act Boss Charm 5")),
-        ("Diablo", ("", "Act 5 Uitem A", "Act 5 Cpot A", "Act Boss Charm 2"), (" (N)", "Act 5 (N) Uitem A", "Act 5 (N) Cpot A", "Act Boss Charm 4"), (" (H)", "Act 5 (H) Uitem A", "Act 5 (H) Cpot A", "Act Boss Charm 5")),
-        ("Baal", ("", "Act 1 (N) Uitem A", "Act 1 (N) Cpot A", "Act Boss Charm 2"), (" (N)", "Act 1 (H) Uitem A", "Act 1 (H) Cpot A", "Act Boss Charm 4"), (" (H)", "Act 5 (H) Uitem C", "Act 5 (H) Cpot C", "Act Boss Charm 5")),
+        ("Andariel", ("", "Act 2 Uitem A", "Act 2 Cpot A"), (" (N)", "Act 2 (N) Uitem A", "Act 2 (N) Cpot A"), (" (H)", "Act 2 (H) Uitem A", "Act 2 (H) Cpot A")),
+        ("Duriel", ("", "Act 3 Uitem A", "Act 3 Cpot A"), (" (N)", "Act 3 (N) Uitem A", "Act 3 (N) Cpot A"), (" (H)", "Act 3 (H) Uitem A", "Act 3 (H) Cpot A")),
+        ("Mephisto", ("", "Act 4 Uitem A", "Act 4 Cpot A"), (" (N)", "Act 4 (N) Uitem A", "Act 4 (N) Cpot A"), (" (H)", "Act 4 (H) Uitem A", "Act 4 (H) Cpot A")),
+        ("Diablo", ("", "Act 5 Uitem A", "Act 5 Cpot A"), (" (N)", "Act 5 (N) Uitem A", "Act 5 (N) Cpot A"), (" (H)", "Act 5 (H) Uitem A", "Act 5 (H) Cpot A")),
+        ("Baal", ("", "Act 1 (N) Uitem A", "Act 1 (N) Cpot A"), (" (N)", "Act 1 (H) Uitem A", "Act 1 (H) Cpot A"), (" (H)", "Act 5 (H) Uitem C", "Act 5 (H) Cpot C")),
     ]
     for boss, cfg_n, cfg_nm, cfg_h in boss_configs:
-        for diff_suffix, boss_uitem, boss_cpot, boss_charm_tc in (cfg_n, cfg_nm, cfg_h):
+        for diff_suffix, boss_uitem, boss_cpot in (cfg_n, cfg_nm, cfg_h):
             act_gold = _gold_for_tc(diff_suffix)
             for r in rows:
                 tc = r["Treasure Class"]
@@ -611,7 +596,7 @@ def build_treasureclass(cfg: dict) -> str:
                     or tc.startswith(f"{boss}{diff_suffix} - Base Desecrated")
                 )
                 if is_match:
-                    r["Picks"] = "-6"
+                    r["Picks"] = "-5"
                     r["Unique"] = "985"
                     r["Set"] = "985"
                     r["Rare"] = "1024"
@@ -622,7 +607,6 @@ def build_treasureclass(cfg: dict) -> str:
                         [
                             (boss_uitem, "2"),
                             (boss_cpot, "3"),
-                            (boss_charm_tc, "1"),
                         ],
                     )
 

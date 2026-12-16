@@ -27,7 +27,7 @@ from mod_builder.misc_items import build_misc_all
 from mod_builder.monsters import build_monsters_all, print_monster_summary
 from mod_builder.skills import build_skills_all
 from mod_builder.treasureclass import build_treasureclass
-from mod_builder.unique_sets import build_unique_sets_all, print_anonymized_summary
+from mod_builder.unique_sets import build_unique_sets_all
 from mod_builder.verify import verify_all
 from mod_builder.weapons_armor import build_weapons_armor_all
 
@@ -81,7 +81,6 @@ def main():
 
     targets = DEFAULT_ALL_STEPS if "all" in args.targets else args.targets
     extra_steps = {
-        "unique_summary": print_anonymized_summary,
         "affix_summary": print_affix_summary,
         "monster_summary": print_monster_summary,
     }

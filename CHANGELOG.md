@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.0.24] - 2026-12-16
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Vanilla-baseline Unique & Set reset with transparent global rules, 20s Self-Repair skill charge replenishment (active & swap), 4-second Mana & Life Recoup (50% cap), uncapped Missing-Life Enhanced Damage, True On-Block Shield & Gear Perks, Stand-Your-Ground (1.5s stationary), First-Hit Guard (4s untouched), and full Host + Joiner Co-Op parity.
+
 ## [v1.0.23] - 2026-12-15
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

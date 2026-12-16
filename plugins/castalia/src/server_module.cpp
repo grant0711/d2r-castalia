@@ -2272,6 +2272,27 @@ static void __cdecl OnCastaliaStatRule(
 		return;
 	}
 
+	// 0d. Missing-Life Linear Enhanced Damage (stat 17=item_maxdamage_percent, 18=item_mindamage_percent, Players only):
+	//     Reads repurposed stat 313 (item_ac_vs_monster, uncapped) and adds
+	//     maxBonusPct * (maxHp - hp) / maxHp linearly as life drops.
+	if ((ev->statId == 17 || ev->statId == 18) && ev->owner.type == D2RL::Lifecycle::UnitType::Player) {
+		int32_t maxBonusPct = 0;
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 313, 0, D2RL::Stats::ValueKind::Effective, &maxBonusPct);
+		if (maxBonusPct > 0) {
+			int32_t hp = 0, maxHp = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 6, 0, D2RL::Stats::ValueKind::Effective, &hp);
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp);
+			if (maxHp >= 256 && hp > 0 && hp < maxHp) {
+				const int64_t missing = static_cast<int64_t>(maxHp) - static_cast<int64_t>(hp);
+				const int32_t bonus = static_cast<int32_t>((static_cast<int64_t>(maxBonusPct) * missing) / maxHp);
+				if (bonus > 0) {
+					ev->value += bonus;
+				}
+			}
+		}
+		return;
+	}
+
 	int32_t delta = 0;
 
 	// 1. Stamina Fatigue speed penalties (Players only; Barbarian Bloodlust [skill_chillingarmor=168] exempt)
@@ -3358,7 +3379,25 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 					++ok;
 				}
 			}
-			LogLine("[CastaliaCore] StatService unified rules registered: %u/14", ok);
+			for (uint16_t dmgStat : { static_cast<uint16_t>(17), static_cast<uint16_t>(18) }) {
+				D2RL::Stats::StatRule mhRule{};
+				mhRule.structSize      = D2RL::Stats::StatRuleSize;
+				mhRule.flags           = 0;
+				mhRule.priority        = 0;
+				mhRule.statId          = dmgStat; // item_maxdamage_percent / item_mindamage_percent
+				mhRule.unitMask        = D2RL::Stats::RulePlayers;
+				mhRule.dependencyCount = 3;
+				mhRule.dependencies[0] = 6;   // hitpoints
+				mhRule.dependencies[1] = 7;   // maxhp
+				mhRule.dependencies[2] = 313; // item_ac_vs_monster (Missing-Life ED%)
+				mhRule.callback        = &OnCastaliaStatRule;
+				mhRule.userData        = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &mhRule, &rh) == D2RL::Stats::Result::Success) {
+					++ok;
+				}
+			}
+			LogLine("[CastaliaCore] StatService unified rules registered: %u/16", ok);
 		}
 
 		if (gNetSvc && gNetSvc->registerChannel) {

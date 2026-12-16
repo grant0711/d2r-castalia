@@ -368,6 +368,16 @@ def build_itemstatcost(cfg: dict) -> str:
             r["descfunc"] = "19"
             r["descstrpos"] = "ModCastaliaRecoupMana"
             r["descstrneg"] = "ModCastaliaRecoupMana"
+        elif st == "item_ac_vs_monster":
+            # Castalia repurposed stat (*ID 313): Up to +X% Enhanced Damage Based on Missing Life (StatService stat 17/18)
+            r["Signed"] = "0"
+            r["Send Bits"] = "10"
+            r["Save Bits"] = "8"
+            r["Save Add"] = "0"
+            r["descpriority"] = "26"
+            r["descfunc"] = "19"
+            r["descstrpos"] = "ModCastaliaMissingHpDmg"
+            r["descstrneg"] = "ModCastaliaMissingHpDmg"
         elif st == "item_absorb_slash":
             # Constant 1 base stat on Fists of Fire (ass_fof_passive) for item_slash_damage (op=2)
             r["Signed"] = "1"
@@ -2022,6 +2032,7 @@ def build_affix_strings(cfg: dict) -> str:
             (63521, "ModCastaliaStamBlock", "+%d Stamina on Block"),
             (63523, "ModCastaliaRecoupLife", "%d%% of Damage Taken Recouped as Life (4 Seconds)"),
             (63524, "ModCastaliaRecoupMana", "%d%% of Damage Taken Recouped as Mana (4 Seconds)"),
+            (63525, "ModCastaliaMissingHpDmg", "Up to +%d%% Enhanced Damage Based on Missing Life"),
         ],
     )
     return f"{p_aff}, {p_mod}"
@@ -2159,6 +2170,7 @@ def build_properties_txt(cfg: dict) -> str:
         ("stam-kill", "item_absorb_slash_percent", "Castalia Flat Stamina After Each Kill (*ID 265)"),
         ("stam-block", "item_absorb_crush_percent", "Castalia Flat Stamina on Block (*ID 266)"),
         ("recoup-life", "item_tohit_vs_monster", "Castalia Life Recoup % over 4s (*ID 311)"),
+        ("missing-hp-dmg%", "item_ac_vs_monster", "Castalia Missing-Life Linear Enhanced Damage % (*ID 313)"),
     ):
         if not any(r.get("code") == pcode for r in rows):
             max_id = max((int(r["*Id"]) for r in rows if (r.get("*Id") or "").isdigit()), default=283)

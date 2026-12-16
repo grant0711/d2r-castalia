@@ -64,6 +64,12 @@ BESPOKE_UNIQUE_PROPS: Dict[str, List[Tuple[str, str, str, str]]] = {
     "Corpsemourn": [("recoup-life", "", "20", "25")],
     "Veil of Steel": [("recoup-life", "", "15", "20")],
     "Templar's Might": [("recoup-life", "", "25", "30")],
+    # Missing-Life Linear Enhanced Damage (Normal -> NM -> Hell, uncapped in castalia.dll)
+    "Goreshovel": [("missing-hp-dmg%", "", "100", "100")],
+    "The Grim Reaper": [("missing-hp-dmg%", "", "150", "150")],
+    "Toothrow": [("missing-hp-dmg%", "", "150", "150")],
+    "Giantskull": [("missing-hp-dmg%", "", "120", "120")],
+    "Hellslayer": [("missing-hp-dmg%", "", "200", "200")],
 }
 
 # Curated Heavy 2H & Crossbow Uniques that retain Knockback

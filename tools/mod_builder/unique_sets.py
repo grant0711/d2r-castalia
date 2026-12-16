@@ -40,7 +40,7 @@ PIERCE_TO_EXTRA = {
     "pierce-mag": "extra-mag",
 }
 
-RETIRED_TELEPORT_REFS = {"54", "Teleport"}
+RETIRED_TELEPORT_REFS = {"54", "Teleport", "411", "Townportal O Skill"}
 
 REWORKED_BARB_SKILL_REFS = {
     "127", "129", "131", "142", "150", "155",

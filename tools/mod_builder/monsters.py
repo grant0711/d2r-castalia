@@ -314,7 +314,7 @@ ACT5_NORMAL_LEVEL_MATRIX = {
     "114": (0.55, ["reanimatedhorde1", "frozenhorror1", "succubus5"], (1, 2), 33),            # Frozen River (Anya)
     "115": (0.55, ["snowyeti2", "frozenhorror2", "deathmauler3"], (1, 1), 33),                # Glacial Trail
     "116": (0.60, ["snowyeti1", "succubus2", "bloodlord3"], (2, 2), 35),                      # Drifter Cavern (OPT 2U)
-    "117": (0.55, ["siegebeast2", "imp4", "deathmauler3"], (1, 1), 34),                       # Frozen Tundra
+    "117": (0.55, ["siegebeast2", "imp4"], (2, 2), 34),                                       # Frozen Tundra (2U N -> 3U NM -> 4U H Crush Beast ambush)
     "118": (0.55, ["frozenhorror3", "deathmauler3", "bloodlord1"], (1, 2), 35),               # Ancients' Way
     "119": (0.60, ["snowyeti3", "succubus6", "reanimatedhorde6"], (2, 2), 37),                # Icy Cellar (OPT 2U)
     # Nihlathak's Halls

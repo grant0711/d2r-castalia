@@ -2229,6 +2229,30 @@ struct OnBlockBuffState {
 
 static std::mutex gOnBlockBuffMutex;
 static std::unordered_map<uint32_t, OnBlockBuffState> gOnBlockBuffs;
+static std::atomic<void*> gLastServerPlayerUnit{ nullptr };
+static std::atomic<void*> gLastClientPlayerUnit{ nullptr };
+
+static void RefreshUnitStatsBothSides(
+	const D2RL::PluginContext* ctx,
+	Unit* serverPlayer,
+	uint32_t guid,
+	std::initializer_list<uint16_t> stats
+) noexcept {
+	if (!ctx || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	if (serverPlayer) {
+		for (uint16_t sid : stats) {
+			gStatSvc->refreshUnitStat(ctx, serverPlayer, sid);
+		}
+	}
+	if (guid == gTrackedPlayerGuid) {
+		void* clientUnit = gLastClientPlayerUnit.load(std::memory_order_relaxed);
+		if (clientUnit && clientUnit != static_cast<void*>(serverPlayer)) {
+			for (uint16_t sid : stats) {
+				gStatSvc->refreshUnitStat(ctx, clientUnit, sid);
+			}
+		}
+	}
+}
 
 static std::mutex gStandMutex;
 static std::unordered_map<uint32_t, bool> gStandPlanted;
@@ -2261,11 +2285,7 @@ static void __cdecl RefreshStandStatsCb(const D2RL::PluginContext* ctx, void* us
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
 	Unit* player = findUnit(task->game, 0, task->guid);
 	if (!player) return;
-	for (uint16_t sid : { static_cast<uint16_t>(17), static_cast<uint16_t>(18), static_cast<uint16_t>(36),
-	                      static_cast<uint16_t>(93), static_cast<uint16_t>(143), static_cast<uint16_t>(145),
-	                      static_cast<uint16_t>(149) }) {
-		gStatSvc->refreshUnitStat(ctx, player, sid);
-	}
+	RefreshUnitStatsBothSides(ctx, player, task->guid, { 17, 18, 36, 93, 143, 145, 149 });
 }
 
 static void QueueRefreshStandStats(Game* game, uint32_t guid) {
@@ -2302,8 +2322,7 @@ static void __cdecl RefreshFirstHitStatsCb(const D2RL::PluginContext* ctx, void*
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
 	Unit* player = findUnit(task->game, 0, task->guid);
 	if (!player) return;
-	gStatSvc->refreshUnitStat(ctx, player, 34); // normal_damage_reduction (flat PDR)
-	gStatSvc->refreshUnitStat(ctx, player, 35); // magic_damage_reduction (flat MDR)
+	RefreshUnitStatsBothSides(ctx, player, task->guid, { 34, 35 });
 }
 
 static void QueueRefreshFirstHitStats(Game* game, uint32_t guid) {
@@ -2342,11 +2361,7 @@ static void __cdecl RefreshOnBlockStatsCb(const D2RL::PluginContext* ctx, void* 
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
 	Unit* player = findUnit(task->game, 0, task->guid);
 	if (!player) return;
-	for (uint16_t sid : { static_cast<uint16_t>(17), static_cast<uint16_t>(18), static_cast<uint16_t>(96),
-	                      static_cast<uint16_t>(105), static_cast<uint16_t>(329), static_cast<uint16_t>(330),
-	                      static_cast<uint16_t>(331) }) {
-		gStatSvc->refreshUnitStat(ctx, player, sid);
-	}
+	RefreshUnitStatsBothSides(ctx, player, task->guid, { 17, 18, 96, 105, 329, 330, 331 });
 }
 
 static void QueueRefreshOnBlockStats(Game* game, uint32_t guid) {
@@ -2363,6 +2378,15 @@ static void __cdecl OnCastaliaStatRule(
 	void* /*userData*/
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
+
+	// Track the local player's Client Unit* (distinct from Server Unit*) so timed/stationary
+	// stat refreshes invalidate both Server combat stats and Client LCS display immediately.
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player && ev->owner.id == gTrackedPlayerGuid && gTrackedPlayerGuid != 0) {
+		void* srvPtr = gLastServerPlayerUnit.load(std::memory_order_relaxed);
+		if (srvPtr != nullptr && ev->ownerUnit != srvPtr) {
+			gLastClientPlayerUnit.store(ev->ownerUnit, std::memory_order_relaxed);
+		}
+	}
 
 	// 0a. Stamina-Gated Knockback (stat 81 = item_knockback, Players only):
 	//     - Heavy 2H melee Knockback switches off below 33% Stamina (Castalia's universal Exhausted CC cutoff,
@@ -2794,6 +2818,39 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &guid) || guid == 0) return;
 	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
 
+	if (guid == gTrackedPlayerGuid) {
+		gLastServerPlayerUnit.store(static_cast<void*>(player), std::memory_order_relaxed);
+	}
+
+	// Expire timed On-Block buffs in ALL zones (including Town) so stats & LCS snap back cleanly at 3s / 4s
+	{
+		bool needRefresh = false;
+		const uint64_t nowMs = GetTickCount64();
+		{
+			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+			auto it = gOnBlockBuffs.find(guid);
+			if (it != gOnBlockBuffs.end()) {
+				auto& b = it->second;
+				if (b.expire4sMs != 0 && nowMs >= b.expire4sMs) {
+					b.expire4sMs = 0;
+					b.dmgPct = b.firePct = b.ltngPct = b.coldPct = b.fcr = 0;
+					needRefresh = true;
+				}
+				if (b.expire3sMs != 0 && nowMs >= b.expire3sMs) {
+					b.expire3sMs = 0;
+					b.frw = 0;
+					needRefresh = true;
+				}
+				if (b.expire4sMs == 0 && b.expire3sMs == 0) {
+					gOnBlockBuffs.erase(it);
+				}
+			}
+		}
+		if (needRefresh) {
+			QueueRefreshOnBlockStats(game, guid);
+		}
+	}
+
 	// Skip Town levels
 	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
 	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
@@ -2913,35 +2970,6 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 		}
 	} else {
 		st.inBlock = false;
-	}
-
-	// Expire timed On-Block buffs cleanly so stats & LCS snap back immediately at 3s / 4s
-	{
-		bool needRefresh = false;
-		const uint64_t nowMs = GetTickCount64();
-		{
-			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
-			auto it = gOnBlockBuffs.find(guid);
-			if (it != gOnBlockBuffs.end()) {
-				auto& b = it->second;
-				if (b.expire4sMs != 0 && nowMs >= b.expire4sMs) {
-					b.expire4sMs = 0;
-					b.dmgPct = b.firePct = b.ltngPct = b.coldPct = b.fcr = 0;
-					needRefresh = true;
-				}
-				if (b.expire3sMs != 0 && nowMs >= b.expire3sMs) {
-					b.expire3sMs = 0;
-					b.frw = 0;
-					needRefresh = true;
-				}
-				if (b.expire4sMs == 0 && b.expire3sMs == 0) {
-					gOnBlockBuffs.erase(it);
-				}
-			}
-		}
-		if (needRefresh) {
-			QueueRefreshOnBlockStats(game, guid);
-		}
 	}
 
 	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2); RUN=3 uses pure vanilla linear drain ---
@@ -3288,6 +3316,39 @@ static void __fastcall ProcessPlayerRecoupCb(Game* game, Unit* player, void* /*c
 	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x08, &guid) || guid == 0) return;
 	if (!SafeReadU32(reinterpret_cast<const uint8_t*>(player) + 0x0C, &dwMode)) return;
 
+	if (guid == gTrackedPlayerGuid) {
+		gLastServerPlayerUnit.store(static_cast<void*>(player), std::memory_order_relaxed);
+	}
+
+	// Expire timed On-Block buffs in ALL zones (including Town) so stats & LCS snap back cleanly at 3s / 4s
+	{
+		bool needRefresh = false;
+		const uint64_t nowMs = GetTickCount64();
+		{
+			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
+			auto it = gOnBlockBuffs.find(guid);
+			if (it != gOnBlockBuffs.end()) {
+				auto& b = it->second;
+				if (b.expire4sMs != 0 && nowMs >= b.expire4sMs) {
+					b.expire4sMs = 0;
+					b.dmgPct = b.firePct = b.ltngPct = b.coldPct = b.fcr = 0;
+					needRefresh = true;
+				}
+				if (b.expire3sMs != 0 && nowMs >= b.expire3sMs) {
+					b.expire3sMs = 0;
+					b.frw = 0;
+					needRefresh = true;
+				}
+				if (b.expire4sMs == 0 && b.expire3sMs == 0) {
+					gOnBlockBuffs.erase(it);
+				}
+			}
+		}
+		if (needRefresh) {
+			QueueRefreshOnBlockStats(game, guid);
+		}
+	}
+
 	int32_t hp = 0, maxHp = 0;
 	if (gStatSvc->readUnitStat(gCtx, player, 6, 0, D2RL::Stats::ValueKind::Effective, &hp) != D2RL::Stats::Result::Success) return;
 	if (gStatSvc->readUnitStat(gCtx, player, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp) != D2RL::Stats::Result::Success) return;
@@ -3422,6 +3483,8 @@ static void FrameHook(Game* game) {
 			gPendingPeerRearms.clear();
 		}
 		gLastRearmMsByPlayer.clear();
+		gLastServerPlayerUnit.store(nullptr, std::memory_order_relaxed);
+		gLastClientPlayerUnit.store(nullptr, std::memory_order_relaxed);
 		gCombatStam.clear();
 		gPlayerRecoup.clear();
 		{

@@ -53,4 +53,5 @@ Single source of truth for **every monster, zone, and difficulty modification** 
 | **AI Reaction Delay (`aidel`)** | Vanilla (`~15f`) | **`-15%`** (`~12f`, floor `5f`) | **`-25%`** (`~10f`, floor `5f`) | Sharper flanking & casting with zero extra clutter |
 | **`MonsterSkillBonus`** | `+0` | **`+7`** | **`+14`** | Scales NM/Hell monster spells against 600–1,200 HP & 50–75% player resists (`difficultylevels.txt`) |
 | **Unique / Champ Dmg Bonus** | `100%` | `110%` | `120%` | `difficultylevels.txt` |
+| **Elite HP Bonuses (`monumod.txt`)** | Min `60%` / Ch `110%` / Uni `160%` | Min `70%` / Ch `130%` / Uni `190%` | Min `80%` / Ch `150%` / Uni `220%` | Moderated so already-tanky `2.5x–4.1x` base archetypes don't turn into `13x–27x` HP brick walls |
 | **Terror Zones & Heralds** | **Disabled** | **Disabled** | **Disabled** | Empty `data/hd/global/excel/desecratedzones.json` + Launcher `Settings.json` lock (`Offline Desecrated Zones Enabled = 0`) |

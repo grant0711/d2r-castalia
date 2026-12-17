@@ -19,7 +19,7 @@
             "localdelay": "25",
             "manashift": "8",
             "mana": "15",
-            "calc1": "((ln34/par5)+((max(0,stat('goldlost'.accr)-1)>=55)?2:((max(0,stat('goldlost'.accr)-1)>=25)?1:0)))",
+            "calc1": "((ln34/par5)+((max(0,stat('item_slash_damage_percent'.accr)-1)>=55)?2:((max(0,stat('item_slash_damage_percent'.accr)-1)>=25)?1:0)))",
             "*calc1 desc": "# of target jump hits",
             "calc4": "min(250,((par2*(100+skill('Smite'.blvl)*par6)/100)*(100+max(0,stat('target1'.accr)-1)/2))/100)",
             "*calc4 desc": "Stun Length",

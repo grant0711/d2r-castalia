@@ -13,7 +13,7 @@
             "localdelay": "35",
             "mana": "40",
             "lvlmana": "3",
-            "calc4": "par1+(lvl-1)/4+(((stat('target0'.accr)/1000)==2)?((max(0,stat('goldlost'.accr)-1)>=55)?2:((max(0,stat('goldlost'.accr)-1)>=25)?1:0)):0)",
+            "calc4": "par1+(lvl-1)/4+(((stat('target0'.accr)/1000)==2)?((max(0,stat('item_slash_damage_percent'.accr)-1)>=55)?2:((max(0,stat('item_slash_damage_percent'.accr)-1)>=25)?1:0)):0)",
             "Param1": "3",
             "Param8": "14",
             "EMin": "60",

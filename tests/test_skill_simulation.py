@@ -582,10 +582,10 @@ class TestSkillSimulation(unittest.TestCase):
         skills_by_name = idx["skills_by_name"]
         missiles_by_name = idx["missiles_by_name"]
 
-        solo = {"target0": 0, "target1": 0, "goldlost": 0, "mana": 100 * 256, "maxmana": 100 * 256}
-        cond_fire = {"target0": 1050, "target1": 101, "goldlost": 76, "mana": 100 * 256, "maxmana": 100 * 256}
-        cond_ltng = {"target0": 2050, "target1": 101, "goldlost": 76, "mana": 100 * 256, "maxmana": 100 * 256}
-        cond_cold = {"target0": 3050, "target1": 101, "goldlost": 76, "mana": 100 * 256, "maxmana": 100 * 256}
+        solo = {"target0": 0, "target1": 0, "item_slash_damage_percent": 0, "mana": 100 * 256, "maxmana": 100 * 256}
+        cond_fire = {"target0": 1050, "target1": 101, "item_slash_damage_percent": 76, "mana": 100 * 256, "maxmana": 100 * 256}
+        cond_ltng = {"target0": 2050, "target1": 101, "item_slash_damage_percent": 76, "mana": 100 * 256, "maxmana": 100 * 256}
+        cond_cold = {"target0": 3050, "target1": 101, "item_slash_damage_percent": 76, "mana": 100 * 256, "maxmana": 100 * 256}
 
         # 1. Assassin 3 Elemental Sentries: instant 3-charge deployment + orb preservation under matching Conduction
         sentry_specs = [
@@ -595,8 +595,8 @@ class TestSkillSimulation(unittest.TestCase):
         ]
         for s_name, elem_id, orb_stat, buff_stat in sentry_specs:
             row = skills_by_name[s_name]
-            match_st = {"target0": elem_id * 1000 + 50, "target1": 101, "goldlost": 76}
-            other_st = {"target0": (1 if elem_id != 1 else 2) * 1000 + 50, "target1": 101, "goldlost": 76}
+            match_st = {"target0": elem_id * 1000 + 50, "target1": 101, "item_slash_damage_percent": 76}
+            other_st = {"target0": (1 if elem_id != 1 else 2) * 1000 + 50, "target1": 101, "item_slash_damage_percent": 76}
             # 0 orbs held -> 0 solo, 0 wrong conduction, 3 matching conduction
             self.assertEqual(eval_d2_expr(row["sumsk5calc"], row, slvl=10, stats=solo, skills_by_name=skills_by_name), 0)
             self.assertEqual(eval_d2_expr(row["sumsk5calc"], row, slvl=10, stats=other_st, skills_by_name=skills_by_name), 0)
@@ -718,12 +718,12 @@ class TestSkillSimulation(unittest.TestCase):
         self.assertEqual(qa["aurastate"], "sorc_conduction")
         self.assertEqual(qa["aurastat1"], "target0")
         self.assertEqual(qa["aurastat5"], "target1")
-        self.assertEqual(qa["aurastat6"], "goldlost")
+        self.assertEqual(qa["aurastat6"], "item_slash_damage_percent")
 
         cond = skills_by_name["Lightning Mastery"]
         self.assertEqual(cond.get("aurastat1", ""), "target0")
         self.assertEqual(cond.get("aurastat2", ""), "target1")
-        self.assertEqual(cond.get("aurastat3", ""), "goldlost")
+        self.assertEqual(cond.get("aurastat3", ""), "item_slash_damage_percent")
         self.assertEqual(cond.get("aurastat4", ""), "unsentparam1")
         self.assertEqual(cond.get("aurastat5", ""), "")
         self.assertEqual(cond.get("aurastat6", ""), "")
@@ -771,7 +771,7 @@ class TestSkillSimulation(unittest.TestCase):
 
         # Cross-class independent passive scaling (works regardless of Sorceress stance!)
         full_st = {"stamina": 100 * 256, "maxstamina": 100 * 256, "mana": 100 * 256, "maxmana": 100 * 256}
-        mixed_fire = {**full_st, "target0": 1000, "target1": 101, "goldlost": 46}  # Fire stance, 0 Exp, 100 Sta, 45 Arc
+        mixed_fire = {**full_st, "target0": 1000, "target1": 101, "item_slash_damage_percent": 46}  # Fire stance, 0 Exp, 100 Sta, 45 Arc
         # Paladin Holy Shield duration gets +50% from Stasis=100 EVEN under Fire Conduction!
         hshd = skills_by_name["Holy Shield"]
         hs_solo = eval_d2_expr(hshd["auralencalc"], hshd, slvl=10, stats=full_st, skills_by_name=skills_by_name)
@@ -786,10 +786,10 @@ class TestSkillSimulation(unittest.TestCase):
         self.assertGreater(mg_max_exp, mg_solo)
         # Elemental aura (Holy Shock): Lightning stance + low Expansion/Arc vs high Expansion/Arc
         hshk = skills_by_name["Holy Shock"]
-        hs_r_low = eval_d2_expr(hshk["aurarangecalc"], hshk, slvl=10, stats={**full_st, "target0": 2005, "goldlost": 1}, skills_by_name=skills_by_name)
-        hs_r_max = eval_d2_expr(hshk["aurarangecalc"], hshk, slvl=10, stats={**full_st, "target0": 2050, "goldlost": 76}, skills_by_name=skills_by_name)
-        hs_p_low = eval_d2_expr(hshk["perdelay"], hshk, slvl=10, stats={**full_st, "target0": 2005, "goldlost": 1}, skills_by_name=skills_by_name)
-        hs_p_max = eval_d2_expr(hshk["perdelay"], hshk, slvl=10, stats={**full_st, "target0": 2050, "goldlost": 76}, skills_by_name=skills_by_name)
+        hs_r_low = eval_d2_expr(hshk["aurarangecalc"], hshk, slvl=10, stats={**full_st, "target0": 2005, "item_slash_damage_percent": 1}, skills_by_name=skills_by_name)
+        hs_r_max = eval_d2_expr(hshk["aurarangecalc"], hshk, slvl=10, stats={**full_st, "target0": 2050, "item_slash_damage_percent": 76}, skills_by_name=skills_by_name)
+        hs_p_low = eval_d2_expr(hshk["perdelay"], hshk, slvl=10, stats={**full_st, "target0": 2005, "item_slash_damage_percent": 1}, skills_by_name=skills_by_name)
+        hs_p_max = eval_d2_expr(hshk["perdelay"], hshk, slvl=10, stats={**full_st, "target0": 2050, "item_slash_damage_percent": 76}, skills_by_name=skills_by_name)
         self.assertGreater(hs_r_max, hs_r_low)
         self.assertEqual(hs_p_low, 50)
         self.assertEqual(hs_p_max, 35)
@@ -801,7 +801,7 @@ class TestSkillSimulation(unittest.TestCase):
         shur = skills_by_name["Inferno Sentry"]
         sh_solo = eval_d2_expr(shur["calc1"], shur, slvl=10, stats=full_st, skills_by_name=skills_by_name)
         sh_mid = eval_d2_expr(shur["calc1"], shur, slvl=10, stats=mixed_fire, skills_by_name=skills_by_name)  # Arc=45 -> +1
-        sh_max = eval_d2_expr(shur["calc1"], shur, slvl=10, stats={**full_st, "target0": 2050, "goldlost": 76}, skills_by_name=skills_by_name)  # Arc=75 -> +2
+        sh_max = eval_d2_expr(shur["calc1"], shur, slvl=10, stats={**full_st, "target0": 2050, "item_slash_damage_percent": 76}, skills_by_name=skills_by_name)  # Arc=75 -> +2
         self.assertEqual(sh_mid, sh_solo + 1)
         self.assertEqual(sh_max, sh_solo + 2)
 

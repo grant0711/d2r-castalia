@@ -223,7 +223,7 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         qa_row["aurastatcalc4"] = "(lvl == 3) ? 30 : 0"
         qa_row["aurastat5"] = "target1"
         qa_row["aurastatcalc5"] = "101"
-        qa_row["aurastat6"] = "goldlost"
+        qa_row["aurastat6"] = "item_slash_damage_percent"
         qa_row["aurastatcalc6"] = "76"
         qa_row["*eol"] = "0"
         s_rows.append(qa_row)
@@ -392,7 +392,7 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         pcr["aurafilter"] = "4354"
         pcr["aurastate"] = "pal_corpse_reap"
         pcr["aurarangecalc"] = "(stat('source_unit_id'.accr) > 0) ? (((16 + max(0, skill('Redemption'.lvl) - 1)) * (100 + ((stat('target0'.accr) - (stat('target0'.accr) / 1000) * 1000) * 2) / 3)) / 100) : 0"
-        pcr["perdelay"] = "50 - ((max(0, stat('goldlost'.accr) - 1) * 15) / 75)"
+        pcr["perdelay"] = "max(20, 50 - ((min(75, max(0, stat('item_slash_damage_percent'.accr) - 1)) * 15) / 75))"
         pcr["Param1"] = "16"
         pcr["Param2"] = "0"
         pcr["Param3"] = ""

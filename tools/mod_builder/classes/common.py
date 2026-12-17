@@ -39,11 +39,11 @@ RAMP56 = "(par5+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*par6
 # Universal Cross-Class Conduction Helpers (3 independent Sorceress passives transferred via Conduction):
 #   - target0  = stance * 1000 + Expansion (0..50%, from ironmaiden_level * Conduction)
 #   - target1  = 1 + Stasis (0..100%, from conversion_maxhp * Conduction)
-#   - goldlost = 1 + Arc (0..75%, from lifetap_level * Conduction)
+#   - item_slash_damage_percent = 1 + Arc (0..75%, from lifetap_level * Conduction)
 COND_STANCE = "(stat('target0'.accr)/1000)"
 COND_EXP = "(stat('target0'.accr)-(stat('target0'.accr)/1000)*1000)"
 COND_STA = "max(0,stat('target1'.accr)-1)"
-COND_ARC = "max(0,stat('goldlost'.accr)-1)"
+COND_ARC = "max(0,stat('item_slash_damage_percent'.accr)-1)"
 
 COND_FIRE_MULT = f"(100+({COND_EXP}*2)/3)"
 COND_COLD_MULT = f"(100+{COND_STA}/2)"

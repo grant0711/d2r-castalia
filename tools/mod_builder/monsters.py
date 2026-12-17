@@ -1995,6 +1995,18 @@ def build_monstats(cfg: dict) -> str:
                 if row.get(col, ""):
                     row[col] = scale_int(row[col], dmg_mult * prog)
 
+        # Calibrate Stamina-drain attacks (Swarms & Mosquitoes) to Castalia's ~110-160 Max Stamina pool
+        # (prevents vanilla 100-600 * dmg_mult from wiping 100% of a player's bar in a single bite)
+        for el_idx in (1, 2, 3):
+            if row.get(f"El{el_idx}Type", "").strip().lower() == "stam":
+                if base_id == "mosquito1":
+                    stam_tiers = (("", "20", "35"), ("(N)", "30", "45"), ("(H)", "35", "55"))
+                else:  # swarm1..5
+                    stam_tiers = (("", "15", "25"), ("(N)", "20", "35"), ("(H)", "25", "40"))
+                for sfx, smin, smax in stam_tiers:
+                    row[f"El{el_idx}MinD{sfx}"] = smin
+                    row[f"El{el_idx}MaxD{sfx}"] = smax
+
         # Scale Attack Rating progressively across Normal, Nightmare (+8%), and Hell (+15%)
         for sfx, prog in (("", 1.00), ("(N)", 1.08), ("(H)", 1.15)):
             for prefix in ("A1TH", "A2TH", "S1TH"):

@@ -2238,9 +2238,11 @@ static D2RL::SharedEvents::UiMessageAction __cdecl OnCastaliaUiMessage(
 	const D2RL::SharedEvents::UiMessageEvent* ev,
 	void* /*userData*/
 ) noexcept {
-	if (ev && ev->target && ev->command &&
-		std::strcmp(ev->target, "CastaliaSort") == 0 &&
-		std::strcmp(ev->command, "Click") == 0) {
+	if (ev && ev->command &&
+		(std::strcmp(ev->command, "CastaliaSort") == 0 ||
+		 (ev->target && std::strcmp(ev->target, "CastaliaSort") == 0 && std::strcmp(ev->command, "Click") == 0))) {
+		LogLine("[CastaliaSort] UI button clicked (target=%s cmd=%s)",
+			ev->target ? ev->target : "?", ev->command ? ev->command : "?");
 		TriggerLocalInventorySort(ctx);
 		return D2RL::SharedEvents::UiMessageAction::Consume;
 	}

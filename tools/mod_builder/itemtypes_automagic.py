@@ -1169,13 +1169,12 @@ def build_castalia_core_ui(cfg: dict) -> str:
         {
             "type": "ButtonWidget", "name": "castalia_sort_btn",
             "fields": {
-                "rect": { "x": 96, "y": 1338 },
+                "rect": { "x": 96, "y": 1338, "width": 68, "height": 68 },
                 "filename": "PANEL\\\\Inventory\\\\castalia_sort_btn",
                 "hoveredFrame": 3,
                 "pressedFrame": 1,
-                "sound": "cursor_button_click",
-                "tooltipString": "Sort Inventory",
-                "onClickMessage": "PlayerInventoryPanelMessage:CastaliaSort"
+                "sound": "item_lightarmor",
+                "tooltipString": "Sort Inventory"
             }
         }
     ]

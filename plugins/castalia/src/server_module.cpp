@@ -22,6 +22,7 @@
 #include <D2RLPlugin/shared_events.h>
 #include <D2RLPlugin/stats.h>
 #include <D2RLPlugin/threads.h>
+#include <D2RLPlugin/widgets.h>
 
 #include <algorithm>
 #include <atomic>
@@ -989,6 +990,8 @@ static const D2RL::InputService*       gInputSvc     = nullptr;
 static D2RL::Input::ActionHandle       gSortAction   = 0;
 static const D2RL::SharedEventService* gSharedEvents = nullptr;
 static D2RL::SharedEvents::ListenerHandle gUiMsgListener = 0;
+static const D2RL::WidgetService*      gWidgetSvc    = nullptr;
+static D2RL::Widgets::WidgetHandle     gWiredSortBtn = D2RL::Widgets::InvalidHandle;
 static std::mutex                      gPlaytestMutex;
 static constexpr uint64_t              kEncounterWindowMs = 180000ULL;
 
@@ -2247,6 +2250,33 @@ static D2RL::SharedEvents::UiMessageAction __cdecl OnCastaliaUiMessage(
 		return D2RL::SharedEvents::UiMessageAction::Consume;
 	}
 	return D2RL::SharedEvents::UiMessageAction::Continue;
+}
+
+static void __cdecl WireSortButtonOnUiThreadCb(const D2RL::PluginContext* ctx, void* /*ud*/) noexcept {
+	if (!ctx || !gWidgetSvc || !gWidgetSvc->findPanel || !gWidgetSvc->findWidget) return;
+	if (!D2RL::HasWidgetServiceField(gWidgetSvc, D2RL::WidgetServiceSetWidgetEventMessageFieldEnd) ||
+		!gWidgetSvc->setWidgetEventMessage) {
+		return;
+	}
+	D2RL::Widgets::WidgetHandle invPanel = D2RL::Widgets::InvalidHandle;
+	if (gWidgetSvc->findPanel(ctx, "PlayerInventoryExpansionLayout", &invPanel) != D2RL::Widgets::Result::Success ||
+		invPanel == D2RL::Widgets::InvalidHandle) {
+		gWiredSortBtn = D2RL::Widgets::InvalidHandle;
+		return;
+	}
+	D2RL::Widgets::WidgetHandle btn = D2RL::Widgets::InvalidHandle;
+	if (gWidgetSvc->findWidget(ctx, invPanel, "castalia_sort_btn", &btn) != D2RL::Widgets::Result::Success ||
+		btn == D2RL::Widgets::InvalidHandle) {
+		gWiredSortBtn = D2RL::Widgets::InvalidHandle;
+		return;
+	}
+	if (btn != gWiredSortBtn) {
+		const auto rc = gWidgetSvc->setWidgetEventMessage(ctx, btn, D2RL::Widgets::EventKind::Click, "CastaliaSort", "Click");
+		if (rc == D2RL::Widgets::Result::Success) {
+			gWiredSortBtn = btn;
+			LogLine("[CastaliaSort] Wired castalia_sort_btn click message (handle=%llu)", (unsigned long long)btn);
+		}
+	}
 }
 
 static auto __cdecl OnConsoleSortCommand(D2R::Game::Client* /*client*/, const D2RL::ConsoleCommandContext* /*cmd*/, void* /*userData*/) noexcept -> D2RL::ConsoleCommandResult {
@@ -3995,6 +4025,9 @@ static void FrameHook(Game* game) {
 	if ((gTickCount % 25) == 0 && gThreadSvc && gThreadSvc->runOnGameThread) {
 		gThreadSvc->runOnGameThread(gCtx, &ReplenishEquippedChargesCb, nullptr);
 	}
+	if ((gTickCount % 10) == 0 && gThreadSvc && gThreadSvc->runOnUiThread && gWidgetSvc) {
+		gThreadSvc->runOnUiThread(gCtx, &WireSortButtonOnUiThreadCb, nullptr);
+	}
 	if (gExpeditionEnabled) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &CheckAnyPlayerSummonAllyCb, nullptr);
@@ -4326,6 +4359,9 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		listener.userData   = nullptr;
 		const auto urc = gSharedEvents->registerUiMessageListener(gCtx, &listener, &gUiMsgListener);
 		LogLine("[CastaliaSort] Registered UiMessageListener (CastaliaSort:Click) rc=%u", static_cast<unsigned>(urc));
+	}
+	if (gCtx->QueryService(&gWidgetSvc) != D2RL::ServiceQueryResult::Success) {
+		gWidgetSvc = nullptr;
 	}
 
 	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");

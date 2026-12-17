@@ -56,6 +56,7 @@ Single source of truth for what is shipped in **`v1.0.17`** and the staged relea
 
 ### `v1.2.0` — The Co-Op Crucible ([`docs/plans/COOP_ENCOUNTERS.md`](file:///home/grant/games/d2r/docs/plans/COOP_ENCOUNTERS.md))
 - Exact `ulvl` + `maxhp` player-count detection (`clc6 = 1..8`) on all 5 Act Bosses (with **P2+ `<40%` HP bespoke enrage phases**) and cloned Super Uniques (linear `P2 → P8` scaling, no enrage).
+- **Synthetic-Aura Unique Boss Director (`castalia.dll`, ABI 5 `EncounterService::decideAura` + `StatService` + `CombatService` + `OverlayService`/`WidgetService`):** Optional full C++ takeover of Unique monster modifiers — make `Aura Enchanted` (`monumod` ID `30`, blanked string) the sole random affix so 100% of Unique spawns fire `decideAura(unitId, classId, monsterLevel, seed, unit)`, allowing `castalia.dll` to roll archetype-, Act-, and player-count-aware bespoke affixes, inject up to 2 custom `skills.txt` auras (or `-1`), drive live `RuleMonsters` stat rules / `<50%` HP enrages / `CombatService` hooks, sync `(unitId → affixes)` Host→Joiner via `NetworkService`, and render clean boss affix tags via `OverlayService`/`WidgetService`.
 - Linear `calc`-scaled **`coop_bounty`** (`+15%` MF / `+20%` GF per extra player, `60s` duration), calibrated Gem/Rune `Picks + NoDrop` co-op scaling, tempered Paladin `Vigor` Stamina Recovery (`aurastat3`), and `CSvBits` Save Isolation (`strength` bits `10 → 11`, if slated for a Major schema bump).
 
 ### `v1.3.0` — The Amazon (`30` Skills)

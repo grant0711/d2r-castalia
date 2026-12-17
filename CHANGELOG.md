@@ -8,9 +8,15 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
-## [v1.1.0] - 2026-12-16
+## [v1.1.0] - 2026-12-17
 
 **Save Compatibility:** 🟡 Save-Compatible (Respec Recommended)
+
+### Highlights
+- **Inventory Auto-Sort:** Atomic 10×4 Inventory auto-sorter with a tarnished-metal satchel button on the Inventory panel, rebindable `Alt+S` hotkey, `/sort` command, Co-Op Joiner→Host relay, and live hot-reloading category/direction config in the Castalia Launcher (Horadric Cube untouched).
+- **Biomes of Sanctuary:** Curated 5-Act monster rosters & ±35%/±70% elemental affinity grid, `mon == nmon` Normal/NM/Hell roster parity, Terror Zones & Heralds disabled, and 50/50 diegetic archetype drop bias.
+- **Unique Hulk Captains & Brute Rewards:** Unique Blood Lords, Yetis, Blunderbores/Urdars, Thorn Hulks, Corpse Spitters, and Snow Yetis now lead in-zone biome retinues instead of 5–7 brute walls (Treehead Woodfist kept vanilla), with +25% Brute XP and improved TreasureClass quality/NoDrop.
+- **Stamina Simplification & Charge Desync Fix:** Unified all Stamina thresholds onto a single `50%` line (Fatigue onset, 2× recovery boost, Knockback & Stun cutoffs), trimmed swing drain, calibrated Swarm/Mosquito stamina bites, deferred `Charge`/`Shield Slam` drain until dash completion to eliminate rubber-banding, and added a 1.5-Stamina floor + plateaued Life Drain & shifted ED into Barbarian `Bloodlust`.
 
 ### Changes
 - Tune monster spell progression: Arcane Caster +2..+5 & MonsterSkillBonus 0/+7/+14 (7bf075c)

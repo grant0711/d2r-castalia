@@ -247,7 +247,7 @@ def package_release_zip(version: str, source_mpq_dir: str | None = None):
         cfg_dir = os.path.join(mod_d2rl, "config")
         if os.path.isdir(cfg_dir):
             for fn in sorted(os.listdir(cfg_dir)):
-                if fn in ("castalia_launch_intent.json", "castalia_plugin.json"):
+                if fn in ("castalia_launch_intent.json", "castalia_plugin.json", "castalia-sort.ini"):
                     continue
                 src = os.path.join(cfg_dir, fn)
                 if os.path.isfile(src):

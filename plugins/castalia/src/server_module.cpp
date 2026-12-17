@@ -2276,7 +2276,8 @@ static void __cdecl OnCoreNetHostMessage(
 				std::unique_ptr<PeerSortTask> t(static_cast<PeerSortTask*>(ud));
 				if (!t || !ctx || !gNetSvc || !gNetSvc->getPeerPlayer) return;
 				D2RL::PlayerHandle p = D2RL::InvalidPlayerHandle;
-				if (gNetSvc->getPeerPlayer(ctx, t->peer, &p) != D2RL::Network::Result::Success ||
+				if (gCoreNetChan == D2RL::Network::InvalidChannelHandle ||
+					gNetSvc->getPeerPlayer(ctx, gCoreNetChan, t->peer, &p) != D2RL::Network::Result::Success ||
 					p == D2RL::InvalidPlayerHandle) {
 					LogLine("[CastaliaSort] getPeerPlayer(peer=%llu) failed", (unsigned long long)t->peer);
 					return;

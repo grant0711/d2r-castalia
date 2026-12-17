@@ -1849,12 +1849,12 @@ def build_monstats(cfg: dict) -> str:
                 if tval and not tval.endswith(" Skel"):
                     row[tcol] = f"{tval} Skel"
 
-        # Assign Diegetic Archetype Equipment Bias TCs ('<TC> Brute', '<TC> Cast', '<TC> Swarm')
+        # Assign Diegetic Archetype Equipment Bias TCs ('<TC> Brute', '<TC> Cast', '<TC> Swarm', '<TC> Infan')
         # across Regular, Champion, and Unique rolls (50% Standard Equip + 50% Archetype Gear; 0% consumable change)
         arch_tc_sfx = (
             " Brute" if base_id in HEAVY_BRUTE_BASES
             else (" Cast" if base_id in ARCANE_CASTER_BASES
-                  else (" Swarm" if base_id in SWARMER_BASES else ""))
+                  else (" Swarm" if base_id in SWARMER_BASES else " Infan"))
         )
         if arch_tc_sfx and valid_tcs:
             for tcol in (

@@ -851,7 +851,7 @@ def build_treasureclass(cfg: dict) -> str:
         _, vrows = read_excel_tsv(fname)
         return vrows
 
-    arch_buckets: Dict[str, Dict[int, List[str]]] = {"Brute": {}, "Cast": {}, "Swarm": {}}
+    arch_buckets: Dict[str, Dict[int, List[str]]] = {"Brute": {}, "Cast": {}, "Swarm": {}, "Infan": {}}
     for r in _load_item_table("weapons.txt"):
         if r.get("spawnable") != "1" or not r.get("code") or not r.get("level", "").isdigit():
             continue
@@ -861,6 +861,8 @@ def build_treasureclass(cfg: dict) -> str:
             arch_buckets["Cast"].setdefault(tc, []).append(code)
         elif twoh and tp in ("axe", "hamm", "mace", "pole", "spea", "swor", "club"):
             arch_buckets["Brute"].setdefault(tc, []).append(code)
+        elif not twoh and tp in ("axe", "hamm", "mace", "swor", "club"):
+            arch_buckets["Infan"].setdefault(tc, []).append(code)
         elif tp in ("knif", "jave", "tkni", "taxe", "h2h", "h2h2", "bow", "xbow", "ajav", "abow"):
             arch_buckets["Swarm"].setdefault(tc, []).append(code)
 
@@ -875,19 +877,24 @@ def build_treasureclass(cfg: dict) -> str:
         elif tp == "tors":
             if spd >= 5:
                 arch_buckets["Brute"].setdefault(tc, []).append(code)
+                if spd == 5:
+                    arch_buckets["Infan"].setdefault(tc, []).append(code)
             else:
                 arch_buckets["Cast"].setdefault(tc, []).append(code)
                 arch_buckets["Swarm"].setdefault(tc, []).append(code)
+                arch_buckets["Infan"].setdefault(tc, []).append(code)
         elif tp in ("helm", "phlm", "shie", "ashd"):
             if spd >= 5 or tp == "phlm":
                 arch_buckets["Brute"].setdefault(tc, []).append(code)
             else:
                 arch_buckets["Swarm"].setdefault(tc, []).append(code)
+            if tp in ("helm", "shie", "ashd"):
+                arch_buckets["Infan"].setdefault(tc, []).append(code)
         elif tp in ("glov", "boot", "belt"):
             arch_buckets["Swarm"].setdefault(tc, []).append(code)
 
     arch_sub_rows: List[Dict[str, str]] = []
-    for arch_name in ("Brute", "Cast", "Swarm"):
+    for arch_name in ("Brute", "Cast", "Swarm", "Infan"):
         prefix = arch_name.lower()
         for tc_lvl, codes in sorted(arch_buckets[arch_name].items()):
             tc_key = f"{prefix}{tc_lvl}"
@@ -921,7 +928,7 @@ def build_treasureclass(cfg: dict) -> str:
     equip_rows = [r for r in rows if " Equip " in r.get("Treasure Class", "") and r.get("Treasure Class", "").endswith((" A", " B", " C"))]
     for eq_r in equip_rows:
         eq_tc = eq_r["Treasure Class"]
-        for arch_name in ("Brute", "Cast", "Swarm"):
+        for arch_name in ("Brute", "Cast", "Swarm", "Infan"):
             prefix = arch_name.lower()
             pool_entries: Dict[str, int] = {}
             for i in range(1, 11):
@@ -965,11 +972,11 @@ def build_treasureclass(cfg: dict) -> str:
     sub_item_bases = [
         r for r in rows
         if any(tok in r.get("Treasure Class", "") for tok in (" Uitem ", " Citem ", " Cpot ", " Cpot25 "))
-        and not r.get("Treasure Class", "").endswith((" Brute", " Cast", " Swarm"))
+        and not r.get("Treasure Class", "").endswith((" Brute", " Cast", " Swarm", " Infan"))
     ]
     for sr in sub_item_bases:
         base_name = sr["Treasure Class"]
-        for arch_name in ("Brute", "Cast", "Swarm"):
+        for arch_name in ("Brute", "Cast", "Swarm", "Infan"):
             aname = f"{base_name} {arch_name}"
             if aname in by_tc:
                 continue
@@ -988,10 +995,10 @@ def build_treasureclass(cfg: dict) -> str:
                 by_tc[aname] = arow
     rows.extend(arch_sub_rows)
 
-    # Clone monster TC groups (7, 8, 9, 13, 15 + Skel 107, 108, 109, 113, 115) for Brute (+200), Cast (+400), Swarm (+600)
+    # Clone monster TC groups (7, 8, 9, 13, 15 + Skel 107, 108, 109, 113, 115) for Brute (+200), Cast (+400), Swarm (+600), Infan (+800)
     arch_base_groups = ("7", "8", "9", "13", "15", "107", "108", "109", "113", "115")
     arch_cloned_rows: List[Dict[str, str]] = []
-    for arch_name, grp_offset in (("Brute", 200), ("Cast", 400), ("Swarm", 600)):
+    for arch_name, grp_offset in (("Brute", 200), ("Cast", 400), ("Swarm", 600), ("Infan", 800)):
         for grp in arch_base_groups:
             grp_rows = [r for r in rows if r.get("group") == grp]
             new_grp = str(int(grp) + grp_offset)
@@ -1035,6 +1042,7 @@ def build_treasureclass(cfg: dict) -> str:
         "207", "208", "209", "213", "215", "307", "308", "309", "313", "315",
         "407", "408", "409", "413", "415", "507", "508", "509", "513", "515",
         "607", "608", "609", "613", "615", "707", "708", "709", "713", "715",
+        "807", "808", "809", "813", "815", "907", "908", "909", "913", "915",
     )
     opt_cloned_rows: List[Dict[str, str]] = []
     for grp in opt_tc_groups:
@@ -1049,7 +1057,8 @@ def build_treasureclass(cfg: dict) -> str:
             if grp in ("7", "8", "9", "10", "16", "17", "107", "108", "109",
                        "207", "208", "209", "307", "308", "309",
                        "407", "408", "409", "507", "508", "509",
-                       "607", "608", "609", "707", "708", "709"):
+                       "607", "608", "609", "707", "708", "709",
+                       "807", "808", "809", "907", "908", "909"):
                 # Normal Monster Opt TCs: reduce NoDrop so total denominator (W_items + NoDrop) shrinks by 1/1.30,
                 # increasing per-kill drop probability of Equip, Good (Gems/Runes/Jewelry), and Gold by +30% (1.30x)
                 w_items = sum(
@@ -1068,7 +1077,8 @@ def build_treasureclass(cfg: dict) -> str:
             elif grp in ("13", "15", "113", "115",
                          "213", "215", "313", "315",
                          "413", "415", "513", "515",
-                         "613", "615", "713", "715"):
+                         "613", "615", "713", "715",
+                         "813", "815", "913", "915"):
                 # Champion & Unique Opt TCs: upgrade 2x Cpot25 (25%) -> 2x Cpot (50%) -> 2.00 vs 1.50 drops at P1 (+33%), 2.50 P2, 2.94 P5
                 it2 = opt_r.get("Item2", "").strip()
                 if " Cpot25 " in it2:

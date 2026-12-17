@@ -14,6 +14,7 @@
 #include "castalia_modules.h"
 #include "inventory_sorter.h"
 #include <D2RLPlugin/api.h>
+#include <D2RLPlugin/input.h>
 #include <D2RLPlugin/inventory.h>
 #include <D2RLPlugin/item.h>
 #include <D2RLPlugin/lifecycle_events.h>
@@ -983,6 +984,8 @@ static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) 
 
 // ── Playtest Notes: Rolling 3-Minute Encounter Buffer & /n Command ──────────
 static const D2RL::ChatCommandService* gChatCommands = nullptr;
+static const D2RL::InputService*       gInputSvc     = nullptr;
+static D2RL::Input::ActionHandle       gSortAction   = D2RL::Input::InvalidActionHandle;
 static std::mutex                      gPlaytestMutex;
 static constexpr uint64_t              kEncounterWindowMs = 180000ULL;
 
@@ -2081,19 +2084,13 @@ static D2RL::Inventory::IterationAction __cdecl CollectSortItemsCb(
 	if (!out || !info || info->handle == D2RL::InvalidItemHandle) {
 		return D2RL::Inventory::IterationAction::Continue;
 	}
-	if (info->container != D2RL::Items::ItemContainer::Inventory &&
-		info->container != D2RL::Items::ItemContainer::Cube) {
+	if (info->container != D2RL::Items::ItemContainer::Inventory) {
 		return D2RL::Inventory::IterationAction::Continue;
-	}
-	if (info->code == 0x20786F62u || info->container == D2RL::Items::ItemContainer::Cube) {
-		out->hasCube = true;
 	}
 	CastaliaSort::SortInputItem item{};
 	item.handle    = info->handle;
 	item.code      = info->code;
-	item.container = (info->container == D2RL::Items::ItemContainer::Cube)
-	                     ? CastaliaSort::SortContainer::Cube
-	                     : CastaliaSort::SortContainer::Inventory;
+	item.container = CastaliaSort::SortContainer::Inventory;
 	item.x         = info->x;
 	item.y         = info->y;
 	item.quality   = static_cast<uint8_t>(info->quality);
@@ -2131,7 +2128,7 @@ static void ExecuteInventorySortForPlayer(const D2RL::PluginContext* ctx,
 	}
 
 	const CastaliaSort::SortConfig cfg = CastaliaSort::ParseSortConfig(iniText);
-	const CastaliaSort::SortPlan plan = CastaliaSort::ComputeSortPlan(collected.items, cfg, collected.hasCube);
+	const CastaliaSort::SortPlan plan = CastaliaSort::ComputeSortPlan(collected.items, cfg, false);
 	if (!plan.success) {
 		LogLine("[CastaliaSort] (%s) Plan failed: %s", tag, plan.error.c_str());
 		return;
@@ -2217,8 +2214,20 @@ static void TriggerLocalInventorySort(const D2RL::PluginContext* ctx) noexcept {
 static void __cdecl OnSortCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
 	TriggerLocalInventorySort(ctx);
 	if (gChatCommands && gChatCommands->reply) {
-		gChatCommands->reply(ctx, "[Castalia] Sorting inventory & cube...");
+		gChatCommands->reply(ctx, "[Castalia] Sorting inventory...");
 	}
+}
+
+static D2RL::Input::ActionResult __cdecl OnSortHotkeyAction(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Input::ActionEvent* ev,
+	void* /*userData*/
+) noexcept {
+	if (!ev || ev->kind != D2RL::Input::ActionEventKind::Pressed) {
+		return D2RL::Input::ActionResult::Ignored;
+	}
+	TriggerLocalInventorySort(ctx);
+	return D2RL::Input::ActionResult::Handled;
 }
 
 static auto __cdecl OnConsoleSortCommand(D2R::Game::Client* /*client*/, const D2RL::ConsoleCommandContext* /*cmd*/, void* /*userData*/) noexcept -> D2RL::ConsoleCommandResult {
@@ -4268,13 +4277,37 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	}
 	(void)gCtx->RegisterConsoleCommand("n", &OnConsoleNoteCommand, "Save a Castalia playtest note with live 3m encounter context.");
 	(void)gCtx->RegisterConsoleCommand("note", &OnConsoleNoteCommand, "Save a Castalia playtest note with live 3m encounter context.");
-	(void)gCtx->RegisterConsoleCommand("sort", &OnConsoleSortCommand, "Auto-sort Inventory and Horadric Cube.");
+	(void)gCtx->RegisterConsoleCommand("sort", &OnConsoleSortCommand, "Auto-sort Inventory (visible 10x4 grid; Cube untouched).");
+
+	if (gCtx->QueryService(&gInputSvc) == D2RL::ServiceQueryResult::Success &&
+		D2RL::HasInputServiceField(gInputSvc, D2RL::InputServiceRequiredSize) &&
+		gInputSvc->registerAction) {
+		D2RL::Input::ActionRegistration reg{};
+		reg.structSize       = D2RL::Input::ActionRegistrationSize;
+		reg.flags            = 0;
+		reg.logicalId        = "sort-inventory";
+		reg.displayName      = "Sort Inventory";
+		reg.category         = "Castalia";
+		reg.defaultPrimary   = { D2RL::Input::Key::S, D2RL::Input::Modifier::Alt };
+		reg.defaultSecondary = { D2RL::Input::Key::None, D2RL::Input::Modifier::None };
+		reg.callback         = &OnSortHotkeyAction;
+		reg.userData         = nullptr;
+		const auto irc = gInputSvc->registerAction(gCtx, &reg, &gSortAction);
+		LogLine("[CastaliaSort] Registered InputService action 'sort-inventory' (Alt+S) rc=%u", static_cast<unsigned>(irc));
+	}
 
 	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
 	return true;
 }
 
 static void ShutdownPlugin() {
+	if (gInputSvc && gCtx && gSortAction != D2RL::Input::InvalidActionHandle) {
+		if (gInputSvc->unregisterAction) {
+			gInputSvc->unregisterAction(gCtx, gSortAction);
+		}
+		gSortAction = D2RL::Input::InvalidActionHandle;
+		gInputSvc = nullptr;
+	}
 	if (gChatCommands && gCtx) {
 		if (gChatCommands->unregisterCommand) {
 			gChatCommands->unregisterCommand(gCtx, "n");

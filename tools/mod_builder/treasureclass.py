@@ -1002,10 +1002,21 @@ def build_treasureclass(cfg: dict) -> str:
                 ar["Treasure Class"] = tc_arch
                 ar["group"] = new_grp
                 if grp in ("7", "8", "9", "107", "108", "109"):
+                    # Compensate for smaller Brute (1-2) and Caster (2-3) pack sizes by shifting weight
+                    # strictly from NoDrop -> Equip (total denominator invariant -> 0.000% consumable/gold/good drift!)
+                    equip_mult = 2.5 if arch_name == "Brute" else (1.4 if arch_name == "Cast" else 1.0)
                     for i in range(1, 11):
                         iv = ar.get(f"Item{i}", "").strip()
                         if " Equip " in iv and f"{iv} {arch_name}" in by_tc:
                             ar[f"Item{i}"] = f"{iv} {arch_name}"
+                            if equip_mult > 1.0:
+                                cur_p = int(ar.get(f"Prob{i}") or "0")
+                                nd = int(ar.get("NoDrop") or "0")
+                                if cur_p > 0 and nd > 0:
+                                    new_p = int(round(cur_p * equip_mult))
+                                    delta = min(nd, new_p - cur_p)
+                                    ar[f"Prob{i}"] = str(cur_p + delta)
+                                    ar["NoDrop"] = str(nd - delta)
                 elif grp in ("13", "15", "113", "115"):
                     for i in (1, 2):
                         iv = ar.get(f"Item{i}", "").strip()

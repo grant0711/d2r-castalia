@@ -1159,7 +1159,7 @@ def build_castalia_core_ui(cfg: dict) -> str:
         {
             "type": "ButtonWidget", "name": "castalia_sort_btn",
             "fields": {
-                "rect": { "x": 780, "y": 1336 },
+                "rect": { "x": 96, "y": 1336 },
                 "filename": "FrontEnd\\\\HD\\\\Final\\\\FrontEnd_ButtonSmall",
                 "textString": "SORT",
                 "pointSize": "$MediumFontSize",

@@ -39,7 +39,8 @@ Whenever implementing a new skill, experimenting with an unverified D2R engine f
 | `170` | `skill_decrepify` | Sorceress **Overcharge** (Lightning Stance marker = `1`) | Vanilla | **In use.** |
 | `173` | `target0` | Sorceress **Conduction** (`stance*1000 + Expansion`, `1000..3050`) | Vanilla (`Send Bits=32`) | Decoded via `COND_STANCE = (stat('target0'.accr)/1000)` and `COND_EXP = (stat('target0'.accr) - COND_STANCE*1000)`. |
 | `174` | `target1` | Sorceress **Conduction** (`1 + Stasis`, `1..101`) | Vanilla (`Send Bits=32`) | `+1` offset guarantees non-zero write for `srvdofunc=25` overwrite. |
-| `175` | `goldlost` | Sorceress **Conduction** (`1 + Arc`, `1..76`) | Vanilla (`Send Bits=24`) | `+1` offset guarantees non-zero write for `srvdofunc=25` overwrite. |
+| `175` | `goldlost` | **DO NOT REPURPOSE** — D2Game C++ writes real death-gold-loss here! | Vanilla (`Send Bits=24`) | Caused `T-012` (Sanctuary 4-frame tick drain after dying once). |
+| `257` | `item_slash_damage_percent` | Sorceress **Conduction** (`1 + Arc`, `1..76`) | `Signed=0`, `Send Bits=8`, `Save Bits=""` (patched in `afterglow.json`) | Replaced `goldlost` (`*ID 175`). 100% dead beta-cut stat with zero C++ writers; `+1` offset guarantees non-zero write for `srvdofunc=25`. |
 | `176` | `conversion_level` | Sorceress **Arc** passive (`+1` chain/bolt per 6 lvls, cap `+3`) | Vanilla (`Send Bits=8`) | **In use.** |
 | `177` | `conversion_maxhp` | Sorceress **Stasis** passive (duration S-curve, up to `+100%`) | Vanilla (`Send Bits=16`) | **In use.** |
 | `184` | `create_season` | Inert non-zero `1`-frame state wipe marker (`= 1`) | Vanilla | Used by `Stamina Fatigue` and `Stun Reset` so `srvdofunc=18` always overwrites existing states. |

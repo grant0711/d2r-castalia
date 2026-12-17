@@ -23,6 +23,10 @@
         "itemstatcost.txt": {
           "unsentparam1": {
             "Send Bits": "16"
+          },
+          "item_slash_damage_percent": {
+            "Signed": "0",
+            "Send Bits": "8"
           }
         },
         "states.txt": {
@@ -87,7 +91,7 @@
             "aurastatcalc1": "((stat('skill_handofathena'.accr) > 0) ? 1000 : ((stat('skill_decrepify'.accr) > 0) ? 2000 : ((stat('skill_frenzy'.accr) > 0) ? 3000 : 0))) + (stat('ironmaiden_level'.accr) * clc1 / 100)",
             "aurastat2": "target1",
             "aurastatcalc2": "1 + (stat('conversion_maxhp'.accr) * clc1 / 100)",
-            "aurastat3": "goldlost",
+            "aurastat3": "item_slash_damage_percent",
             "aurastatcalc3": "1 + (stat('lifetap_level'.accr) * clc1 / 100)",
             "aurastat4": "unsentparam1",
             "aurastatcalc4": "1 + clc4 * 1000 + clc5",

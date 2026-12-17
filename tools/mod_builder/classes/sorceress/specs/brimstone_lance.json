@@ -157,7 +157,7 @@
             "auratargetstate": "sorc_tempo",
             "auralencalc": "100",
             "aurastat1": "damageresist",
-            "aurastatcalc1": "0 - min(25, 5 + lvl * 3 / 4)"
+            "aurastatcalc1": "0 - min(10, 3 + lvl / 3)"
           }
         },
         "skilldesc.txt": {

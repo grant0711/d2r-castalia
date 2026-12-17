@@ -1,16 +1,22 @@
 """
 monsters.py
-Step 10: Monsters, Zones, Bosses, Mercenaries, Summon Equipment, Experience & Character Stats.
+Step 10: Monsters, Zones, Bosses, Mercenaries, Summon Equipment, Experience, Character Stats & Desecrated Zones.
+Canonical design contract: docs/engine/MONSTERS_AND_BIOMES.md (enforced by tests/test_monster_invariants.py).
+
 Generates:
-  - levels.txt (Deterministic 3-monster rosters, no guest soup, 0.42x MonDen, 1 random Unique boss pack)
-  - monstats.txt (4 Monster Archetypes, 9-Biome Resist/Weakness Matrix, 5 Capstone Bosses, 5 Baal Waves, Summon buffs)
+  - levels.txt (Curated 5-Act rosters locked identically across N/NM/H, 1.00x/1.05x/1.10x density <= vanilla,
+    curated Unique/Champ budgets +1U NM / +2U Hell, 26 Optional Exploration Dungeons)
+  - monstats.txt (4 Monster Archetypes, strict ±35%/±70% 2-step 5-Act Biome Matrix, 5 Capstone Bosses,
+    Quest Bosses, 5 Baal Waves, Summon buffs, -15%/-25% NM/Hell aidel, moderated Crit & Sk*lvl scaling)
   - monprop.txt (Boss & monster properties)
+  - monumod.txt (Curated Champion/Unique HP & modifier constants)
   - superuniques.txt (Solo-tuned Baal Throne waves & Superuniques)
   - monequip.txt (4-Tier Custom Unique Equipment for Valkyrie, Shadow Warrior, Shadow Master)
-  - difficultylevels.txt (Merc/Pet boss damage multipliers, Static Field floors)
+  - difficultylevels.txt (Merc/Pet boss damage multipliers, Static Field floors, MonsterSkillBonus 0/+7/+14)
   - hireling.txt (4 Distinct Act Mercenary Identities, 9 Act 2 Auras, no curse-overwriting Barb skills)
   - experience.txt (Solo Level 1-99 ExpRatio curve)
   - charstats.txt (2 SkillsPerLevel, 2.5x LifePerLevel, 1.75x ManaPerMagic, tactical Stamina)
+  - data/hd/global/excel/desecratedzones.json (Empty DesecratedZonesConfigs disabling Terror Zones & Heralds)
 """
 from mod_builder.common import (
     read_excel_tsv as read_tsv,
@@ -140,13 +146,196 @@ OPT_FULL_MONSTER_REMAP = {**OPT_MONSTER_REMAP, **OPT_SUB_MONSTER_REMAP}
 OPT_DST_TO_SRC = {dst: src for src, dst in OPT_FULL_MONSTER_REMAP.items()}
 
 OPTIONAL_DUNGEON_MONSTER_IDS = {
-    # 12 already-exclusive Optional Dungeon monster IDs
-    "batdemon4", "bloodlord3", "clawviper5", "cr_archer5", "imp2", "overseer4",
+    # 13 already-exclusive Optional Dungeon monster IDs
+    "batdemon4", "bloodlord3", "bloodlord6", "clawviper5", "cr_archer5", "imp2", "overseer4",
     "scarab5", "skeleton3", "skeleton5", "skmage_ltng3", "snowyeti1", "succubus2",
     # 8 freed monster IDs made exclusive to Optional Dungeons
     "zombie2", "zombie4", "zombie5", "brute2", "brute5", "corruptrogue2", "corruptrogue3", "mummy3",
     # 35 remapped Optional Dungeon monster/minion/spawn/superunique IDs
     *OPT_FULL_MONSTER_REMAP.values(),
+}
+
+# Act 1 Normal Curated Expedition Levels Matrix:
+# Curated zone rosters (mon1..N copied to umon1..N for 100% vanilla Unique/Champion behavior),
+# zone density multiplier (strictly <= 1.0x vanilla), and (MonUMin, MonUMax) elite count budget.
+# Note: Treasure floors (Cave 2, UP 2, Hole 2, Pit 2, Mausoleum) have a .ds1 Sparkly Chest room
+# that natively spawns 1 Unique/Champion pack, so MonUMin=0/MonUMax=0 keeps them at 1 pack total.
+# zone_id -> (normal_density_mult, [roster_mons], (u_min, u_max))
+ACT1_NORMAL_LEVEL_MATRIX = {
+    "2":  (0.65, ["zombie1", "fallen1"], (0, 0)),                           # Blood Moor (Breather)
+    "8":  (0.75, ["zombie1", "brute1", "fallenshaman1"], (0, 0)),           # Den of Evil (Corpsefire)
+    "3":  (0.70, ["corruptrogue1", "quillrat1", "fallenshaman1"], (0, 0)),  # Cold Plains (Bishibosh)
+    "17": (0.70, ["skeleton1", "zombie1"], (0, 0)),                         # Burial Grounds (Blood Raven — pure undead)
+    "9":  (0.85, ["zombie2", "brute2", "cr_archer6"], (0, 0)),              # Cave 1 (Opt, Coldcrow)
+    "13": (0.90, ["zombie2", "brute2", "cr_archer6"], (0, 0)),              # Cave 2 (Opt Vault, .ds1 chest pack)
+    "18": (0.95, ["skeleton6", "zombie2"], (0, 0)),                         # Crypt (Opt, Bonebreaker)
+    "19": (0.95, ["skeleton6", "zombie2"], (0, 0)),                         # Mausoleum (Opt Vault, .ds1 chest pack)
+    "4":  (0.55, ["skeleton1", "foulcrow1", "cr_archer1"], (1, 1)),         # Stony Field (Rakanishu + 1 Elite; 0.55x balances dual swarmers)
+    "10": (0.75, ["skeleton1", "goatman1", "cr_archer1"], (1, 1)),          # Underground Passage 1 (1 Elite)
+    "14": (0.85, ["skeleton6", "corruptrogue2", "cr_archer6"], (0, 0)),     # Underground Passage 2 (Opt Vault, .ds1 chest pack)
+    "5":  (0.80, ["quillrat2", "goatman2", "sk_archer1"], (1, 1)),          # Dark Wood (Treehead + 1 Elite)
+    "38": (0.95, ["fallenshaman2", "goatman2", "sk_archer1"], (2, 2)),      # Tristram (Griswold + 2 Elites)
+    "6":  (0.60, ["foulcrow2", "goatman3", "brute3"], (1, 1)),              # Black Marsh (1 Elite; Yeti + Goatmen; Ghosts stay strictly indoors)
+    "11": (0.85, ["fallen6", "brute2", "cr_archer7"], (1, 1)),              # Hole 1 (Opt, 1 Elite)
+    "15": (0.90, ["fallen6", "brute2", "cr_archer7"], (1, 1)),              # Hole 2 (Opt Vault, 1 roaming + 1 .ds1 chest)
+    "21": (0.90, ["fallen3", "goatman3", "wraith1"], (0, 0)),               # Tower Cellar 1 (Immune Wraiths)
+    "22": (0.90, ["fallen3", "goatman3", "wraith1"], (0, 0)),               # Tower Cellar 2
+    "23": (0.90, ["fallen3", "goatman3", "wraith1"], (1, 1)),               # Tower Cellar 3 (1 Elite)
+    "24": (0.90, ["fallen3", "goatman3", "wraith1"], (1, 1)),               # Tower Cellar 4 (1 Elite)
+    "25": (0.90, ["fallen3", "goatman3", "wraith1"], (0, 0)),               # Tower Cellar 5 (Countess)
+    "7":  (0.75, ["fallen3", "corruptrogue4", "cr_archer1"], (1, 1)),       # Tamoe Highland (1 Elite; 0.75x balances fallen3 swarmers)
+    "12": (0.90, ["fallen6", "corruptrogue3", "cr_archer8"], (1, 1)),       # Pit 1 (Opt, 1 Elite)
+    "16": (0.95, ["fallen6", "corruptrogue3", "cr_archer8"], (1, 1)),       # Pit 2 (Opt Vault, 1 roaming + 1 .ds1 chest)
+    "26": (0.75, ["goatman5", "sk_archer3", "corruptrogue4"], (0, 0)),      # Monastery Gate (Natural Breather)
+    "27": (0.75, ["goatman5", "sk_archer3", "corruptrogue4"], (0, 0)),      # Outer Cloister (Natural Breather)
+    "28": (0.90, ["goatman5", "sk_archer3", "skmage_fire2"], (1, 1)),       # Barracks (The Smith + 1 Elite)
+    "29": (0.90, ["goatman5", "sk_archer3", "wraith2"], (1, 1)),            # Jail 1 (1 Elite)
+    "30": (0.90, ["goatman5", "sk_archer3", "wraith2"], (0, 0)),            # Jail 2 (Pitspawn)
+    "31": (0.90, ["goatman5", "sk_archer3", "wraith2"], (1, 1)),            # Jail 3 (1 Elite)
+    "32": (0.80, ["zombie3", "bighead1", "wraith2"], (0, 0)),               # Inner Cloister (Natural Breather)
+    "33": (0.80, ["zombie3", "bighead1", "wraith2"], (0, 0)),               # Cathedral (Bone Ash)
+    "34": (0.95, ["zombie3", "bighead1", "fallenshaman4"], (1, 1)),         # Catacombs 1 (1 Elite)
+    "35": (0.95, ["zombie3", "bighead1", "fallenshaman4"], (1, 1)),         # Catacombs 2 (1 Elite)
+    "36": (0.95, ["zombie3", "bighead1", "vampire5"], (1, 1)),              # Catacombs 3 (1 Elite)
+    "37": (0.95, ["zombie3", "bighead1"], (0, 0)),                          # Catacombs 4 (Andariel — vanilla Ghoul/Dark One anteroom)
+}
+
+# Act 2 Normal Curated Expedition Levels Matrix:
+# Format: zone_id -> (normal_density_mult, [mon1..monN], (MonUMin, MonUMax), normal_aLv)
+# Design goals:
+# - Rocky Waste (41) & Dry Hills (42) are the breathable Act 2 desert openers.
+# - Sewers (47-49) are a punchier, rewarding "optional-feeling" side quest right out of town.
+# - Optional vaults (Stony Tomb 55/59, Ancient Tunnels 65) spike +1..2 aLv above their parent zones.
+# - Smooth monotonic aLv ramp (14 -> 22) fixing vanilla's inverted Palace/Arcane/Canyon levels.
+ACT2_NORMAL_LEVEL_MATRIX = {
+    # Desert Openers (Breathers)
+    "41": (0.45, ["sandleaper1", "pantherwoman1"], (1, 1), 14),                               # Rocky Waste (Act 2 Breather)
+    "42": (0.50, ["sandleaper2", "pantherwoman2", "slinger5"], (1, 1), 15),                   # Dry Hills (Gentle Ramp)
+    # Sewers (Punchier High-Reward Side Quest)
+    "47": (0.65, ["skeleton4", "mummy1", "sk_archer4"], (1, 1), 15),                          # Sewers Level 1
+    "48": (0.70, ["skeleton4", "sandraider1", "sk_archer4"], (1, 1), 16),                     # Sewers Level 2
+    "49": (0.70, ["skeleton4", "mummy1", "skmage_fire3"], (1, 1), 16),                        # Sewers Level 3 (Radament)
+    # Optional Vault 1: Stony Tomb
+    "55": (0.55, ["skeleton5", "scarab6", "skmage_ltng3"], (1, 1), 16),                       # Stony Tomb Level 1 (OPT)
+    "59": (0.60, ["skeleton5", "scarab6", "skmage_pois5"], (1, 2), 17),                       # Stony Tomb Level 2 (OPT + Creeping Feature)
+    # Halls of the Dead
+    "56": (0.50, ["mummy2", "unraveler1", "batdemon1"], (1, 1), 15),                          # Halls of the Dead Level 1
+    "57": (0.52, ["mummy2", "unraveler1", "slinger2"], (1, 1), 16),                           # Halls of the Dead Level 2
+    "60": (0.55, ["mummy2", "unraveler1", "slinger2"], (1, 1), 16),                           # Halls of the Dead Level 3 (Bloodwitch)
+    # Far Oasis & Maggot Lair (Maggot Lair: non-swarmer, sparse corridors — no Locust swarms clogging 1-tile tunnels)
+    "43": (0.65, ["scarab2", "swarm1", "vulture2"], (1, 1), 16),                              # Far Oasis (Beetleburst)
+    "62": (0.45, ["scarab2", "sandmaggot1"], (1, 1), 17),                                     # Maggot Lair Level 1 (Sparse, No Swarm)
+    "63": (0.48, ["scarab3", "sandmaggot1"], (1, 1), 17),                                     # Maggot Lair Level 2 (Sparse, No Swarm)
+    "64": (0.50, ["scarab3", "sandmaggot2"], (1, 1), 18),                                     # Maggot Lair Level 3 (Coldworm)
+    # Lost City, Ancient Tunnels (OPT), Valley of Snakes & Claw Viper Temple
+    "44": (0.55, ["sandraider2", "sandleaper3", "slinger6"], (1, 1), 17),                     # Lost City (Dark Elder)
+    "65": (0.75, ["zombie5", "sandraider5", "skmage_ltng5"], (1, 2), 19),                     # Ancient Tunnels (OPT)
+    "45": (0.65, ["clawviper2", "mummy2", "unraveler2"], (1, 1), 18),                         # Valley of Snakes
+    "58": (0.60, ["clawviper2", "mummy2", "unraveler2"], (1, 1), 18),                         # Claw Viper Temple Level 1
+    "61": (0.62, ["clawviper3", "mummy2", "unraveler2"], (1, 1), 19),                         # Claw Viper Temple Level 2 (Fangskin)
+    # Harem, Palace Cellars & Arcane Sanctuary
+    "51": (0.50, ["sandraider3", "blunderbore1", "sk_archer5"], (1, 1), 18),                  # Harem Level 2
+    "52": (0.55, ["sandraider3", "blunderbore1", "skmage_fire4"], (1, 1), 19),                # Palace Cellar Level 1
+    "53": (0.55, ["sandraider3", "blunderbore1", "skmage_pois4"], (1, 1), 19),                # Palace Cellar Level 2
+    "54": (0.58, ["sandraider3", "blunderbore1", "skmage_ltng4"], (1, 1), 19),                # Palace Cellar Level 3 (Fire Eye)
+    "74": (0.60, ["goatman4", "wraith3", "vampire1"], (1, 1), 20),                            # Arcane Sanctuary (Summoner)
+    # Canyon of the Magi, Tal Rasha's Tombs & Duriel's Lair
+    "46": (0.65, ["brute4", "scarab4", "slinger4"], (1, 2), 20),                              # Canyon of the Magi
+    "66": (0.60, ["scarab4", "blunderbore2", "unraveler3"], (1, 2), 21),                      # Tal Rasha's Tomb 1
+    "67": (0.60, ["scarab4", "blunderbore2", "unraveler3"], (1, 2), 21),                      # Tal Rasha's Tomb 2
+    "68": (0.60, ["scarab4", "blunderbore2", "unraveler3"], (1, 2), 21),                      # Tal Rasha's Tomb 3
+    "69": (0.60, ["scarab4", "blunderbore2", "unraveler3"], (1, 2), 21),                      # Tal Rasha's Tomb 4
+    "70": (0.60, ["scarab4", "blunderbore2", "unraveler3"], (1, 2), 21),                      # Tal Rasha's Tomb 5
+    "71": (0.60, ["scarab4", "blunderbore2", "unraveler3"], (1, 2), 21),                      # Tal Rasha's Tomb 6
+    "72": (0.60, ["scarab4", "blunderbore2", "unraveler3"], (1, 2), 21),                      # Tal Rasha's Tomb 7
+    "73": (0.50, ["scarab4", "blunderbore2", "unraveler3"], (0, 0), 22),                      # Duriel's Lair (Duriel)
+}
+
+# Act 3 Normal Curated Expedition Levels Matrix:
+# Format: zone_id -> (normal_density_mult, [mon1..monN], (MonUMin, MonUMax), normal_aLv)
+# Design goals:
+# - Spider Forest (76) is the Act 3 breather (NumMon=2, Thorn Hulks deferred to Spider Cavern/Great Marsh).
+# - Great Marsh & Swampy Pit use MonChainLightning + 1-2 Gloam packs (spooky without 3x Sorc-buff one-shots).
+# - Optional Kurast Temples (95-99) and Spider Cave (84) / Swampy Pit (86-87) spike with +1..2 aLv & 2U elites.
+# - Restores 1U-2U elites across all Act 3 dungeons and Travincal.
+ACT3_NORMAL_LEVEL_MATRIX = {
+    # Jungle Openers & Spider Caves
+    "76": (0.50, ["baboon3", "mosquito1"], (1, 1), 21),                                       # Spider Forest (Breather, No Thorn Hulks)
+    "84": (0.55, ["arach2", "arach6", "batdemon6"], (1, 2), 22),                              # Spider Cave (OPT)
+    "85": (0.55, ["arach3", "arach4", "batdemon2"], (1, 1), 22),                              # Spider Cavern (Sszark — spiders & cave bats only)
+    # Great Marsh & Swampy Pit (OPT)
+    "77": (0.55, ["frogdemon1", "thornhulk2", "willowisp1"], (1, 1), 22),                     # Great Marsh
+    "86": (0.55, ["mummy6", "bonefetish6", "willowisp2"], (1, 1), 23),                        # Swampy Pit Level 1 (OPT)
+    "87": (0.60, ["bonefetish6", "batdemon6", "willowisp2"], (1, 2), 23),                     # Swampy Pit Level 2 (OPT)
+    # Flayer Jungle & Flayer Dungeon
+    "78": (0.70, ["fetish3", "fetishblow3", "fetishshaman3"], (1, 1), 22),                    # Flayer Jungle
+    "88": (0.65, ["fetish3", "fetishshaman3", "bonefetish3"], (1, 1), 23),                    # Flayer Dungeon Level 1
+    "89": (0.65, ["fetish3", "fetishshaman3", "bonefetish3"], (1, 1), 23),                    # Flayer Dungeon Level 2
+    "91": (0.60, ["fetish3", "fetishshaman3", "wraith5"], (1, 1), 24),                        # Flayer Dungeon Level 3 (Endugu)
+    # Kurast City & Sewers
+    "79": (0.55, ["zealot1", "baboon4", "vulture3"], (1, 1), 23),                             # Lower Kurast
+    "80": (0.55, ["zealot2", "thornhulk3", "swarm4"], (1, 1), 23),                            # Kurast Bazaar
+    "92": (0.60, ["mummy4", "mosquito2", "batdemon3"], (1, 1), 24),                           # Kurast Sewers Level 1
+    "93": (0.60, ["mummy4", "unraveler4", "mosquito4"], (1, 2), 25),                          # Kurast Sewers Level 2
+    # Kurast Temples (94 Required Sarina; 95-99 Optional 2U Vaults)
+    "94": (0.55, ["corruptrogue5", "brute4", "arach5"], (1, 1), 24),                          # Ruined Temple (Sarina)
+    "95": (0.60, ["corruptrogue6", "brute5", "arach7"], (2, 2), 25),                          # Disused Fane (OPT)
+    "96": (0.60, ["corruptrogue6", "brute5", "arach7"], (2, 2), 25),                          # Forgotten Reliquary (OPT)
+    "81": (0.60, ["zealot3", "cantor2", "vulture4"], (1, 1), 24),                             # Upper Kurast
+    "82": (0.60, ["zealot3", "cantor3", "sandraider4"], (1, 1), 25),                          # Kurast Causeway
+    "97": (0.60, ["clawviper5", "scarab5", "vampire6"], (2, 2), 26),                          # Forgotten Temple (OPT)
+    "98": (0.60, ["clawviper5", "scarab5", "vampire6"], (2, 2), 26),                          # Ruined Fane (OPT)
+    "99": (0.60, ["clawviper5", "scarab5", "vampire6"], (2, 2), 26),                          # Disused Reliquary (OPT)
+    # Travincal & Durance of Hate
+    "83": (0.60, ["zealot3", "cantor3", "vampire2"], (1, 1), 25),                             # Travincal (Council)
+    "100": (0.55, ["bonefetish5", "blunderbore3", "vampire3"], (1, 2), 26),                   # Durance of Hate Level 1
+    "101": (0.55, ["bonefetish5", "blunderbore3", "vampire3"], (1, 2), 26),                   # Durance of Hate Level 2
+    "102": (0.50, ["vampire4", "blunderbore3"], (1, 1), 27),                                  # Durance of Hate Level 3 (Mephisto)
+}
+
+# Act 4 Normal Curated Expedition Levels Matrix (Hellfire & Brimstone):
+# - Outer Steppes (104) is the Act 4 breather (NumMon=2, no Gloams/Finger Mages).
+# - Plains of Despair (105) introduces Gloams (willowisp3) alongside Doom Knights & Regurgitators.
+# - City (106) -> River (107) -> Chaos Sanctuary (108) ramp cleanly to 1-2U elites.
+ACT4_NORMAL_LEVEL_MATRIX = {
+    "104": (0.40, ["vilemother1", "doomknight1"], (1, 1), 26),                                # Outer Steppes (Act 4 Breather)
+    "105": (0.45, ["regurgitator1", "doomknight1", "willowisp3"], (1, 1), 27),                # Plains of Despair (Izual)
+    "106": (0.50, ["bighead5", "doomknight2", "fingermage2"], (1, 1), 28),                    # City of the Damned
+    "107": (0.55, ["vilemother3", "blunderbore4", "doomknight2"], (1, 2), 28),                # River of Flame (Hephasto)
+    "108": (0.60, ["fingermage3", "doomknight3", "megademon3"], (1, 2), 29),                  # Chaos Sanctuary (Diablo)
+}
+
+# Act 5 Normal Curated Expedition Levels Matrix (Frozen Highlands, Ice Caves & Worldstone):
+# - Bloody Foothills (110) is the Act 5 breather (NumMon=2).
+# - Restores 1-2U elites across Halls (122-124) and Worldstone Keep / Throne (128-131).
+# - Optional side vaults (Drifter Cavern 116, Icy Cellar 119, Abaddon/Acheron/Infernal Pit 125-127)
+#   spike with +2 aLv and guaranteed 2U elites.
+ACT5_NORMAL_LEVEL_MATRIX = {
+    # Siege Foothills & Highlands
+    "110": (0.40, ["minion1", "deathmauler1"], (1, 1), 29),                                   # Bloody Foothills (Act 5 Breather)
+    "111": (0.50, ["minion1", "imp1", "siegebeast2"], (1, 1), 30),                            # Frigid Highlands (Eldritch)
+    "112": (0.50, ["minion2", "siegebeast2", "overseer2"], (1, 1), 31),                       # Arreat Plateau
+    # Ice Caves & Optional Vaults
+    "113": (0.55, ["reanimatedhorde1", "frozenhorror1", "succubus3"], (1, 1), 32),            # Crystalline Passage
+    "114": (0.55, ["reanimatedhorde1", "frozenhorror1", "succubus5"], (1, 2), 33),            # Frozen River (Anya)
+    "115": (0.55, ["snowyeti2", "frozenhorror2", "deathmauler3"], (1, 1), 33),                # Glacial Trail
+    "116": (0.60, ["snowyeti1", "succubus2", "bloodlord6"], (2, 2), 35),                      # Drifter Cavern (OPT 2U)
+    "117": (0.55, ["siegebeast2", "imp4"], (2, 2), 34),                                       # Frozen Tundra (2U N -> 3U NM -> 4U H Crush Beast ambush)
+    "118": (0.55, ["frozenhorror3", "deathmauler3", "bloodlord1"], (1, 2), 35),               # Ancients' Way
+    "119": (0.60, ["snowyeti3", "succubus6", "reanimatedhorde6"], (2, 2), 37),                # Icy Cellar (OPT 2U)
+    # Nihlathak's Halls
+    "122": (0.55, ["reanimatedhorde3", "bloodlord2", "putriddefiler1"], (1, 1), 36),          # Halls of Anguish
+    "123": (0.55, ["reanimatedhorde4", "bloodlord2", "putriddefiler2"], (1, 2), 37),          # Halls of Pain
+    "124": (0.55, ["reanimatedhorde4", "bloodlord2", "succubus4"], (1, 2), 38),               # Halls of Vaught (Nihlathak)
+    # Optional Hell Portals
+    "125": (0.60, ["bloodlord3", "imp2"], (2, 2), 35),                                        # Abaddon (OPT 2U)
+    "126": (0.60, ["bloodlord4", "overseer5"], (2, 2), 36),                                   # Pit of Acheron (OPT 2U)
+    "127": (0.60, ["imp6", "overseer4"], (2, 2), 38),                                         # Infernal Pit (OPT 2U)
+    # Worldstone Keep & Throne
+    "128": (0.60, ["reanimatedhorde5", "bloodlord5", "succubuswitch2"], (1, 2), 39),          # Worldstone Keep Level 1
+    "129": (0.60, ["reanimatedhorde5", "bloodlord5", "putriddefiler3"], (1, 2), 40),          # Worldstone Keep Level 2
+    "130": (0.60, ["bloodlord7", "succubuswitch2", "putriddefiler4"], (1, 2), 41),            # Worldstone Keep Level 3
+    "131": (0.60, ["bloodlord7", "succubuswitch3", "willowisp4"], (1, 2), 42),                # Throne of Destruction
 }
 
 # Stationary nest/spawner -> mobile counterpart for umon1..3 (since nests can't spawn as Uniques)
@@ -184,9 +373,7 @@ ZONE_DENSITY_TIER_1_SWARM = {
     "Act 1 - Cave 5 Treasure",      # Pit Level 2
     # Act 2
     "Act 2 - Desert 3",             # Far Oasis
-    "Act 2 - Lair 1 A",             # Maggot Lair Level 1
-    "Act 2 - Lair 1 B",             # Maggot Lair Level 2
-    "Act 2 - Lair 1 Treasure",      # Maggot Lair Level 3
+    # (Maggot Lair 1-3 intentionally excluded from Tier 1 Swarm -> Tier 4 Sparse 0.50x for tight 1-tile corridors)
     # Act 3
     "Act 3 - Jungle 1",             # Spider Forest
     "Act 3 - Jungle 2",             # Great Marsh
@@ -302,6 +489,10 @@ def build_levels(cfg: dict) -> str:
         if not name or name == "Expansion" or zid in FIXED_SKIP_ZONE_IDS:
             continue
 
+        van_md_n = parse_int(row.get("MonDen", ""))
+        van_md_nm = parse_int(row.get("MonDen(N)", ""))
+        van_md_h = parse_int(row.get("MonDen(H)", ""))
+
         # Strictly 1 Random Unique Boss Pack per combat zone (including preset floors & Bloody Foothills)
         for u_col in ("MonUMin", "MonUMax", "MonUMin(N)", "MonUMax(N)", "MonUMin(H)", "MonUMax(H)"):
             if parse_int(row.get(u_col, "")) > 0 or name == "Act 5 - Siege 1":
@@ -399,6 +590,83 @@ def build_levels(cfg: dict) -> str:
                     if cur_m in OPT_MONSTER_REMAP:
                         row[col] = OPT_MONSTER_REMAP[cur_m]
 
+        # 4b. Act 1 Curated Expedition Levels Matrix (synced across Normal, Nightmare & Hell):
+        #     - 100% identical monster composition (mon1..N copied to nmon1..N & umon1..N)
+        #     - Density anchored to curated Normal MonDen: 1.00x N -> 1.05x NM -> 1.10x H (capped <= vanilla)
+        #     - Unique/Champ pack budget: Normal (u_min..u_max) -> NM +1U (cap 4) -> Hell +2U (cap 5)
+        if zid in ACT1_NORMAL_LEVEL_MATRIX:
+            n_dens_mult, n_roster, (u_min, u_max) = ACT1_NORMAL_LEVEL_MATRIX[zid]
+            row["NumMon"] = str(len(n_roster))
+            for i in range(1, 26):
+                m_val = n_roster[i - 1] if i <= len(n_roster) else ""
+                row[f"mon{i}"] = m_val
+                row[f"nmon{i}"] = m_val
+                row[f"umon{i}"] = m_val
+            row["MonUMin"] = str(u_min)
+            row["MonUMax"] = str(u_max)
+            if u_max == 0:
+                row["MonUMin(N)"], row["MonUMax(N)"] = "1", "1"
+                row["MonUMin(H)"], row["MonUMax(H)"] = "1", "2"
+            else:
+                row["MonUMin(N)"] = str(min(4, u_min + 1))
+                row["MonUMax(N)"] = str(min(4, u_max + 1))
+                row["MonUMin(H)"] = str(min(5, u_min + 2))
+                row["MonUMax(H)"] = str(min(5, u_max + 2))
+            if van_md_n > 0:
+                cur_md = max(1, int(round(van_md_n * n_dens_mult)))
+                row["MonDen"] = str(cur_md)
+                if van_md_nm > 0:
+                    row["MonDen(N)"] = str(min(van_md_nm, max(1, int(round(cur_md * 1.05)))))
+                if van_md_h > 0:
+                    row["MonDen(H)"] = str(min(van_md_h, max(1, int(round(cur_md * 1.10)))))
+            # Optional dungeons Hole (11,15) and Pit (12,16) sit +1 aLv above their parent overland zones
+            # (Black Marsh aLv 6 -> Hole aLv 7; Tamoe Highland aLv 8 -> Pit aLv 9).
+            if zid in ("11", "15"):
+                row["MonLvl"] = "7"
+                if "MonLvlEx" in row:
+                    row["MonLvlEx"] = "7"
+            elif zid in ("12", "16"):
+                row["MonLvl"] = "9"
+                if "MonLvlEx" in row:
+                    row["MonLvlEx"] = "9"
+
+        # 4c. Act 2, Act 3, Act 4 & Act 5 Curated Expedition Levels Matrix (synced across N/NM/H):
+        _curated_act_map = (
+            ACT2_NORMAL_LEVEL_MATRIX.get(zid)
+            or ACT3_NORMAL_LEVEL_MATRIX.get(zid)
+            or ACT4_NORMAL_LEVEL_MATRIX.get(zid)
+            or ACT5_NORMAL_LEVEL_MATRIX.get(zid)
+        )
+        if _curated_act_map is not None:
+            n_dens_mult, n_roster, (u_min, u_max), n_alvl = _curated_act_map
+            row["NumMon"] = str(len(n_roster))
+            for i in range(1, 26):
+                m_val = n_roster[i - 1] if i <= len(n_roster) else ""
+                row[f"mon{i}"] = m_val
+                row[f"nmon{i}"] = m_val
+                row[f"umon{i}"] = m_val
+            row["MonUMin"] = str(u_min)
+            row["MonUMax"] = str(u_max)
+            if u_max == 0:
+                row["MonUMin(N)"], row["MonUMax(N)"] = "1", "1"
+                row["MonUMin(H)"], row["MonUMax(H)"] = "1", "2"
+            else:
+                row["MonUMin(N)"] = str(min(4, u_min + 1))
+                row["MonUMax(N)"] = str(min(4, u_max + 1))
+                row["MonUMin(H)"] = str(min(5, u_min + 2))
+                row["MonUMax(H)"] = str(min(5, u_max + 2))
+            base_md = van_md_n if van_md_n > 0 else (van_md_nm if name == "Act 5 - Siege 1" else 0)
+            if base_md > 0:
+                cur_md = max(1, int(round(base_md * n_dens_mult)))
+                row["MonDen"] = str(cur_md)
+                if van_md_nm > 0:
+                    row["MonDen(N)"] = str(min(van_md_nm, max(1, int(round(cur_md * 1.05)))))
+                if van_md_h > 0:
+                    row["MonDen(H)"] = str(min(van_md_h, max(1, int(round(cur_md * 1.10)))))
+            row["MonLvl"] = str(n_alvl)
+            if "MonLvlEx" in row:
+                row["MonLvlEx"] = str(n_alvl)
+
     # 5. Subterranean depth-based vanilla dungeon ambience attenuation (sounds.txt + soundenviron.txt + levels.txt):
     #    - Depth 1: untouched vanilla ambience (100%, 1.0x events)
     #    - Depth 2: 65% ambient bed volume + 1.5x sparser random ambient events
@@ -484,6 +752,56 @@ def build_levels(cfg: dict) -> str:
         elif lid in INDOOR_DEPTH_3_PLUS_IDS:
             row["SoundEnv"] = _get_or_clone_env(cur_env, 3)
 
+    # 6. Crowd / Screen-Load Safety Clamp (Hard Castalia Rule):
+    #    Ensure Effective Bodies (MonDen * AvgPackSize) NEVER exceeds 1.10x Vanilla for any zone
+    #    across Normal, Nightmare, and Hell — preventing swarmer pack-size bumps from flooding screens.
+    import csv as _csv
+    import os as _os
+    from mod_builder.common import MOD_EXCEL
+
+    mod_ms_path = _os.path.join(MOD_EXCEL, "monstats.txt")
+    if _os.path.exists(mod_ms_path):
+        _, van_lvls = read_tsv("levels.txt")
+        van_lvl_by_id = {r.get("Id", "").strip(): r for r in van_lvls if r.get("Id", "").strip()}
+        _, van_ms = read_tsv("monstats.txt")
+        van_ms_by_id = {r.get("Id", "").strip(): r for r in van_ms if r.get("Id", "").strip()}
+        with open(mod_ms_path, "r", encoding="utf-8", errors="replace") as _mf:
+            mod_ms_by_id = {r["Id"]: r for r in _csv.DictReader(_mf, delimiter="\t") if r.get("Id")}
+
+        def _avg_pack(lrow: dict, ms_map: dict, mon_pfx: str) -> float:
+            nm = max(1, parse_int(lrow.get("NumMon", "3"), 3))
+            roster = [
+                (lrow.get(f"{mon_pfx}{i}") or "").strip()
+                for i in range(1, 26)
+                if (lrow.get(f"{mon_pfx}{i}") or "").strip() in ms_map
+            ][:nm]
+            if not roster:
+                return 0.0
+            packs = [
+                (parse_int(ms_map[m].get("MinGrp", "1"), 1) + parse_int(ms_map[m].get("MaxGrp", "1"), 1)) / 2.0
+                + (parse_int(ms_map[m].get("PartyMin", "0")) + parse_int(ms_map[m].get("PartyMax", "0"))) / 2.0
+                for m in roster
+            ]
+            return sum(packs) / len(packs)
+
+        for row in rows:
+            zid = (row.get("Id") or "").strip()
+            vrow = van_lvl_by_id.get(zid)
+            if not vrow:
+                continue
+            for md_col, mon_pfx in (("MonDen", "mon"), ("MonDen(N)", "nmon"), ("MonDen(H)", "nmon")):
+                v_md = parse_int(vrow.get(md_col, "0"))
+                m_md = parse_int(row.get(md_col, "0"))
+                if v_md <= 0 or m_md <= 0:
+                    continue
+                v_pk = _avg_pack(vrow, van_ms_by_id, mon_pfx)
+                m_pk = _avg_pack(row, mod_ms_by_id, mon_pfx)
+                if v_pk <= 0 or m_pk <= 0:
+                    continue
+                max_allowed_md = int((v_md * v_pk * 1.10) / m_pk)
+                if m_md > max_allowed_md and max_allowed_md > 0:
+                    row[md_col] = str(max_allowed_md)
+
     write_tsv("sounds.txt", snd_headers, snd_rows)
     write_tsv("soundenviron.txt", env_headers, env_rows)
     return write_tsv("levels.txt", headers, rows)
@@ -494,16 +812,15 @@ def build_levels(cfg: dict) -> str:
 # ============================================================================
 
 HEAVY_BRUTE_BASES = {
-    "zombie1", "brute2", "mummy1", "blunderbore1", "thornhulk1",
-    "regurgitator1", "megademon1", "reanimatedhorde1", "siegebeast1",
+    "brute2", "arach1", "blunderbore1", "thornhulk1",
+    "regurgitator1", "megademon1", "siegebeast1",
     "snowyeti1", "frozenhorror1", "bloodlord1", "hellbovine",
 }
 
 SWARMER_BASES = {
     "fallen1", "quillrat1", "foulcrow1", "sandleaper1", "swarm1",
-    "scarab1", "vulture1", "mosquito1", "fetish1", "fetishblow1",
-    "bonefetish1", "arach1", "frogdemon1", "vilechild1", "painworm1",
-    "imp1", "minion1",
+    "mosquito1", "fetish1", "fetishblow1",
+    "bonefetish1", "vilechild1", "painworm1", "imp1",
 }
 
 ARCANE_CASTER_BASES = {
@@ -514,12 +831,12 @@ ARCANE_CASTER_BASES = {
 }
 
 RES_COLOR_LABELS = {
-    "Dm": "ÿc4Physicalÿc0",
-    "Ma": "ÿc8Magicÿc0",
+    "Dm": "ÿc4Physÿc0",
+    "Ma": "ÿc8Magÿc0",
     "Fi": "ÿc1Fireÿc0",
-    "Li": "ÿc9Lightningÿc0",
+    "Li": "ÿc9Ltngÿc0",
     "Co": "ÿc3Coldÿc0",
-    "Po": "ÿc2Poisonÿc0",
+    "Po": "ÿc2Poisÿc0",
 }
 
 NEUTRAL_FAMILIES = {
@@ -529,20 +846,23 @@ NEUTRAL_FAMILIES = {
     "baboon1",        # Dune Beast -> Temple Guard (5)
     "vulture1",       # Carrion Bird -> Winged Nightmare (4)
     "sandleaper1",    # Sand Leaper -> Cliff Lurker (5)
-    "frogdemon1",     # Swamp Dweller -> Slime Prince (3)
-    "deathmauler1",   # Death Mauler -> Death Brigadier (5)
+    "fetish1",        # Rat Man -> Soul Killer (5) — wet jungle tribesmen (Neutral)
+    "fetishblow1",    # Rat Man / Fetish / Flayer Blowdart (5) — wet jungle tribesmen (Neutral)
+    "imp1",           # Demon Imps (8) — neutral nuisance skirmishers
+    "vilemother1",    # Flesh Spawner -> Grotesque (3) — Act 4 Hell brood-mothers (Neutral)
+    "regurgitator1",  # Corpse Spitter -> Maw Fiend (3) — Act 4 scavenger beasts (Neutral)
     "painworm1",      # Pain Worm -> Anguish Worm (5)
     "vilechild1",     # Flesh Beast -> Grotesque Wyrm (3)
     "maggotbaby1",    # Sand Maggot Young -> World Killer Young (hatched children)
 }
 
 NEUTRAL_MONSTER_IDS = {
-    "minion1",
-    "minion2",
     "suicideminion1",
     "suicideminion2",
     "arach1",
     "arach2",
+    "slinger2",       # Spear Cat (chilled javelins — Neutral)
+    "slinger5",       # Spear Cat (Act 2 — Neutral)
 }
 
 
@@ -576,73 +896,98 @@ def _get_monster_affinity(
         return (None, 0, None, 0)
 
     # 2. SINGLE-AFFINITY (~1/3 = 33.6%, 101/301 progression monsters)
-    # A) Only Resists ("Resists: <Element>")
-    if base_id in {"corruptrogue1", "cr_archer1", "cr_lancer1", "goatman1"}:
-        return (None, 0, "Co", t_res)
+    # A) Only Resists ("Res: <Element>")
+    # Diegetic Act 1 cleanup: physical Corrupt Rogues, Lancers, Archers, Goatmen, and Fallen/Carvers stay Neutral
+    # (only elemental shamans/casters carry elemental resists matching what they cast).
+    if base_id in {"corruptrogue1", "cr_lancer1", "cr_archer1", "goatman1", "fallen1"}:
+        return (None, 0, None, 0)
     if base_id in {"brute2", "hellbovine", "blunderbore1"}:
         return (None, 0, "Dm", t_res if base_id != "blunderbore1" else 2)
     if base_id in {"pantherwoman1", "slinger1", "slinger5"}:
-        return (None, 0, "Fi", t_res)
+        return ("Co", 1, "Fi", 1)
     if base_id == "zealot1":
-        return (None, 0, "Ma", t_res)
-    if base_id in {"overseer1", "imp1"}:
-        return (None, 0, "Fi", t_res)
-    if base_id == "fallen1":
-        return (None, 0, "Fi", 2)
+        return ("Li", t_weak, "Ma", t_res)
+    if base_id in {"overseer1", "fallenshaman1"}:
+        return (None, 0, "Fi", 2 if base_id == "fallenshaman1" else t_res)
+    if base_id in {"wraith1", "swarm1"}:
+        return (None, 0, "Dm", 2)
+    if base_id == "thornhulk1":
+        return ("Li", 1, "Dm", 1)
+    if base_id == "willowisp1":
+        return (None, 0, "Li", 2)
 
     # B) Only Vulnerable ("Vulnerable: <Element>")
-    if base_id in {"skeleton1", "sk_archer1"}:
-        return ("Fi", t_weak, None, 0)
-    if base_id in {"fetish1", "fetishblow1"}:
-        return ("Fi", t_weak, None, 0)
+    if base_id == "vampire1":
+        return ("Ma", 2, None, 0)
     if base_id == "batdemon1":
-        return ("Co", t_weak, None, 0)
+        if mon_id in {"batdemon3", "batdemon6"}:  # Gloombats (El1=ltng)
+            return ("Dm", 1, "Li", 1)
+        return ("Li", 1, None, 0)
     if base_id == "mosquito1":
-        return ("Fi", t_weak, None, 0)
-    if base_id == "swarm1":
-        return ("Fi", t_weak, None, 0)
-    if base_id in {"succubus1", "succubuswitch1"}:
-        return ("Dm", t_weak if base_id == "succubus1" else 2, None, 0)
+        return ("Li", t_weak, None, 0)
+    if base_id == "deathmauler1":
+        return ("Po", 1, None, 0)
+    if base_id == "minion1":
+        return ("Po", 1, "Co", 1)
+    if base_id == "succubus1":
+        return ("Dm", t_weak, None, 0)
+    if base_id == "succubuswitch1":
+        return ("Dm", 1, "Ma", 1)
 
     # 3. BOTH ("Vulnerable: <Element> | Resists: <Element>") (~1/2 = 49.8%, 150/301 progression monsters)
-    if base_id in {"zombie1", "mummy1", "vilemother1", "putriddefiler1", "skmage_pois1"}:
+    # Aquatic / swamp bog creatures (frogdemon1..3, tentacle1..3): double weak to Lightning, resistant to Poison
+    if base_id in {"frogdemon1", "tentacle1", "tentaclehead1"}:
+        return ("Li", 2, "Po", 2)
+    # Skeletons & Skeleton Mages: brittle bone is universally Weak: Physical and Resistant to Poison
+    # (elemental Skeleton Mages also resist their own element via dual-resistance in build_monstats).
+    if base_id in {"skeleton1", "sk_archer1", "skmage_pois1"}:
+        return ("Dm", 2 if base_id == "skmage_pois1" else t_weak, "Po", 2)
+    if base_id == "skmage_fire1":
+        return ("Dm", 2, "Fi", 2)
+    if base_id == "skmage_cold1":
+        return ("Dm", 2, "Co", 2)
+    if base_id == "skmage_ltng1":
+        return ("Dm", 2, "Li", 2)
+    if base_id in {"zombie1", "mummy1", "putriddefiler1"}:
         return ("Fi", 2, "Po", 2)
     if base_id == "sandmaggot1":
-        return ("Fi", t_weak, "Po", 2)
+        return (None, 0, "Po", 1)
     if base_id == "arach1":
         if mon_id == "arach4":  # Flame Spider
             return ("Co", 2, "Fi", 2)
         return ("Fi", t_weak, "Po", 2)
-    if base_id in {"fallenshaman1", "fetishshaman1", "skmage_fire1", "councilmember1", "megademon1", "baalhighpriest", "venomlord"}:
+    if base_id in {"fetishshaman1", "councilmember1", "megademon1", "baalhighpriest", "venomlord"}:
         return ("Co", 2, "Fi", 2)
     if base_id == "bighead1":
+        if mon_id == "bighead5":
+            return ("Co", 1, "Li", 1)
         return ("Co", t_weak, "Li", 2)
     if base_id == "scarab1":
         return ("Co", 2, "Li", 2)
-    if base_id in {"wraith1", "siegebeast1", "bloodlord1"}:
+    if base_id == "bloodlord1":
         return ("Ma", 2, "Dm", 2)
-    if base_id == "willowisp1":
-        return ("Dm", 2, "Li", 2)
+    if base_id == "siegebeast1":
+        return ("Ma", 2, "Dm", 1)
     if base_id == "clawviper1":
-        return ("Fi", t_weak, "Co", 2)
-    if base_id in {"vampire1", "skmage_cold1", "reanimatedhorde1", "snowyeti1", "frozenhorror1"}:
+        return (None, 0, "Co", 2)
+    if base_id in {"reanimatedhorde1", "snowyeti1", "frozenhorror1"}:
         return ("Fi", 2, "Co", 2)
-    if base_id == "thornhulk1":
-        return ("Fi", 2, "Dm", 2)
     if base_id == "unraveler1":
-        return ("Fi", 2, "Ma", 2)
+        return (None, 0, "Ma", 2)
     if base_id == "bonefetish1":
-        return ("Ma", 2, "Po", 2)
-    if base_id in {"cantor1", "fingermage1", "doomknight3"}:
-        return ("Dm", 2, "Ma", 2)
-    if base_id == "regurgitator1":
-        return ("Li", 2, "Po", 2)
-    if base_id in {"doomknight1", "baalminion1"}:
+        return ("Dm", 2, "Po", 2)
+    if base_id == "cantor1":
+        return ("Li", 1, "Ma", 1)
+    if base_id == "fingermage1":
+        return ("Ma", 1, "Dm", 1)
+    if base_id == "doomknight1":
+        return ("Ma", 1, "Fi", 1)
+    if base_id == "baalminion1":
         return ("Ma", 2, "Fi", 2)
     if base_id == "doomknight2":
-        return ("Co", 2, "Li", 2)
-    if base_id == "skmage_ltng1":
-        return ("Po", 2, "Li", 2)
+        return ("Co", 1, "Li", 1)
+    if base_id == "doomknight3":
+        return ("Dm", 1, "Co", 2)
     if base_id in {"minion1", "suicideminion1"}:
         if any(mon_id.endswith(s) for s in ("3", "6", "8")):
             return ("Fi", 2, "Co", 2)
@@ -707,7 +1052,7 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Level"], row["Level(N)"], row["Level(H)"] = "14", "49", "76"
         row["Velocity"], row["Run"] = "9", "9"
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "45", "50", "55"
-        row["Crit"] = "25"
+        row["Crit"] = "15"
         row["Sk1lvl"], row["Sk2lvl"] = "4", "4"
         row["MonProp"] = "andariel"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
@@ -741,7 +1086,7 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         # Relentless arena pursuit (Velocity 9 / Run 13) + higher Charge/Jab/Smite/HolyFreeze levels
         row["Velocity"], row["Run"] = "9", "13"
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "45", "50", "55"
-        row["Crit"] = "25"
+        row["Crit"] = "15"
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"] = "7", "18", "10", "5"
         row["MonProp"] = "duriel"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "0", "0", "0"
@@ -775,7 +1120,7 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Level"], row["Level(N)"], row["Level(H)"] = "26", "59", "87"
         row["Velocity"], row["Run"] = "9", "10"
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "45", "50", "55"
-        row["Crit"] = "25"
+        row["Crit"] = "16"
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk5lvl"], row["Sk6lvl"] = "8", "8", "9", "8", "4", "8"
         row["MonProp"] = "mephisto"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "0", "0", "0"
@@ -804,7 +1149,7 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Level"], row["Level(N)"], row["Level(H)"] = "32", "63", "92"
         row["Velocity"], row["Run"] = "9", "12"
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "45", "50", "55"
-        row["Crit"] = "28"
+        row["Crit"] = "17"
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk5lvl"], row["Sk6lvl"] = "6", "6", "7", "5", "7", "10"
         row["MonProp"] = "diablo"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
@@ -838,7 +1183,7 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Level"], row["Level(N)"], row["Level(H)"] = "42", "75", "99"
         row["Velocity"], row["Run"] = "8", "10"
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "45", "50", "55"
-        row["Crit"] = "30"
+        row["Crit"] = "18"
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk6lvl"], row["Sk7lvl"] = "4", "4", "4", "4", "5", "5"
         row["MonProp"] = "baalcrab"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
@@ -878,7 +1223,7 @@ def _configure_baal_wave_monsters(
         return False, None, None
 
     row["aidist"], row["aidist(N)"], row["aidist(H)"] = "42", "46", "50"
-    row["Crit"] = "20"
+    row["Crit"] = "14"
     for col, mult in (("minHP", 2.40), ("maxHP", 2.40), ("MinHP(N)", 2.75), ("MaxHP(N)", 2.75), ("MinHP(H)", 3.10), ("MaxHP(H)", 3.10)):
         row[col] = scale_int(row[col], mult)
     for col in (
@@ -935,7 +1280,7 @@ def _configure_quest_superuniques(row: dict, mon_id: str) -> bool:
         return False
 
     row["aidist"], row["aidist(N)"], row["aidist(H)"] = "42", "46", "50"
-    row["Crit"] = "22"
+    row["Crit"] = "15"
 
     # Cap any >= 100% resistance at 99% so no quest boss triggers native "Immune to X"
     for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
@@ -1261,20 +1606,51 @@ def _format_monster_affinity_desc(
     orig_desc_key: str = "",
     vuln_steps: int = 1,
     res_steps: int = 1,
+    res_elem2: str | None = None,
+    res_steps2: int = 1,
+    extra_tag: str = "",
+    vuln_elem2: str | None = None,
+    vuln_steps2: int = 1,
 ) -> str:
     parts: list[str] = []
+    vuln_labels: list[str] = []
     if vuln_elem:
-        parts.append(f"Vulnerable: {_format_elem_label(vuln_elem, vuln_steps)}")
+        vuln_labels.append(_format_elem_label(vuln_elem, vuln_steps))
+    if vuln_elem2:
+        vuln_labels.append(_format_elem_label(vuln_elem2, vuln_steps2))
+    if vuln_labels:
+        parts.append(f"Weak: {', '.join(vuln_labels)}")
+    res_labels: list[str] = []
     if res_elem:
-        parts.append(f"Resists: {_format_elem_label(res_elem, res_steps)}")
+        res_labels.append(_format_elem_label(res_elem, res_steps))
+    if res_elem2:
+        res_labels.append(_format_elem_label(res_elem2, res_steps2))
+    if res_labels:
+        parts.append(f"Res: {', '.join(res_labels)}")
     tactical_tag = TACTICAL_DESCSTR_MAP.get(orig_desc_key)
     if tactical_tag:
         parts.append(tactical_tag)
+    if extra_tag:
+        parts.append(extra_tag)
     return " | ".join(parts)
 
 
 def build_monstats(cfg: dict) -> str:
+    import os
+    from mod_builder.common import MOD_EXCEL
+
     headers, rows = read_tsv("monstats.txt")
+    # Load valid TreasureClass names from built treasureclassex.txt so archetype suffixes (Brute/Cast/Swarm)
+    # are only assigned when the exact target TC exists.
+    valid_tcs: set[str] = set()
+    tc_path = os.path.join(MOD_EXCEL, "treasureclassex.txt")
+    if os.path.isfile(tc_path):
+        with open(tc_path, "r", encoding="utf-8", errors="replace") as tcf:
+            next(tcf, None)
+            for line in tcf:
+                tname = line.split("\t", 1)[0].strip()
+                if tname:
+                    valid_tcs.add(tname)
     desc_pool = _get_descstr_pool()
     text_to_key: dict[str, str] = {}
     pool_idx = 0
@@ -1286,10 +1662,15 @@ def build_monstats(cfg: dict) -> str:
         orig_d: str = "",
         vuln_steps: int = 1,
         res_steps: int = 1,
+        res_elem2: str | None = None,
+        res_steps2: int = 1,
+        extra_tag: str = "",
+        vuln_elem2: str | None = None,
+        vuln_steps2: int = 1,
     ) -> None:
         nonlocal pool_idx
         desc_text = _format_monster_affinity_desc(
-            vuln_elem, res_elem, orig_d, vuln_steps, res_steps
+            vuln_elem, res_elem, orig_d, vuln_steps, res_steps, res_elem2, res_steps2, extra_tag, vuln_elem2, vuln_steps2
         )
         if not desc_text:
             r["DescStr"] = ""
@@ -1311,6 +1692,17 @@ def build_monstats(cfg: dict) -> str:
         # 0. Act 1 Rogue Mercenary: Enable equipping Arrows (bowq) in off-hand (slot_left_arm)
         if mon_id == "roguehire":
             row["leftArmItemType"] = "bowq"
+
+        # 0b. Decouple all hostile monsters from reworked Pal/Bar/Ass/Sor player skills
+        #     (pointing Skill1..8 at 100% vanilla Mon* skill clones so player reworks never distort monsters).
+        if row.get("killable", "") == "1" and row.get("Align", "") == "":
+            from mod_builder.skills import MONSTER_SKILL_CLONES
+            _mon_sk_remap = {van_s: mon_s for mon_s, van_s in MONSTER_SKILL_CLONES}
+            for _si in range(1, 9):
+                _scol = f"Skill{_si}"
+                _sv = (row.get(_scol) or "").strip()
+                if _sv in _mon_sk_remap:
+                    row[_scol] = _mon_sk_remap[_sv]
 
         # 1. Capstone Bosses
         if _configure_capstone_bosses(row, mon_id):
@@ -1351,9 +1743,9 @@ def build_monstats(cfg: dict) -> str:
                     if parse_int(row.get(col, "0")) >= 100:
                         row[col] = "99"
 
-        # 4. Regular Spawnable Enemy Monsters (plus maggotbaby1..6 hatched children & putriddefiler1..5)
+        # 4. Regular Spawnable Enemy Monsters (plus maggotbaby1..6 hatched children, tentacle1..3 river tentacles & putriddefiler1..5)
         if (
-            (row.get("isSpawn", "") != "1" and base_id != "maggotbaby1")
+            (row.get("isSpawn", "") != "1" and base_id not in {"maggotbaby1", "tentacle1"})
             or row.get("killable", "") != "1"
             or row.get("Align", "") != ""
             or (row.get("boss", "") == "1" and base_id != "putriddefiler1")
@@ -1369,11 +1761,19 @@ def build_monstats(cfg: dict) -> str:
                 row[col] = scale_int(row[col], 1.50)
             for col in ("Exp", "Exp(N)", "Exp(H)"):
                 row[col] = scale_int(row[col], 2.40)
+            if base_id in {"tentacle1", "tentaclehead1"}:
+                _apply_affinity_resists(row, "Li", 2, "Po", 2)
+                assign_desc_str(row, "Li", "Po", orig_desc, 2, 2)
             continue
 
         # Progressive Off-Screen AI Aggro Distance (1.1x Normal -> 1.2x Nightmare -> 1.3x Hell
         # over D2R's default 35-subtile AI radius: 38 / 42 / 46 subtiles)
         row["aidist"], row["aidist(N)"], row["aidist(H)"] = "38", "42", "46"
+        # Sharper Nightmare (-15%) & Hell (-25%) AI decision cadence (floor 5 frames; zero extra screen clutter)
+        for col, mult in (("aidel(N)", 0.85), ("aidel(H)", 0.75)):
+            av = parse_int(row.get(col, "0"))
+            if av > 5:
+                row[col] = str(max(5, int(round(av * mult))))
         ai_type = row.get("AI", "").strip()
         ai_dist_col = {
             "Zombie": "aip2",
@@ -1451,6 +1851,24 @@ def build_monstats(cfg: dict) -> str:
                 if tval and not tval.endswith(" Skel"):
                     row[tcol] = f"{tval} Skel"
 
+        # Assign Diegetic Archetype Equipment Bias TCs ('<TC> Brute', '<TC> Cast', '<TC> Swarm', '<TC> Infan')
+        # across Regular, Champion, and Unique rolls (50% Standard Equip + 50% Archetype Gear; 0% consumable change)
+        arch_tc_sfx = (
+            " Brute" if base_id in HEAVY_BRUTE_BASES
+            else (" Cast" if base_id in ARCANE_CASTER_BASES
+                  else (" Swarm" if base_id in SWARMER_BASES else " Infan"))
+        )
+        if arch_tc_sfx and valid_tcs:
+            for tcol in (
+                "TreasureClass", "TreasureClassChamp", "TreasureClassUnique",
+                "TreasureClass(N)", "TreasureClassChamp(N)", "TreasureClassUnique(N)",
+                "TreasureClass(H)", "TreasureClassChamp(H)", "TreasureClassUnique(H)",
+            ):
+                tval = row.get(tcol, "").strip()
+                cand = f"{tval}{arch_tc_sfx}"
+                if tval and not tval.endswith(arch_tc_sfx) and cand in valid_tcs:
+                    row[tcol] = cand
+
         # Classify into 4 Archetypes (strictly clamping group/party sizes to never exceed vanilla)
         van_min_grp = parse_int(row.get("MinGrp", ""), 1)
         van_max_grp = parse_int(row.get("MaxGrp", ""), 1)
@@ -1469,15 +1887,21 @@ def build_monstats(cfg: dict) -> str:
             row["Velocity"] = str(min(vel, max(1, vel - 1)))
             if base_id == "zombie1" and parse_int(row.get("Run", "0")) > 0:
                 row["Run"] = str(min(parse_int(row["Run"]), 2))
-            row["Crit"] = "15"
-            hp_mult, dmg_mult, ar_mult, sk_bonus = 3.40, 1.70, 1.50, 4
+            row["Crit"] = "10"
+            hp_mult, dmg_mult, ar_mult = 3.40, 1.70, 1.50
+            sk_base, sk_slope = 1.0, 0.075  # +1 at Lvl 1 -> +4 at Lvl 40
         elif base_id in SWARMER_BASES:
-            # Preserve 100% vanilla MinGrp, MaxGrp, PartyMin, PartyMax so swarm packs match vanilla count
+            # Modestly larger Swarmer packs (+1 over vanilla, capped at 4-5) so lowered zone density
+            # creates localized overwhelming pockets without wall-to-wall screen chaos.
+            if van_p_min == 0 and row.get("MinGrp", "") and row.get("MaxGrp", ""):
+                row["MinGrp"] = str(min(4, van_min_grp + 1))
+                row["MaxGrp"] = str(min(5, van_max_grp + 1))
             row["Velocity"] = str(min(15, vel + 2))
             if parse_int(row.get("Run", "")) > 0:
                 row["Run"] = str(min(18, parse_int(row["Run"]) + 2))
-            row["Crit"] = "10"
-            hp_mult, dmg_mult, ar_mult, sk_bonus = 1.30, 1.20, 1.25, 2
+            row["Crit"] = "7"
+            hp_mult, dmg_mult, ar_mult = 1.30, 1.20, 1.25
+            sk_base, sk_slope = 0.0, 0.05   # +0 at Lvl 1 -> +2 at Lvl 40
         elif base_id in ARCANE_CASTER_BASES:
             # Preserve full vanilla Shaman minion retinues on Fallen/Fetish Shamans; cap other casters
             if base_id not in ("fallenshaman1", "fetishshaman1"):
@@ -1488,25 +1912,50 @@ def build_monstats(cfg: dict) -> str:
                 if van_p_min > 0:
                     row["PartyMin"] = str(min(van_p_min, 2))
                     row["PartyMax"] = str(min(van_p_max, 3))
-            row["Crit"] = "12"
-            hp_mult, dmg_mult, ar_mult, sk_bonus = 2.15, 1.50, 1.35, 6
+            row["Crit"] = "8"
+            hp_mult, dmg_mult, ar_mult = 2.15, 1.50, 1.35
+            sk_base, sk_slope = 2.0, 0.075  # +2 at Lvl 1 -> +5 at Lvl 40
         else:
-            # Elite Infantry
+            # Elite Infantry (Scarabs get slightly livelier desert packs: 3-4 + 2-3p vs 2-4 + 1-2p)
+            grp_min_cap = 3 if base_id == "scarab1" else 2
+            party_min_cap = 2 if base_id == "scarab1" else 1
+            party_max_cap = 3 if base_id == "scarab1" else 2
             if row.get("MinGrp", ""):
-                row["MinGrp"] = str(min(van_min_grp, 2))
+                row["MinGrp"] = str(min(van_min_grp, grp_min_cap))
             if row.get("MaxGrp", ""):
                 row["MaxGrp"] = str(min(van_max_grp, 4))
             if van_p_min > 0:
-                row["PartyMin"] = str(min(van_p_min, 1))
-                row["PartyMax"] = str(min(van_p_max, 2))
-            row["Crit"] = "12"
-            hp_mult, dmg_mult, ar_mult, sk_bonus = 2.50, 1.45, 1.40, 4
+                row["PartyMin"] = str(min(van_p_min, party_min_cap))
+                row["PartyMax"] = str(min(van_p_max, party_max_cap))
+            row["Crit"] = "8"
+            hp_mult, dmg_mult, ar_mult = 2.50, 1.45, 1.40
+            sk_base, sk_slope = 1.0, 0.075  # +1 at Lvl 1 -> +4 at Lvl 40
 
-        # Boost monster skill levels by archetype (+2 Swarmers, +4 Infantry/Brutes, +6 Arcane Casters)
+        # Scale monster skill levels smoothly by Normal Level (1..40) & archetype
+        # (Swarmers +0..+2, Brutes/Infantry +1..+4, Arcane Casters +2..+5);
+        # difficultylevels.txt adds +0 N / +7 NM / +14 H on top.
+        n_lvl = max(1, min(40, parse_int(row.get("Level", "1"), 1)))
+        sk_bonus = int(round(sk_base + n_lvl * sk_slope))
         for i in range(1, 9):
             sk_lvl = parse_int(row.get(f"Sk{i}lvl", "0"))
             if sk_lvl > 0:
                 row[f"Sk{i}lvl"] = str(sk_lvl + sk_bonus)
+
+        # Venom-tipped Flayer Blowguns (fetishblow1..8): vanilla left Normal El1 poison blank
+        # and gave tiny A1 (15-33) in 2-2 packs. Restore thematic poison darts, sharper Crit (20%),
+        # +1.75x dart base damage, and 3-5 dart-volley packs so Flayer Jungle & Dungeon bite.
+        if mon_id.startswith("fetishblow"):
+            row["Crit"] = "12"
+            row["MinGrp"] = "3"
+            row["MaxGrp"] = "5"
+            for col in ("A1MinD", "A1MaxD", "A1MinD(N)", "A1MaxD(N)", "A1MinD(H)", "A1MaxD(H)"):
+                if row.get(col, "").strip():
+                    row[col] = scale_int(row[col], 1.75)
+            row["El1Mode"] = "A1"
+            row["El1Type"] = "pois"
+            row["El1Pct"], row["El1MinD"], row["El1MaxD"], row["El1Dur"] = "40", "25", "35", "75"
+            row["El1Pct(N)"], row["El1MinD(N)"], row["El1MaxD(N)"], row["El1Dur(N)"] = "55", "35", "50", "100"
+            row["El1Pct(H)"], row["El1MinD(H)"], row["El1MaxD(H)"], row["El1Dur(H)"] = "70", "45", "65", "125"
 
         # Dedicated SuperUnique monster classes (Council Members, Infector/Seis/Vizier,
         # Shenk, Pindleskin, Frozenstein, etc.) get heightened Crit, off-screen aggro, and +2 extra skill levels
@@ -1516,12 +1965,12 @@ def build_monstats(cfg: dict) -> str:
             "clawviper3", "thornhulk3", "reanimatedhorde5", "snowyeti4", "siegebeast3",
             "overseer1", "minionspawner1",
         ):
-            row["Crit"] = "18"
+            row["Crit"] = "12"
             row["aidist"], row["aidist(N)"], row["aidist(H)"] = "42", "46", "50"
             for i in range(1, 9):
                 sk_lvl = parse_int(row.get(f"Sk{i}lvl", "0"))
                 if sk_lvl > 0:
-                    row[f"Sk{i}lvl"] = str(sk_lvl + 2)
+                    row[f"Sk{i}lvl"] = str(sk_lvl + 1)
 
         # Scale HP progressively across Normal, Nightmare (+10%), and Hell (+20%)
         for sfx, prog in (("", 1.00), ("(N)", 1.10), ("(H)", 1.20)):
@@ -1546,6 +1995,18 @@ def build_monstats(cfg: dict) -> str:
                 if row.get(col, ""):
                     row[col] = scale_int(row[col], dmg_mult * prog)
 
+        # Calibrate Stamina-drain attacks (Swarms & Mosquitoes) to Castalia's ~110-160 Max Stamina pool
+        # (prevents vanilla 100-600 * dmg_mult from wiping 100% of a player's bar in a single bite)
+        for el_idx in (1, 2, 3):
+            if row.get(f"El{el_idx}Type", "").strip().lower() == "stam":
+                if base_id == "mosquito1":
+                    stam_tiers = (("", "20", "35"), ("(N)", "30", "45"), ("(H)", "35", "55"))
+                else:  # swarm1..5
+                    stam_tiers = (("", "15", "25"), ("(N)", "20", "35"), ("(H)", "25", "40"))
+                for sfx, smin, smax in stam_tiers:
+                    row[f"El{el_idx}MinD{sfx}"] = smin
+                    row[f"El{el_idx}MaxD{sfx}"] = smax
+
         # Scale Attack Rating progressively across Normal, Nightmare (+8%), and Hell (+15%)
         for sfx, prog in (("", 1.00), ("(N)", 1.08), ("(H)", 1.15)):
             for prefix in ("A1TH", "A2TH", "S1TH"):
@@ -1553,16 +2014,57 @@ def build_monstats(cfg: dict) -> str:
                 if row.get(col, ""):
                     row[col] = scale_int(row[col], ar_mult * prog)
 
-        # Scale Experience (3.84x — reduced 20% from 4.80x)
+        # Scale Experience (3.84x — reduced 20% from 4.80x; Heavy Brutes get +25% to reward their 3.40x HP)
         xp_mult = float(cfg.get("pacing", {}).get("normal_monster_xp_multiplier", 3.84))
+        if base_id in HEAVY_BRUTE_BASES:
+            xp_mult *= 1.25
         for col in ("Exp", "Exp(N)", "Exp(H)"):
             row[col] = scale_int(row[col], xp_mult)
 
         # Apply 10%/20%/30% difficulty baseline with ±35%/±70% steps and 99% cap
         v_el, v_st, r_el, r_st = _apply_monster_resistances(row, base_id, mon_id)
 
+        # Incorporeal Spirits & Insect Swarms Exception (wraith1..9, swarm1..5):
+        # True diegetic Physical Immunity (ResDm=150% across N/NM/H), unbreakable by peak -43% co-op strip;
+        # suppress custom `Res: Phys++` tag to avoid duplicating D2R's native "Immune to Physical" label.
+        desc_r_el = r_el
+        if base_id in {"wraith1", "swarm1"}:
+            row["ResDm"] = "150"
+            row["ResDm(N)"] = "150"
+            row["ResDm(H)"] = "150"
+            if desc_r_el == "Dm":
+                desc_r_el = None
+
+        # Elemental Skeleton Mages (fire/cold/ltng): also resist Poison (80/90/99%) alongside their element
+        # Willowisps / Gloams (willowisp1..8): ethereal lightning spirits — Res: Ltng++ (80/90/99%), Phys (45/55/65%)
+        res_el2, res_st2 = None, 0
+        if base_id in {"skmage_fire1", "skmage_cold1", "skmage_ltng1"}:
+            row["ResPo"] = "80"
+            row["ResPo(N)"] = "90"
+            row["ResPo(H)"] = "99"
+            res_el2, res_st2 = "Po", 2
+        elif base_id == "willowisp1":
+            row["ResDm"] = "45"
+            row["ResDm(N)"] = "55"
+            row["ResDm(H)"] = "65"
+            res_el2, res_st2 = "Dm", 1
+            # Decouple Gloams from Sorceress's buffed Chain Lightning (use vanilla-scaled MonChainLightning)
+            # and keep pack size to 1-2 eerie marsh lights instead of 2-3 overlapping beams.
+            if row.get("Skill1") == "Chain Lightning":
+                row["Skill1"] = "MonChainLightning"
+            row["MinGrp"] = "1"
+            row["MaxGrp"] = "2"
+
+        # Giant Mosquitoes (mosquito1..4): fragile winged insects — also Weak: Physical (-25/-15/-5%) alongside Ltng
+        vuln_el2, vuln_st2 = None, 0
+        if base_id == "mosquito1":
+            row["ResDm"] = "-25"
+            row["ResDm(N)"] = "-15"
+            row["ResDm(H)"] = "-5"
+            vuln_el2, vuln_st2 = "Dm", 1
+
         # Populate concise custom affinity + tactical subtitle via DescStr (or clear DescStr if Neutral)
-        assign_desc_str(row, v_el, r_el, orig_desc, v_st, r_st)
+        assign_desc_str(row, v_el, desc_r_el, orig_desc, v_st, r_st, res_el2, res_st2, "", vuln_el2, vuln_st2)
 
     # 5. Optional Exploration Dungeon Monsters:
     #    a) Clone the 34 remapped shared monsters/minions/spawns (src_id -> dst_id) preserving dst_id's Id and *hcIdx
@@ -1587,8 +2089,15 @@ def build_monstats(cfg: dict) -> str:
         "TreasureClass(H)", "TreasureClassChamp(H)", "TreasureClassUnique(H)",
         "TreasureClassDesecratedChamp(H)", "TreasureClassDesecratedUnique(H)",
     )
+    opt_normal_level_overrides = {
+        "cr_archer7": "7",     # Hole 1-2 exclusive (matches Hole aLv 7)
+        "corruptrogue3": "9",  # Pit 1-2 exclusive (matches Pit aLv 9)
+        "cr_archer8": "9",     # Pit 1-2 exclusive (matches Pit aLv 9)
+    }
     for opt_id in OPTIONAL_DUNGEON_MONSTER_IDS:
         orow = by_id[opt_id]
+        if opt_id in opt_normal_level_overrides:
+            orow["Level"] = opt_normal_level_overrides[opt_id]
         for hcol in ("minHP", "maxHP", "MinHP(N)", "MaxHP(N)", "MinHP(H)", "MaxHP(H)"):
             if orow.get(hcol, ""):
                 orow[hcol] = scale_int(orow[hcol], 1.20)
@@ -1615,6 +2124,46 @@ def build_monstats(cfg: dict) -> str:
             tval = orow.get(tcol, "").strip()
             if tval and not tval.endswith(" Opt"):
                 orow[tcol] = f"{tval} Opt"
+
+    #    c) Unique Heavy Brute Biome Retinues: leave PartyMin/PartyMax blank so normal spawns remain
+    #       1-2 solo brutes, while Unique packs spawn 1 Hulk captain + in-zone co-spawner minions
+    #       instead of 6-8 hulks. Frozen Horrors, Venom Lords, Giant Spiders, and cross-act brute4
+    #       stay untouched as self-cloning packs.
+    brute_unique_minions = {
+        # Act 1-3 Yetis / Gargantuan Beasts (brute3 kept vanilla for Treehead WoodFist in Dark Wood)
+        "brute1": "zombie1",              # 8 Den of Evil
+        "brute2": "cr_archer6",           # 9/13 Cave 1-2 & 11/15 Hole 1-2 (Opt)
+        "brute5": "corruptrogue6",        # 95-96 Disused Fane & Forgotten Reliquary (Opt)
+        # Act 2-4 Blunderbores / Urdars
+        "blunderbore1": "sandraider3",    # 51-54 Harem 2 & Palace Cellar 1-3
+        "blunderbore2": "scarab4",        # 66-73 Tal Rasha's Tombs & Duriel's Lair
+        "blunderbore3": "vampire3",       # 100-102 Durance of Hate 1-3
+        "blunderbore4": "doomknight2",    # 107 River of Flame
+        # Act 3 Thorn Hulks
+        "thornhulk2": "frogdemon1",       # 77 Great Marsh
+        "thornhulk3": "zealot2",          # 80 Kurast Bazaar
+        # Act 4 Corpse Spitters
+        "regurgitator1": "doomknight1",   # 105 Plains of Despair
+        # Act 5 Snow Yetis / Abominables
+        "snowyeti1": "succubus2",         # 116 Drifter Cavern (Opt)
+        "snowyeti2": "deathmauler3",      # 115 Glacial Trail
+        "snowyeti3": "reanimatedhorde6",  # 119 Icy Cellar (Opt)
+        # Act 5 Blood Lords
+        "bloodlord1": "deathmauler3",     # 118 Ancients' Way
+        "bloodlord2": "reanimatedhorde3", # 122-124 Halls of Anguish / Pain / Vaught
+        "bloodlord3": "imp2",             # 125 Abaddon (Opt)
+        "bloodlord4": "minion9",          # 126 Pit of Acheron (Opt — Overseer's Enslaved)
+        "bloodlord5": "reanimatedhorde5", # 128-129 Worldstone Keep 1 & 2
+        "bloodlord6": "succubus2",        # 116 Drifter Cavern (Opt)
+        "bloodlord7": "succubuswitch2",   # 130-131 Worldstone Keep 3 & Throne of Destruction
+    }
+    for b_id, m_id in brute_unique_minions.items():
+        if b_id in by_id:
+            by_id[b_id]["minion1"] = m_id
+            by_id[b_id]["PartyMin"] = ""
+            by_id[b_id]["PartyMax"] = ""
+    if "bloodlord7" in by_id:
+        by_id["bloodlord7"]["Level"] = "43"
 
     # Write allocated .tbl-backed DescStr entries to monsters.json and bnet.json
     pool_by_key = {k_name: (eid, src) for eid, k_name, src in desc_pool}
@@ -1751,18 +2300,19 @@ def build_monumod(cfg: dict) -> str:
     Configure Unique, Champion, and Minion global stat multipliers in monumod.txt (`constants` column)
     so elite packs scale UP progressively across Normal -> Nightmare -> Hell instead of shrinking
     as in vanilla (where Unique HP % drops 300 -> 200 -> 100 and Champion HP % drops 200 -> 150 -> 100).
+    All Unique/Champion mod weights (`upick`/`cpick`) and exclusions remain 100% vanilla.
     """
     headers, rows = read_tsv("monumod.txt")
     progressive_constants = {
-        "1":  "125",  # Minion HitPoints % Bonus (Normal)      [Vanilla: 100]
-        "2":  "150",  # Minion HitPoints % Bonus (Nightmare)   [Vanilla: 75]
-        "3":  "175",  # Minion HitPoints % Bonus (Hell)        [Vanilla: 50]
-        "4":  "220",  # Champion HitPoints % Bonus (Normal)    [Vanilla: 200]
-        "5":  "260",  # Champion HitPoints % Bonus (Nightmare) [Vanilla: 150]
-        "6":  "300",  # Champion HitPoints % Bonus (Hell)      [Vanilla: 100]
-        "7":  "320",  # Unique HitPoints % Bonus (Normal)      [Vanilla: 300]
-        "8":  "380",  # Unique HitPoints % Bonus (Nightmare)   [Vanilla: 200]
-        "9":  "450",  # Unique HitPoints % Bonus (Hell)        [Vanilla: 100]
+        "1":  "60",   # Minion HitPoints % Bonus (Normal)      [Vanilla: 100]
+        "2":  "70",   # Minion HitPoints % Bonus (Nightmare)   [Vanilla: 75]
+        "3":  "80",   # Minion HitPoints % Bonus (Hell)        [Vanilla: 50]
+        "4":  "110",  # Champion HitPoints % Bonus (Normal)    [Vanilla: 200]
+        "5":  "130",  # Champion HitPoints % Bonus (Nightmare) [Vanilla: 150]
+        "6":  "150",  # Champion HitPoints % Bonus (Hell)      [Vanilla: 100]
+        "7":  "160",  # Unique HitPoints % Bonus (Normal)      [Vanilla: 300]
+        "8":  "190",  # Unique HitPoints % Bonus (Nightmare)   [Vanilla: 200]
+        "9":  "220",  # Unique HitPoints % Bonus (Hell)        [Vanilla: 100]
         "10": "110",  # Champion Attack Rating % Bonus         [Vanilla: 75]
         "11": "135",  # Champion Damage % Bonus                [Vanilla: 100]
         "12": "85",   # Minion Attack Rating % Bonus           [Vanilla: 50]
@@ -1920,6 +2470,7 @@ def build_difficultylevels(cfg: dict) -> str:
     headers, rows = read_tsv("difficultylevels.txt")
     static_mins = {"Normal": "25", "Nightmare": "33", "Hell": "50"}
     elite_dmg_bonus = {"Normal": "100", "Nightmare": "110", "Hell": "120"}
+    monster_skill_bonus = {"Normal": "0", "Nightmare": "7", "Hell": "14"}
     for row in rows:
         name = row.get("Name", "").strip()
         if name not in static_mins:
@@ -1930,6 +2481,7 @@ def build_difficultylevels(cfg: dict) -> str:
         row["StaticFieldMin"] = static_mins[name]
         row["UniqueDamageBonus"] = elite_dmg_bonus[name]
         row["ChampionDamageBonus"] = elite_dmg_bonus[name]
+        row["MonsterSkillBonus"] = monster_skill_bonus[name]
         # Ensure Blacksmith's Malus (bml) in the co-opted Gambling UI always spawns as Magic (0% Rare/Set/Unique)
         row["GambleRare"] = "0"
         row["GambleSet"] = "0"
@@ -2124,7 +2676,15 @@ def build_experience(cfg: dict) -> str:
             continue
         lvl = int(lvl_str)
         cur_ratio = parse_int(row.get("ExpRatio", "1024"))
-        if 68 <= lvl <= 75:
+        # Early Normal XP taper (Levels 1-14) so parties clearing Act 1 side dungeons arrive at
+        # Stony Field ~Lvl 5-6 and Andariel ~Lvl 13-14 (matching Act 2 Normal MonLvl 13-14).
+        if 1 <= lvl <= 5:
+            row["ExpRatio"] = "512"
+        elif 6 <= lvl <= 10:
+            row["ExpRatio"] = "640"
+        elif 11 <= lvl <= 14:
+            row["ExpRatio"] = "768"
+        elif 68 <= lvl <= 75:
             row["ExpRatio"] = str(max(cur_ratio, 768))
         elif 76 <= lvl <= 80:
             row["ExpRatio"] = str(max(cur_ratio, 576))
@@ -2275,10 +2835,44 @@ def print_monster_summary(cfg: dict) -> None:
         print(f"  {sid:14s} | N: [{n_str}] | NM: [{nm_str}] | H: [{h_str}]")
 
 
+def build_desecratedzones(cfg: dict) -> str:
+    """
+    Ship an empty DesecratedZonesConfigs JSON in data/hd/global/excel/desecratedzones.json.
+    In D2R, this single file drives both Terror Zones and Heralds; setting desecrated_zones=[]
+    guarantees neither can activate even if a player toggles Terror Zones in D2R's UI.
+    """
+    import json
+    import os
+    from mod_builder.common import MOD_ROOT
+
+    out_path = os.path.join(MOD_ROOT, "data", "hd", "global", "excel", "desecratedzones.json")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    payload = {
+        "dependencies": {
+            "particles": [],
+            "models": [],
+            "skeletons": [],
+            "animations": [],
+            "textures": [],
+            "physics": [],
+            "json": [],
+            "variantdata": [],
+            "objecteffects": [],
+            "other": [],
+        },
+        "type": "DesecratedZonesConfigs",
+        "name": "desecratedzones",
+        "desecrated_zones": [],
+    }
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(payload, f, separators=(",", ":"))
+    return out_path
+
+
 def build_monsters_all(cfg: dict) -> list[str]:
     return [
-        build_levels(cfg),
         build_monstats(cfg),
+        build_levels(cfg),
         build_monprop(cfg),
         build_monumod(cfg),
         build_superuniques(cfg),
@@ -2287,4 +2881,5 @@ def build_monsters_all(cfg: dict) -> list[str]:
         build_hireling(cfg),
         build_experience(cfg),
         build_charstats(cfg),
+        build_desecratedzones(cfg),
     ]

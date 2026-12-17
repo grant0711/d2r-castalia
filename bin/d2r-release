@@ -247,7 +247,7 @@ def package_release_zip(version: str, source_mpq_dir: str | None = None):
         cfg_dir = os.path.join(mod_d2rl, "config")
         if os.path.isdir(cfg_dir):
             for fn in sorted(os.listdir(cfg_dir)):
-                if fn in ("castalia_launch_intent.json", "castalia_plugin.json"):
+                if fn in ("castalia_launch_intent.json", "castalia_plugin.json", "castalia-sort.ini"):
                     continue
                 src = os.path.join(cfg_dir, fn)
                 if os.path.isfile(src):
@@ -396,6 +396,12 @@ def cmd_prepare(args):
     subprocess.run(["python3", "-m", "unittest", "-v"], check=True, env=build_env)
 
     zip_path, sha_path, digest = package_release_zip(new_version, source_mpq_dir=stage_mpq)
+    diff_idx_path = os.path.join(DIST_DIR, f"difficulty-index-{tag}.json")
+    print(f"[d2r-release] Exporting Difficulty Index snapshot -> {diff_idx_path} ...")
+    run([
+        "python3", os.path.join(REPO_ROOT, "bin", "d2r-zone-difficulty"),
+        "--export-json", diff_idx_path, "--version", new_version,
+    ])
     write_latest_json(cfg, digest)
 
     if args.dry_run:
@@ -409,15 +415,18 @@ def cmd_prepare(args):
 
     try:
         # Stage or refresh Draft GitHub Release
+        release_assets = [zip_path, sha_path]
+        if os.path.isfile(diff_idx_path):
+            release_assets.append(diff_idx_path)
         check_rel = run(["gh", "release", "view", tag], check=False, capture=True)
         if check_rel.returncode == 0:
             print(f"[d2r-release] Updating existing Draft Release {tag} assets ...")
-            run(["gh", "release", "upload", tag, zip_path, sha_path, "--clobber"])
+            run(["gh", "release", "upload", tag, *release_assets, "--clobber"])
             run(["gh", "release", "edit", tag, "--notes-file", notes_file])
         else:
             print(f"[d2r-release] Creating Draft GitHub Release {tag} ...")
             run([
-                "gh", "release", "create", tag, zip_path, sha_path,
+                "gh", "release", "create", tag, *release_assets,
                 "--draft", "--target", "release",
                 "--title", f"Castalia {tag}",
                 "--notes-file", notes_file,

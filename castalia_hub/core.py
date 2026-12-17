@@ -207,6 +207,8 @@ class CastaliaHub:
         self._active_sessions = 0
         self._active_sessions_lock = threading.Lock()
         self._pending_feedback: Optional[Dict[str, Any]] = None
+        self._api_url_override: Optional[str] = None
+        self._telemetry_api_url: Optional[str] = None
 
     def _mod_dir(self, game_dir: Optional[str] = None) -> str:
         gdir = game_dir if game_dir is not None else (self.config.get("d2r_game_dir") or "")
@@ -315,13 +317,62 @@ class CastaliaHub:
             os.chmod(tmp, 0o600)
         os.replace(tmp, path)
 
+    DEFAULT_SORT_ORDER = [
+        "cube", "summoning_stone", "tomes_keys", "hp_pots", "mp_pots",
+        "other_pots", "runes", "gems", "jewelry", "equipment",
+    ]
+
+    def _normalized_sort_config(self) -> tuple[str, List[str]]:
+        direction = str(self.config.get("sort_direction") or "left").strip().lower()
+        if direction not in ("left", "right"):
+            direction = "left"
+        raw_order = self.config.get("sort_order")
+        valid = set(self.DEFAULT_SORT_ORDER)
+        cleaned: List[str] = []
+        if isinstance(raw_order, list):
+            for item in raw_order:
+                k = str(item).strip().lower()
+                if k in valid and k not in cleaned:
+                    cleaned.append(k)
+        for k in self.DEFAULT_SORT_ORDER:
+            if k not in cleaned:
+                cleaned.append(k)
+        return direction, cleaned
+
+    def _sync_sort_ini(self) -> Optional[str]:
+        gdir = str(self.config.get("d2r_game_dir") or "").strip()
+        if not gdir or not os.path.isdir(gdir):
+            return None
+        direction, order = self._normalized_sort_config()
+        cfg_dir = os.path.join(gdir, "mods", self.mod_name, "d2rloader", "config")
+        os.makedirs(cfg_dir, exist_ok=True)
+        ini_path = os.path.join(cfg_dir, "castalia-sort.ini")
+        tmp_path = ini_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("# Castalia Inventory Auto-Sort Config (managed by Castalia Launcher)\n")
+            f.write(f"direction={direction}\n")
+            f.write(f"order={','.join(order)}\n")
+        os.replace(tmp_path, ini_path)
+        return ini_path
+
     def get_config(self) -> Dict[str, Any]:
-        return dict(self.config)
+        out = dict(self.config)
+        direction, order = self._normalized_sort_config()
+        out["sort_direction"] = direction
+        out["sort_order"] = order
+        return out
 
     def update_config(self, updates: Dict[str, Any]) -> Dict[str, Any]:
         for k in ("api_url", "display_name", "d2r_game_dir", "d2r_save_dir", "host_connect_address"):
             if k in updates and updates[k] is not None:
                 self.config[k] = str(updates[k]).strip()
+        if "sort_direction" in updates and updates["sort_direction"] is not None:
+            d = str(updates["sort_direction"]).strip().lower()
+            self.config["sort_direction"] = "right" if d == "right" else "left"
+        if "sort_order" in updates and isinstance(updates["sort_order"], list):
+            self.config["sort_order"] = [str(x).strip().lower() for x in updates["sort_order"]]
+            _, norm_order = self._normalized_sort_config()
+            self.config["sort_order"] = norm_order
         if "telemetry_enabled" in updates and updates["telemetry_enabled"] is not None:
             enabled = bool(updates["telemetry_enabled"])
             self.config["telemetry_enabled"] = enabled
@@ -333,6 +384,10 @@ class CastaliaHub:
                 pass
         self._save_json(self.config_path, self.config)
         self._sync_mod_excel_env()
+        try:
+            self._sync_sort_ini()
+        except Exception:
+            pass
         return self.get_config()
 
     def load_tokens(self) -> Dict[str, Dict[str, str]]:
@@ -2174,8 +2229,9 @@ class CastaliaHub:
         path: str,
         body: Optional[Dict[str, Any]] = None,
         token: Optional[str] = None,
+        base_url: Optional[str] = None,
     ) -> Any:
-        base = self.config["api_url"].rstrip("/")
+        base = (base_url or self._api_url_override or self.config["api_url"]).rstrip("/")
         url = f"{base}{path}"
         headers = {"Accept": "application/json", "User-Agent": "CastaliaHub/1.0"}
         data = None
@@ -2604,7 +2660,7 @@ class CastaliaHub:
                 "build_summary": str(post_char.get("build_summary") or ""),
             })
         try:
-            res = self._api("POST", "/api/telemetry/session", body=payload)
+            res = self._api("POST", "/api/telemetry/session", body=payload, base_url=self._telemetry_api_url)
             town_zones = {
                 "rogue encampment",
                 "lut gholein",
@@ -2659,6 +2715,7 @@ class CastaliaHub:
                 "rating": str(rating or "").strip().lower(),
                 "note": str(note or "").strip()[:500],
             },
+            base_url=self._telemetry_api_url,
         )
         self._pending_feedback = None
         return res
@@ -3385,7 +3442,9 @@ class CastaliaHub:
                 "game_port": target_port,
             },
         }
-        settings_overrides: Dict[str, Any] = {}
+        settings_overrides: Dict[str, Any] = {
+            "Offline Desecrated Zones Enabled": 0,
+        }
 
         # Host-only log hooks (auto-LIVE listener detection + local system events like deaths/joins)
         # Note: d2rloader.log stays strictly local on the Host machine; personal chat is never uploaded or stored.
@@ -4405,6 +4464,7 @@ class CastaliaHub:
             elif not campaign and not dry_run:
                 try:
                     self._apply_d2rloader_toml_overrides({"d2rloader": {"default_mod": self.mod_name}})
+                    self._apply_settings_json_overrides({"Offline Desecrated Zones Enabled": 0})
                     self.apply_expedition_mode_addon(self.get_solo_expedition_enabled())
                     self.apply_atmosphere_addon(bool(self.get_atmosphere_config().get("enabled", True)))
                 except Exception:

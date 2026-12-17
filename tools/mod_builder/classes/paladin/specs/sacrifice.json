@@ -11,8 +11,8 @@
           "Sacrifice": {
             "calc1": "(((par1+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*par2/20)+(skill('Prayer'.blvl)+skill('Redemption'.blvl))*par8+skill('Fanaticism'.blvl)*par7)*(100+((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))))/200",
             "calc2": "max(par6, par5 - blvl/par3 - (skill('Prayer'.blvl)+skill('Redemption'.blvl))/4)",
-            "Param1": "300",
-            "Param2": "32",
+            "Param1": "120",
+            "Param2": "34",
             "Param5": "12",
             "Param6": "4",
             "Param7": "10",

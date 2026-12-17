@@ -82,7 +82,7 @@ _maybe_exec_origin_release()
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from castalia_hub.core import CastaliaHub
+from castalia_hub.core import CastaliaHub, DEFAULT_API_URL
 from castalia_hub.local_server import start_local_api_server
 from castalia_hub.ui_server import start_ui_server
 
@@ -153,12 +153,20 @@ def main():
     else:
         print(f"[d2r-launcher] RELEASE MODE: mod={hub.mod_name} (manifest-verified)")
     if args.dev and not args.api:
-        # In --dev mode, automatically point at the local SQLite API (127.0.0.1:8787)
-        # in-memory without overwriting the saved production api_url in config.json.
-        hub.config["api_url"] = "http://127.0.0.1:8787"
+        # In --dev mode, route Campaigns to the local SQLite API (127.0.0.1:8787) via an
+        # in-memory override so config.json is never poisoned, while ALWAYS sending telemetry
+        # to the remote production Worker (where the dashboard's `--dev Only` filter separates it).
+        hub._api_url_override = "http://127.0.0.1:8787"
+        hub._telemetry_api_url = DEFAULT_API_URL
+    elif not args.api:
+        # Auto-heal any legacy config.json that was previously poisoned with 127.0.0.1:8787
+        if str(hub.config.get("api_url") or "").startswith("http://127.0.0.1:8787"):
+            hub.update_config({"api_url": DEFAULT_API_URL})
+        hub._telemetry_api_url = DEFAULT_API_URL
 
     # Auto-start local SQLite API if pointing at localhost:8787 and nothing is listening yet
-    if hub.config["api_url"].startswith("http://127.0.0.1:8787") and not _port_open("127.0.0.1", 8787):
+    effective_api = hub._api_url_override or hub.config["api_url"]
+    if effective_api.startswith("http://127.0.0.1:8787") and not _port_open("127.0.0.1", 8787):
         db_path = os.path.join(hub.data_dir, "campaigns.db")
         api_srv, _ = start_local_api_server(db_path, host="127.0.0.1", port=8787)
         threading.Thread(target=api_srv.serve_forever, daemon=True).start()

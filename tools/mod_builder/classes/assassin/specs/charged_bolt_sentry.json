@@ -11,7 +11,7 @@
           "Charged Bolt Sentry": {
             "srvstfunc": "39",
             "aurastate": "progressive_steal",
-            "auralencalc": "((12)+((max(0,stat('goldlost'.accr)-1)>=55)?2:((max(0,stat('goldlost'.accr)-1)>=25)?1:0)))",
+            "auralencalc": "((12)+((max(0,stat('item_slash_damage_percent'.accr)-1)>=55)?2:((max(0,stat('item_slash_damage_percent'.accr)-1)>=25)?1:0)))",
             "aurastat1": "item_kickdamage",
             "aurastatcalc1": "max(stat('progressive_steal'.accr), stat('item_kickdamage'.accr))",
             "passivestat1": "",

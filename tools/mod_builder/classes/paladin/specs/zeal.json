@@ -11,7 +11,7 @@
           "Zeal": {
             "minmana": "0",
             "mana": "0",
-            "calc1": "((max(2,(min(par5+lvl/6,par6)*(100+((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))))/200))+((max(0,stat('goldlost'.accr)-1)>=40)?1:0))",
+            "calc1": "((max(2,(min(par5+lvl/6,par6)*(100+((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))))/200))+((max(0,stat('item_slash_damage_percent'.accr)-1)>=40)?1:0))",
             "calc2": "(((par3+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*par4/20)+skill('Sacrifice'.blvl)*par8)*(100+((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))))/200",
             "Param3": "20",
             "Param4": "11",

@@ -369,18 +369,16 @@ class TestSkillSimulation(unittest.TestCase):
                 f"Barbarian {sk_name}.{col}: Half Stamina ({v_half}) must be > Empty Stamina ({v_empty})",
             )
 
-        # Leap Attack Landing Stun (calc4) scales linearly 100% -> 33% Stamina, hard cutoff (0) below 33%
+        # Leap Attack Landing Stun (calc4) scales linearly 100% -> 50% Stamina, hard cutoff (0) below 50%
         lpat_row = skills_by_name["Leap Attack"]
-        stam_33 = {"stamina": 33 * 256, "maxstamina": 100 * 256}
-        stam_32 = {"stamina": 32 * 256, "maxstamina": 100 * 256}
+        stam_50 = {"stamina": 50 * 256, "maxstamina": 100 * 256}
+        stam_49 = {"stamina": 49 * 256, "maxstamina": 100 * 256}
         lpat_full = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=full_stam, skills_by_name=skills_by_name)
-        lpat_half = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=half_stam, skills_by_name=skills_by_name)
-        lpat_33 = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=stam_33, skills_by_name=skills_by_name)
-        lpat_32 = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=stam_32, skills_by_name=skills_by_name)
-        self.assertGreater(lpat_full, lpat_half)
-        self.assertGreater(lpat_half, lpat_33)
-        self.assertGreater(lpat_33, 0)
-        self.assertEqual(lpat_32, 0)
+        lpat_50 = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=stam_50, skills_by_name=skills_by_name)
+        lpat_49 = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=stam_49, skills_by_name=skills_by_name)
+        self.assertGreater(lpat_full, lpat_50)
+        self.assertGreater(lpat_50, 0)
+        self.assertEqual(lpat_49, 0)
         self.assertEqual(
             eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=empty_stam, skills_by_name=skills_by_name),
             0,
@@ -419,9 +417,9 @@ class TestSkillSimulation(unittest.TestCase):
         for pct, exp_frw, exp_ias, exp_fcr, exp_fhr, exp_len in (
             (100, 0, 0, 0, 0, 1),
             (65, 0, 0, 0, 0, 1),
-            (50, -4, -3, -4, -2, 744),
-            (25, -14, -12, -12, -6, 223),
-            (10, -29, -24, -26, -13, 77),
+            (50, 0, 0, 0, 0, 1),
+            (25, -9, -8, -8, -4, 223),
+            (10, -24, -21, -22, -11, 77),
             (0, -40, -33, -36, -18, 50),
         ):
             st = {"stamina": pct * 256, "maxstamina": 100 * 256}
@@ -495,15 +493,15 @@ class TestSkillSimulation(unittest.TestCase):
         self.assertEqual(eval_d2_expr(dt_row["calc1"], dt_row, slvl=18, stats=half_stam, skills_by_name=skills_by_name), 3)
         self.assertEqual(eval_d2_expr(dt_row["calc1"], dt_row, slvl=18, stats=empty_stam, skills_by_name=skills_by_name), 2)
 
-        # Universal Stun Exhaustion Rule (100% -> 33% linear, 0 below 33%) on Paladin Smite (no knockback) & Charge
+        # Universal Stun Exhaustion Rule (100% -> 50% linear, 0 below 50%) on Paladin Smite (no knockback) & Charge
         smite_row = skills_by_name["Smite"]
         self.assertEqual(smite_row["ResultFlags"], "")
         s_full = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats=full_stam, skills_by_name=skills_by_name)
-        s_33 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats=stam_33, skills_by_name=skills_by_name)
-        s_32 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats=stam_32, skills_by_name=skills_by_name)
-        self.assertGreater(s_full, s_33)
-        self.assertGreater(s_33, 0)
-        self.assertEqual(s_32, 0)
+        s_50 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats=stam_50, skills_by_name=skills_by_name)
+        s_49 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats=stam_49, skills_by_name=skills_by_name)
+        self.assertGreater(s_full, s_50)
+        self.assertGreater(s_50, 0)
+        self.assertEqual(s_49, 0)
         # Stun Fatigue decay (shortparam1 = 0..4 -> 100% -> 75% -> 50% -> 25% -> 0%)
         s_hit2 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats={**full_stam, "shortparam1": 1}, skills_by_name=skills_by_name)
         s_hit5 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats={**full_stam, "shortparam1": 4}, skills_by_name=skills_by_name)
@@ -513,23 +511,23 @@ class TestSkillSimulation(unittest.TestCase):
 
         chg_row = skills_by_name["Charge"]
         c_full = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats=full_stam, skills_by_name=skills_by_name)
-        c_33 = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats=stam_33, skills_by_name=skills_by_name)
-        c_32 = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats=stam_32, skills_by_name=skills_by_name)
+        c_50 = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats=stam_50, skills_by_name=skills_by_name)
+        c_49 = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats=stam_49, skills_by_name=skills_by_name)
         c_hit5 = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats={**full_stam, "shortparam1": 4}, skills_by_name=skills_by_name)
-        self.assertGreater(c_full, c_33)
-        self.assertGreater(c_33, 0)
-        self.assertEqual(c_32, 0)
+        self.assertGreater(c_full, c_50)
+        self.assertGreater(c_50, 0)
+        self.assertEqual(c_49, 0)
         self.assertEqual(c_hit5, 0)
 
-        # Barbarian Shield Slam (Stun) uses the same 100% -> 33% Stun Exhaustion + Stun Fatigue Rules
+        # Barbarian Shield Slam (Stun) uses the same 100% -> 50% Stun Exhaustion + Stun Fatigue Rules
         stun_row = skills_by_name["Stun"]
         st_full = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats=full_stam, skills_by_name=skills_by_name)
-        st_33 = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats=stam_33, skills_by_name=skills_by_name)
-        st_32 = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats=stam_32, skills_by_name=skills_by_name)
+        st_50 = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats=stam_50, skills_by_name=skills_by_name)
+        st_49 = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats=stam_49, skills_by_name=skills_by_name)
         st_hit5 = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats={**full_stam, "shortparam1": 4}, skills_by_name=skills_by_name)
         self.assertEqual(st_full, 150)
-        self.assertGreater(st_33, 0)
-        self.assertEqual(st_32, 0)
+        self.assertGreater(st_50, 0)
+        self.assertEqual(st_49, 0)
         self.assertEqual(st_hit5, 0)
 
         # 2. Well-Rested Skills increase monotonically with Current Stamina %
@@ -582,10 +580,10 @@ class TestSkillSimulation(unittest.TestCase):
         skills_by_name = idx["skills_by_name"]
         missiles_by_name = idx["missiles_by_name"]
 
-        solo = {"target0": 0, "target1": 0, "goldlost": 0, "mana": 100 * 256, "maxmana": 100 * 256}
-        cond_fire = {"target0": 1050, "target1": 101, "goldlost": 76, "mana": 100 * 256, "maxmana": 100 * 256}
-        cond_ltng = {"target0": 2050, "target1": 101, "goldlost": 76, "mana": 100 * 256, "maxmana": 100 * 256}
-        cond_cold = {"target0": 3050, "target1": 101, "goldlost": 76, "mana": 100 * 256, "maxmana": 100 * 256}
+        solo = {"target0": 0, "target1": 0, "item_slash_damage_percent": 0, "mana": 100 * 256, "maxmana": 100 * 256}
+        cond_fire = {"target0": 1050, "target1": 101, "item_slash_damage_percent": 76, "mana": 100 * 256, "maxmana": 100 * 256}
+        cond_ltng = {"target0": 2050, "target1": 101, "item_slash_damage_percent": 76, "mana": 100 * 256, "maxmana": 100 * 256}
+        cond_cold = {"target0": 3050, "target1": 101, "item_slash_damage_percent": 76, "mana": 100 * 256, "maxmana": 100 * 256}
 
         # 1. Assassin 3 Elemental Sentries: instant 3-charge deployment + orb preservation under matching Conduction
         sentry_specs = [
@@ -595,8 +593,8 @@ class TestSkillSimulation(unittest.TestCase):
         ]
         for s_name, elem_id, orb_stat, buff_stat in sentry_specs:
             row = skills_by_name[s_name]
-            match_st = {"target0": elem_id * 1000 + 50, "target1": 101, "goldlost": 76}
-            other_st = {"target0": (1 if elem_id != 1 else 2) * 1000 + 50, "target1": 101, "goldlost": 76}
+            match_st = {"target0": elem_id * 1000 + 50, "target1": 101, "item_slash_damage_percent": 76}
+            other_st = {"target0": (1 if elem_id != 1 else 2) * 1000 + 50, "target1": 101, "item_slash_damage_percent": 76}
             # 0 orbs held -> 0 solo, 0 wrong conduction, 3 matching conduction
             self.assertEqual(eval_d2_expr(row["sumsk5calc"], row, slvl=10, stats=solo, skills_by_name=skills_by_name), 0)
             self.assertEqual(eval_d2_expr(row["sumsk5calc"], row, slvl=10, stats=other_st, skills_by_name=skills_by_name), 0)
@@ -718,12 +716,12 @@ class TestSkillSimulation(unittest.TestCase):
         self.assertEqual(qa["aurastate"], "sorc_conduction")
         self.assertEqual(qa["aurastat1"], "target0")
         self.assertEqual(qa["aurastat5"], "target1")
-        self.assertEqual(qa["aurastat6"], "goldlost")
+        self.assertEqual(qa["aurastat6"], "item_slash_damage_percent")
 
         cond = skills_by_name["Lightning Mastery"]
         self.assertEqual(cond.get("aurastat1", ""), "target0")
         self.assertEqual(cond.get("aurastat2", ""), "target1")
-        self.assertEqual(cond.get("aurastat3", ""), "goldlost")
+        self.assertEqual(cond.get("aurastat3", ""), "item_slash_damage_percent")
         self.assertEqual(cond.get("aurastat4", ""), "unsentparam1")
         self.assertEqual(cond.get("aurastat5", ""), "")
         self.assertEqual(cond.get("aurastat6", ""), "")
@@ -771,7 +769,7 @@ class TestSkillSimulation(unittest.TestCase):
 
         # Cross-class independent passive scaling (works regardless of Sorceress stance!)
         full_st = {"stamina": 100 * 256, "maxstamina": 100 * 256, "mana": 100 * 256, "maxmana": 100 * 256}
-        mixed_fire = {**full_st, "target0": 1000, "target1": 101, "goldlost": 46}  # Fire stance, 0 Exp, 100 Sta, 45 Arc
+        mixed_fire = {**full_st, "target0": 1000, "target1": 101, "item_slash_damage_percent": 46}  # Fire stance, 0 Exp, 100 Sta, 45 Arc
         # Paladin Holy Shield duration gets +50% from Stasis=100 EVEN under Fire Conduction!
         hshd = skills_by_name["Holy Shield"]
         hs_solo = eval_d2_expr(hshd["auralencalc"], hshd, slvl=10, stats=full_st, skills_by_name=skills_by_name)
@@ -786,10 +784,10 @@ class TestSkillSimulation(unittest.TestCase):
         self.assertGreater(mg_max_exp, mg_solo)
         # Elemental aura (Holy Shock): Lightning stance + low Expansion/Arc vs high Expansion/Arc
         hshk = skills_by_name["Holy Shock"]
-        hs_r_low = eval_d2_expr(hshk["aurarangecalc"], hshk, slvl=10, stats={**full_st, "target0": 2005, "goldlost": 1}, skills_by_name=skills_by_name)
-        hs_r_max = eval_d2_expr(hshk["aurarangecalc"], hshk, slvl=10, stats={**full_st, "target0": 2050, "goldlost": 76}, skills_by_name=skills_by_name)
-        hs_p_low = eval_d2_expr(hshk["perdelay"], hshk, slvl=10, stats={**full_st, "target0": 2005, "goldlost": 1}, skills_by_name=skills_by_name)
-        hs_p_max = eval_d2_expr(hshk["perdelay"], hshk, slvl=10, stats={**full_st, "target0": 2050, "goldlost": 76}, skills_by_name=skills_by_name)
+        hs_r_low = eval_d2_expr(hshk["aurarangecalc"], hshk, slvl=10, stats={**full_st, "target0": 2005, "item_slash_damage_percent": 1}, skills_by_name=skills_by_name)
+        hs_r_max = eval_d2_expr(hshk["aurarangecalc"], hshk, slvl=10, stats={**full_st, "target0": 2050, "item_slash_damage_percent": 76}, skills_by_name=skills_by_name)
+        hs_p_low = eval_d2_expr(hshk["perdelay"], hshk, slvl=10, stats={**full_st, "target0": 2005, "item_slash_damage_percent": 1}, skills_by_name=skills_by_name)
+        hs_p_max = eval_d2_expr(hshk["perdelay"], hshk, slvl=10, stats={**full_st, "target0": 2050, "item_slash_damage_percent": 76}, skills_by_name=skills_by_name)
         self.assertGreater(hs_r_max, hs_r_low)
         self.assertEqual(hs_p_low, 50)
         self.assertEqual(hs_p_max, 35)
@@ -801,7 +799,7 @@ class TestSkillSimulation(unittest.TestCase):
         shur = skills_by_name["Inferno Sentry"]
         sh_solo = eval_d2_expr(shur["calc1"], shur, slvl=10, stats=full_st, skills_by_name=skills_by_name)
         sh_mid = eval_d2_expr(shur["calc1"], shur, slvl=10, stats=mixed_fire, skills_by_name=skills_by_name)  # Arc=45 -> +1
-        sh_max = eval_d2_expr(shur["calc1"], shur, slvl=10, stats={**full_st, "target0": 2050, "goldlost": 76}, skills_by_name=skills_by_name)  # Arc=75 -> +2
+        sh_max = eval_d2_expr(shur["calc1"], shur, slvl=10, stats={**full_st, "target0": 2050, "item_slash_damage_percent": 76}, skills_by_name=skills_by_name)  # Arc=75 -> +2
         self.assertEqual(sh_mid, sh_solo + 1)
         self.assertEqual(sh_max, sh_solo + 2)
 

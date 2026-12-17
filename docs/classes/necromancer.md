@@ -29,7 +29,7 @@ To keep co-op screens readable and eliminate vanilla's 8-summon bloat, redundant
   - **Lightning — `Summon Storm Mage` (Lvl 24, `skmage_ltng1` gold/white visual, `max 2–3` elite):** Deterministic Lightning caster (`Chain Lightning` + `Charged Bolt` dual-spell AI or compound payload); scales with **Lightning `Conduction` (`Overcharge`)** via `Arc` extra chains/bolts + range.
     - *Frost & Storm Mages share `pettype = skeletonmage` (`petmax = 2–3` elite cap — few in number, powerful)* so the Necromancer can mix-and-match solo or match a Sorceress teammate's stance.
   - **Fire — `Fire Golem` (Lvl 40, `Id 94`):** `Holy Fire` aura + summon explosion; scales with **Fire `Conduction` (`Conflagration`)** via `Expansion` aura radius + `Arc` faster pulse tempo.
-  - *(Note: `target0`, `target1`, and `goldlost` are passed onto the summoned Mages and Fire Golem via `passivestat`s so their own spells/auras inherit `Conduction`.)*
+  - *(Note: `target0`, `target1`, and `item_slash_damage_percent` are passed onto the summoned Mages and Fire Golem via `passivestat`s so their own spells/auras inherit `Conduction`.)*
 - **2 Cross-Tree Passives:**
   - **`Grim Harvest` (Lvl 16):** Scales `Corpse Explosion` / `Poison Explosion` radius, `Bone Wall` / `Bone Prison` HP & duration, and Summon `% PDR` / `FHR`.
   - **`Dark Dominion` (Lvl 32):** Scales ALL Curse durations & radii and amplifies Elite Mage + Bone/Poison spell damage.
@@ -94,5 +94,5 @@ To keep co-op screens readable and eliminate vanilla's 8-summon bloat, redundant
 ## 3. Open Design Questions & 1-Variable Prototypes
 1. **`Dark Pact` Reanimation Event (`auraevent1 = "kill"`, `auraeventfunc1 = "31"`):** Run a 1-variable test to confirm whether D2R's `item_reanimate` event handler (`func 31`) fires cleanly from a skill's `aurastate` on an ally (defaulting `monstats` `*hcIdx = 0` = `skeleton1`), or if it needs an item-event bridge.
 2. **Elite Mage Dual-Skill AI:** Test `AI = ShadowMaster` / `AI = Vampire` / `AI = Summoner` with `sumskill1` + `sumskill2` (confirming smooth player-following via `pettype.txt` `warp = 1`), vs. guaranteed `AI = NecroPet` with compound dual-payload missiles (`Chain Lightning + Charged Bolt` / `Glacial Spike + Frost Nova`).
-3. **Conduction Inheritance:** Verify passing `target0` / `target1` / `goldlost` via `passivestat1..3` onto `Frost Mage`, `Storm Mage`, and `Fire Golem` cleanly scales their missile/aura formulas.
+3. **Conduction Inheritance:** Verify passing `target0` / `target1` / `item_slash_damage_percent` via `passivestat1..3` onto `Frost Mage`, `Storm Mage`, and `Fire Golem` cleanly scales their missile/aura formulas.
 4. **Diegetic `Iron Golem` Forging (`ig_forge` + `Bulwark Attract` / `Razor Flurry` / `Seismic Slam`):** Verify `IronGolem`'s `sumskill1` reads `stat('ig_forge'.accr)` from the consumed metal item, test whether self-`attract` on the Bulwark Golem pulls enemy aggro without overwriting curses (fallback: `attract` on attacker), and test triggering `Razor Flurry` / `Seismic Slam` cleanly (`ig_marker > 0`).

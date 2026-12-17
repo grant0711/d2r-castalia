@@ -27,7 +27,7 @@
             "ELevLen1": "0",
             "ELevLen2": "0",
             "ELevLen3": "0",
-            "ELenSymPerCalc": "(clc5>=33)?((((100+skill('Smite'.blvl)*par6)*clc5)/100*clc6)/100-100):(0-100)"
+            "ELenSymPerCalc": "(clc5>=50)?((((100+skill('Smite'.blvl)*par6)*clc5)/100*clc6)/100-100):(0-100)"
           }
         },
         "skilldesc.txt": {

@@ -116,6 +116,34 @@ jobs:
           fi
           echo "mod_changed=${MOD_CHANGED}" >> "$GITHUB_OUTPUT"
 
+      - name: Upload Difficulty Index snapshot to Telemetry DB
+        if: steps.meta.outputs.should_publish == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TELEMETRY_ADMIN_KEY: ${{ secrets.TELEMETRY_ADMIN_KEY }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if [ -z "$TELEMETRY_ADMIN_KEY" ]; then
+            echo "::notice::TELEMETRY_ADMIN_KEY secret not configured; skipping Difficulty Index upload."
+            exit 0
+          fi
+          ASSET="difficulty-index-${TAG}.json"
+          if ! gh release download "$TAG" -p "$ASSET" --clobber 2>/dev/null; then
+            echo "::notice::Release asset ${ASSET} not present on ${TAG}; skipping Difficulty Index upload."
+            exit 0
+          fi
+          HTTP_CODE=$(curl -sS -o /tmp/diff_upload_resp.json -w "%{http_code}" \
+            -X POST "https://castalia-campaign-hub.d2rcastalia.workers.dev/api/telemetry/difficulty-index" \
+            -H "Authorization: Bearer ${TELEMETRY_ADMIN_KEY}" \
+            -H "Content-Type: application/json" \
+            --data-binary "@${ASSET}")
+          echo "[publish] Difficulty Index upload HTTP ${HTTP_CODE}: $(cat /tmp/diff_upload_resp.json)"
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "::warning::Difficulty Index upload returned HTTP ${HTTP_CODE}"
+            exit 1
+          fi
+
       - name: Upload to Nexus Mods (optional)
         if: steps.meta.outputs.should_publish == 'true' && vars.NEXUSMODS_ENABLED == 'true' && steps.promote.outputs.mod_changed == 'true'
         continue-on-error: true

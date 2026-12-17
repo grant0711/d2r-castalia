@@ -12,7 +12,7 @@
             "minmana": "0",
             "mana": "0",
             "calc1": "(((par3+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*par4/20)+skill('Charge'.blvl)*par8)*(100+clc5))/200",
-            "calc2": "(clc5>=33)?min(250,((ln12*clc5)/100*clc3)/100):0",
+            "calc2": "(clc5>=50)?min(250,((ln12*clc5)/100*clc3)/100):0",
             "calc3": "((100+max(0,stat('target1'.accr)-1)/2)*max(0,4-stat('shortparam1'.accr)))/4",
             "*calc3 desc": "Cold Conduction x Stun Fatigue % multiplier (100/75/50/25/0)",
             "calc5": "((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))",

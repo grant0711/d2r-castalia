@@ -12,13 +12,17 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "castalia_modules.h"
+#include "inventory_sorter.h"
 #include <D2RLPlugin/api.h>
+#include <D2RLPlugin/input.h>
 #include <D2RLPlugin/inventory.h>
 #include <D2RLPlugin/item.h>
 #include <D2RLPlugin/lifecycle_events.h>
 #include <D2RLPlugin/network.h>
+#include <D2RLPlugin/shared_events.h>
 #include <D2RLPlugin/stats.h>
 #include <D2RLPlugin/threads.h>
+#include <D2RLPlugin/widgets.h>
 
 #include <algorithm>
 #include <atomic>
@@ -982,6 +986,12 @@ static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) 
 
 // ── Playtest Notes: Rolling 3-Minute Encounter Buffer & /n Command ──────────
 static const D2RL::ChatCommandService* gChatCommands = nullptr;
+static const D2RL::InputService*       gInputSvc     = nullptr;
+static D2RL::Input::ActionHandle       gSortAction   = 0;
+static const D2RL::SharedEventService* gSharedEvents = nullptr;
+static D2RL::SharedEvents::ListenerHandle gUiMsgListener = 0;
+static const D2RL::WidgetService*      gWidgetSvc    = nullptr;
+static D2RL::Widgets::WidgetHandle     gWiredSortBtn = D2RL::Widgets::InvalidHandle;
 static std::mutex                      gPlaytestMutex;
 static constexpr uint64_t              kEncounterWindowMs = 180000ULL;
 
@@ -2058,6 +2068,222 @@ static void RegisterConnectedPeer(D2RL::Network::PeerHandle peer, uint32_t guid)
 
 static void ApplyJoinerBuffSync(const D2RL::PluginContext* ctx, const CastaliaBuffSyncPacket& pkt) noexcept;
 
+static std::string ReadCastaliaSortConfigText() {
+	const std::string path = castalia::GetModD2RLoaderDir() + "/config/castalia-sort.ini";
+	std::ifstream ifs(path);
+	if (!ifs.is_open()) return {};
+	std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	return content;
+}
+
+struct SortCollectCtx {
+	std::vector<CastaliaSort::SortInputItem> items;
+	bool hasCube = false;
+};
+
+static D2RL::Inventory::IterationAction __cdecl CollectSortItemsCb(
+	const D2RL::PluginContext* /*ctx*/,
+	const D2RL::Items::ItemInfo* info,
+	void* userData
+) noexcept {
+	auto* out = static_cast<SortCollectCtx*>(userData);
+	if (!out || !info || info->handle == D2RL::InvalidItemHandle) {
+		return D2RL::Inventory::IterationAction::Continue;
+	}
+	if (info->container != D2RL::Items::ItemContainer::Inventory) {
+		return D2RL::Inventory::IterationAction::Continue;
+	}
+	CastaliaSort::SortInputItem item{};
+	item.handle    = info->handle;
+	item.code      = info->code;
+	item.container = CastaliaSort::SortContainer::Inventory;
+	item.x         = info->x;
+	item.y         = info->y;
+	item.quality   = static_cast<uint8_t>(info->quality);
+	item.itemLevel = info->itemLevel;
+	out->items.push_back(item);
+	return D2RL::Inventory::IterationAction::Continue;
+}
+
+static void ExecuteInventorySortForPlayer(const D2RL::PluginContext* ctx,
+                                          D2RL::PlayerHandle player,
+                                          const std::string& iniText,
+                                          const char* tag) noexcept {
+	if (!ctx || !gInvSvc || !gItemSvc || player == D2RL::InvalidPlayerHandle) return;
+	if (!gInvSvc->forEachInventoryItem || !gItemSvc->executeExistingItemTransaction) return;
+
+	// Refuse cleanly if the player currently holds an item on the cursor
+	if (gInvSvc->getCursorItem) {
+		D2RL::ItemHandle curItem = D2RL::InvalidItemHandle;
+		if (gInvSvc->getCursorItem(ctx, player, &curItem) == D2RL::Inventory::Result::Success &&
+			curItem != D2RL::InvalidItemHandle) {
+			LogLine("[CastaliaSort] (%s) Skipped: cursor holds an item", tag);
+			return;
+		}
+	}
+
+	SortCollectCtx collected{};
+	auto iterRc = gInvSvc->forEachInventoryItem(ctx, player, nullptr, &CollectSortItemsCb, &collected);
+	if (iterRc != D2RL::Inventory::Result::Success) {
+		LogLine("[CastaliaSort] (%s) forEachInventoryItem failed rc=%u", tag, static_cast<uint32_t>(iterRc));
+		return;
+	}
+	if (collected.items.empty()) {
+		LogLine("[CastaliaSort] (%s) Nothing to sort", tag);
+		return;
+	}
+
+	const CastaliaSort::SortConfig cfg = CastaliaSort::ParseSortConfig(iniText);
+	const CastaliaSort::SortPlan plan = CastaliaSort::ComputeSortPlan(collected.items, cfg, false);
+	if (!plan.success) {
+		LogLine("[CastaliaSort] (%s) Plan failed: %s", tag, plan.error.c_str());
+		return;
+	}
+
+	std::vector<D2RL::Items::ExistingItemOperation> ops;
+	ops.reserve(plan.placements.size());
+	for (const auto& p : plan.placements) {
+		if (!p.changed) continue;
+		D2RL::Items::ExistingItemOperation op{};
+		op.structSize = D2RL::Items::ExistingItemOperationSize;
+		op.flags      = 0;
+		op.kind       = D2RL::Items::ExistingItemOperationKind::Move;
+		op.reserved   = 0;
+		op.item       = p.handle;
+		op.move.destination.structSize       = D2RL::Items::ItemDestinationSize;
+		op.move.destination.flags            = 0;
+		op.move.destination.container        = (p.container == CastaliaSort::SortContainer::Cube)
+		                                           ? D2RL::Items::ItemContainer::Cube
+		                                           : D2RL::Items::ItemContainer::Inventory;
+		op.move.destination.placement        = D2RL::Items::Placement::Exact;
+		op.move.destination.customPageHandle = 0;
+		op.move.destination.x                = static_cast<uint32_t>(p.x);
+		op.move.destination.y                = static_cast<uint32_t>(p.y);
+		op.move.destination.sharedStashPage  = 0;
+		op.move.destination.reserved         = 0;
+		ops.push_back(op);
+	}
+
+	if (ops.empty()) {
+		LogLine("[CastaliaSort] (%s) Already sorted (%zu items)", tag, plan.placements.size());
+		return;
+	}
+
+	D2RL::Items::ExistingItemTransaction tx{};
+	tx.structSize     = D2RL::Items::ExistingItemTransactionSize;
+	tx.flags          = 0;
+	tx.player         = player;
+	tx.operationCount = static_cast<uint32_t>(ops.size());
+	tx.reserved       = 0;
+	tx.operations     = ops.data();
+
+	D2RL::Items::ExistingItemTransactionResult res{};
+	res.structSize = D2RL::Items::ExistingItemTransactionResultSize;
+	res.flags      = 0;
+
+	const auto txRc = gItemSvc->executeExistingItemTransaction(ctx, &tx, &res);
+	LogLine("[CastaliaSort] (%s) executeExistingItemTransaction rc=%u moved=%u/%zu failIdx=%u fallback=%d",
+		tag, static_cast<uint32_t>(txRc), res.committedOperationCount, ops.size(),
+		res.failureIndex, plan.usedFallbackPack ? 1 : 0);
+}
+
+static void TriggerLocalInventorySort(const D2RL::PluginContext* ctx) noexcept {
+	if (!ctx) return;
+	const std::string iniText = ReadCastaliaSortConfigText();
+
+	// Co-Op Joiner: relay sort request + personal config to Host
+	if (gCoreNetConnected.load(std::memory_order_relaxed) &&
+		gCoreNetChan != D2RL::Network::InvalidChannelHandle &&
+		gNetSvc && gNetSvc->sendToHost && !gLastGame) {
+		auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 6, iniText.data(), static_cast<uint32_t>(iniText.size()));
+		LogLine("[CastaliaSort] Joiner sent sort request to Host rc=%u", static_cast<uint32_t>(sr));
+		return;
+	}
+
+	// Solo or Host: execute atomically on the game thread
+	if (!gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* payload = new std::string(iniText);
+	auto rc = gThreadSvc->runOnGameThread(ctx, [](const D2RL::PluginContext* c, void* ud) noexcept {
+		std::unique_ptr<std::string> text(static_cast<std::string*>(ud));
+		if (!c || !gInvSvc || !gInvSvc->getLocalPlayer) return;
+		D2RL::PlayerHandle player = D2RL::InvalidPlayerHandle;
+		if (gInvSvc->getLocalPlayer(c, &player) != D2RL::Inventory::Result::Success ||
+			player == D2RL::InvalidPlayerHandle) {
+			LogLine("[CastaliaSort] (local) getLocalPlayer failed");
+			return;
+		}
+		ExecuteInventorySortForPlayer(c, player, text ? *text : std::string(), "local");
+	}, payload);
+	if (rc != D2RL::Threads::Result::Success) delete payload;
+}
+
+static void __cdecl OnSortCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
+	TriggerLocalInventorySort(ctx);
+	if (gChatCommands && gChatCommands->reply) {
+		gChatCommands->reply(ctx, "[Castalia] Sorting inventory...");
+	}
+}
+
+static D2RL::Input::ActionResult __cdecl OnSortHotkeyAction(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Input::ActionEvent* ev,
+	void* /*userData*/
+) noexcept {
+	if (!ev || ev->kind != D2RL::Input::ActionEventKind::Pressed) {
+		return D2RL::Input::ActionResult::Ignored;
+	}
+	TriggerLocalInventorySort(ctx);
+	return D2RL::Input::ActionResult::Handled;
+}
+
+static D2RL::SharedEvents::UiMessageAction __cdecl OnCastaliaUiMessage(
+	const D2RL::PluginContext* ctx,
+	const D2RL::SharedEvents::UiMessageEvent* ev,
+	void* /*userData*/
+) noexcept {
+	if (ev && ev->command &&
+		(std::strcmp(ev->command, "CastaliaSort") == 0 ||
+		 (ev->target && std::strcmp(ev->target, "CastaliaSort") == 0 && std::strcmp(ev->command, "Click") == 0))) {
+		LogLine("[CastaliaSort] UI button clicked (target=%s cmd=%s)",
+			ev->target ? ev->target : "?", ev->command ? ev->command : "?");
+		TriggerLocalInventorySort(ctx);
+		return D2RL::SharedEvents::UiMessageAction::Consume;
+	}
+	return D2RL::SharedEvents::UiMessageAction::Continue;
+}
+
+static void __cdecl WireSortButtonOnUiThreadCb(const D2RL::PluginContext* ctx, void* /*ud*/) noexcept {
+	if (!ctx || !gWidgetSvc || !gWidgetSvc->findPanel || !gWidgetSvc->findWidget) return;
+	if (!D2RL::HasWidgetServiceField(gWidgetSvc, D2RL::WidgetServiceSetWidgetEventMessageFieldEnd) ||
+		!gWidgetSvc->setWidgetEventMessage) {
+		return;
+	}
+	D2RL::Widgets::WidgetHandle invPanel = D2RL::Widgets::InvalidHandle;
+	if (gWidgetSvc->findPanel(ctx, "PlayerInventoryExpansionLayout", &invPanel) != D2RL::Widgets::Result::Success ||
+		invPanel == D2RL::Widgets::InvalidHandle) {
+		gWiredSortBtn = D2RL::Widgets::InvalidHandle;
+		return;
+	}
+	D2RL::Widgets::WidgetHandle btn = D2RL::Widgets::InvalidHandle;
+	if (gWidgetSvc->findWidget(ctx, invPanel, "castalia_sort_btn", &btn) != D2RL::Widgets::Result::Success ||
+		btn == D2RL::Widgets::InvalidHandle) {
+		gWiredSortBtn = D2RL::Widgets::InvalidHandle;
+		return;
+	}
+	if (btn != gWiredSortBtn) {
+		const auto rc = gWidgetSvc->setWidgetEventMessage(ctx, btn, D2RL::Widgets::EventKind::Click, "CastaliaSort", "Click");
+		if (rc == D2RL::Widgets::Result::Success) {
+			gWiredSortBtn = btn;
+			LogLine("[CastaliaSort] Wired castalia_sort_btn click message (handle=%llu)", (unsigned long long)btn);
+		}
+	}
+}
+
+static auto __cdecl OnConsoleSortCommand(D2R::Game::Client* /*client*/, const D2RL::ConsoleCommandContext* /*cmd*/, void* /*userData*/) noexcept -> D2RL::ConsoleCommandResult {
+	TriggerLocalInventorySort(gCtx);
+	return D2RL::ConsoleCommandResult::Handled;
+}
+
 static void __cdecl OnCoreNetHostMessage(
 	const D2RL::PluginContext* /*ctx*/,
 	D2RL::Network::ChannelHandle /*channel*/,
@@ -2092,6 +2318,32 @@ static void __cdecl OnCoreNetHostMessage(
 		std::memcpy(&peerGuid, data, sizeof(uint32_t));
 		RegisterConnectedPeer(peer, peerGuid);
 		LogLine("[CastaliaCore] Host registered peer=%llu guid=%u for Co-Op sync", (unsigned long long)peer, peerGuid);
+	} else if (messageId == 6 && size <= 4096) {
+		std::string iniText;
+		if (data && size > 0) {
+			iniText.assign(static_cast<const char*>(data), static_cast<size_t>(size));
+		}
+		LogLine("[CastaliaSort] Host received sort request (%u bytes) from peer=%llu", size, (unsigned long long)peer);
+		if (gCtx && gThreadSvc && gThreadSvc->runOnGameThread) {
+			struct PeerSortTask {
+				D2RL::Network::PeerHandle peer;
+				std::string iniText;
+			};
+			auto* task = new PeerSortTask{ peer, std::move(iniText) };
+			auto rc = gThreadSvc->runOnGameThread(gCtx, [](const D2RL::PluginContext* ctx, void* ud) noexcept {
+				std::unique_ptr<PeerSortTask> t(static_cast<PeerSortTask*>(ud));
+				if (!t || !ctx || !gNetSvc || !gNetSvc->getPeerPlayer) return;
+				D2RL::PlayerHandle p = D2RL::InvalidPlayerHandle;
+				if (gCoreNetChan == D2RL::Network::InvalidChannelHandle ||
+					gNetSvc->getPeerPlayer(ctx, gCoreNetChan, t->peer, &p) != D2RL::Network::Result::Success ||
+					p == D2RL::InvalidPlayerHandle) {
+					LogLine("[CastaliaSort] getPeerPlayer(peer=%llu) failed", (unsigned long long)t->peer);
+					return;
+				}
+				ExecuteInventorySortForPlayer(ctx, p, t->iniText, "peer");
+			}, task);
+			if (rc != D2RL::Threads::Result::Success) delete task;
+		}
 	}
 }
 
@@ -2533,7 +2785,7 @@ static void __cdecl OnCastaliaStatRule(
 				gStatSvc->readUnitStat(ctx, ev->ownerUnit, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
 				if (maxStam >= 256) {
 					const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
-					if (stamPct < 33) {
+					if (stamPct < 50) {
 						ev->value = 0;
 					}
 				}
@@ -2624,8 +2876,8 @@ static void __cdecl OnCastaliaStatRule(
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
 		if (maxStam >= 256 && bloodlust <= 0) {
 			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
-			if (stamPct < 65) {
-				const int32_t e = std::clamp(1000 / (stamPct + 13) - 10, 0, 45);
+			if (stamPct < 50) {
+				const int32_t e = std::clamp(1000 / (stamPct + 13) - 15, 0, 45);
 				switch (ev->statId) {
 				case 96:  delta -= (e * 8) / 9; break; // item_fastermovevelocity
 				case 93:  delta -= (e * 3) / 4; break; // item_fasterattackrate
@@ -2751,15 +3003,15 @@ static void ExpireTimedPortals(Game* game) {
 // Castalia Combat & Tactical Stamina Engine (25 Hz, All Players: Solo/Host/P2-P8)
 //   1. Physical melee/ranged swings drain % of CURRENT Stamina (exponential
 //      soft-landing curve — immediately visible, never slams to a 0% cliff):
-//        * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 4.0% / swing
-//        * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  6.0% / swing
-//        * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):   10.0% / swing
+//        * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 3.0% / swing
+//        * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  4.5% / swing
+//        * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):   7.5% / swing
 //   2. Mobility dash skills (Paladin Charge 107, Barbarian Shield Slam 139,
 //      Assassin Dragon Flight 275) drain % of MAX Stamina (hard traversal cost):
 //        * 4.0% upfront + 6.0%/sec while dashing.
 //   3. Front-Loaded Exponential Recovery (NEUTRAL=1 / WALK=2 outside Town):
-//        * Below 55% Stamina: boosts recovery up to ~2x vanilla (0->50% in ~1.6s).
-//        * Above 65% Stamina: gently tapers vanilla recovery (-25% near 100%).
+//        * Below 50% Stamina: boosts recovery up to ~2x vanilla (0->50% in ~1.6s).
+//        * Above 50% Stamina: full vanilla recovery (no upper taper).
 //   4. Running (RUN=3): pure vanilla linear drain (weight-scaled, predictable).
 //   - Spells (CAST=10), Town levels, and Barbarian Leap/Leap Attack/WW are excluded.
 //   - Drain scaled down by Slower Stamina Drain (item_staminadrainpct=154);
@@ -2804,6 +3056,7 @@ struct CombatStamState {
 	uint32_t lastBlockTick   = 0;
 	uint32_t stationaryTicks = 0;
 	bool     isPlanted       = false;
+	int32_t  pendingDashPermilleX10 = 0; // Deferred Charge(107)/ShieldSlam(139) stamina cost flushed on dash exit
 };
 
 static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
@@ -2872,10 +3125,10 @@ static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
 				info.structSize = D2RL::Items::ItemInfoSize;
 				if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success && info.code != 0) {
 					if (CodeInList(info.code, kLightWeaponCodes, sizeof(kLightWeaponCodes) / sizeof(kLightWeaponCodes[0]))) {
-						return 40; // 4.0% Current Stamina
+						return 30; // 3.0% Current Stamina
 					}
 					if (CodeInList(info.code, kHeavy2HWeaponCodes, sizeof(kHeavy2HWeaponCodes) / sizeof(kHeavy2HWeaponCodes[0]))) {
-						return 100; // 10.0% Current Stamina
+						return 75; // 7.5% Current Stamina
 					}
 				}
 			}
@@ -2886,9 +3139,9 @@ static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
 	if (gStatSvc && gStatSvc->readUnitStat &&
 		gStatSvc->readUnitStat(gCtx, player, 24, 0, D2RL::Stats::ValueKind::Effective, &secMaxDmg) == D2RL::Stats::Result::Success &&
 		secMaxDmg > 0) {
-		return 100; // 10.0% Current Stamina
+		return 75; // 7.5% Current Stamina
 	}
-	return 60; // 6.0% Current Stamina (Standard 1H)
+	return 45; // 4.5% Current Stamina (Standard 1H)
 }
 
 struct CombatStamTask {
@@ -3102,8 +3355,41 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 		st.inBlock = false;
 	}
 
+	// --- Barbarian Bloodlust (skill_chillingarmor=168 > 0): 1-Stamina Floor ---
+	// Keeps stamina >= 384 (1.5 visible stamina) so vanilla RUN=3 drain (~15-30 raw/tick) never crosses 0
+	// into the forced-walk animation while still granting full low-stamina Barbarian Pendulum bonuses.
+	int32_t bloodlust = 0;
+	gStatSvc->readUnitStat(gCtx, player, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
+	if (bloodlust > 0) {
+		int32_t bStam = 0, bMax = 0;
+		if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &bStam) == D2RL::Stats::Result::Success &&
+			gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &bMax) == D2RL::Stats::Result::Success &&
+			bMax >= 512 && bStam < 384) {
+			QueueCombatStamDelta(game, guid, 384 - bStam, false);
+		}
+	}
+
+	// Helper: flush any deferred Charge (107) / Shield Slam (139) stamina cost once the dash exits
+	// so Client & Server see identical stamina (and Charge calc2 velocity) for every frame of the dash.
+	auto flushPendingDash = [&]() {
+		if (st.pendingDashPermilleX10 <= 0) return;
+		const int32_t pending = st.pendingDashPermilleX10;
+		st.pendingDashPermilleX10 = 0;
+		int32_t dStam = 0, dMax = 0, dDrainPct = 0;
+		if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &dStam) != D2RL::Stats::Result::Success) return;
+		if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &dMax) != D2RL::Stats::Result::Success) return;
+		if (dMax < 256 || dStam <= 0) return;
+		gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &dDrainPct);
+		const int32_t clampedD = std::clamp(dDrainPct, 0, 200);
+		int64_t dCost = (static_cast<int64_t>(dMax) * pending) / 10000;
+		dCost = (dCost * 100) / (100 + clampedD);
+		if (dCost < 1) dCost = 1;
+		QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dCost), bloodlust <= 0);
+	};
+
 	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2); RUN=3 uses pure vanilla linear drain ---
 	if (!IsPhysicalAttackMode(dwMode)) {
+		flushPendingDash();
 		st.inPhysAttack = false;
 		st.holdTicks = 0;
 		st.lastMode = dwMode;
@@ -3126,17 +3412,11 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 		// Vanilla 2-tick regen baseline: 0.78% * modeScale (NEUTRAL = 1.56%, WALK = 0.78%)
 		const int64_t baseTwoTick = (static_cast<int64_t>(maxStam) * 78 * modeScale * (100 + clampedRec)) / 1000000;
 
-		if (stamPct < 55) {
-			// Front-loaded boost: up to +100% extra at 0% Stamina, tapering to 0 at 55%
-			const int64_t boost = (baseTwoTick * (55 - stamPct)) / 55;
+		if (stamPct < 50) {
+			// Front-loaded boost: up to +100% extra at 0% Stamina, tapering to 0 at 50%
+			const int64_t boost = (baseTwoTick * (50 - stamPct)) / 50;
 			if (boost >= 1) {
 				QueueCombatStamDelta(game, guid, static_cast<int32_t>(boost), false);
-			}
-		} else if (stamPct > 65) {
-			// Gentle upper taper: dampens up to 25% of vanilla tick near 100% so 2-3s breathers still top off cleanly
-			const int64_t dampen = (baseTwoTick * 25 * (stamPct - 65)) / (100 * 35);
-			if (dampen >= 1 && stam > 256) {
-				QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dampen), false);
 			}
 		}
 		return;
@@ -3158,6 +3438,7 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	}
 
 	if (usedId != 0xFFFF && IsExcludedCombatStamSkill(usedId)) {
+		flushPendingDash();
 		st.inPhysAttack = true;
 		st.lastMode = dwMode;
 		st.lastSkillId = static_cast<int32_t>(usedId);
@@ -3165,6 +3446,10 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	}
 
 	const bool isDash = (usedId != 0xFFFF && IsMobilityDashSkill(usedId));
+	const bool isVelocityDash = (usedId == 107 || usedId == 139); // Charge / Shield Slam (defer drain until dash ends)
+	if (!isVelocityDash) {
+		flushPendingDash();
+	}
 	const bool modeSwitched = st.inPhysAttack && !isDash && (dwMode != st.lastMode) && (st.holdTicks >= 6);
 	const bool freshAction = (!st.inPhysAttack) || (usedId != 0xFFFF && static_cast<int32_t>(usedId) != st.lastSkillId) || modeSwitched;
 
@@ -3194,6 +3479,13 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 
 	if (permilleX10 <= 0) return;
 
+	// Defer Charge (107) & Shield Slam (139) stamina drain until the dash finishes so stamina stays frozen
+	// during movement, preventing Client/Server calc2 velocity divergence (Charge rubber-banding).
+	if (isVelocityDash) {
+		st.pendingDashPermilleX10 = std::min(10000, st.pendingDashPermilleX10 + permilleX10);
+		return;
+	}
+
 	int32_t stam = 0, maxStam = 0, drainPct = 0;
 	if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
 	if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam) != D2RL::Stats::Result::Success) return;
@@ -3208,7 +3500,7 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	cost = (cost * 100) / (100 + clampedDrain);
 	if (cost < 1) cost = 1;
 
-	QueueCombatStamDelta(game, guid, -static_cast<int32_t>(cost), isDash);
+	QueueCombatStamDelta(game, guid, -static_cast<int32_t>(cost), isDash && bloodlust <= 0);
 }
 
 static std::unordered_map<uint64_t, uint32_t> gChargeReplenishSec;
@@ -3733,6 +4025,9 @@ static void FrameHook(Game* game) {
 	if ((gTickCount % 25) == 0 && gThreadSvc && gThreadSvc->runOnGameThread) {
 		gThreadSvc->runOnGameThread(gCtx, &ReplenishEquippedChargesCb, nullptr);
 	}
+	if ((gTickCount % 10) == 0 && gThreadSvc && gThreadSvc->runOnUiThread && gWidgetSvc) {
+		gThreadSvc->runOnUiThread(gCtx, &WireSortButtonOnUiThreadCb, nullptr);
+	}
 	if (gExpeditionEnabled) {
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &CheckAnyPlayerSummonAllyCb, nullptr);
@@ -4026,23 +4321,73 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		D2RL::HasChatCommandServiceField(gChatCommands, D2RL::ChatCommandServiceRequiredSize)) {
 		const auto r1 = gChatCommands->registerCommand(gCtx, "n", &OnNoteCommand, nullptr);
 		const auto r2 = gChatCommands->registerCommand(gCtx, "note", &OnNoteCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2));
+		const auto r3 = gChatCommands->registerCommand(gCtx, "sort", &OnSortCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
 	(void)gCtx->RegisterConsoleCommand("n", &OnConsoleNoteCommand, "Save a Castalia playtest note with live 3m encounter context.");
 	(void)gCtx->RegisterConsoleCommand("note", &OnConsoleNoteCommand, "Save a Castalia playtest note with live 3m encounter context.");
+	(void)gCtx->RegisterConsoleCommand("sort", &OnConsoleSortCommand, "Auto-sort Inventory (visible 10x4 grid; Cube untouched).");
+
+	if (gCtx->QueryService(&gInputSvc) == D2RL::ServiceQueryResult::Success &&
+		D2RL::HasInputServiceField(gInputSvc, D2RL::InputServiceRequiredSize) &&
+		gInputSvc->registerAction) {
+		D2RL::Input::ActionRegistration reg{};
+		reg.structSize       = D2RL::Input::ActionRegistrationSize;
+		reg.flags            = 0;
+		reg.logicalId        = "sort-inventory";
+		reg.displayName      = "Sort Inventory";
+		reg.category         = "Castalia";
+		reg.defaultPrimary   = { D2RL::Input::Key::S, D2RL::Input::Modifier::Alt };
+		reg.defaultSecondary = { D2RL::Input::Key::None, D2RL::Input::Modifier::None };
+		reg.callback         = &OnSortHotkeyAction;
+		reg.userData         = nullptr;
+		const auto irc = gInputSvc->registerAction(gCtx, &reg, &gSortAction);
+		LogLine("[CastaliaSort] Registered InputService action 'sort-inventory' (Alt+S) rc=%u", static_cast<unsigned>(irc));
+	}
+
+	if (gCtx->QueryService(&gSharedEvents) == D2RL::ServiceQueryResult::Success &&
+		gSharedEvents && gSharedEvents->registerUiMessageListener) {
+		D2RL::SharedEvents::UiMessageListener listener{};
+		listener.structSize = D2RL::SharedEvents::UiMessageListenerSize;
+		listener.flags      = 0;
+		listener.priority   = 0;
+		listener.reserved   = 0;
+		listener.callback   = &OnCastaliaUiMessage;
+		listener.userData   = nullptr;
+		const auto urc = gSharedEvents->registerUiMessageListener(gCtx, &listener, &gUiMsgListener);
+		LogLine("[CastaliaSort] Registered UiMessageListener (CastaliaSort:Click) rc=%u", static_cast<unsigned>(urc));
+	}
+	if (gCtx->QueryService(&gWidgetSvc) != D2RL::ServiceQueryResult::Success) {
+		gWidgetSvc = nullptr;
+	}
 
 	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
 	return true;
 }
 
 static void ShutdownPlugin() {
+	if (gSharedEvents && gCtx && gUiMsgListener != 0) {
+		if (gSharedEvents->unregisterUiMessageListener) {
+			gSharedEvents->unregisterUiMessageListener(gCtx, gUiMsgListener);
+		}
+		gUiMsgListener = 0;
+		gSharedEvents = nullptr;
+	}
+	if (gInputSvc && gCtx && gSortAction != 0) {
+		if (gInputSvc->unregisterAction) {
+			gInputSvc->unregisterAction(gCtx, gSortAction);
+		}
+		gSortAction = 0;
+		gInputSvc = nullptr;
+	}
 	if (gChatCommands && gCtx) {
 		if (gChatCommands->unregisterCommand) {
 			gChatCommands->unregisterCommand(gCtx, "n");
 			gChatCommands->unregisterCommand(gCtx, "note");
+			gChatCommands->unregisterCommand(gCtx, "sort");
 		}
 		gChatCommands = nullptr;
 	}

@@ -83,7 +83,7 @@ def _mechanics_summary(srow: Dict[str, str], sspec: dict) -> str:
     )
     if "shortparam1" in all_calcs:
         parts.append("`StunFatigue`")
-    if "target0" in all_calcs or "target1" in all_calcs or "goldlost" in all_calcs:
+    if "target0" in all_calcs or "target1" in all_calcs or "item_slash_damage_percent" in all_calcs:
         parts.append("`Conduction`")
     return " ".join(parts) if parts else "—"
 

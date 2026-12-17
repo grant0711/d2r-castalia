@@ -57,7 +57,7 @@
             "LevToHit": "15",
             "ToHitCalc": "75+(lvl-1)*15+skill('Concentrate'.blvl)*par7",
             "ELevLen3": "5",
-            "ELenSymPerCalc": "(clc5>=33)?(((150*clc5)/100*clc6)/100-100):(0-100)"
+            "ELenSymPerCalc": "(clc5>=50)?(((150*clc5)/100*clc6)/100-100):(0-100)"
           }
         },
         "skilldesc.txt": {

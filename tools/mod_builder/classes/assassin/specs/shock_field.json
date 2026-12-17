@@ -9,7 +9,7 @@
       "tables": {
         "skills.txt": {
           "Shock Field": {
-            "aurarangecalc": "(((par1+lvl/par2+skill('Fire Trauma'.blvl)/3)/4+1)+((max(0,stat('goldlost'.accr)-1)>=55)?2:((max(0,stat('goldlost'.accr)-1)>=25)?1:0)))",
+            "aurarangecalc": "(((par1+lvl/par2+skill('Fire Trauma'.blvl)/3)/4+1)+((max(0,stat('item_slash_damage_percent'.accr)-1)>=55)?2:((max(0,stat('item_slash_damage_percent'.accr)-1)>=25)?1:0)))",
             "minmana": "5",
             "manashift": "6",
             "mana": "20",

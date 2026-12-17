@@ -369,18 +369,16 @@ class TestSkillSimulation(unittest.TestCase):
                 f"Barbarian {sk_name}.{col}: Half Stamina ({v_half}) must be > Empty Stamina ({v_empty})",
             )
 
-        # Leap Attack Landing Stun (calc4) scales linearly 100% -> 33% Stamina, hard cutoff (0) below 33%
+        # Leap Attack Landing Stun (calc4) scales linearly 100% -> 50% Stamina, hard cutoff (0) below 50%
         lpat_row = skills_by_name["Leap Attack"]
-        stam_33 = {"stamina": 33 * 256, "maxstamina": 100 * 256}
-        stam_32 = {"stamina": 32 * 256, "maxstamina": 100 * 256}
+        stam_50 = {"stamina": 50 * 256, "maxstamina": 100 * 256}
+        stam_49 = {"stamina": 49 * 256, "maxstamina": 100 * 256}
         lpat_full = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=full_stam, skills_by_name=skills_by_name)
-        lpat_half = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=half_stam, skills_by_name=skills_by_name)
-        lpat_33 = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=stam_33, skills_by_name=skills_by_name)
-        lpat_32 = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=stam_32, skills_by_name=skills_by_name)
-        self.assertGreater(lpat_full, lpat_half)
-        self.assertGreater(lpat_half, lpat_33)
-        self.assertGreater(lpat_33, 0)
-        self.assertEqual(lpat_32, 0)
+        lpat_50 = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=stam_50, skills_by_name=skills_by_name)
+        lpat_49 = eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=stam_49, skills_by_name=skills_by_name)
+        self.assertGreater(lpat_full, lpat_50)
+        self.assertGreater(lpat_50, 0)
+        self.assertEqual(lpat_49, 0)
         self.assertEqual(
             eval_d2_expr(lpat_row["calc4"], lpat_row, slvl=10, stats=empty_stam, skills_by_name=skills_by_name),
             0,
@@ -419,9 +417,9 @@ class TestSkillSimulation(unittest.TestCase):
         for pct, exp_frw, exp_ias, exp_fcr, exp_fhr, exp_len in (
             (100, 0, 0, 0, 0, 1),
             (65, 0, 0, 0, 0, 1),
-            (50, -4, -3, -4, -2, 744),
-            (25, -14, -12, -12, -6, 223),
-            (10, -29, -24, -26, -13, 77),
+            (50, 0, 0, 0, 0, 1),
+            (25, -9, -8, -8, -4, 223),
+            (10, -24, -21, -22, -11, 77),
             (0, -40, -33, -36, -18, 50),
         ):
             st = {"stamina": pct * 256, "maxstamina": 100 * 256}
@@ -495,15 +493,15 @@ class TestSkillSimulation(unittest.TestCase):
         self.assertEqual(eval_d2_expr(dt_row["calc1"], dt_row, slvl=18, stats=half_stam, skills_by_name=skills_by_name), 3)
         self.assertEqual(eval_d2_expr(dt_row["calc1"], dt_row, slvl=18, stats=empty_stam, skills_by_name=skills_by_name), 2)
 
-        # Universal Stun Exhaustion Rule (100% -> 33% linear, 0 below 33%) on Paladin Smite (no knockback) & Charge
+        # Universal Stun Exhaustion Rule (100% -> 50% linear, 0 below 50%) on Paladin Smite (no knockback) & Charge
         smite_row = skills_by_name["Smite"]
         self.assertEqual(smite_row["ResultFlags"], "")
         s_full = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats=full_stam, skills_by_name=skills_by_name)
-        s_33 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats=stam_33, skills_by_name=skills_by_name)
-        s_32 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats=stam_32, skills_by_name=skills_by_name)
-        self.assertGreater(s_full, s_33)
-        self.assertGreater(s_33, 0)
-        self.assertEqual(s_32, 0)
+        s_50 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats=stam_50, skills_by_name=skills_by_name)
+        s_49 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats=stam_49, skills_by_name=skills_by_name)
+        self.assertGreater(s_full, s_50)
+        self.assertGreater(s_50, 0)
+        self.assertEqual(s_49, 0)
         # Stun Fatigue decay (shortparam1 = 0..4 -> 100% -> 75% -> 50% -> 25% -> 0%)
         s_hit2 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats={**full_stam, "shortparam1": 1}, skills_by_name=skills_by_name)
         s_hit5 = eval_d2_expr(smite_row["calc2"], smite_row, slvl=10, stats={**full_stam, "shortparam1": 4}, skills_by_name=skills_by_name)
@@ -513,23 +511,23 @@ class TestSkillSimulation(unittest.TestCase):
 
         chg_row = skills_by_name["Charge"]
         c_full = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats=full_stam, skills_by_name=skills_by_name)
-        c_33 = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats=stam_33, skills_by_name=skills_by_name)
-        c_32 = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats=stam_32, skills_by_name=skills_by_name)
+        c_50 = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats=stam_50, skills_by_name=skills_by_name)
+        c_49 = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats=stam_49, skills_by_name=skills_by_name)
         c_hit5 = 100 + eval_d2_expr(chg_row["ELenSymPerCalc"], chg_row, slvl=10, stats={**full_stam, "shortparam1": 4}, skills_by_name=skills_by_name)
-        self.assertGreater(c_full, c_33)
-        self.assertGreater(c_33, 0)
-        self.assertEqual(c_32, 0)
+        self.assertGreater(c_full, c_50)
+        self.assertGreater(c_50, 0)
+        self.assertEqual(c_49, 0)
         self.assertEqual(c_hit5, 0)
 
-        # Barbarian Shield Slam (Stun) uses the same 100% -> 33% Stun Exhaustion + Stun Fatigue Rules
+        # Barbarian Shield Slam (Stun) uses the same 100% -> 50% Stun Exhaustion + Stun Fatigue Rules
         stun_row = skills_by_name["Stun"]
         st_full = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats=full_stam, skills_by_name=skills_by_name)
-        st_33 = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats=stam_33, skills_by_name=skills_by_name)
-        st_32 = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats=stam_32, skills_by_name=skills_by_name)
+        st_50 = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats=stam_50, skills_by_name=skills_by_name)
+        st_49 = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats=stam_49, skills_by_name=skills_by_name)
         st_hit5 = 100 + eval_d2_expr(stun_row["ELenSymPerCalc"], stun_row, slvl=10, stats={**full_stam, "shortparam1": 4}, skills_by_name=skills_by_name)
         self.assertEqual(st_full, 150)
-        self.assertGreater(st_33, 0)
-        self.assertEqual(st_32, 0)
+        self.assertGreater(st_50, 0)
+        self.assertEqual(st_49, 0)
         self.assertEqual(st_hit5, 0)
 
         # 2. Well-Rested Skills increase monotonically with Current Stamina %

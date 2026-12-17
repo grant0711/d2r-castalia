@@ -17,7 +17,7 @@
             "calc2": "90+((par7-90)*(((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))))/100",
             "calc3": "(par3+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*par4/20)+skill('Leap'.blvl)*par8",
             "*calc3 desc": "Max Damage % at Full Stamina",
-            "calc4": "((((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr))))>=33)?min(250,((par6*(((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))))/100*(100+max(0,stat('target1'.accr)-1)/2))/100):0",
+            "calc4": "((((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr))))>=50)?min(250,((par6*(((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))))/100*(100+max(0,stat('target1'.accr)-1)/2))/100):0",
             "*calc4 desc": "Landing Stun Length (100%->33% Stamina, 0 below 33%)",
             "calc5": "429",
             "*calc5 desc": "Skill ID to cast when leap ends",

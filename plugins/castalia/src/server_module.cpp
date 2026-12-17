@@ -2533,7 +2533,7 @@ static void __cdecl OnCastaliaStatRule(
 				gStatSvc->readUnitStat(ctx, ev->ownerUnit, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
 				if (maxStam >= 256) {
 					const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
-					if (stamPct < 33) {
+					if (stamPct < 50) {
 						ev->value = 0;
 					}
 				}
@@ -2758,8 +2758,8 @@ static void ExpireTimedPortals(Game* game) {
 //      Assassin Dragon Flight 275) drain % of MAX Stamina (hard traversal cost):
 //        * 4.0% upfront + 6.0%/sec while dashing.
 //   3. Front-Loaded Exponential Recovery (NEUTRAL=1 / WALK=2 outside Town):
-//        * Below 55% Stamina: boosts recovery up to ~2x vanilla (0->50% in ~1.6s).
-//        * Above 55% Stamina: full vanilla recovery (no upper taper).
+//        * Below 50% Stamina: boosts recovery up to ~2x vanilla (0->50% in ~1.6s).
+//        * Above 50% Stamina: full vanilla recovery (no upper taper).
 //   4. Running (RUN=3): pure vanilla linear drain (weight-scaled, predictable).
 //   - Spells (CAST=10), Town levels, and Barbarian Leap/Leap Attack/WW are excluded.
 //   - Drain scaled down by Slower Stamina Drain (item_staminadrainpct=154);
@@ -3126,9 +3126,9 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 		// Vanilla 2-tick regen baseline: 0.78% * modeScale (NEUTRAL = 1.56%, WALK = 0.78%)
 		const int64_t baseTwoTick = (static_cast<int64_t>(maxStam) * 78 * modeScale * (100 + clampedRec)) / 1000000;
 
-		if (stamPct < 55) {
-			// Front-loaded boost: up to +100% extra at 0% Stamina, tapering to 0 at 55%
-			const int64_t boost = (baseTwoTick * (55 - stamPct)) / 55;
+		if (stamPct < 50) {
+			// Front-loaded boost: up to +100% extra at 0% Stamina, tapering to 0 at 50%
+			const int64_t boost = (baseTwoTick * (50 - stamPct)) / 50;
 			if (boost >= 1) {
 				QueueCombatStamDelta(game, guid, static_cast<int32_t>(boost), false);
 			}

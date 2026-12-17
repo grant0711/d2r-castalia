@@ -272,10 +272,10 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         sf["*Id"] = str(max_sid + 1)
         sf["srvdofunc"] = "18"
         sf["aurastate"] = "stamina_fatigue"
-        sf["auralencalc"] = "(stat('skill_chillingarmor'.accr)>0)?1:((clc1<65)?min(750,50+(clc1*clc1*5)/18):1)"
+        sf["auralencalc"] = "(stat('skill_chillingarmor'.accr)>0)?1:((clc1<50)?min(750,50+(clc1*clc1*5)/18):1)"
         sf["calc1"] = "(stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr))"
         sf["*calc1 desc"] = "Current Stamina %"
-        sf["calc2"] = "((clc1<65)?min(45,max(0,1000/(clc1+13)-10)):0)*((stat('skill_chillingarmor'.accr)>0)?0:1)*((stat('maxstamina'.accr)<256)?0:1)"
+        sf["calc2"] = "((clc1<50)?min(45,max(0,1000/(clc1+13)-15)):0)*((stat('skill_chillingarmor'.accr)>0)?0:1)*((stat('maxstamina'.accr)<256)?0:1)"
         sf["*calc2 desc"] = "Base stamina exhaustion scalar P (0..45, Bloodlust & Merc exempt)"
         # Normalized per-stat D2R frame weights so FRW/IAS/FCR/FHR/FBR suffer uniform real-frame slowdown:
         # FRW 0.89x (-40% max, avoids moonwalk), IAS 0.75x (-33% max), FCR 0.80x (-36% max), FHR/FBR 0.40x (-18% max, base speed 50)

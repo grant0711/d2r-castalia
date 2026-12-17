@@ -3102,6 +3102,20 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 		st.inBlock = false;
 	}
 
+	// --- Barbarian Bloodlust (skill_chillingarmor=168 > 0): 1-Stamina Floor ---
+	// Keeps stamina >= 384 (1.5 visible stamina) so vanilla RUN=3 drain (~15-30 raw/tick) never crosses 0
+	// into the forced-walk animation while still granting full low-stamina Barbarian Pendulum bonuses.
+	int32_t bloodlust = 0;
+	gStatSvc->readUnitStat(gCtx, player, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
+	if (bloodlust > 0) {
+		int32_t bStam = 0, bMax = 0;
+		if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &bStam) == D2RL::Stats::Result::Success &&
+			gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &bMax) == D2RL::Stats::Result::Success &&
+			bMax >= 512 && bStam < 384) {
+			QueueCombatStamDelta(game, guid, 384 - bStam, false);
+		}
+	}
+
 	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2); RUN=3 uses pure vanilla linear drain ---
 	if (!IsPhysicalAttackMode(dwMode)) {
 		st.inPhysAttack = false;
@@ -3202,7 +3216,7 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	cost = (cost * 100) / (100 + clampedDrain);
 	if (cost < 1) cost = 1;
 
-	QueueCombatStamDelta(game, guid, -static_cast<int32_t>(cost), isDash);
+	QueueCombatStamDelta(game, guid, -static_cast<int32_t>(cost), isDash && bloodlust <= 0);
 }
 
 static std::unordered_map<uint64_t, uint32_t> gChargeReplenishSec;

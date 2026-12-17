@@ -1169,7 +1169,7 @@ def build_castalia_core_ui(cfg: dict) -> str:
         {
             "type": "ButtonWidget", "name": "castalia_sort_btn",
             "fields": {
-                "rect": { "x": 96, "y": 1338, "width": 68, "height": 68 },
+                "rect": { "x": 184, "y": 1315, "width": 112, "height": 112 },
                 "filename": "PANEL\\\\Inventory\\\\castalia_sort_btn",
                 "hoveredFrame": 3,
                 "pressedFrame": 1,

@@ -985,7 +985,7 @@ static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) 
 // ── Playtest Notes: Rolling 3-Minute Encounter Buffer & /n Command ──────────
 static const D2RL::ChatCommandService* gChatCommands = nullptr;
 static const D2RL::InputService*       gInputSvc     = nullptr;
-static D2RL::Input::ActionHandle       gSortAction   = D2RL::Input::InvalidActionHandle;
+static D2RL::Input::ActionHandle       gSortAction   = 0;
 static std::mutex                      gPlaytestMutex;
 static constexpr uint64_t              kEncounterWindowMs = 180000ULL;
 
@@ -4301,11 +4301,11 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 }
 
 static void ShutdownPlugin() {
-	if (gInputSvc && gCtx && gSortAction != D2RL::Input::InvalidActionHandle) {
+	if (gInputSvc && gCtx && gSortAction != 0) {
 		if (gInputSvc->unregisterAction) {
 			gInputSvc->unregisterAction(gCtx, gSortAction);
 		}
-		gSortAction = D2RL::Input::InvalidActionHandle;
+		gSortAction = 0;
 		gInputSvc = nullptr;
 	}
 	if (gChatCommands && gCtx) {

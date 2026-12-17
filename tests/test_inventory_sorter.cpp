@@ -153,6 +153,22 @@ static void TestTetrisFallbackPacking() {
     auto plan = ComputeSortPlan(items, cfg, false);
     assert(plan.success);
     assert(plan.placements.size() == 9);
+
+    // Regression test: 1x1 items + 2x2 Circlet that physically fit in Inventory MUST NOT spill into Cube!
+    // 1x box (4) + 31x hp5 (31) + 1x ci0 Circlet (4) = 39/40 cells -> 0 items in Cube!
+    SortConfig defCfg;
+    std::vector<SortInputItem> circletTest;
+    h = 1;
+    circletTest.push_back({ h++, Code("box"), SortContainer::Inventory, 0, 0, 2, 1 });
+    for (int i = 0; i < 31; ++i) {
+        circletTest.push_back({ h++, Code("hp5"), SortContainer::Inventory, 0, 0, 2, 1 });
+    }
+    circletTest.push_back({ h++, Code("ci0"), SortContainer::Inventory, 8, 2, 6, 80 });
+    auto cplan = ComputeSortPlan(circletTest, defCfg, true);
+    assert(cplan.success);
+    for (const auto& p : cplan.placements) {
+        assert(p.container == SortContainer::Inventory); // Zero Cube spillover!
+    }
 }
 
 int main() {

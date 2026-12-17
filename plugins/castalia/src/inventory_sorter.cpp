@@ -300,14 +300,10 @@ SortPlan ComputeSortPlan(const std::vector<SortInputItem>& items,
 
     std::sort(enriched.begin(), enriched.end(), userOrderCmp);
 
-    // Pass 1: Strict user category order
-    std::vector<SortPlacement> candidate;
-    bool packed = TryPack(enriched, cfg.direction, allowCubeSpillover, &candidate);
-
-    // Pass 2: Largest-first fallback (only if strict order fragmented a near-full grid)
-    if (!packed) {
-        std::vector<EnrichedItem> fallback = enriched;
-        std::sort(fallback.begin(), fallback.end(), [&](const EnrichedItem& a, const EnrichedItem& b) {
+    // Multi-pass packing: ALWAYS exhaust Inventory-only packing BEFORE spilling anything into the Horadric Cube!
+    auto makeLargestFirst = [&]() {
+        std::vector<EnrichedItem> fb = enriched;
+        std::sort(fb.begin(), fb.end(), [&](const EnrichedItem& a, const EnrichedItem& b) {
             // Horadric Cube always first so it never gets forced into Cube spillover
             const bool aBox = (a.input.code == kBoxCode);
             const bool bBox = (b.input.code == kBoxCode);
@@ -318,8 +314,28 @@ SortPlan ComputeSortPlan(const std::vector<SortInputItem>& items,
             if (a.meta.height != b.meta.height) return a.meta.height > b.meta.height;
             return userOrderCmp(a, b);
         });
-        packed = TryPack(fallback, cfg.direction, allowCubeSpillover, &candidate);
-        plan.usedFallbackPack = packed;
+        return fb;
+    };
+
+    std::vector<SortPlacement> candidate;
+    // Pass 1: Strict user order, Inventory ONLY (zero Cube spillover)
+    bool packed = TryPack(enriched, cfg.direction, false, &candidate);
+
+    // Pass 2: Largest-first fallback, Inventory ONLY (prevents 1x1 fragmentation from prematurely spilling a 2x2/2x3 item into Cube)
+    if (!packed) {
+        auto fallback = makeLargestFirst();
+        packed = TryPack(fallback, cfg.direction, false, &candidate);
+        if (packed) plan.usedFallbackPack = true;
+    }
+
+    // Pass 3 & 4: Only allow Horadric Cube spillover if items physically cannot fit in Inventory alone
+    if (!packed && allowCubeSpillover) {
+        packed = TryPack(enriched, cfg.direction, true, &candidate);
+        if (!packed) {
+            auto fallback = makeLargestFirst();
+            packed = TryPack(fallback, cfg.direction, true, &candidate);
+            if (packed) plan.usedFallbackPack = true;
+        }
     }
 
     if (!packed) {

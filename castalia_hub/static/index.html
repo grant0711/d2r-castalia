@@ -1005,6 +1005,19 @@ async function renderSettings() {
       </label>
     </div>
     <div class="card">
+      <div class="row" style="align-items:center;gap:6px;margin-bottom:8px;">
+        <h3 style="margin:0;">&#127890; Inventory Auto-Sort</h3>
+        <button class="btn" style="padding:2px 6px;font-size:12px;line-height:1;" onclick="resetSortOrder()" title="Reset Defaults">&#8635;</button>
+      </div>
+      <div class="row" style="gap:6px;align-items:center;margin-bottom:8px;">
+        <button class="btn ${(c.sort_direction || 'left') === 'left' ? 'primary' : ''}" onclick="setSortDirection('left')">Left First</button>
+        <button class="btn ${c.sort_direction === 'right' ? 'primary' : ''}" onclick="setSortDirection('right')">Right First</button>
+      </div>
+      <div id="sort-order-list" style="display:flex;flex-direction:column;gap:3px;max-width:340px;">
+        ${renderSortOrderRows(c.sort_order)}
+      </div>
+    </div>
+    <div class="card">
       <h3>&#128202; Anonymous Gameplay Telemetry</h3>
       <div style="font-size:12px;color:var(--muted);margin:4px 0 10px 0;">
         Castalia is built by a single dev &mdash; anonymous gameplay data is critical to tuning a challenging, rewarding experience. <b>We never collect IP addresses, character names, or in-game chat text.</b>
@@ -1596,6 +1609,52 @@ async function saveTelemetrySettings() {
   await api("/local/config", { method: "POST", body: { telemetry_enabled: enabled } });
   await refreshState();
   toast(enabled ? "Anonymous telemetry enabled." : "Anonymous telemetry & chat logging disabled.");
+}
+const SORT_CAT_LABELS = {
+  cube: "Horadric Cube",
+  summoning_stone: "Summoning Stone",
+  tomes_keys: "ID Tome, Scrolls, Keys & Quest",
+  hp_pots: "Healing Potions",
+  mp_pots: "Mana Potions",
+  other_pots: "Elixirs — Stamina, Thawing & Antidote",
+  runes: "Runes",
+  gems: "Gems & Skulls",
+  jewelry: "Jewels, Rings & Amulets",
+  equipment: "Equipment & Backup Gear"
+};
+const DEFAULT_SORT_ORDER = Object.keys(SORT_CAT_LABELS);
+function renderSortOrderRows(order) {
+  const list = Array.isArray(order) && order.length ? order : DEFAULT_SORT_ORDER;
+  return list.map((k, idx) => `
+    <div class="row" style="justify-content:space-between;align-items:center;padding:3px 7px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:5px;">
+      <span style="font-size:12px;"><span style="color:var(--muted);display:inline-block;width:20px;">${idx + 1}.</span>${esc(SORT_CAT_LABELS[k] || k)}</span>
+      <div class="row" style="gap:3px;">
+        <button class="btn" style="padding:1px 6px;font-size:11px;" ${idx === 0 ? "disabled" : ""} onclick="moveSortCat(${idx}, -1)" title="Move up">&#9650;</button>
+        <button class="btn" style="padding:1px 6px;font-size:11px;" ${idx === list.length - 1 ? "disabled" : ""} onclick="moveSortCat(${idx}, 1)" title="Move down">&#9660;</button>
+      </div>
+    </div>
+  `).join("");
+}
+async function setSortDirection(dir) {
+  await api("/local/config", { method: "POST", body: { sort_direction: dir } });
+  await refreshState();
+  renderSettings();
+  toast(`Inventory Sort set to ${dir === "right" ? "Right First" : "Left First"}.`);
+}
+async function moveSortCat(idx, delta) {
+  const cur = [...(STATE.config.sort_order || DEFAULT_SORT_ORDER)];
+  const target = idx + delta;
+  if (target < 0 || target >= cur.length) return;
+  [cur[idx], cur[target]] = [cur[target], cur[idx]];
+  await api("/local/config", { method: "POST", body: { sort_order: cur } });
+  await refreshState();
+  renderSettings();
+}
+async function resetSortOrder() {
+  await api("/local/config", { method: "POST", body: { sort_direction: "left", sort_order: DEFAULT_SORT_ORDER } });
+  await refreshState();
+  renderSettings();
+  toast("Inventory Sort reset to defaults.");
 }
 async function browseDir(inputId, title) {
   const el = document.getElementById(inputId);

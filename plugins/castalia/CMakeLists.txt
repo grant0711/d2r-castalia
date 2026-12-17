@@ -21,6 +21,7 @@ add_library(castalia SHARED
   src/castalia_plugin.cpp
   src/autohost_module.cpp
   src/server_module.cpp
+  src/inventory_sorter.cpp
   src/castalia.rc
 )
 

@@ -1144,6 +1144,16 @@ def build_castalia_core_ui(cfg: dict) -> str:
             bytes(out),
         )
 
+    # 2b. Install 4-frame 68x68 square Inventory Sort button sprite (normal / pressed / disabled / hovered)
+    import shutil
+    assets_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
+    for suf in (".sprite", ".lowend.sprite"):
+        src_sp = os.path.join(assets_dir, f"castalia_sort_btn{suf}")
+        if os.path.exists(src_sp):
+            dst_sp = os.path.join(MOD_ROOT, f"data/hd/global/ui/panel/inventory/castalia_sort_btn{suf}")
+            os.makedirs(os.path.dirname(dst_sp), exist_ok=True)
+            shutil.copy2(src_sp, dst_sp)
+
     # 3. Append castalia_col10_mask ImageWidget to playerinventoryexpansionlayouthd.json
     src_ui = os.path.join(VANILLA_ROOT, "data/global/ui/layouts/playerinventoryexpansionlayouthd.json")
     with open(src_ui, "r", encoding="utf-8") as f:
@@ -1154,6 +1164,17 @@ def build_castalia_core_ui(cfg: dict) -> str:
             "fields": {
                 "rect": { "x": 1071, "y": 897, "width": 91, "height": 392 },
                 "filename": "PANEL\\\\Inventory\\\\castalia_col10_mask"
+            }
+        },
+        {
+            "type": "ButtonWidget", "name": "castalia_sort_btn",
+            "fields": {
+                "rect": { "x": 190, "y": 1321, "width": 100, "height": 100 },
+                "filename": "PANEL\\\\Inventory\\\\castalia_sort_btn",
+                "hoveredFrame": 3,
+                "pressedFrame": 1,
+                "sound": "item_lightarmor",
+                "tooltipString": "Sort Inventory"
             }
         }
     ]

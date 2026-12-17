@@ -19,6 +19,7 @@
 #include <D2RLPlugin/item.h>
 #include <D2RLPlugin/lifecycle_events.h>
 #include <D2RLPlugin/network.h>
+#include <D2RLPlugin/shared_events.h>
 #include <D2RLPlugin/stats.h>
 #include <D2RLPlugin/threads.h>
 
@@ -986,6 +987,8 @@ static void ScanSingleRoom(Game* game, Room* targetRoom, RoomLevelFn roomLevel) 
 static const D2RL::ChatCommandService* gChatCommands = nullptr;
 static const D2RL::InputService*       gInputSvc     = nullptr;
 static D2RL::Input::ActionHandle       gSortAction   = 0;
+static const D2RL::SharedEventService* gSharedEvents = nullptr;
+static D2RL::SharedEvents::ListenerHandle gUiMsgListener = 0;
 static std::mutex                      gPlaytestMutex;
 static constexpr uint64_t              kEncounterWindowMs = 180000ULL;
 
@@ -2228,6 +2231,20 @@ static D2RL::Input::ActionResult __cdecl OnSortHotkeyAction(
 	}
 	TriggerLocalInventorySort(ctx);
 	return D2RL::Input::ActionResult::Handled;
+}
+
+static D2RL::SharedEvents::UiMessageAction __cdecl OnCastaliaUiMessage(
+	const D2RL::PluginContext* ctx,
+	const D2RL::SharedEvents::UiMessageEvent* ev,
+	void* /*userData*/
+) noexcept {
+	if (ev && ev->target && ev->command &&
+		std::strcmp(ev->target, "CastaliaSort") == 0 &&
+		std::strcmp(ev->command, "Click") == 0) {
+		TriggerLocalInventorySort(ctx);
+		return D2RL::SharedEvents::UiMessageAction::Consume;
+	}
+	return D2RL::SharedEvents::UiMessageAction::Continue;
 }
 
 static auto __cdecl OnConsoleSortCommand(D2R::Game::Client* /*client*/, const D2RL::ConsoleCommandContext* /*cmd*/, void* /*userData*/) noexcept -> D2RL::ConsoleCommandResult {
@@ -4296,11 +4313,31 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		LogLine("[CastaliaSort] Registered InputService action 'sort-inventory' (Alt+S) rc=%u", static_cast<unsigned>(irc));
 	}
 
+	if (gCtx->QueryService(&gSharedEvents) == D2RL::ServiceQueryResult::Success &&
+		gSharedEvents && gSharedEvents->registerUiMessageListener) {
+		D2RL::SharedEvents::UiMessageListener listener{};
+		listener.structSize = D2RL::SharedEvents::UiMessageListenerSize;
+		listener.flags      = 0;
+		listener.priority   = 0;
+		listener.reserved   = 0;
+		listener.callback   = &OnCastaliaUiMessage;
+		listener.userData   = nullptr;
+		const auto urc = gSharedEvents->registerUiMessageListener(gCtx, &listener, &gUiMsgListener);
+		LogLine("[CastaliaSort] Registered UiMessageListener (CastaliaSort:Click) rc=%u", static_cast<unsigned>(urc));
+	}
+
 	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
 	return true;
 }
 
 static void ShutdownPlugin() {
+	if (gSharedEvents && gCtx && gUiMsgListener != 0) {
+		if (gSharedEvents->unregisterUiMessageListener) {
+			gSharedEvents->unregisterUiMessageListener(gCtx, gUiMsgListener);
+		}
+		gUiMsgListener = 0;
+		gSharedEvents = nullptr;
+	}
 	if (gInputSvc && gCtx && gSortAction != 0) {
 		if (gInputSvc->unregisterAction) {
 			gInputSvc->unregisterAction(gCtx, gSortAction);

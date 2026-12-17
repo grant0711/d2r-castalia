@@ -1155,6 +1155,20 @@ def build_castalia_core_ui(cfg: dict) -> str:
                 "rect": { "x": 1071, "y": 897, "width": 91, "height": 392 },
                 "filename": "PANEL\\\\Inventory\\\\castalia_col10_mask"
             }
+        },
+        {
+            "type": "ButtonWidget", "name": "castalia_sort_btn",
+            "fields": {
+                "rect": { "x": 780, "y": 1336 },
+                "filename": "FrontEnd\\\\HD\\\\Final\\\\FrontEnd_ButtonSmall",
+                "textString": "SORT",
+                "pointSize": "$MediumFontSize",
+                "textColor": "$LightButtonTextColor",
+                "hoveredFrame": 3,
+                "sound": "cursor_button_click",
+                "tooltipString": "Sort Inventory (Alt+S)",
+                "onClickMessage": "CastaliaSort:Click"
+            }
         }
     ]
 }"""

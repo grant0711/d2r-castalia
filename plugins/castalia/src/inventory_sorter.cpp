@@ -300,40 +300,89 @@ SortPlan ComputeSortPlan(const std::vector<SortInputItem>& items,
 
     std::sort(enriched.begin(), enriched.end(), userOrderCmp);
 
-    // Multi-pass packing: ALWAYS exhaust Inventory-only packing BEFORE spilling anything into the Horadric Cube!
-    auto makeLargestFirst = [&]() {
-        std::vector<EnrichedItem> fb = enriched;
-        std::sort(fb.begin(), fb.end(), [&](const EnrichedItem& a, const EnrichedItem& b) {
-            // Horadric Cube always first so it never gets forced into Cube spillover
-            const bool aBox = (a.input.code == kBoxCode);
-            const bool bBox = (b.input.code == kBoxCode);
-            if (aBox != bBox) return aBox;
+    // Pass 2 (Largest-First Tetris Fallback):
+    // Keeps user's preferred side intact! Items whose category is earlier than Equipment (Cube, Stone, Tomes, etc.)
+    // pack on the primary side (`dir`), large Equipment packs from the OPPOSITE side (`!dir`) so big gear sits
+    // cleanly at the far edge without pushing Potions away from the Cube, and 1x1 items fill in exact user order
+    // from the primary side (`dir`) right next to the Cube.
+    auto tryTetrisFallback = [&](bool allowCube, std::vector<SortPlacement>* out) -> bool {
+        Grid invGrid(kInvVisibleWidth, kInvVisibleHeight);
+        Grid cubeGrid(kCubeWidth, kCubeHeight);
+        const SortDirection oppDir = (cfg.direction == SortDirection::LeftFirst)
+                                         ? SortDirection::RightFirst
+                                         : SortDirection::LeftFirst;
+        const int equipRank = catRankMap[static_cast<size_t>(SortCategory::Equipment)];
+
+        // Partition into:
+        //  1) Anchor multi-cell items before Equipment (e.g. Cube, Summoning Stone, Tomes) -> primary side (dir)
+        //  2) Multi-cell items at/after Equipment (e.g. 2x4, 2x3, 2x2 gear) -> opposite side (oppDir), largest-first
+        //  3) All 1x1 items -> primary side (dir) in exact user category + tier order
+        std::vector<EnrichedItem> anchorMulti, farMulti, singles;
+        for (const auto& item : enriched) {
+            const int area = item.meta.width * item.meta.height;
+            if (area <= 1) {
+                singles.push_back(item);
+            } else if (item.input.code == kBoxCode || item.catRank < equipRank) {
+                anchorMulti.push_back(item);
+            } else {
+                farMulti.push_back(item);
+            }
+        }
+        auto largestFirstCmp = [&](const EnrichedItem& a, const EnrichedItem& b) {
             const int areaA = a.meta.width * a.meta.height;
             const int areaB = b.meta.width * b.meta.height;
             if (areaA != areaB) return areaA > areaB;
             if (a.meta.height != b.meta.height) return a.meta.height > b.meta.height;
             return userOrderCmp(a, b);
-        });
-        return fb;
+        };
+        std::sort(farMulti.begin(), farMulti.end(), largestFirstCmp);
+
+        out->clear();
+        out->reserve(enriched.size());
+        auto placeGroup = [&](const std::vector<EnrichedItem>& grp, SortDirection d) -> bool {
+            for (const auto& item : grp) {
+                const int w = item.meta.width;
+                const int h = item.meta.height;
+                int dstX = 0, dstY = 0;
+                SortContainer dstCont = SortContainer::Inventory;
+                if (invGrid.FindSlot(w, h, d, &dstX, &dstY)) {
+                    invGrid.Mark(dstX, dstY, w, h);
+                    dstCont = SortContainer::Inventory;
+                } else if (allowCube && item.input.code != kBoxCode &&
+                           cubeGrid.FindSlot(w, h, d, &dstX, &dstY)) {
+                    cubeGrid.Mark(dstX, dstY, w, h);
+                    dstCont = SortContainer::Cube;
+                } else {
+                    return false;
+                }
+                const bool changed = (dstCont != item.input.container) ||
+                                     (dstX != item.input.x) ||
+                                     (dstY != item.input.y);
+                out->push_back(SortPlacement{ item.input.handle, dstCont, dstX, dstY, changed });
+            }
+            return true;
+        };
+
+        return placeGroup(anchorMulti, cfg.direction) &&
+               placeGroup(farMulti, oppDir) &&
+               placeGroup(singles, cfg.direction);
     };
 
     std::vector<SortPlacement> candidate;
-    // Pass 1: Strict user order, Inventory ONLY (zero Cube spillover)
+    // Pass 1: Strict user order, Inventory ONLY
     bool packed = TryPack(enriched, cfg.direction, false, &candidate);
 
-    // Pass 2: Largest-first fallback, Inventory ONLY (prevents 1x1 fragmentation from prematurely spilling a 2x2/2x3 item into Cube)
+    // Pass 2: Opposite-edge Tetris fallback, Inventory ONLY
     if (!packed) {
-        auto fallback = makeLargestFirst();
-        packed = TryPack(fallback, cfg.direction, false, &candidate);
+        packed = tryTetrisFallback(false, &candidate);
         if (packed) plan.usedFallbackPack = true;
     }
 
-    // Pass 3 & 4: Only allow Horadric Cube spillover if items physically cannot fit in Inventory alone
+    // Pass 3 & 4: Cube spillover (only when allowCubeSpillover is explicitly enabled)
     if (!packed && allowCubeSpillover) {
         packed = TryPack(enriched, cfg.direction, true, &candidate);
         if (!packed) {
-            auto fallback = makeLargestFirst();
-            packed = TryPack(fallback, cfg.direction, true, &candidate);
+            packed = tryTetrisFallback(true, &candidate);
             if (packed) plan.usedFallbackPack = true;
         }
     }

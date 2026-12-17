@@ -153,6 +153,16 @@ static void TestTetrisFallbackPacking() {
     auto plan = ComputeSortPlan(items, cfg, false);
     assert(plan.success);
     assert(plan.placements.size() == 9);
+    // Verify opposite-edge Tetris packing: Cube at (0,0), 4x pots right under Cube in cols 0..1, 4x Halberds on the RIGHT (cols 2..9)!
+    for (const auto& p : plan.placements) {
+        if (p.handle == 5) { // box
+            assert(p.x == 0 && p.y == 0);
+        } else if (p.handle >= 1 && p.handle <= 4) { // hp5 pots
+            assert(p.x <= 1); // packed right next to/under the Cube on the left!
+        } else { // 2x4 Halberds
+            assert(p.x >= 2); // packed cleanly on the right opposite the Cube!
+        }
+    }
 
     // Regression test: 1x1 items + 2x2 Circlet that physically fit in Inventory MUST NOT spill into Cube!
     // 1x box (4) + 31x hp5 (31) + 1x ci0 Circlet (4) = 39/40 cells -> 0 items in Cube!

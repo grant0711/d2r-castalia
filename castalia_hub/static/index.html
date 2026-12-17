@@ -1005,17 +1005,15 @@ async function renderSettings() {
       </label>
     </div>
     <div class="card">
-      <h3>&#127890; Inventory Auto-Sort</h3>
-      <div style="font-size:12px;color:var(--muted);margin:4px 0 10px 0;">
-        Configure how the in-game Inventory Sort button (and <b>Alt+S</b> / <code>/sort</code>) packs your 10&times;4 grid. Changes apply live on your next sort &mdash; no game restart needed.
+      <div class="row" style="align-items:center;gap:6px;margin-bottom:8px;">
+        <h3 style="margin:0;">&#127890; Inventory Auto-Sort</h3>
+        <button class="btn" style="padding:2px 6px;font-size:12px;line-height:1;" onclick="resetSortOrder()" title="Reset Defaults">&#8635;</button>
       </div>
-      <div class="row" style="gap:8px;align-items:center;margin-bottom:10px;">
-        <span style="font-size:12px;color:var(--muted);">Pack Direction:</span>
+      <div class="row" style="gap:6px;align-items:center;margin-bottom:8px;">
         <button class="btn ${(c.sort_direction || 'left') === 'left' ? 'primary' : ''}" onclick="setSortDirection('left')">Left First</button>
         <button class="btn ${c.sort_direction === 'right' ? 'primary' : ''}" onclick="setSortDirection('right')">Right First</button>
-        <button class="btn" style="margin-left:auto;" onclick="resetSortOrder()">Reset Defaults</button>
       </div>
-      <div id="sort-order-list" style="display:flex;flex-direction:column;gap:4px;">
+      <div id="sort-order-list" style="display:flex;flex-direction:column;gap:3px;max-width:340px;">
         ${renderSortOrderRows(c.sort_order)}
       </div>
     </div>
@@ -1616,11 +1614,11 @@ const SORT_CAT_LABELS = {
   cube: "Horadric Cube",
   summoning_stone: "Summoning Stone",
   tomes_keys: "ID Tome, Scrolls, Keys & Quest",
-  hp_pots: "Healing Potions (by tier)",
-  mp_pots: "Mana Potions (by tier)",
+  hp_pots: "Healing Potions",
+  mp_pots: "Mana Potions",
   other_pots: "Elixirs — Stamina, Thawing & Antidote",
-  runes: "Runes (El → Zod)",
-  gems: "Gems & Skulls (by color & tier)",
+  runes: "Runes",
+  gems: "Gems & Skulls",
   jewelry: "Jewels, Rings & Amulets",
   equipment: "Equipment & Backup Gear"
 };
@@ -1628,11 +1626,11 @@ const DEFAULT_SORT_ORDER = Object.keys(SORT_CAT_LABELS);
 function renderSortOrderRows(order) {
   const list = Array.isArray(order) && order.length ? order : DEFAULT_SORT_ORDER;
   return list.map((k, idx) => `
-    <div class="row" style="justify-content:space-between;align-items:center;padding:5px 8px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:6px;">
-      <span style="font-size:13px;"><span style="color:var(--muted);display:inline-block;width:22px;">${idx + 1}.</span>${esc(SORT_CAT_LABELS[k] || k)}</span>
-      <div class="row" style="gap:4px;">
-        <button class="btn" style="padding:2px 8px;" ${idx === 0 ? "disabled" : ""} onclick="moveSortCat(${idx}, -1)" title="Move up">&#9650;</button>
-        <button class="btn" style="padding:2px 8px;" ${idx === list.length - 1 ? "disabled" : ""} onclick="moveSortCat(${idx}, 1)" title="Move down">&#9660;</button>
+    <div class="row" style="justify-content:space-between;align-items:center;padding:3px 7px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:5px;">
+      <span style="font-size:12px;"><span style="color:var(--muted);display:inline-block;width:20px;">${idx + 1}.</span>${esc(SORT_CAT_LABELS[k] || k)}</span>
+      <div class="row" style="gap:3px;">
+        <button class="btn" style="padding:1px 6px;font-size:11px;" ${idx === 0 ? "disabled" : ""} onclick="moveSortCat(${idx}, -1)" title="Move up">&#9650;</button>
+        <button class="btn" style="padding:1px 6px;font-size:11px;" ${idx === list.length - 1 ? "disabled" : ""} onclick="moveSortCat(${idx}, 1)" title="Move down">&#9660;</button>
       </div>
     </div>
   `).join("");

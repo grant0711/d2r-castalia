@@ -146,8 +146,8 @@ OPT_FULL_MONSTER_REMAP = {**OPT_MONSTER_REMAP, **OPT_SUB_MONSTER_REMAP}
 OPT_DST_TO_SRC = {dst: src for src, dst in OPT_FULL_MONSTER_REMAP.items()}
 
 OPTIONAL_DUNGEON_MONSTER_IDS = {
-    # 12 already-exclusive Optional Dungeon monster IDs
-    "batdemon4", "bloodlord3", "clawviper5", "cr_archer5", "imp2", "overseer4",
+    # 13 already-exclusive Optional Dungeon monster IDs
+    "batdemon4", "bloodlord3", "bloodlord6", "clawviper5", "cr_archer5", "imp2", "overseer4",
     "scarab5", "skeleton3", "skeleton5", "skmage_ltng3", "snowyeti1", "succubus2",
     # 8 freed monster IDs made exclusive to Optional Dungeons
     "zombie2", "zombie4", "zombie5", "brute2", "brute5", "corruptrogue2", "corruptrogue3", "mummy3",
@@ -175,7 +175,7 @@ ACT1_NORMAL_LEVEL_MATRIX = {
     "14": (0.85, ["skeleton6", "corruptrogue2", "cr_archer6"], (0, 0)),     # Underground Passage 2 (Opt Vault, .ds1 chest pack)
     "5":  (0.80, ["quillrat2", "goatman2", "sk_archer1"], (1, 1)),          # Dark Wood (Treehead + 1 Elite)
     "38": (0.95, ["fallenshaman2", "goatman2", "sk_archer1"], (2, 2)),      # Tristram (Griswold + 2 Elites)
-    "6":  (0.60, ["foulcrow2", "goatman3", "brute1"], (1, 1)),              # Black Marsh (1 Elite; Ghosts stay strictly indoors)
+    "6":  (0.60, ["foulcrow2", "goatman3", "brute3"], (1, 1)),              # Black Marsh (1 Elite; Yeti + Goatmen; Ghosts stay strictly indoors)
     "11": (0.85, ["fallen6", "brute2", "cr_archer7"], (1, 1)),              # Hole 1 (Opt, 1 Elite)
     "15": (0.90, ["fallen6", "brute2", "cr_archer7"], (1, 1)),              # Hole 2 (Opt Vault, 1 roaming + 1 .ds1 chest)
     "21": (0.90, ["fallen3", "goatman3", "wraith1"], (0, 0)),               # Tower Cellar 1 (Immune Wraiths)
@@ -319,7 +319,7 @@ ACT5_NORMAL_LEVEL_MATRIX = {
     "113": (0.55, ["reanimatedhorde1", "frozenhorror1", "succubus3"], (1, 1), 32),            # Crystalline Passage
     "114": (0.55, ["reanimatedhorde1", "frozenhorror1", "succubus5"], (1, 2), 33),            # Frozen River (Anya)
     "115": (0.55, ["snowyeti2", "frozenhorror2", "deathmauler3"], (1, 1), 33),                # Glacial Trail
-    "116": (0.60, ["snowyeti1", "succubus2", "bloodlord3"], (2, 2), 35),                      # Drifter Cavern (OPT 2U)
+    "116": (0.60, ["snowyeti1", "succubus2", "bloodlord6"], (2, 2), 35),                      # Drifter Cavern (OPT 2U)
     "117": (0.55, ["siegebeast2", "imp4"], (2, 2), 34),                                       # Frozen Tundra (2U N -> 3U NM -> 4U H Crush Beast ambush)
     "118": (0.55, ["frozenhorror3", "deathmauler3", "bloodlord1"], (1, 2), 35),               # Ancients' Way
     "119": (0.60, ["snowyeti3", "succubus6", "reanimatedhorde6"], (2, 2), 37),                # Icy Cellar (OPT 2U)
@@ -334,8 +334,8 @@ ACT5_NORMAL_LEVEL_MATRIX = {
     # Worldstone Keep & Throne
     "128": (0.60, ["reanimatedhorde5", "bloodlord5", "succubuswitch2"], (1, 2), 39),          # Worldstone Keep Level 1
     "129": (0.60, ["reanimatedhorde5", "bloodlord5", "putriddefiler3"], (1, 2), 40),          # Worldstone Keep Level 2
-    "130": (0.60, ["bloodlord5", "succubuswitch2", "putriddefiler4"], (1, 2), 41),            # Worldstone Keep Level 3
-    "131": (0.60, ["bloodlord5", "succubuswitch3", "willowisp4"], (1, 2), 42),                # Throne of Destruction
+    "130": (0.60, ["bloodlord7", "succubuswitch2", "putriddefiler4"], (1, 2), 41),            # Worldstone Keep Level 3
+    "131": (0.60, ["bloodlord7", "succubuswitch3", "willowisp4"], (1, 2), 42),                # Throne of Destruction
 }
 
 # Stationary nest/spawner -> mobile counterpart for umon1..3 (since nests can't spawn as Uniques)
@@ -2002,8 +2002,10 @@ def build_monstats(cfg: dict) -> str:
                 if row.get(col, ""):
                     row[col] = scale_int(row[col], ar_mult * prog)
 
-        # Scale Experience (3.84x — reduced 20% from 4.80x)
+        # Scale Experience (3.84x — reduced 20% from 4.80x; Heavy Brutes get +25% to reward their 3.40x HP)
         xp_mult = float(cfg.get("pacing", {}).get("normal_monster_xp_multiplier", 3.84))
+        if base_id in HEAVY_BRUTE_BASES:
+            xp_mult *= 1.25
         for col in ("Exp", "Exp(N)", "Exp(H)"):
             row[col] = scale_int(row[col], xp_mult)
 
@@ -2110,6 +2112,46 @@ def build_monstats(cfg: dict) -> str:
             tval = orow.get(tcol, "").strip()
             if tval and not tval.endswith(" Opt"):
                 orow[tcol] = f"{tval} Opt"
+
+    #    c) Unique Heavy Brute Biome Retinues: leave PartyMin/PartyMax blank so normal spawns remain
+    #       1-2 solo brutes, while Unique packs spawn 1 Hulk captain + in-zone co-spawner minions
+    #       instead of 6-8 hulks. Frozen Horrors, Venom Lords, Giant Spiders, and cross-act brute4
+    #       stay untouched as self-cloning packs.
+    brute_unique_minions = {
+        # Act 1-3 Yetis / Gargantuan Beasts (brute3 kept vanilla for Treehead WoodFist in Dark Wood)
+        "brute1": "zombie1",              # 8 Den of Evil
+        "brute2": "cr_archer6",           # 9/13 Cave 1-2 & 11/15 Hole 1-2 (Opt)
+        "brute5": "corruptrogue6",        # 95-96 Disused Fane & Forgotten Reliquary (Opt)
+        # Act 2-4 Blunderbores / Urdars
+        "blunderbore1": "sandraider3",    # 51-54 Harem 2 & Palace Cellar 1-3
+        "blunderbore2": "scarab4",        # 66-73 Tal Rasha's Tombs & Duriel's Lair
+        "blunderbore3": "vampire3",       # 100-102 Durance of Hate 1-3
+        "blunderbore4": "doomknight2",    # 107 River of Flame
+        # Act 3 Thorn Hulks
+        "thornhulk2": "frogdemon1",       # 77 Great Marsh
+        "thornhulk3": "zealot2",          # 80 Kurast Bazaar
+        # Act 4 Corpse Spitters
+        "regurgitator1": "doomknight1",   # 105 Plains of Despair
+        # Act 5 Snow Yetis / Abominables
+        "snowyeti1": "succubus2",         # 116 Drifter Cavern (Opt)
+        "snowyeti2": "deathmauler3",      # 115 Glacial Trail
+        "snowyeti3": "reanimatedhorde6",  # 119 Icy Cellar (Opt)
+        # Act 5 Blood Lords
+        "bloodlord1": "deathmauler3",     # 118 Ancients' Way
+        "bloodlord2": "reanimatedhorde3", # 122-124 Halls of Anguish / Pain / Vaught
+        "bloodlord3": "imp2",             # 125 Abaddon (Opt)
+        "bloodlord4": "minion9",          # 126 Pit of Acheron (Opt — Overseer's Enslaved)
+        "bloodlord5": "reanimatedhorde5", # 128-129 Worldstone Keep 1 & 2
+        "bloodlord6": "succubus2",        # 116 Drifter Cavern (Opt)
+        "bloodlord7": "succubuswitch2",   # 130-131 Worldstone Keep 3 & Throne of Destruction
+    }
+    for b_id, m_id in brute_unique_minions.items():
+        if b_id in by_id:
+            by_id[b_id]["minion1"] = m_id
+            by_id[b_id]["PartyMin"] = ""
+            by_id[b_id]["PartyMax"] = ""
+    if "bloodlord7" in by_id:
+        by_id["bloodlord7"]["Level"] = "43"
 
     # Write allocated .tbl-backed DescStr entries to monsters.json and bnet.json
     pool_by_key = {k_name: (eid, src) for eid, k_name, src in desc_pool}

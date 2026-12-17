@@ -2624,8 +2624,8 @@ static void __cdecl OnCastaliaStatRule(
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
 		if (maxStam >= 256 && bloodlust <= 0) {
 			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
-			if (stamPct < 65) {
-				const int32_t e = std::clamp(1000 / (stamPct + 13) - 10, 0, 45);
+			if (stamPct < 50) {
+				const int32_t e = std::clamp(1000 / (stamPct + 13) - 15, 0, 45);
 				switch (ev->statId) {
 				case 96:  delta -= (e * 8) / 9; break; // item_fastermovevelocity
 				case 93:  delta -= (e * 3) / 4; break; // item_fasterattackrate
@@ -2751,15 +2751,15 @@ static void ExpireTimedPortals(Game* game) {
 // Castalia Combat & Tactical Stamina Engine (25 Hz, All Players: Solo/Host/P2-P8)
 //   1. Physical melee/ranged swings drain % of CURRENT Stamina (exponential
 //      soft-landing curve — immediately visible, never slams to a 0% cliff):
-//        * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 4.0% / swing
-//        * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  6.0% / swing
-//        * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):   10.0% / swing
+//        * Light 1H (Daggers, Claws, Bows, Wands, Throwing Pots): 3.0% / swing
+//        * Standard 1H (1H Swords, Axes, Maces, Scepters, Javs):  4.5% / swing
+//        * Heavy 2H (2H Swords, Axes, Mauls, Polearms, Xbows):   7.5% / swing
 //   2. Mobility dash skills (Paladin Charge 107, Barbarian Shield Slam 139,
 //      Assassin Dragon Flight 275) drain % of MAX Stamina (hard traversal cost):
 //        * 4.0% upfront + 6.0%/sec while dashing.
 //   3. Front-Loaded Exponential Recovery (NEUTRAL=1 / WALK=2 outside Town):
 //        * Below 55% Stamina: boosts recovery up to ~2x vanilla (0->50% in ~1.6s).
-//        * Above 65% Stamina: gently tapers vanilla recovery (-25% near 100%).
+//        * Above 55% Stamina: full vanilla recovery (no upper taper).
 //   4. Running (RUN=3): pure vanilla linear drain (weight-scaled, predictable).
 //   - Spells (CAST=10), Town levels, and Barbarian Leap/Leap Attack/WW are excluded.
 //   - Drain scaled down by Slower Stamina Drain (item_staminadrainpct=154);
@@ -2872,10 +2872,10 @@ static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
 				info.structSize = D2RL::Items::ItemInfoSize;
 				if (gItemSvc->getItemInfo(gCtx, hItem, &info) == D2RL::Items::Result::Success && info.code != 0) {
 					if (CodeInList(info.code, kLightWeaponCodes, sizeof(kLightWeaponCodes) / sizeof(kLightWeaponCodes[0]))) {
-						return 40; // 4.0% Current Stamina
+						return 30; // 3.0% Current Stamina
 					}
 					if (CodeInList(info.code, kHeavy2HWeaponCodes, sizeof(kHeavy2HWeaponCodes) / sizeof(kHeavy2HWeaponCodes[0]))) {
-						return 100; // 10.0% Current Stamina
+						return 75; // 7.5% Current Stamina
 					}
 				}
 			}
@@ -2886,9 +2886,9 @@ static int32_t DetermineWeaponSwingPermille(Unit* player, uint32_t playerGuid) {
 	if (gStatSvc && gStatSvc->readUnitStat &&
 		gStatSvc->readUnitStat(gCtx, player, 24, 0, D2RL::Stats::ValueKind::Effective, &secMaxDmg) == D2RL::Stats::Result::Success &&
 		secMaxDmg > 0) {
-		return 100; // 10.0% Current Stamina
+		return 75; // 7.5% Current Stamina
 	}
-	return 60; // 6.0% Current Stamina (Standard 1H)
+	return 45; // 4.5% Current Stamina (Standard 1H)
 }
 
 struct CombatStamTask {
@@ -3131,12 +3131,6 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 			const int64_t boost = (baseTwoTick * (55 - stamPct)) / 55;
 			if (boost >= 1) {
 				QueueCombatStamDelta(game, guid, static_cast<int32_t>(boost), false);
-			}
-		} else if (stamPct > 65) {
-			// Gentle upper taper: dampens up to 25% of vanilla tick near 100% so 2-3s breathers still top off cleanly
-			const int64_t dampen = (baseTwoTick * 25 * (stamPct - 65)) / (100 * 35);
-			if (dampen >= 1 && stam > 256) {
-				QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dampen), false);
 			}
 		}
 		return;

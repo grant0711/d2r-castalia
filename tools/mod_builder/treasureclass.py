@@ -1024,6 +1024,15 @@ def build_treasureclass(cfg: dict) -> str:
                                     delta = min(nd, new_p - cur_p)
                                     ar[f"Prob{i}"] = str(cur_p + delta)
                                     ar["NoDrop"] = str(nd - delta)
+                    if arch_name == "Brute":
+                        # Subtle reward for engaging 3.40x-HP Heavy Brutes: slightly lower NoDrop (-15%)
+                        # and modest Magic->Rare/Set/Unique quality bumps (far below Champion/Unique TCs)
+                        cur_nd = int(ar.get("NoDrop") or "0")
+                        if cur_nd > 0:
+                            ar["NoDrop"] = str(int(round(cur_nd * 0.85)))
+                        ar["Unique"] = "150"
+                        ar["Set"] = "150"
+                        ar["Rare"] = "200"
                 elif grp in ("13", "15", "113", "115"):
                     for i in (1, 2):
                         iv = ar.get(f"Item{i}", "").strip()

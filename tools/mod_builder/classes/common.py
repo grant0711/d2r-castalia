@@ -190,6 +190,11 @@ def build_states(cfg: dict) -> str:
         elif st == "thawing":
             # Resist Cold aura ground ring overlay while active (distinct from Sorceress Cryostasis holyfreeze).
             r["overlay1"] = "aura_resistcold"
+        elif st == "taunt":
+            # Enraged crimson bloodlust ripple + subtle Light Red body tint (replaces multicolored vanilla orb).
+            r["overlay1"] = "bloodlust_state"
+            r["colorpri"] = "50"
+            r["colorshift"] = "7"
         elif st == "antidote":
             # Monster-only Terror overlay (green swirl in D2R HD) while active.
             r["overlay1"] = "curseterror"

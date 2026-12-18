@@ -992,6 +992,7 @@ static const D2RL::SharedEventService* gSharedEvents = nullptr;
 static D2RL::SharedEvents::ListenerHandle gUiMsgListener = 0;
 static const D2RL::WidgetService*      gWidgetSvc    = nullptr;
 static D2RL::Widgets::WidgetHandle     gWiredSortBtn = D2RL::Widgets::InvalidHandle;
+static std::atomic<bool>               gSortBtnNeedsRewire{true};
 static std::mutex                      gPlaytestMutex;
 static constexpr uint64_t              kEncounterWindowMs = 180000ULL;
 
@@ -2270,10 +2271,11 @@ static void __cdecl WireSortButtonOnUiThreadCb(const D2RL::PluginContext* ctx, v
 		gWiredSortBtn = D2RL::Widgets::InvalidHandle;
 		return;
 	}
-	if (btn != gWiredSortBtn) {
+	if (btn != gWiredSortBtn || gSortBtnNeedsRewire.load(std::memory_order_acquire)) {
 		const auto rc = gWidgetSvc->setWidgetEventMessage(ctx, btn, D2RL::Widgets::EventKind::Click, "CastaliaSort", "Click");
 		if (rc == D2RL::Widgets::Result::Success) {
 			gWiredSortBtn = btn;
+			gSortBtnNeedsRewire.store(false, std::memory_order_release);
 			LogLine("[CastaliaSort] Wired castalia_sort_btn click message (handle=%llu)", (unsigned long long)btn);
 		}
 	}
@@ -2401,8 +2403,12 @@ static void __cdecl OnCoreNetConnectionState(
 	if (!event) return;
 	const bool connected = (event->state == D2RL::Network::ConnectionState::Connected);
 	gCoreNetConnected.store(connected, std::memory_order_relaxed);
+	gSortBtnNeedsRewire.store(true, std::memory_order_release);
 	LogLine("[CastaliaCore] Net channel state=%u reason=%u",
 		static_cast<unsigned>(event->state), static_cast<unsigned>(event->reason));
+	if (connected && gThreadSvc && gThreadSvc->runOnUiThread && gWidgetSvc) {
+		gThreadSvc->runOnUiThread(ctx, &WireSortButtonOnUiThreadCb, nullptr);
+	}
 	if (connected && gCorePendingNetSend.exchange(false, std::memory_order_acq_rel)) {
 		if (gNetSvc && gNetSvc->sendToHost && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
 			auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 1, nullptr, 0);
@@ -3056,7 +3062,6 @@ struct CombatStamState {
 	uint32_t lastBlockTick   = 0;
 	uint32_t stationaryTicks = 0;
 	bool     isPlanted       = false;
-	int32_t  pendingDashPermilleX10 = 0; // Deferred Charge(107)/ShieldSlam(139) stamina cost flushed on dash exit
 };
 
 static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
@@ -3079,7 +3084,7 @@ static bool IsPhysicalAttackMode(uint32_t mode) {
 }
 
 static bool IsMobilityDashSkill(uint16_t sid) {
-	return sid == 107 || sid == 139 || sid == 275; // Charge, Shield Slam, Dragon Flight
+	return sid == 107 || sid == 148 || sid == 275; // Charge, Shield Slam (Stun slot), Dragon Flight
 }
 
 static bool IsExcludedCombatStamSkill(uint16_t sid) {
@@ -3369,27 +3374,8 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 		}
 	}
 
-	// Helper: flush any deferred Charge (107) / Shield Slam (139) stamina cost once the dash exits
-	// so Client & Server see identical stamina (and Charge calc2 velocity) for every frame of the dash.
-	auto flushPendingDash = [&]() {
-		if (st.pendingDashPermilleX10 <= 0) return;
-		const int32_t pending = st.pendingDashPermilleX10;
-		st.pendingDashPermilleX10 = 0;
-		int32_t dStam = 0, dMax = 0, dDrainPct = 0;
-		if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &dStam) != D2RL::Stats::Result::Success) return;
-		if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &dMax) != D2RL::Stats::Result::Success) return;
-		if (dMax < 256 || dStam <= 0) return;
-		gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &dDrainPct);
-		const int32_t clampedD = std::clamp(dDrainPct, 0, 200);
-		int64_t dCost = (static_cast<int64_t>(dMax) * pending) / 10000;
-		dCost = (dCost * 100) / (100 + clampedD);
-		if (dCost < 1) dCost = 1;
-		QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dCost), bloodlust <= 0);
-	};
-
 	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2); RUN=3 uses pure vanilla linear drain ---
 	if (!IsPhysicalAttackMode(dwMode)) {
-		flushPendingDash();
 		st.inPhysAttack = false;
 		st.holdTicks = 0;
 		st.lastMode = dwMode;
@@ -3438,7 +3424,6 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	}
 
 	if (usedId != 0xFFFF && IsExcludedCombatStamSkill(usedId)) {
-		flushPendingDash();
 		st.inPhysAttack = true;
 		st.lastMode = dwMode;
 		st.lastSkillId = static_cast<int32_t>(usedId);
@@ -3446,14 +3431,10 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	}
 
 	const bool isDash = (usedId != 0xFFFF && IsMobilityDashSkill(usedId));
-	const bool isVelocityDash = (usedId == 107 || usedId == 139); // Charge / Shield Slam (defer drain until dash ends)
-	if (!isVelocityDash) {
-		flushPendingDash();
-	}
 	const bool modeSwitched = st.inPhysAttack && !isDash && (dwMode != st.lastMode) && (st.holdTicks >= 6);
 	const bool freshAction = (!st.inPhysAttack) || (usedId != 0xFFFF && static_cast<int32_t>(usedId) != st.lastSkillId) || modeSwitched;
 
-	int32_t permilleX10 = 0; // units of 0.01% (e.g. 600 = 6.0%, 24 = 0.24%)
+	int32_t permilleX10 = 0; // units of 0.01% (e.g. 400 = 4.0%)
 	if (freshAction) {
 		st.inPhysAttack = true;
 		st.holdTicks = 1;
@@ -3467,24 +3448,15 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	} else {
 		++st.holdTicks;
 		st.lastMode = dwMode;
-		if (isDash && (usedId == 107 || usedId == 139)) {
-			// Continuous travel drain while dashing (0.24%/tick = 6.0%/sec MAX Stamina at 25 Hz)
-			permilleX10 = 24;
-		} else if (!isDash && st.holdTicks >= 16) {
-			// Held-button repeat cadence (0.64s — safely longer than a single 13-15f swing so 1 click never double-triggers)
+		if (st.holdTicks >= 16) {
+			// Held-button repeat cadence (0.64s): smooth 4.0% MAX Stamina pulse for held Charge/Shield Slam
+			// (matches the natural feel & zero rubber-banding of Shield Slam) or weapon swing cost for melee.
 			st.holdTicks = 0;
-			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;
+			permilleX10 = isDash ? 400 : (DetermineWeaponSwingPermille(player, guid) * 10);
 		}
 	}
 
 	if (permilleX10 <= 0) return;
-
-	// Defer Charge (107) & Shield Slam (139) stamina drain until the dash finishes so stamina stays frozen
-	// during movement, preventing Client/Server calc2 velocity divergence (Charge rubber-banding).
-	if (isVelocityDash) {
-		st.pendingDashPermilleX10 = std::min(10000, st.pendingDashPermilleX10 + permilleX10);
-		return;
-	}
 
 	int32_t stam = 0, maxStam = 0, drainPct = 0;
 	if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;
@@ -3950,6 +3922,7 @@ static void FrameHook(Game* game) {
 		gLastSummonAllyCastTick  = 0;
 		gLastSummonAllyCastLevel = -1;
 		ResetPlaytestBuffers();
+		gSortBtnNeedsRewire.store(true, std::memory_order_release);
 		LogLine("[Expedition] New server game=%p", game);
 	}
 	++gTickCount;

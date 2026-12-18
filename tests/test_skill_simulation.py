@@ -408,7 +408,7 @@ class TestSkillSimulation(unittest.TestCase):
             v_empty = eval_d2_expr(row[col], row, slvl=10, stats=empty_stam, skills_by_name=skills_by_name)
             self.assertGreater(v_full, 0, f"{sk_name}.{col} must be positive at full stamina")
             if sk_name in ("Charge", "Stun") and col == "calc2":
-                self.assertEqual(v_empty, -10, f"{sk_name}.{col} must scale to -10% slog at 0% stamina ({v_empty})")
+                self.assertEqual(v_empty, 40, f"{sk_name}.{col} must floor at +40% velocity at 0% stamina ({v_empty})")
             else:
                 self.assertEqual(v_empty, v_full // 2, f"{sk_name}.{col} must halve at 0% stamina ({v_empty} vs {v_full}//2)")
 

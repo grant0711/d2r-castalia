@@ -8,35 +8,36 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.1.1] - 2026-12-18
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+- **Inventory Auto-Sort Fix:** Fixed the Inventory Sort button stopping after leaving and recreating a game (and ensured Co-Op joiners wire the button reliably on join).
+- **Charge & Shield Slam Polish:** Unified Paladin Charge and Barbarian Shield Slam on smooth stamina drain with zero rubber-banding, raised their 0%-stamina velocity floor from -10% to +40% so dashing always feels faster than running, fixed Concentrate mistakenly sharing Shield Slam's dash ID, and added the Charge dust kick-up overlay to Shield Slam.
+- **Black Marsh Yeti Captains & Treehead Woodfist:** Gave Black Marsh its own Yeti variant leading Night Clan retinues while keeping Treehead Woodfist's Dark Wood pack vanilla.
+- **Barbarian Taunt Rework:** Enraged monsters now gain +35% Physical Damage and +25% Attack & Move Speed while suffering -6% to -25% Physical Resistance (mutually exclusive with War Cry/curses) and -10% to -67% Attack Rating (4.0 + 0.5/lvl mana, 5s + 1s/lvl duration, 2s Warcry cooldown), with a crimson Bloodlust aura, subtle red tint, and grounded audio.
+
 ## [v1.1.0] - 2026-12-17
 
 **Save Compatibility:** 🟡 Save-Compatible (Respec Recommended)
 
-### Highlights
-- **Inventory Auto-Sort:** Atomic 10×4 Inventory auto-sorter with a tarnished-metal satchel button on the Inventory panel, rebindable `Alt+S` hotkey, `/sort` command, Co-Op Joiner→Host relay, and live hot-reloading category/direction config in the Castalia Launcher (Horadric Cube untouched).
-- **Biomes of Sanctuary:** Curated 5-Act monster rosters & ±35%/±70% elemental affinity grid, `mon == nmon` Normal/NM/Hell roster parity, Terror Zones & Heralds disabled, and 50/50 diegetic archetype drop bias.
-- **Unique Hulk Captains & Brute Rewards:** Unique Blood Lords, Yetis, Blunderbores/Urdars, Thorn Hulks, Corpse Spitters, and Snow Yetis now lead in-zone biome retinues instead of 5–7 brute walls (Treehead Woodfist kept vanilla), with +25% Brute XP and improved TreasureClass quality/NoDrop.
-- **Stamina Simplification & Charge Desync Fix:** Unified all Stamina thresholds onto a single `50%` line (Fatigue onset, 2× recovery boost, Knockback & Stun cutoffs), trimmed swing drain, calibrated Swarm/Mosquito stamina bites, deferred `Charge`/`Shield Slam` drain until dash completion to eliminate rubber-banding, and added a 1.5-Stamina floor + plateaued Life Drain & shifted ED into Barbarian `Bloodlust`.
+### 🎒 Inventory Auto-Sort
+- **One-Click Inventory Sorting:** Added a satchel Sort button directly on the Inventory panel (plus a rebindable `Alt+S` hotkey and `/sort` command) that cleanly organizes your 10×4 inventory while leaving your Horadric Cube completely untouched.
+- **Launcher Configuration:** Choose **Left First** or **Right First** packing and customize your category priority order in the Castalia Launcher (**Settings → Inventory Auto-Sort**). Changes apply live on your next sort — no game restart needed, and every player's personal layout works in Co-Op.
 
-### Changes
-- Tune monster spell progression: Arcane Caster +2..+5 & MonsterSkillBonus 0/+7/+14 (7bf075c)
-- Add 50/50 diegetic archetype equipment drop bias (Brute/Cast/Swarm) with 0% consumable drift (d37c1cf)
-- Document Act 3 Zakarum & Unraveler Magic checks in MONSTERS_AND_BIOMES.md (f7cef83)
-- Document Monster & Biome Design Contract and enforce ±35/±70 grid & N/NM/H roster parity in tests (24644a1)
-- Focus Frozen Tundra (117) on Crush Beasts & Demon Tricksters with 2U/3U/4U elites (4b90c7a)
-- Restore vanilla-faithful rosters in Burial Grounds, Black Marsh, Catacombs 4 & Spider Cavern (dca6086)
-- Restore Crush Beasts, Demon Tricksters & Death Maulers to Frozen Tundra (117) (2cc454f)
-- Dial back monster Crit chances and caster skill-level double-dipping to curb one-shots (8e7e1d3)
-- Temper swarmer pack sizes (+1 over vanilla, cap 4-5) and bump Scarab packs to 3-4 (+2-3p) (9a07fb1)
-- Resolve Gloombat (Weak Phys / Res Ltng) and Spear Cat (Neutral) flavor dissonance (5dc9293)
-- Disable Terror Zones & Heralds via empty desecratedzones.json + Launcher Settings.json lock (cbf6932)
-- Lock NM/Hell rosters to Normal with +1U/+2U elites, 1.05x/1.10x density, +6/+12 skills & sharper aidel (4b17c20)
-- Tune 5-act biome elemental affinities with ±35/±70 moderation passes (affb47c)
-- feat(v1.1): add Act 4 & Act 5 curated level matrices and fix non-HP El1Type difficulty scoring (2e959bf)
-- Merge branch 'master' into feat/v1.1-biome-monster-scaling (5086506)
-- feat(telemetry): connect Difficulty Index calibration, always-remote telemetry, and 3-stage pipeline doc (074db3c)
-- feat(v1.1): level-scaled Sk*lvl, venom Flayer Blowguns & 4-pillar difficulty index (1a3f13e)
-- wip(v1.1): Acts 1-3 curated levels matrix, diegetic affinities, crowd guardrail, decoupled Mon* skills & zone difficulty CLI (7813957)
+### 🌍 Biomes of Sanctuary
+- **Curated 5-Act Ecosystems:** Every Act now features a distinct monster roster and elemental identity with readable strengths and weaknesses (±35% / ±70%) that stay consistent across Normal, Nightmare, and Hell.
+- **Smoother Nightmare & Hell Progression:** Difficulty scales through sharper monster AI, stronger spells, denser packs, and extra Unique groups rather than sudden one-shot crit spikes. Terror Zones and Heralds are disabled to preserve the handcrafted Act 1–5 journey.
+- **Diegetic Drops:** Brutes, Casters, and Swarmers lean toward fitting equipment drops (heavy armor/weapons from Brutes, staves/wands/circlets from Casters, light gear from Swarmers) without starving potions, gems, or runes.
+
+### 👹 Unique Hulk Captains & Brute Rewards
+- **No More 6-Brute Walls:** Unique Blood Lords, Yetis, Blunderbores/Urdars, Thorn Hulks, Corpse Spitters, and Snow Yetis now spawn as a single formidable **Hulk Captain** leading a retinue of local zone minions (Treehead Woodfist remains untouched).
+- **Worth Fighting:** Heavy Brutes now award **+25% XP** and carry improved drop odds and item quality.
+
+### ⚡ Stamina Polish & Barbarian Bloodlust
+- **One Clean 50% Line:** Simplified Stamina management so Fatigue onset, 2× low-stamina recovery, Knockback, and Stun thresholds all share a single **50% Stamina** cutoff. Trimmed melee swing drain and reined in Swarm/Mosquito stamina-draining bites.
+- **Charge & Shield Slam Fix:** Eliminated mid-charge rubber-banding when dashing across stamina thresholds.
+- **Barbarian Bloodlust:** Active Bloodlust now keeps your Stamina from hitting zero (preventing forced walk animations), trades a steeper plateauing Life Drain for a stronger Bloodlust damage bonus, and shifts Exhaustion synergies more clearly toward low-stamina play.
 
 ## [v1.0.24] - 2026-12-16
 

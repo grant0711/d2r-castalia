@@ -12,7 +12,7 @@
             "minmana": "0",
             "mana": "0",
             "calc1": "(((par3+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*par4/20)+(skill('Vigor'.blvl)+skill('Might'.blvl))*par8)*(100+clc5))/200",
-            "calc2": "((par1+10)*clc5)/100-10",
+            "calc2": "40+((par1-40)*clc5)/100",
             "calc5": "((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))",
             "*calc5 desc": "Current Stamina %",
             "calc6": "((100+max(0,stat('target1'.accr)-1)/2)*max(0,4-stat('shortparam1'.accr)))/4",

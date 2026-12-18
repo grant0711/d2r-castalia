@@ -5,14 +5,46 @@
       "description": "layout only; vanilla Taunt behaviour"
     },
     "final": {
-      "description": "Taunt (Taunt)",
+      "description": "Taunt (Reckless Rage Tradeoff)",
       "tables": {
         "skills.txt": {
           "Taunt": {
             "stsound": "necromancer_taint",
             "stsoundclass": "",
             "localdelay": "50",
-            "globaldelay": "50"
+            "globaldelay": "50",
+            "mana": "8",
+            "lvlmana": "1",
+            "manashift": "7",
+            "auralencalc": "par5+(lvl-1)*par6",
+            "aurastat1": "damageresist",
+            "aurastatcalc1": "-clc1",
+            "aurastat2": "item_tohit_percent",
+            "aurastatcalc2": "ln12",
+            "aurastat3": "damagepercent",
+            "aurastatcalc3": "par7",
+            "aurastat4": "velocitypercent",
+            "aurastatcalc4": "par8",
+            "aurastat5": "attackrate",
+            "aurastatcalc5": "par8",
+            "calc1": "min(25,par3+(lvl-1)*par4)",
+            "*calc1 desc": "Enemy Physical Resistance Reduced % (max 25%, mutually exclusive with War Cry/curses)",
+            "Param1": "-10",
+            "*Param1 Description": "Enemy Attack Rating % baseline",
+            "Param2": "-3",
+            "*Param2 Description": "Enemy Attack Rating % per level",
+            "Param3": "6",
+            "*Param3 Description": "Enemy Physical Resistance Reduced % baseline",
+            "Param4": "1",
+            "*Param4 Description": "Enemy Physical Resistance Reduced % per level",
+            "Param5": "125",
+            "*Param5 Description": "Duration baseline (frames, 5s)",
+            "Param6": "25",
+            "*Param6 Description": "Duration per level (frames, +1s/lvl)",
+            "Param7": "35",
+            "*Param7 Description": "Enraged Enemy Physical Damage % bonus",
+            "Param8": "25",
+            "*Param8 Description": "Enraged Enemy Attack & Move Speed % bonus"
           }
         },
         "states.txt": {
@@ -24,6 +56,31 @@
         },
         "skilldesc.txt": {
           "taunt": {
+            "descline1": "74",
+            "desctexta1": "ModBarWarCryPhysMagBreak",
+            "desctextb1": "",
+            "desccalca1": "-clc1",
+            "desccalcb1": "",
+            "descline2": "74",
+            "desctexta2": "StrSkill57",
+            "desctextb2": "",
+            "desccalca2": "ln12",
+            "desccalcb2": "",
+            "descline3": "74",
+            "desctexta3": "StrSkill38",
+            "desctextb3": "",
+            "desccalca3": "par7",
+            "desccalcb3": "",
+            "descline4": "74",
+            "desctexta4": "ModBarTauntEnemySpeed",
+            "desctextb4": "",
+            "desccalca4": "par8",
+            "desccalcb4": "",
+            "descline5": "36",
+            "desctexta5": "StrSkillDurationSingular",
+            "desctextb5": "StrSkill20",
+            "desccalca5": "len",
+            "desccalcb5": "25",
             "dsc2line2": "36",
             "dsc2texta2": "StrSkillCastingDelaySingular",
             "dsc2textb2": "StrSkillCastingDelayPlural",
@@ -31,7 +88,14 @@
             "dsc2calcb2": "25"
           }
         }
-      }
+      },
+      "string_entries": [
+        [
+          61120,
+          "ModBarTauntEnemySpeed",
+          "Enemy Attack & Move Speed: +%d%%"
+        ]
+      ]
     }
   }
 }

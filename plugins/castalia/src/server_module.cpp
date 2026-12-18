@@ -3062,7 +3062,8 @@ struct CombatStamState {
 	uint32_t lastBlockTick   = 0;
 	uint32_t stationaryTicks = 0;
 	bool     isPlanted       = false;
-	int32_t  pendingDashPermilleX10 = 0; // Deferred Charge(107)/ShieldSlam(139) stamina cost flushed on dash exit
+	int32_t  pendingDashPermilleX10 = 0; // Deferred Charge(107)/ShieldSlam(139) stamina cost flushed after dash chain ends
+	uint32_t dashIdleTicks          = 0; // Non-dash ticks elapsed since last Charge/ShieldSlam tick (debounce flush)
 };
 
 static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
@@ -3375,10 +3376,16 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 		}
 	}
 
-	// Helper: flush any deferred Charge (107) / Shield Slam (139) stamina cost once the dash exits
-	// so Client & Server see identical stamina (and Charge calc2 velocity) for every frame of the dash.
+	// Helper: flush any deferred Charge (107) / Shield Slam (139) stamina cost after an 8-tick (~0.32s)
+	// non-dash debounce so back-to-back chained Charges keep Client & Server stamina (and calc2 velocity)
+	// locked in sync with zero rubber-banding, then drop the full accumulated cost once the player stops.
 	auto flushPendingDash = [&]() {
-		if (st.pendingDashPermilleX10 <= 0) return;
+		if (st.pendingDashPermilleX10 <= 0) {
+			st.dashIdleTicks = 0;
+			return;
+		}
+		if (++st.dashIdleTicks < 8) return;
+		st.dashIdleTicks = 0;
 		const int32_t pending = st.pendingDashPermilleX10;
 		st.pendingDashPermilleX10 = 0;
 		int32_t dStam = 0, dMax = 0, dDrainPct = 0;
@@ -3452,8 +3459,10 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	}
 
 	const bool isDash = (usedId != 0xFFFF && IsMobilityDashSkill(usedId));
-	const bool isVelocityDash = (usedId == 107 || usedId == 139); // Charge / Shield Slam (defer drain until dash ends)
-	if (!isVelocityDash) {
+	const bool isVelocityDash = (usedId == 107 || usedId == 139); // Charge / Shield Slam (defer drain until dash chain ends)
+	if (isVelocityDash) {
+		st.dashIdleTicks = 0;
+	} else {
 		flushPendingDash();
 	}
 	const bool modeSwitched = st.inPhysAttack && !isDash && (dwMode != st.lastMode) && (st.holdTicks >= 6);

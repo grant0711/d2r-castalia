@@ -9,8 +9,17 @@
       "tables": {
         "skills.txt": {
           "Taunt": {
+            "stsound": "necromancer_taint",
+            "stsoundclass": "",
             "localdelay": "50",
             "globaldelay": "50"
+          }
+        },
+        "states.txt": {
+          "taunt": {
+            "overlay1": "bloodlust_state",
+            "colorpri": "50",
+            "colorshift": "7"
           }
         },
         "skilldesc.txt": {

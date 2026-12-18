@@ -992,6 +992,7 @@ static const D2RL::SharedEventService* gSharedEvents = nullptr;
 static D2RL::SharedEvents::ListenerHandle gUiMsgListener = 0;
 static const D2RL::WidgetService*      gWidgetSvc    = nullptr;
 static D2RL::Widgets::WidgetHandle     gWiredSortBtn = D2RL::Widgets::InvalidHandle;
+static std::atomic<bool>               gSortBtnNeedsRewire{true};
 static std::mutex                      gPlaytestMutex;
 static constexpr uint64_t              kEncounterWindowMs = 180000ULL;
 
@@ -2270,10 +2271,11 @@ static void __cdecl WireSortButtonOnUiThreadCb(const D2RL::PluginContext* ctx, v
 		gWiredSortBtn = D2RL::Widgets::InvalidHandle;
 		return;
 	}
-	if (btn != gWiredSortBtn) {
+	if (btn != gWiredSortBtn || gSortBtnNeedsRewire.load(std::memory_order_acquire)) {
 		const auto rc = gWidgetSvc->setWidgetEventMessage(ctx, btn, D2RL::Widgets::EventKind::Click, "CastaliaSort", "Click");
 		if (rc == D2RL::Widgets::Result::Success) {
 			gWiredSortBtn = btn;
+			gSortBtnNeedsRewire.store(false, std::memory_order_release);
 			LogLine("[CastaliaSort] Wired castalia_sort_btn click message (handle=%llu)", (unsigned long long)btn);
 		}
 	}
@@ -2401,8 +2403,12 @@ static void __cdecl OnCoreNetConnectionState(
 	if (!event) return;
 	const bool connected = (event->state == D2RL::Network::ConnectionState::Connected);
 	gCoreNetConnected.store(connected, std::memory_order_relaxed);
+	gSortBtnNeedsRewire.store(true, std::memory_order_release);
 	LogLine("[CastaliaCore] Net channel state=%u reason=%u",
 		static_cast<unsigned>(event->state), static_cast<unsigned>(event->reason));
+	if (connected && gThreadSvc && gThreadSvc->runOnUiThread && gWidgetSvc) {
+		gThreadSvc->runOnUiThread(ctx, &WireSortButtonOnUiThreadCb, nullptr);
+	}
 	if (connected && gCorePendingNetSend.exchange(false, std::memory_order_acq_rel)) {
 		if (gNetSvc && gNetSvc->sendToHost && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
 			auto sr = gNetSvc->sendToHost(ctx, gCoreNetChan, 1, nullptr, 0);
@@ -3950,6 +3956,7 @@ static void FrameHook(Game* game) {
 		gLastSummonAllyCastTick  = 0;
 		gLastSummonAllyCastLevel = -1;
 		ResetPlaytestBuffers();
+		gSortBtnNeedsRewire.store(true, std::memory_order_release);
 		LogLine("[Expedition] New server game=%p", game);
 	}
 	++gTickCount;

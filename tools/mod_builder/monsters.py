@@ -2130,9 +2130,10 @@ def build_monstats(cfg: dict) -> str:
     #       instead of 6-8 hulks. Frozen Horrors, Venom Lords, Giant Spiders, and cross-act brute4
     #       stay untouched as self-cloning packs.
     brute_unique_minions = {
-        # Act 1-3 Yetis / Gargantuan Beasts (brute3 kept vanilla for Treehead WoodFist in Dark Wood)
+        # Act 1-3 Yetis / Gargantuan Beasts
         "brute1": "zombie1",              # 8 Den of Evil
         "brute2": "cr_archer6",           # 9/13 Cave 1-2 & 11/15 Hole 1-2 (Opt)
+        "brute3": "goatman3",             # 6 Black Marsh (SuperUnique Treehead WoodFist uses Class=brute3)
         "brute5": "corruptrogue6",        # 95-96 Disused Fane & Forgotten Reliquary (Opt)
         # Act 2-4 Blunderbores / Urdars
         "blunderbore1": "sandraider3",    # 51-54 Harem 2 & Palace Cellar 1-3

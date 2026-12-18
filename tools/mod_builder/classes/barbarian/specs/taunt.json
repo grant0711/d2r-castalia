@@ -47,13 +47,6 @@
             "*Param8 Description": "Enraged Enemy Attack & Move Speed % bonus"
           }
         },
-        "states.txt": {
-          "taunt": {
-            "overlay1": "bloodlust_state",
-            "colorpri": "50",
-            "colorshift": "7"
-          }
-        },
         "skilldesc.txt": {
           "taunt": {
             "descline1": "74",

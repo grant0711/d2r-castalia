@@ -14,6 +14,7 @@
 #include "castalia_modules.h"
 #include "inventory_sorter.h"
 #include <D2RLPlugin/api.h>
+#include <D2RLPlugin/combat.h>
 #include <D2RLPlugin/input.h>
 #include <D2RLPlugin/inventory.h>
 #include <D2RLPlugin/item.h>
@@ -1342,6 +1343,29 @@ static const D2RL::ThreadService*    gThreadSvc = nullptr;
 static const D2RL::NetworkService*   gNetSvc = nullptr;
 static const D2RL::LifecycleService* gLifeSvc = nullptr;
 static const D2RL::StatService*      gStatSvc = nullptr;
+static const D2RL::CombatService*    gCombatSvc = nullptr;
+static D2RL::Combat::ListenerHandle  gDashCostHandle = 0;
+
+// Block Paladin Charge (107) and Barbarian Shield Slam (148) when visible Stamina is 0 (<256/256).
+// Both skills carry a 1/256 mana sentinel (displays as 0 mana) so D2R always invokes SkillCostPhase::Check;
+// when Stamina >= 1, we waive the sentinel cost so no mana is deducted.
+static void __cdecl OnDashSkillCost(const D2RL::PluginContext* ctx, D2RL::Combat::SkillCostEvent* ev, void* /*ud*/) noexcept {
+	if (!ctx || !ev || !ev->casterUnit || !gStatSvc || !gStatSvc->readUnitStat) return;
+	if (ev->skillId != 107u && ev->skillId != 148u) return;
+	int32_t stam = 0;
+	if (gStatSvc->readUnitStat(ctx, ev->casterUnit, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) {
+		return;
+	}
+	if (stam < 256) {
+		ev->resourceStat = 8u; // mana
+		ev->cost         = 0x3FFFFFFF;
+	} else {
+		ev->cost = 0;
+		if (ev->phase == D2RL::Combat::SkillCostPhase::Payment) {
+			ev->action = D2RL::Combat::SkillCostAction::Handled;
+		}
+	}
+}
 static D2RL::Network::ChannelHandle  gCoreNetChan = D2RL::Network::InvalidChannelHandle;
 static std::atomic<bool>             gCoreNetConnected{ false };
 static std::atomic<bool>             gCorePendingNetSend{ false };
@@ -4082,8 +4106,24 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		if (querySvc(gCtx, D2RL::StatService::Id, D2RL::StatService::AbiVersion, &rawStat) == D2RL::ServiceQueryResult::Success) {
 			gStatSvc = static_cast<const D2RL::StatService*>(rawStat);
 		}
-		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d net=%d life=%d stat=%d",
-			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0, gLifeSvc ? 1 : 0, gStatSvc ? 1 : 0);
+		const void* rawCombat = nullptr;
+		if (querySvc(gCtx, D2RL::CombatService::Id, D2RL::CombatService::AbiVersion, &rawCombat) == D2RL::ServiceQueryResult::Success) {
+			gCombatSvc = static_cast<const D2RL::CombatService*>(rawCombat);
+		}
+		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d net=%d life=%d stat=%d combat=%d",
+			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0, gLifeSvc ? 1 : 0, gStatSvc ? 1 : 0, gCombatSvc ? 1 : 0);
+
+		if (gCombatSvc && gCombatSvc->registerSkillCostListener) {
+			D2RL::Combat::SkillCostListener scl{};
+			scl.structSize = D2RL::Combat::SkillCostListenerSize;
+			scl.flags      = 0;
+			scl.priority   = 0;
+			scl.reserved   = 0;
+			scl.callback   = &OnDashSkillCost;
+			scl.userData   = nullptr;
+			const auto rc = gCombatSvc->registerSkillCostListener(gCtx, &scl, &gDashCostHandle);
+			LogLine("[CastaliaCore] Registered Dash 0-stamina SkillCostListener rc=%u", static_cast<uint32_t>(rc));
+		}
 
 		if (gStatSvc && gStatSvc->registerStatRule) {
 			static constexpr uint32_t kConductionOnlyStats[6] = { 329, 330, 331, 36, 16, 27 };

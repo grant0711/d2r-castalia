@@ -401,14 +401,19 @@ class TestSkillSimulation(unittest.TestCase):
         ):
             row = skills_by_name[sk_name]
             if expect_zero_mana:
-                self.assertEqual(row.get("mana", ""), "0", f"{sk_name} must be 0 mana")
+                if sk_name in ("Charge", "Stun"):
+                    # 1/256 mana sentinel (displays 0) so D2R invokes CombatService SkillCostCheck for 0-stamina gating
+                    eff_mana = (int(row.get("mana") or "0") << int(row.get("manashift") or "8")) // 256
+                    self.assertEqual(eff_mana, 0, f"{sk_name} must display 0 mana")
+                else:
+                    self.assertEqual(row.get("mana", ""), "0", f"{sk_name} must be 0 mana")
             elif sk_name == "Dragon Flight":
                 self.assertGreater(int(row.get("mana") or "0"), 0, "Dragon Flight must retain mana cost")
             v_full = eval_d2_expr(row[col], row, slvl=10, stats=full_stam, skills_by_name=skills_by_name)
             v_empty = eval_d2_expr(row[col], row, slvl=10, stats=empty_stam, skills_by_name=skills_by_name)
             self.assertGreater(v_full, 0, f"{sk_name}.{col} must be positive at full stamina")
             if sk_name in ("Charge", "Stun") and col == "calc2":
-                self.assertEqual(v_empty, 40, f"{sk_name}.{col} must floor at +40% velocity at 0% stamina ({v_empty})")
+                self.assertEqual(v_empty, v_full, f"{sk_name}.{col} must stay constant velocity across stamina ({v_empty} vs {v_full})")
             else:
                 self.assertEqual(v_empty, v_full // 2, f"{sk_name}.{col} must halve at 0% stamina ({v_empty} vs {v_full}//2)")
 

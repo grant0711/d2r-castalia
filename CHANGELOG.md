@@ -8,6 +8,15 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.1.1] - 2026-12-18
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+- **Inventory Auto-Sort Fix:** Fixed the Inventory Sort button stopping after leaving and recreating a game (and ensured Co-Op joiners wire the button reliably on join).
+- **Charge & Shield Slam Polish:** Unified Paladin Charge and Barbarian Shield Slam on smooth stamina drain with zero rubber-banding, raised their 0%-stamina velocity floor from -10% to +40% so dashing always feels faster than running, fixed Concentrate mistakenly sharing Shield Slam's dash ID, and added the Charge dust kick-up overlay to Shield Slam.
+- **Black Marsh Yeti Captains & Treehead Woodfist:** Gave Black Marsh its own Yeti variant leading Night Clan retinues while keeping Treehead Woodfist's Dark Wood pack vanilla.
+- **Barbarian Taunt Rework:** Enraged monsters now gain +35% Physical Damage and +25% Attack & Move Speed while suffering -6% to -25% Physical Resistance (mutually exclusive with War Cry/curses) and -10% to -67% Attack Rating (4.0 + 0.5/lvl mana, 5s + 1s/lvl duration, 2s Warcry cooldown), with a crimson Bloodlust aura, subtle red tint, and grounded audio.
+
 ## [v1.1.0] - 2026-12-17
 
 **Save Compatibility:** 🟡 Save-Compatible (Respec Recommended)

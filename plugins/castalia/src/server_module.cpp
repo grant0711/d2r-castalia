@@ -3086,7 +3086,7 @@ static bool IsPhysicalAttackMode(uint32_t mode) {
 }
 
 static bool IsMobilityDashSkill(uint16_t sid) {
-	return sid == 107 || sid == 139 || sid == 275; // Charge, Shield Slam, Dragon Flight
+	return sid == 107 || sid == 148 || sid == 275; // Charge, Shield Slam (Stun slot), Dragon Flight
 }
 
 static bool IsExcludedCombatStamSkill(uint16_t sid) {
@@ -3459,7 +3459,7 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	}
 
 	const bool isDash = (usedId != 0xFFFF && IsMobilityDashSkill(usedId));
-	const bool isVelocityDash = (usedId == 107 || usedId == 139); // Charge / Shield Slam (defer drain until dash chain ends)
+	const bool isVelocityDash = (usedId == 107 || usedId == 148); // Charge / Shield Slam (defer impact drain across chains)
 	if (isVelocityDash) {
 		st.dashIdleTicks = 0;
 	} else {
@@ -3482,10 +3482,7 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	} else {
 		++st.holdTicks;
 		st.lastMode = dwMode;
-		if (isDash && (usedId == 107 || usedId == 139)) {
-			// Continuous travel drain while dashing (0.24%/tick = 6.0%/sec MAX Stamina at 25 Hz)
-			permilleX10 = 24;
-		} else if (!isDash && st.holdTicks >= 16) {
+		if (!isDash && st.holdTicks >= 16) {
 			// Held-button repeat cadence (0.64s — safely longer than a single 13-15f swing so 1 click never double-triggers)
 			st.holdTicks = 0;
 			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;

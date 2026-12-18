@@ -175,7 +175,7 @@ ACT1_NORMAL_LEVEL_MATRIX = {
     "14": (0.85, ["skeleton6", "corruptrogue2", "cr_archer6"], (0, 0)),     # Underground Passage 2 (Opt Vault, .ds1 chest pack)
     "5":  (0.80, ["quillrat2", "goatman2", "sk_archer1"], (1, 1)),          # Dark Wood (Treehead + 1 Elite)
     "38": (0.95, ["fallenshaman2", "goatman2", "sk_archer1"], (2, 2)),      # Tristram (Griswold + 2 Elites)
-    "6":  (0.60, ["foulcrow2", "goatman3", "brute3"], (1, 1)),              # Black Marsh (1 Elite; Yeti + Goatmen; Ghosts stay strictly indoors)
+    "6":  (0.60, ["foulcrow2", "goatman3", "brute6"], (1, 1)),              # Black Marsh (1 Elite; brute6 Yeti clone so Treehead WoodFist's brute3 stays vanilla)
     "11": (0.85, ["fallen6", "brute2", "cr_archer7"], (1, 1)),              # Hole 1 (Opt, 1 Elite)
     "15": (0.90, ["fallen6", "brute2", "cr_archer7"], (1, 1)),              # Hole 2 (Opt Vault, 1 roaming + 1 .ds1 chest)
     "21": (0.90, ["fallen3", "goatman3", "wraith1"], (0, 0)),               # Tower Cellar 1 (Immune Wraiths)
@@ -2125,15 +2125,29 @@ def build_monstats(cfg: dict) -> str:
             if tval and not tval.endswith(" Opt"):
                 orow[tcol] = f"{tval} Opt"
 
+    #    b2) Clone brute3 -> brute6 for Black Marsh so SuperUnique Treehead WoodFist (Class=brute3)
+    #        in Dark Wood keeps his vanilla 2-3 Yeti minions while Black Marsh Unique Yetis lead goatman3.
+    if "brute3" in by_id and "brute6" not in by_id:
+        max_hcidx = max(
+            (int(r["*hcIdx"]) for r in rows if (r.get("*hcIdx") or "").strip().isdigit()),
+            default=0,
+        )
+        b6 = dict(by_id["brute3"])
+        b6["Id"] = "brute6"
+        b6["*hcIdx"] = str(max_hcidx + 1)
+        b6["NextInClass"] = ""
+        rows.append(b6)
+        by_id["brute6"] = b6
+
     #    c) Unique Heavy Brute Biome Retinues: leave PartyMin/PartyMax blank so normal spawns remain
     #       1-2 solo brutes, while Unique packs spawn 1 Hulk captain + in-zone co-spawner minions
     #       instead of 6-8 hulks. Frozen Horrors, Venom Lords, Giant Spiders, and cross-act brute4
     #       stay untouched as self-cloning packs.
     brute_unique_minions = {
-        # Act 1-3 Yetis / Gargantuan Beasts
+        # Act 1-3 Yetis / Gargantuan Beasts (brute3 kept vanilla for Treehead WoodFist in Dark Wood)
         "brute1": "zombie1",              # 8 Den of Evil
         "brute2": "cr_archer6",           # 9/13 Cave 1-2 & 11/15 Hole 1-2 (Opt)
-        "brute3": "goatman3",             # 6 Black Marsh (SuperUnique Treehead WoodFist uses Class=brute3)
+        "brute6": "goatman3",             # 6 Black Marsh (cloned from brute3)
         "brute5": "corruptrogue6",        # 95-96 Disused Fane & Forgotten Reliquary (Opt)
         # Act 2-4 Blunderbores / Urdars
         "blunderbore1": "sandraider3",    # 51-54 Harem 2 & Palace Cellar 1-3
@@ -2870,6 +2884,27 @@ def build_desecratedzones(cfg: dict) -> str:
     return out_path
 
 
+def build_hd_monsters_json() -> str:
+    """
+    Map cloned Castalia monster IDs (e.g. brute6 -> brute2) in data/hd/character/monsters.json
+    so D2R's HD renderer displays their proper 3D model.
+    """
+    import json
+    import os
+    from mod_builder.common import MOD_ROOT, VANILLA_ROOT
+
+    src_path = os.path.join(VANILLA_ROOT, "data", "hd", "character", "monsters.json")
+    out_path = os.path.join(MOD_ROOT, "data", "hd", "character", "monsters.json")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(src_path, "r", encoding="utf-8-sig") as f:
+        mapping = json.load(f)
+    mapping["brute6"] = "brute2"
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(mapping, f, indent=2)
+        f.write("\n")
+    return out_path
+
+
 def build_monsters_all(cfg: dict) -> list[str]:
     return [
         build_monstats(cfg),
@@ -2883,4 +2918,5 @@ def build_monsters_all(cfg: dict) -> list[str]:
         build_experience(cfg),
         build_charstats(cfg),
         build_desecratedzones(cfg),
+        build_hd_monsters_json(),
     ]

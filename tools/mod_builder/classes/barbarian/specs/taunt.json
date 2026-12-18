@@ -62,7 +62,7 @@
             "desccalca1": "-clc1",
             "desccalcb1": "",
             "descline2": "74",
-            "desctexta2": "StrSkill57",
+            "desctexta2": "ModBarTauntEnemyAR",
             "desctextb2": "",
             "desccalca2": "ln12",
             "desccalcb2": "",
@@ -94,6 +94,11 @@
           61120,
           "ModBarTauntEnemySpeed",
           "Enemy Attack & Move Speed: +%d%%"
+        ],
+        [
+          61121,
+          "ModBarTauntEnemyAR",
+          "Enemy Attack Rating: %+d%%"
         ]
       ]
     }

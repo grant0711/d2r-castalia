@@ -3062,8 +3062,6 @@ struct CombatStamState {
 	uint32_t lastBlockTick   = 0;
 	uint32_t stationaryTicks = 0;
 	bool     isPlanted       = false;
-	int32_t  pendingDashPermilleX10 = 0; // Deferred Charge(107)/ShieldSlam(139) stamina cost flushed after dash chain ends
-	uint32_t dashIdleTicks          = 0; // Non-dash ticks elapsed since last Charge/ShieldSlam tick (debounce flush)
 };
 
 static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
@@ -3376,33 +3374,8 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 		}
 	}
 
-	// Helper: flush any deferred Charge (107) / Shield Slam (139) stamina cost after an 8-tick (~0.32s)
-	// non-dash debounce so back-to-back chained Charges keep Client & Server stamina (and calc2 velocity)
-	// locked in sync with zero rubber-banding, then drop the full accumulated cost once the player stops.
-	auto flushPendingDash = [&]() {
-		if (st.pendingDashPermilleX10 <= 0) {
-			st.dashIdleTicks = 0;
-			return;
-		}
-		if (++st.dashIdleTicks < 8) return;
-		st.dashIdleTicks = 0;
-		const int32_t pending = st.pendingDashPermilleX10;
-		st.pendingDashPermilleX10 = 0;
-		int32_t dStam = 0, dMax = 0, dDrainPct = 0;
-		if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &dStam) != D2RL::Stats::Result::Success) return;
-		if (gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &dMax) != D2RL::Stats::Result::Success) return;
-		if (dMax < 256 || dStam <= 0) return;
-		gStatSvc->readUnitStat(gCtx, player, 154, 0, D2RL::Stats::ValueKind::Effective, &dDrainPct);
-		const int32_t clampedD = std::clamp(dDrainPct, 0, 200);
-		int64_t dCost = (static_cast<int64_t>(dMax) * pending) / 10000;
-		dCost = (dCost * 100) / (100 + clampedD);
-		if (dCost < 1) dCost = 1;
-		QueueCombatStamDelta(game, guid, -static_cast<int32_t>(dCost), bloodlust <= 0);
-	};
-
 	// --- Non-attack modes: Front-Loaded Exponential Recovery (NEUTRAL=1, WALK=2); RUN=3 uses pure vanilla linear drain ---
 	if (!IsPhysicalAttackMode(dwMode)) {
-		flushPendingDash();
 		st.inPhysAttack = false;
 		st.holdTicks = 0;
 		st.lastMode = dwMode;
@@ -3451,7 +3424,6 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	}
 
 	if (usedId != 0xFFFF && IsExcludedCombatStamSkill(usedId)) {
-		flushPendingDash();
 		st.inPhysAttack = true;
 		st.lastMode = dwMode;
 		st.lastSkillId = static_cast<int32_t>(usedId);
@@ -3459,16 +3431,10 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	}
 
 	const bool isDash = (usedId != 0xFFFF && IsMobilityDashSkill(usedId));
-	const bool isVelocityDash = (usedId == 107 || usedId == 148); // Charge / Shield Slam (defer impact drain across chains)
-	if (isVelocityDash) {
-		st.dashIdleTicks = 0;
-	} else {
-		flushPendingDash();
-	}
 	const bool modeSwitched = st.inPhysAttack && !isDash && (dwMode != st.lastMode) && (st.holdTicks >= 6);
 	const bool freshAction = (!st.inPhysAttack) || (usedId != 0xFFFF && static_cast<int32_t>(usedId) != st.lastSkillId) || modeSwitched;
 
-	int32_t permilleX10 = 0; // units of 0.01% (e.g. 600 = 6.0%, 24 = 0.24%)
+	int32_t permilleX10 = 0; // units of 0.01% (e.g. 400 = 4.0%)
 	if (freshAction) {
 		st.inPhysAttack = true;
 		st.holdTicks = 1;
@@ -3482,21 +3448,15 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 	} else {
 		++st.holdTicks;
 		st.lastMode = dwMode;
-		if (!isDash && st.holdTicks >= 16) {
-			// Held-button repeat cadence (0.64s — safely longer than a single 13-15f swing so 1 click never double-triggers)
+		if (st.holdTicks >= 16) {
+			// Held-button repeat cadence (0.64s): smooth 4.0% MAX Stamina pulse for held Charge/Shield Slam
+			// (matches the natural feel & zero rubber-banding of Shield Slam) or weapon swing cost for melee.
 			st.holdTicks = 0;
-			permilleX10 = DetermineWeaponSwingPermille(player, guid) * 10;
+			permilleX10 = isDash ? 400 : (DetermineWeaponSwingPermille(player, guid) * 10);
 		}
 	}
 
 	if (permilleX10 <= 0) return;
-
-	// Defer Charge (107) & Shield Slam (139) stamina drain until the dash finishes so stamina stays frozen
-	// during movement, preventing Client/Server calc2 velocity divergence (Charge rubber-banding).
-	if (isVelocityDash) {
-		st.pendingDashPermilleX10 = std::min(10000, st.pendingDashPermilleX10 + permilleX10);
-		return;
-	}
 
 	int32_t stam = 0, maxStam = 0, drainPct = 0;
 	if (gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) return;

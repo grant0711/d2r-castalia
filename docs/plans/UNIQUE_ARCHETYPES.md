@@ -94,7 +94,7 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
   - `item_armor_percent (16)`: **`-25%`** *(aggressive hunter, softer guard)*
   - `item_fastergethitrate (99)`: **`-50%`** *(staggers easily when struck)*
 
-#### 7. Hexweaver *(Arcane / Caster)*
+#### 7. Hexweaver *(Arcane / Caster + Lower Resist Curse)*
 - **HUD Label:** `Hexweaver`
 - **Boons:**
   - `magicresist (37)`: **`+35%`** *(cap 99%)*
@@ -102,6 +102,7 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
   - `magicmindam (52)` / `magicmaxdam (53)`: `mlvl`-scaled magic damage on hits
   - `passive_mag_mastery (357)`: **`+35%`**
   - `manadrainmindam (62)`: calibrated light mana siphon
+  - `item_skillonhit (198)`: **`35%` Chance to Cast monster-only `MonLowerResist`** on melee or missile hit *(cloned dedicated monster curse row decoupled from Necromancer slot `91`: `-30%` Fire/Cold/Lightning/Poison Resist on players for `8.0s`; fires on both `domeleedamage` and `domissiledamage`, blocked hits do not proc it)*
 - **Bust:**
   - `damageresist (36)`: **`-15%`** *(fragile to steel)*
 

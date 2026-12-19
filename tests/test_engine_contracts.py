@@ -345,6 +345,8 @@ class TestEngineContracts(unittest.TestCase):
         # 2. Vanilla monsters.json keys must never be overwritten (except explicitly intentional overrides)
         allowed_mon_overrides = {
             "monsteruniqueprop9": "",  # Blanked "Aura Enchanted" for Castalia v1.2 Unique Archetype Director
+            "UndeadDescriptX": "",     # Blanked "Undead" — rendered on unified Castalia native subline
+            "DemonID": "",             # Blanked "Demon" — rendered on unified Castalia native subline
         }
         van_mon_strings = {
             e["Key"]: e["enUS"]

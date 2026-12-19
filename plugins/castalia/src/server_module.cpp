@@ -1564,7 +1564,7 @@ static std::string BuildUniqueSublinePanelJson() {
 	"fields": {
 		"priority": -90,
 		"anchor": { "x": 0.5, "y": 0.0 },
-		"rect": { "x": -700, "y": 148, "width": 1400, "height": 54 },
+		"rect": { "x": -750, "y": 114, "width": 1500, "height": 54 },
 		"focusOnShow": false,
 		"canStealFocus": false,
 		"eatAllInput": false
@@ -1592,14 +1592,26 @@ static std::string BuildUniqueSublinePanelJson() {
 static int32_t EstimateExocetWidth(const std::string& s) noexcept {
 	int32_t w = 0;
 	for (unsigned char ch : s) {
-		if (ch == ' ') w += 9;
-		else if (ch == '|' || ch == 'I' || ch == 'i' || ch == 'l' || ch == ':' || ch == ',' || ch == '.') w += 10;
-		else if (ch == '+' || ch == '[' || ch == ']') w += 14;
-		else if (ch == 'W' || ch == 'M' || ch == 'm' || ch == 'w') w += 22;
-		else if (ch >= 'A' && ch <= 'Z') w += 17;
-		else w += 14;
+		if (ch == ' ') w += 12;
+		else if (ch == '|' || ch == 'I' || ch == 'i' || ch == 'l' || ch == ':' || ch == ',' || ch == '.') w += 12;
+		else if (ch == '+' || ch == '[' || ch == ']') w += 18;
+		else if (ch == 'W' || ch == 'M' || ch == 'm' || ch == 'w') w += 28;
+		else if (ch >= 'A' && ch <= 'Z') w += 23;
+		else w += 19;
 	}
-	return std::max(12, w + 4);
+	return std::max(14, w + 8);
+}
+
+static bool SafeReadUnitClassId(const Unit* u, uint32_t& outClassId) noexcept {
+	if (!u) return false;
+	__try {
+		const auto* p = reinterpret_cast<const uint32_t*>(u);
+		if (p[0] != 1u) return false;
+		outClassId = p[1];
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
 }
 
 static void RenderUniqueSublineWidgets(
@@ -1618,25 +1630,28 @@ static void RenderUniqueSublineWidgets(
 	static const char* kElemName[6] = { "Phys", "Mag", "Fire", "Ltng", "Cold", "Pois" };
 	static const char* kElemSlot[6] = { "E0", "E1", "E2", "E3", "E4", "E5" };
 
-	struct Seg { const char* slot; std::string text; int32_t w; };
+	struct Seg { const char* slot; std::string text; int32_t w; int32_t padBefore; };
 	std::vector<Seg> segs;
 	int gIdx = 0, sIdx = 0, cIdx = 0;
-	auto addGold = [&](const std::string& t) {
+	auto addGold = [&](const std::string& t, int32_t padBefore = 0) {
 		static const char* kG[4] = { "G0", "G1", "G2", "G3" };
-		if (gIdx < 4) segs.push_back({ kG[gIdx++], t, EstimateExocetWidth(t) });
+		if (gIdx < 4) segs.push_back({ kG[gIdx++], t, EstimateExocetWidth(t), padBefore });
 	};
 	auto addSep = [&]() {
 		static const char* kS[3] = { "S0", "S1", "S2" };
-		if (sIdx < 3) segs.push_back({ kS[sIdx++], "|", 22 });
+		if (sIdx < 3) segs.push_back({ kS[sIdx++], "|", 26, 6 });
 	};
 	auto addComma = [&]() {
 		static const char* kC[5] = { "C0", "C1", "C2", "C3", "C4" };
-		if (cIdx < 5) segs.push_back({ kC[cIdx++], ",", 14 });
+		if (cIdx < 5) segs.push_back({ kC[cIdx++], ",", 14, -4 });
 	};
 
-	addGold(CastaliaUnique::ArchetypeName(st.archetype));
-	if (enraged && st.archetype == CastaliaUnique::Archetype::Berserker) {
-		segs.push_back({ "R0", "[Enraged]", EstimateExocetWidth("[Enraged]") });
+	const bool hasArch = (st.archetype != CastaliaUnique::Archetype::None);
+	if (hasArch) {
+		addGold(CastaliaUnique::ArchetypeName(st.archetype), 0);
+		if (enraged && st.archetype == CastaliaUnique::Archetype::Berserker) {
+			segs.push_back({ "R0", "[Enraged]", EstimateExocetWidth("[Enraged]"), 10 });
+		}
 	}
 
 	CastaliaUnique::MonsterHudMeta meta{};
@@ -1644,11 +1659,11 @@ static void RenderUniqueSublineWidgets(
 		meta = CastaliaUnique::kMonsterHudMeta[st.classId];
 	}
 	if ((meta.flags & 1u) != 0) {
-		addSep();
-		addGold("Demon");
+		if (!segs.empty()) addSep();
+		addGold("Demon", segs.empty() ? 0 : 6);
 	} else if ((meta.flags & 2u) != 0) {
-		addSep();
-		addGold("Undead");
+		if (!segs.empty()) addSep();
+		addGold("Undead", segs.empty() ? 0 : 6);
 	}
 
 	int steps[6];
@@ -1680,31 +1695,34 @@ static void RenderUniqueSublineWidgets(
 		else if (s > 0) resIdx.push_back(i);
 	}
 	if (!weakIdx.empty()) {
-		addSep();
-		addGold("Weak:");
+		if (!segs.empty()) addSep();
+		addGold("Weak:", segs.empty() ? 0 : 6);
 		for (size_t k = 0; k < weakIdx.size(); ++k) {
 			if (k > 0) addComma();
 			const int ei = weakIdx[k];
 			std::string lbl = kElemName[ei];
 			if (steps[ei] <= -2) lbl += "++";
-			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl) });
+			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl), (k == 0) ? 10 : 6 });
 		}
 	}
 	if (!resIdx.empty()) {
-		addSep();
-		addGold("Res:");
+		if (!segs.empty()) addSep();
+		addGold("Res:", segs.empty() ? 0 : 6);
 		for (size_t k = 0; k < resIdx.size(); ++k) {
 			if (k > 0) addComma();
 			const int ei = resIdx[k];
 			std::string lbl = kElemName[ei];
 			if (steps[ei] >= 2) lbl += "++";
-			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl) });
+			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl), (k == 0) ? 10 : 6 });
 		}
 	}
 
 	int32_t totalW = 0;
-	for (const auto& sg : segs) totalW += sg.w;
-	int32_t curX = 700 - (totalW / 2);
+	for (size_t i = 0; i < segs.size(); ++i) {
+		if (i > 0) totalW += segs[i].padBefore;
+		totalW += segs[i].w;
+	}
+	int32_t curX = 750 - (totalW / 2);
 
 	// Hide all slots first, then position & show active ones
 	for (const char* sname : kAllSlots) {
@@ -1715,7 +1733,9 @@ static void RenderUniqueSublineWidgets(
 			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 		}
 	}
-	for (const auto& sg : segs) {
+	for (size_t i = 0; i < segs.size(); ++i) {
+		if (i > 0) curX += segs[i].padBefore;
+		const auto& sg = segs[i];
 		D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 		if (gWidgetSvc->findWidget(ctx, panelH, sg.slot, &wh) == D2RL::Widgets::Result::Success &&
 			wh != D2RL::Widgets::InvalidHandle) {
@@ -1755,18 +1775,41 @@ static void __cdecl OnCastaliaOverlayFrame(
 
 	UniqueArchetypeState st{};
 	bool enraged = false;
+	bool found = false;
 	{
 		std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 		auto it = gUniqueArchMap.find(hd.unitId);
-		if (it == gUniqueArchMap.end() || it->second.archetype == CastaliaUnique::Archetype::None) {
-			CloseUniqueSublinePanel(ctx);
-			return;
+		if (it != gUniqueArchMap.end() && it->second.archetype != CastaliaUnique::Archetype::None) {
+			st = it->second;
+			found = true;
+			if (st.archetype == CastaliaUnique::Archetype::Berserker) {
+				auto eit = gEnragedBerserkers.find(hd.unitId);
+				enraged = (eit != gEnragedBerserkers.end() && eit->second != 0);
+			}
 		}
-		st = it->second;
-		if (st.archetype == CastaliaUnique::Archetype::Berserker) {
-			auto eit = gEnragedBerserkers.find(hd.unitId);
-			enraged = (eit != gEnragedBerserkers.end() && eit->second != 0);
+	}
+	// Also render unified single line for Normal / Champion / Boss monsters via FindUnit on Host/Solo
+	if (!found && gLastGame != nullptr) {
+		auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+		uint32_t cid = 0;
+		if (Unit* u = findUnit(gLastGame, 1u, hd.unitId)) {
+			if (SafeReadUnitClassId(u, cid) && cid < CastaliaUnique::kClassArchetypePoolCount) {
+				const auto& meta = CastaliaUnique::kMonsterHudMeta[cid];
+				bool hasAny = (meta.flags & 3u) != 0;
+				for (int i = 0; i < 6; ++i) {
+					if (meta.resSteps[i] != 0) hasAny = true;
+				}
+				if (hasAny) {
+					st.archetype = CastaliaUnique::Archetype::None;
+					st.classId   = cid;
+					found = true;
+				}
+			}
 		}
+	}
+	if (!found) {
+		CloseUniqueSublinePanel(ctx);
+		return;
 	}
 
 	if (gSublinePanelOpen && gSublineLastUnitId == hd.unitId && gSublineLastEnraged == enraged) {

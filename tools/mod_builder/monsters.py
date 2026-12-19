@@ -2190,9 +2190,14 @@ def build_monstats(cfg: dict) -> str:
         if src == "bnet.json":
             b_updates.append((eid, k_name, desc_text))
 
-    # Blank "Aura Enchanted" (id=3218, monsteruniqueprop9) so our Unique Archetype Director's
-    # hidden Aura Enchanted trigger never prints "Aura Enchanted" on Unique nameplates.
+    # Blank "Aura Enchanted" (id=3218, monsteruniqueprop9), "Undead" (id=10077, UndeadDescriptX),
+    # and "Demon" (id=10078, DemonID), and clear monstats DescStr so Castalia's native
+    # UniqueSublinePanel renders ONE unified single line below every monster's health bar.
+    for _r in rows:
+        _r["DescStr"] = ""
     m_updates.append((3218, "monsteruniqueprop9", ""))
+    m_updates.append((10077, "UndeadDescriptX", ""))
+    m_updates.append((10078, "DemonID", ""))
 
     m_entries = upsert_string_entries(read_strings_json("monsters.json"), m_updates)
     write_strings_json("monsters.json", m_entries)

@@ -10,12 +10,12 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 
 | Element | Gem / Stance | Universal Bust (Counterplay) |
 | :--- | :--- | :--- |
-| **Fire** | Ruby / Conflagration | **Raw Flesh** — Weak to Physical (`damageresist (36) -15%`) |
-| **Cold** | Sapphire / Cryostasis | **Stilling Frost** — Slower Move & Attack Speed (`velocitypercent (67) -15%`, `attackrate (68) -15%`), plus `+15%` Physical DR |
+| **Fire** | Ruby / Conflagration | **Raw Flesh** — Weak to Physical (`damageresist (36) -35%`) |
+| **Cold** | Sapphire / Cryostasis | **Stilling Frost** — Slower Move & Attack Speed (`velocitypercent (67) -15%`, `attackrate (68) -15%`), plus `+35%` Physical DR |
 | **Lightning** | Topaz / Overcharge | **Exposed Guard** — Lower Defense (`item_armor_percent (16) -35%`), plus `+20%` Move & Attack Speed |
 | **Poison** | Emerald / Venom's Tithe | **Venom's Tithe** — Lower Max Life (`item_maxhp_percent (76) -20%`) |
 
-*(All monster resistance additions are strictly capped at **`99%`** — preserving Castalia's zero-accidental-immunity contract, except Incorporeal Wraiths' hardcoded `150%` Physical Immunity.)*
+*(All monster resistance shifts strictly obey Castalia's **`±35%` / `±70%`** grid on top of the `10% / 20% / 30%` N/NM/H baseline, capped at **`99%`** — preserving Castalia's zero-accidental-immunity contract, except Incorporeal Wraiths' hardcoded `150%` Physical Immunity.)*
 
 ---
 
@@ -32,13 +32,13 @@ Values listed as `N / NM / H` scale progressively across **Normal / Nightmare / 
   - `firemindam (48)` / `firemaxdam (49)`: `mlvl`-scaled fire damage (`1.0× / 1.4× / 1.8×` across N/NM/H)
   - `passive_fire_mastery (329)`: **`+25% / +40% / +60%`** *(empowers native Fire spells)*
 - **Bust (Fire Law):**
-  - `damageresist (36)`: **`-15%`**
+  - `damageresist (36)`: **`-35%`**
 
 #### 2. Frostbound *(Cold)*
 - **HUD Label:** `Frostbound`
 - **Boons:**
   - `coldresist (43)`: **`+35%`** *(cap 99%)*
-  - `damageresist (36)`: **`+15% / +20% / +25%`** *(cap 99%; matches Cryostasis physical durability)*
+  - `damageresist (36)`: **`+35%`** *(cap 99%; strict ±35% grid, matches Cryostasis physical durability)*
   - `coldmindam (54)` / `coldmaxdam (55)`: `mlvl`-scaled cold damage (`1.0× / 1.4× / 1.8×` across N/NM/H)
   - `coldlength (56)`: **`+75` frames (3.0s)** chill duration
   - `passive_cold_mastery (331)`: **`+25% / +40% / +60%`** *(empowers native Cold spells)*
@@ -106,7 +106,7 @@ Values listed as `N / NM / H` scale progressively across **Normal / Nightmare / 
   - `manadrainmindam (62)`: calibrated light mana siphon
   - `item_skillonhit (198)`: **`25% / 35% / 45%` Chance to Cast monster-only `MonLowerResist`** on melee or missile hit *(cloned dedicated monster curse row: `-20% / -25% / -35%` Fire/Cold/Lightning/Poison/Magic Resist on players for `8.0s` via `aurastat1..5`; fires on both `domeleedamage` and `domissiledamage`, blocked hits do not proc it)*
 - **Bust:**
-  - `damageresist (36)`: **`-15%`** *(fragile to steel)*
+  - `damageresist (36)`: **`-35%`** *(fragile to steel)*
 
 ---
 
@@ -139,7 +139,7 @@ Values listed as `N / NM / H` scale progressively across **Normal / Nightmare / 
   - `velocitypercent (67)`: **`+30% / +40% / +45%`**
   - `attackrate (68)`: **`+35% / +45% / +55%`**
   - `item_tohit_percent (119)`: **`+50%`**
-  - `damageresist (36)`: **`-20%`** *(reckless glass-cannon execute race)*
+  - `damageresist (36)`: **`-35%`** *(reckless glass-cannon execute race)*
 
 ---
 

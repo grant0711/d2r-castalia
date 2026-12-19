@@ -22,6 +22,8 @@
 #include <D2RLPlugin/lifecycle_events.h>
 #include <D2RLPlugin/network.h>
 #include <D2RLPlugin/overlay.h>
+#include <D2RLPlugin/panels.h>
+#include <D2RLPlugin/resources.h>
 #include <D2RLPlugin/shared_events.h>
 #include <D2RLPlugin/stats.h>
 #include <D2RLPlugin/threads.h>
@@ -1350,6 +1352,14 @@ static const D2RL::EncounterService* gEncounterSvc = nullptr;
 static D2RL::Encounters::ProviderHandle gEncounterProvider = D2RL::Encounters::InvalidProviderHandle;
 static const D2RL::OverlayService*   gOverlaySvc = nullptr;
 static D2RL::Overlay::CallbackHandle gOverlayCb  = D2RL::Overlay::InvalidCallbackHandle;
+static const D2RL::ResourceService*  gResSvc     = nullptr;
+static const D2RL::PanelService*     gPanelSvc   = nullptr;
+static D2RL::Resources::RegistrationHandle gSublineRes   = D2RL::Resources::InvalidRegistrationHandle;
+static D2RL::Panels::RegistrationHandle    gSublinePanel = D2RL::Panels::InvalidRegistrationHandle;
+static std::string                         gSublinePanelJson;
+static bool                                gSublinePanelOpen = false;
+static uint32_t                            gSublineLastUnitId = 0;
+static bool                                gSublineLastEnraged = false;
 static D2RL::Network::ChannelHandle  gCoreNetChan = D2RL::Network::InvalidChannelHandle;
 
 // ── Castalia v1.2.0 Unique Archetype Director (Phase 1: Random Uniques) ───────
@@ -1526,23 +1536,118 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	return D2RL::Encounters::Result::Success;
 }
 
+static std::string FormatUniqueSublineText(const UniqueArchetypeState& st, bool enraged) {
+	// Native D2R UTF-8 color codes (ÿc = 0xC3 0xBF 'c'):
+	// ÿc0=White, ÿc1=Red(Fire), ÿc2=Green(Pois), ÿc3=Blue(Cold), ÿc4=Gold(Phys), ÿc8=Orange(Mag), ÿc9=Yellow(Ltng)
+	static const char* kElemPrefix[6] = {
+		"\xC3\xBF" "c4Phys", // 0: Phys
+		"\xC3\xBF" "c8Mag",  // 1: Mag
+		"\xC3\xBF" "c1Fire", // 2: Fire
+		"\xC3\xBF" "c9Ltng", // 3: Ltng
+		"\xC3\xBF" "c3Cold", // 4: Cold
+		"\xC3\xBF" "c2Pois", // 5: Pois
+	};
+	static const char* kReset = "\xC3\xBF" "c0";
+
+	// Start with Archetype name (pure white matching native D2R subline; crimson-red tag if Berserker <40% HP)
+	std::string out = CastaliaUnique::ArchetypeName(st.archetype);
+	if (enraged && st.archetype == CastaliaUnique::Archetype::Berserker) {
+		out += " \xC3\xBF" "c1[Enraged]\xC3\xBF" "c0";
+	}
+
+	// Base monster metadata (Demon/Undead + base ±35% resistance steps)
+	CastaliaUnique::MonsterHudMeta meta{};
+	if (st.classId < CastaliaUnique::kClassArchetypePoolCount) {
+		meta = CastaliaUnique::kMonsterHudMeta[st.classId];
+	}
+	if ((meta.flags & 1u) != 0) {
+		out += " | Demon";
+	} else if ((meta.flags & 2u) != 0) {
+		out += " | Undead";
+	}
+
+	// Combine base ±35% steps with archetype ±35% shifts (strict ±35% / ±70% grid)
+	int steps[6];
+	for (int i = 0; i < 6; ++i) steps[i] = meta.resSteps[i];
+	switch (st.archetype) {
+	case CastaliaUnique::Archetype::Cinderborn:   steps[2] += 1; steps[0] -= 1; break;
+	case CastaliaUnique::Archetype::Frostbound:   steps[4] += 1; steps[0] += 1; break;
+	case CastaliaUnique::Archetype::Stormcaller:  steps[3] += 1; break;
+	case CastaliaUnique::Archetype::Blighted:     steps[5] += 1; break;
+	case CastaliaUnique::Archetype::Juggernaut:   steps[0] += 1; break;
+	case CastaliaUnique::Archetype::Hexweaver:    steps[1] += 1; steps[0] -= 1; break;
+	case CastaliaUnique::Archetype::Spellbreaker:
+		for (int i = 1; i < 6; ++i) steps[i] += 1;
+		steps[0] -= 1;
+		break;
+	case CastaliaUnique::Archetype::Berserker:
+		if (enraged) steps[0] -= 1;
+		break;
+	default: break;
+	}
+	if ((meta.flags & 4u) != 0) {
+		steps[0] = 0; // Incorporeal Wraiths already display D2R's native "Immune to Physical"
+	}
+
+	std::string weakStr, resStr;
+	for (int i = 0; i < 6; ++i) {
+		const int s = std::clamp(steps[i], -2, 2);
+		if (s < 0) {
+			if (!weakStr.empty()) weakStr += ", ";
+			weakStr += kElemPrefix[i];
+			if (s <= -2) weakStr += "++";
+			weakStr += kReset;
+		} else if (s > 0) {
+			if (!resStr.empty()) resStr += ", ";
+			resStr += kElemPrefix[i];
+			if (s >= 2) resStr += "++";
+			resStr += kReset;
+		}
+	}
+	if (!weakStr.empty()) {
+		out += " | Weak: ";
+		out += weakStr;
+	}
+	if (!resStr.empty()) {
+		out += " | Res: ";
+		out += resStr;
+	}
+	return out;
+}
+
+static void CloseUniqueSublinePanel(const D2RL::PluginContext* ctx) noexcept {
+	if (!gSublinePanelOpen) return;
+	if (ctx && gPanelSvc && gPanelSvc->closePanel && gSublinePanel != D2RL::Panels::InvalidRegistrationHandle) {
+		gPanelSvc->closePanel(ctx, gSublinePanel);
+	}
+	gSublinePanelOpen   = false;
+	gSublineLastUnitId  = 0;
+	gSublineLastEnraged = false;
+}
+
 static void __cdecl OnCastaliaOverlayFrame(
 	const D2RL::PluginContext* ctx,
-	const D2RL::Overlay::Frame* frame,
+	const D2RL::Overlay::Frame* /*frame*/,
 	void* /*userData*/
 ) noexcept {
-	if (!ctx || !frame || !gBase || !gOverlaySvc || !gOverlaySvc->drawText || !gOverlaySvc->measureText) return;
+	// Pure UI-thread change detector driving our native D2R TextBoxWidget panel (zero ImGui text!)
+	if (!ctx || !gBase || !gPanelSvc || !gWidgetSvc || gSublinePanel == D2RL::Panels::InvalidRegistrationHandle) return;
 
 	D2RHoverData hd{};
-	if (!ReadHoverDataSafe(gBase + kRvaHoverData, hd)) return;
-	if (hd.isHovered == 0 || hd.unitType != 1u || hd.unitId == 0) return;
+	if (!ReadHoverDataSafe(gBase + kRvaHoverData, hd) || hd.isHovered == 0 || hd.unitType != 1u || hd.unitId == 0) {
+		CloseUniqueSublinePanel(ctx);
+		return;
+	}
 
 	UniqueArchetypeState st{};
 	bool enraged = false;
 	{
 		std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 		auto it = gUniqueArchMap.find(hd.unitId);
-		if (it == gUniqueArchMap.end() || it->second.archetype == CastaliaUnique::Archetype::None) return;
+		if (it == gUniqueArchMap.end() || it->second.archetype == CastaliaUnique::Archetype::None) {
+			CloseUniqueSublinePanel(ctx);
+			return;
+		}
 		st = it->second;
 		if (st.archetype == CastaliaUnique::Archetype::Berserker) {
 			auto eit = gEnragedBerserkers.find(hd.unitId);
@@ -1550,46 +1655,30 @@ static void __cdecl OnCastaliaOverlayFrame(
 		}
 	}
 
-	const char* label = enraged ? "Berserker  [Enraged]" : CastaliaUnique::ArchetypeName(st.archetype);
-	const uint32_t len = static_cast<uint32_t>(std::strlen(label));
-	if (len == 0) return;
+	if (gSublinePanelOpen && gSublineLastUnitId == hd.unitId && gSublineLastEnraged == enraged) {
+		return;
+	}
 
-	const float fontSize = std::clamp(frame->screenHeight * 0.0175f, 14.0f, 26.0f);
-	D2RL::Overlay::MeasureTextRequest mr{};
-	mr.structSize = D2RL::Overlay::MeasureTextRequestSize;
-	mr.canvas     = frame->canvas;
-	mr.textSize   = fontSize;
-	mr.text       = label;
-	mr.textLength = len;
+	if (!gSublinePanelOpen && gPanelSvc->openPanel) {
+		gPanelSvc->openPanel(ctx, gSublinePanel);
+		gSublinePanelOpen = true;
+	}
 
-	D2RL::Overlay::TextMetrics tm{};
-	tm.structSize = D2RL::Overlay::TextMetricsSize;
-	if (gOverlaySvc->measureText(ctx, &mr, &tm) != D2RL::Overlay::Result::Success) return;
-
-	const float x = (frame->screenWidth - tm.width) * 0.5f;
-	const float y = frame->screenHeight * 0.095f;
-
-	D2RL::Overlay::TextRequest shadow{};
-	shadow.structSize = D2RL::Overlay::TextRequestSize;
-	shadow.canvas     = frame->canvas;
-	shadow.position   = { x + 1.5f, y + 1.5f };
-	shadow.color      = { 0.0f, 0.0f, 0.0f, 0.88f };
-	shadow.textSize   = fontSize;
-	shadow.text       = label;
-	shadow.textLength = len;
-	gOverlaySvc->drawText(ctx, &shadow);
-
-	D2RL::Overlay::TextRequest fg{};
-	fg.structSize = D2RL::Overlay::TextRequestSize;
-	fg.canvas     = frame->canvas;
-	fg.position   = { x, y };
-	fg.color      = enraged
-		? D2RL::Overlay::Color{ 1.0f, 0.34f, 0.20f, 0.98f }
-		: D2RL::Overlay::Color{ 0.93f, 0.79f, 0.46f, 0.98f };
-	fg.textSize   = fontSize;
-	fg.text       = label;
-	fg.textLength = len;
-	gOverlaySvc->drawText(ctx, &fg);
+	D2RL::Widgets::WidgetHandle panelH = D2RL::Widgets::InvalidHandle;
+	if (gWidgetSvc->findPanel && gWidgetSvc->findWidget && gWidgetSvc->setText &&
+		gWidgetSvc->findPanel(ctx, "castalia/UniqueSublinePanel", &panelH) == D2RL::Widgets::Result::Success &&
+		panelH != D2RL::Widgets::InvalidHandle) {
+		D2RL::Widgets::WidgetHandle txtH = D2RL::Widgets::InvalidHandle;
+		if (gWidgetSvc->findWidget(ctx, panelH, "SublineText", &txtH) == D2RL::Widgets::Result::Success &&
+			txtH != D2RL::Widgets::InvalidHandle) {
+			const std::string line = FormatUniqueSublineText(st, enraged);
+			gWidgetSvc->setText(ctx, txtH, line.c_str());
+			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, txtH);
+		}
+		if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);
+	}
+	gSublineLastUnitId  = hd.unitId;
+	gSublineLastEnraged = enraged;
 }
 static std::atomic<bool>             gCoreNetConnected{ false };
 static std::atomic<bool>             gCorePendingNetSend{ false };
@@ -3127,16 +3216,15 @@ static void ApplyUniqueArchetypeStatRule(
 		case 48:  ev->value += elemMin; break;                                  // firemindam
 		case 49:  ev->value += elemMax; break;                                  // firemaxdam
 		case 329: ev->value += kMastery[d]; break;                              // passive_fire_mastery
-		case 36:  addResCapped(-15); break;                                     // Fire Law: -15% Phys DR
+		case 36:  addResCapped(-35); break;                                     // Fire Law: strict -35% Phys DR
 		default: break;
 		}
 		break;
 
 	case CastaliaUnique::Archetype::Frostbound: {
-		static constexpr int32_t kFrostDr[3] = { 15, 20, 25 };
 		switch (ev->statId) {
 		case 43:  addResCapped(35); break;                                      // coldresist +35%
-		case 36:  addResCapped(kFrostDr[d]); break;                             // damageresist +15/20/25%
+		case 36:  addResCapped(35); break;                                      // damageresist +35% (strict ±35% grid)
 		case 54:  ev->value += elemMin; break;                                  // coldmindam
 		case 55:  ev->value += elemMax; break;                                  // coldmaxdam
 		case 56:  ev->value += 75; break;                                       // coldlength +3.0s
@@ -3224,7 +3312,7 @@ static void ApplyUniqueArchetypeStatRule(
 		case 53:  ev->value += elemMax; break;                                  // magicmaxdam
 		case 357: ev->value += kMastery[d]; break;                              // passive_mag_mastery
 		case 62:  ev->value += kHexMp[d]; break;                                // light calibrated mana siphon
-		case 36:  addResCapped(-15); break;                                     // Bust: -15% Phys DR
+		case 36:  addResCapped(-35); break;                                     // Bust: strict -35% Phys DR
 		default: break;
 		}
 		break;
@@ -3281,7 +3369,7 @@ static void ApplyUniqueArchetypeStatRule(
 			case 67:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kBerFrw[d], players)); break;
 			case 68:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kBerIas[d], players)); break;
 			case 119: ev->value += 50; break;
-			case 36:  addResCapped(-20); break;                                 // Reckless glass-cannon execute race
+			case 36:  addResCapped(-35); break;                                 // Reckless glass-cannon execute race (strict -35%)
 			default: break;
 			}
 		}
@@ -4691,6 +4779,57 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				static_cast<unsigned>(orc), (unsigned long long)gOverlayCb);
 		}
 
+		// Register native D2R TextBoxWidget panel for unified monster subline (100% native Exocet/Formal436 font)
+		if (gCtx->QueryService(&gResSvc) == D2RL::ServiceQueryResult::Success &&
+			D2RL::HasResourceServiceField(gResSvc, D2RL::ResourceServiceRequiredSize) &&
+			gCtx->QueryService(&gPanelSvc) == D2RL::ServiceQueryResult::Success &&
+			D2RL::HasPanelServiceField(gPanelSvc, D2RL::PanelServiceRequiredSize)) {
+			gSublinePanelJson = R"json({
+	"type": "Panel", "name": "castalia/UniqueSublinePanel",
+	"fields": {
+		"priority": -90,
+		"anchor": { "x": 0.5, "y": 0.0 },
+		"rect": { "x": -700, "y": 148, "width": 1400, "height": 54 },
+		"focusOnShow": false,
+		"canStealFocus": false,
+		"eatAllInput": false
+	},
+	"children": [
+		{
+			"type": "TextBoxWidget", "name": "SublineText",
+			"fields": {
+				"rect": { "x": 0, "y": 0, "width": 1400, "height": 54 },
+				"text": "",
+				"style": {
+					"pointSize": "$SmallFontSize",
+					"alignment": { "h": "center", "v": "top" },
+					"options": { "pipeCharacterBehavior": "handle" },
+					"dropShadow": "$DefaultDropShadow"
+				}
+			}
+		}
+	]
+})json";
+			D2RL::Resources::ResourceRegistration rreg{};
+			rreg.structSize = D2RL::Resources::ResourceRegistrationSize;
+			rreg.flags      = 0;
+			rreg.path       = "data/global/ui/layouts/castalia/UniqueSublinePanelhd.json";
+			rreg.bytes      = gSublinePanelJson.data();
+			rreg.byteCount  = gSublinePanelJson.size();
+			const auto rrc = gResSvc->registerResource(gCtx, &rreg, &gSublineRes);
+			if (rrc == D2RL::Resources::Result::Success) {
+				D2RL::Panels::PanelRegistration preg{};
+				preg.structSize = D2RL::Panels::PanelRegistrationSize;
+				preg.flags      = D2RL::Panels::PanelFlags::None;
+				preg.localId    = "UniqueSublinePanel";
+				const auto prc = gPanelSvc->registerPanel(gCtx, &preg, &gSublinePanel);
+				LogLine("[CastaliaUnique] Native UniqueSublinePanel registered: res=%u panel=%u handle=%llu",
+					static_cast<unsigned>(rrc), static_cast<unsigned>(prc), (unsigned long long)gSublinePanel);
+			} else {
+				LogLine("[CastaliaUnique] ERROR: registerResource(UniqueSublinePanel) rc=%u", static_cast<unsigned>(rrc));
+			}
+		}
+
 		if (gStatSvc && gStatSvc->registerStatRule) {
 			static constexpr uint32_t kConductionOnlyStats[6] = { 329, 330, 331, 36, 16, 27 };
 			static constexpr uint32_t kSpeedAndCondStats[5]   = { 96, 93, 105, 99, 102 };
@@ -5000,6 +5139,21 @@ static void ShutdownPlugin() {
 		}
 		gOverlayCb = D2RL::Overlay::InvalidCallbackHandle;
 		gOverlaySvc = nullptr;
+	}
+	CloseUniqueSublinePanel(gCtx);
+	if (gPanelSvc && gCtx && gSublinePanel != D2RL::Panels::InvalidRegistrationHandle) {
+		if (gPanelSvc->unregisterPanel) {
+			gPanelSvc->unregisterPanel(gCtx, gSublinePanel);
+		}
+		gSublinePanel = D2RL::Panels::InvalidRegistrationHandle;
+		gPanelSvc = nullptr;
+	}
+	if (gResSvc && gCtx && gSublineRes != D2RL::Resources::InvalidRegistrationHandle) {
+		if (gResSvc->unregisterResource) {
+			gResSvc->unregisterResource(gCtx, gSublineRes);
+		}
+		gSublineRes = D2RL::Resources::InvalidRegistrationHandle;
+		gResSvc = nullptr;
 	}
 	ClearUniqueArchetypes();
 	if (gSharedEvents && gCtx && gUiMsgListener != 0) {

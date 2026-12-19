@@ -146,8 +146,9 @@ def generate_unique_archetype_header() -> str:
                         cut_nm = (nm_lvl + h_lvl) // 2
                         level_cutoffs[lid] = (cut_n, cut_nm, (row.get("Name") or "").strip())
 
-    # Map every hcIdx (classId) -> 10-bit permitted archetype mask
+    # Map every hcIdx (classId) -> 10-bit permitted archetype mask + base HUD metadata (Demon/Undead + ±35% res steps)
     class_masks: dict[int, tuple[int, str]] = {}
+    class_meta: dict[int, tuple[int, list[int], str]] = {}
     max_hcidx = 0
     with open(monstats_path, "r", encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f, delimiter="\t"):
@@ -162,6 +163,29 @@ def generate_unique_archetype_header() -> str:
             pool = FAMILY_POOLS.get(base_id) or FAMILY_POOLS.get(mon_id)
             if pool:
                 class_masks[hc] = (_names_to_mask(pool), f"{mon_id} ({base_id})")
+
+            flags = 0
+            if (row.get("demon") or "").strip() == "1":
+                flags |= 1
+            if (row.get("lUndead") or "").strip() == "1" or (row.get("hUndead") or "").strip() == "1":
+                flags |= 2
+
+            steps: list[int] = []
+            for col in ("ResDm", "ResMa", "ResFi", "ResLi", "ResCo", "ResPo"):
+                raw_s = (row.get(col) or "").strip()
+                try:
+                    rv = int(raw_s) if raw_s else 10
+                except ValueError:
+                    rv = 10
+                if col == "ResDm" and rv >= 100:
+                    flags |= 4  # Incorporeal Physical Immune
+                    steps.append(0)
+                else:
+                    # Normal baseline is 10%; every ±35% shift is ±1 step (clamped -2..+2)
+                    st = round((rv - 10) / 35.0)
+                    st = max(-2, min(2, st))
+                    steps.append(st)
+            class_meta[hc] = (flags, steps, mon_id)
 
     fallback_mask = _names_to_mask(DEFAULT_FALLBACK_POOL)
 
@@ -221,6 +245,23 @@ def generate_unique_archetype_header() -> str:
             lines.append(f"    0x{m:03X}u, // [{hc}] {label}")
         else:
             lines.append(f"    0x000u, // [{hc}]")
+
+    lines.extend([
+        "};",
+        "",
+        "struct MonsterHudMeta {",
+        "    uint8_t flags;      // bit0=Demon, bit1=Undead, bit2=IncorporealPhysImmune",
+        "    int8_t  resSteps[6]; // { Phys, Mag, Fire, Ltng, Cold, Pois } in -2..+2 (±35% grid)",
+        "};",
+        "",
+        "inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {",
+    ])
+    for hc in range(max_hcidx + 1):
+        if hc in class_meta:
+            fl, st, mid = class_meta[hc]
+            lines.append(f"    {{ {fl}u, {{ {st[0]}, {st[1]}, {st[2]}, {st[3]}, {st[4]}, {st[5]} }} }}, // [{hc}] {mid}")
+        else:
+            lines.append(f"    {{ 0u, {{ 0, 0, 0, 0, 0, 0 }} }}, // [{hc}]")
 
     lines.extend([
         "};",

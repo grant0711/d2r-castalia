@@ -102,7 +102,7 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
   - `magicmindam (52)` / `magicmaxdam (53)`: `mlvl`-scaled magic damage on hits
   - `passive_mag_mastery (357)`: **`+35%`**
   - `manadrainmindam (62)`: calibrated light mana siphon
-  - `item_skillonhit (198)`: **`35%` Chance to Cast monster-only `MonLowerResist`** on melee or missile hit *(cloned dedicated monster curse row decoupled from Necromancer slot `91`: `-30%` Fire/Cold/Lightning/Poison Resist on players for `8.0s`; fires on both `domeleedamage` and `domissiledamage`, blocked hits do not proc it)*
+  - `item_skillonhit (198)`: **`35%` Chance to Cast monster-only `MonLowerResist`** on melee or missile hit *(cloned dedicated monster curse row decoupled from Necromancer slot `91`: `-30%` Fire/Cold/Lightning/Poison/**Magic** Resist on players for `8.0s` via `aurastat1..5`; fires on both `domeleedamage` and `domissiledamage`, blocked hits do not proc it)*
 - **Bust:**
   - `damageresist (36)`: **`-15%`** *(fragile to steel)*
 
@@ -162,13 +162,13 @@ Random Uniques roll deterministically from `seed` strictly within their monster 
 | `succubus1` | `succubus2..6, 8` | Blood Star / Curse Flier (`-Ph`) | `Hexweaver`, `Blooddrinker`, `Cinderborn`, `Ravager` |
 | `succubuswitch1` | `succubuswitch2, 3, 9` | Stygian Fury (`+Ma`, `-Ph`) | `Hexweaver`, `Blooddrinker`, `Spellbreaker`, `Cinderborn` |
 | `fingermage1` | `fingermage2..3` | Mana-Drain Spirit (`+Ph`, `-Ma`) | `Hexweaver`, `Stormcaller`, `Frostbound` |
-| `cr_archer1` | `cr_archer1, 6, 7, 8` | Rogue Archer (Neutral) | `Cinderborn`, `Frostbound`, `Stormcaller`, `Ravager`, `Spellbreaker` |
+| `cr_archer1` | `cr_archer1, 6, 7, 8` | Rogue Archer (Neutral) | `Cinderborn`, `Frostbound`, `Stormcaller`, `Ravager`, `Blooddrinker`, `Berserker`, `Spellbreaker` |
 | `sk_archer1` | `sk_archer1, 3, 4, 5` | Skeleton Archer (`+Po`, `-Ph`) | `Blighted`, `Frostbound`, `Cinderborn`, `Ravager` |
 | `slinger1` | `slinger2, 4` | Javelin Slinger (`+Fi`, `-Co`) | `Cinderborn`, `Ravager`, `Berserker`, `Spellbreaker` |
 | `slinger5` | `slinger5, 6` | Cat Slinger (`+Fi`, `-Co`) | `Cinderborn`, `Ravager`, `Berserker`, `Spellbreaker` |
 | `fetishblow1` | `fetishblow3` | Blowdart Fetish (Neutral) | `Blighted`, `Ravager`, `Cinderborn` |
 
-### B. Heavy Brutes, Hulks & Siege (10 Families)
+### B. Heavy Brutes, Hulks & Siege (9 Families)
 
 | Monster Family (`BaseId`) | Spawnable IDs | Native Affinity / Role | Permitted Archetypes |
 | :--- | :--- | :--- | :--- |
@@ -181,7 +181,6 @@ Random Uniques roll deterministically from `seed` strictly within their monster 
 | `megademon1` | `megademon3, 6` | Venom Lord (`+Fi`, `-Co`) | `Cinderborn`, `Juggernaut`, `Berserker`, `Blooddrinker` |
 | `siegebeast1` | `siegebeast2` | Siege Beast (`+Ph`, `-Ma`) | `Juggernaut`, `Berserker`, `Spellbreaker` |
 | `regurgitator1` | `regurgitator1` | Corpse Spitter (Neutral) | `Blighted`, `Juggernaut`, `Blooddrinker`, `Berserker` |
-| `hellbovine` | `hellbovine` | Hell Bovine (`+Ph`) | `Juggernaut`, `Ravager`, `Berserker`, `Stormcaller`, `Spellbreaker` |
 
 ### C. Infantry, Knights & Frontline Fighters (18 Families)
 
@@ -281,7 +280,6 @@ SuperUniques sit one rung above Random Uniques on the same axis (~`1.35×` arche
 | **A5** | **Nihlathak** | Halls of Vaught | **Hexweaver** *(Exaggerated)* |
 | **A5** | **Talic / Madawc / Korlic** | Arreat Summit | **Juggernaut** / **Spellbreaker** / **Berserker** |
 | **A5** | **Baal Waves 1–5** | Throne of Destruction | **Cinderborn** → **Blighted** → **Stormcaller** → **Cinderborn+Ravager** → **Juggernaut+Berserker** |
-| **Cow** | **The Cow King** | Secret Cow Level | **Stormcaller** + **Juggernaut** |
 
 ---
 

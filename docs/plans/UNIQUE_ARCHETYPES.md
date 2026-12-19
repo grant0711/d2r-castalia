@@ -10,9 +10,9 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 
 | Element | Gem / Stance | Universal Bust (Counterplay) |
 | :--- | :--- | :--- |
-| **Fire** | Ruby / Conflagration | **Raw Flesh** — Weak to Physical (`damageresist (36) -20%`) |
-| **Cold** | Sapphire / Cryostasis | **Stilling Frost** — Slower Move & Attack Speed (`velocitypercent (67) -15%`, `attackrate (68) -15%`) |
-| **Lightning** | Topaz / Overcharge | **Exposed Guard** — Lower Defense (`item_armor_percent (16) -35%`) |
+| **Fire** | Ruby / Conflagration | **Raw Flesh** — Weak to Physical (`damageresist (36) -15%`) |
+| **Cold** | Sapphire / Cryostasis | **Stilling Frost** — Slower Move & Attack Speed (`velocitypercent (67) -15%`, `attackrate (68) -15%`), plus `+15%` Physical DR |
+| **Lightning** | Topaz / Overcharge | **Exposed Guard** — Lower Defense (`item_armor_percent (16) -35%`), plus `+20%` Move & Attack Speed |
 | **Poison** | Emerald / Venom's Tithe | **Venom's Tithe** — Lower Max Life (`item_maxhp_percent (76) -20%`) |
 
 *(All monster resistance additions are strictly capped at **`99%`** — preserving Castalia's zero-accidental-immunity contract, except Incorporeal Wraiths' hardcoded `150%` Physical Immunity.)*
@@ -24,18 +24,19 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 ### A. Elemental Archetypes (4)
 
 #### 1. Cinderborn *(Fire)*
-- **HUD Cue:** `Burns · Weak to Steel`
+- **HUD Label:** `Cinderborn`
 - **Boons:**
   - `fireresist (39)`: **`+35%`** *(cap 99%)*
   - `firemindam (48)` / `firemaxdam (49)`: `mlvl`-scaled fire damage on melee/missile hits
   - `passive_fire_mastery (329)`: **`+35%`** *(empowers native Fire spells)*
 - **Bust (Fire Law):**
-  - `damageresist (36)`: **`-20%`**
+  - `damageresist (36)`: **`-15%`**
 
 #### 2. Frostbound *(Cold)*
-- **HUD Cue:** `Chills · Slow Stride`
+- **HUD Label:** `Frostbound`
 - **Boons:**
   - `coldresist (43)`: **`+35%`** *(cap 99%)*
+  - `damageresist (36)`: **`+15%`** *(cap 99%; matches Cryostasis physical durability)*
   - `coldmindam (54)` / `coldmaxdam (55)`: `mlvl`-scaled cold damage on melee/missile hits
   - `coldlength (56)`: **`+75` frames (3.0s)** chill duration
   - `passive_cold_mastery (331)`: **`+35%`** *(empowers native Cold spells)*
@@ -44,16 +45,18 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
   - `attackrate (68)`: **`-15%`**
 
 #### 3. Stormcaller *(Lightning)*
-- **HUD Cue:** `Shocks · Exposed Guard`
+- **HUD Label:** `Stormcaller`
 - **Boons:**
   - `lightresist (41)`: **`+35%`** *(cap 99%)*
+  - `velocitypercent (67)`: **`+20%`** *(matches Overcharge speed surge)*
+  - `attackrate (68)`: **`+20%`** *(matches Overcharge speed surge)*
   - `lightmindam (50)` / `lightmaxdam (51)`: high-variance `mlvl`-scaled lightning damage on hits
   - `passive_ltng_mastery (330)`: **`+35%`** *(empowers native Lightning spells)*
 - **Bust (Lightning Law):**
   - `item_armor_percent (16)`: **`-35%`**
 
 #### 4. Blighted *(Poison)*
-- **HUD Cue:** `Venomous · Fragile`
+- **HUD Label:** `Blighted`
 - **Boons:**
   - `poisonresist (45)`: **`+35%`** *(cap 99%)*
   - `poisonmindam (57)` / `poisonmaxdam (58)`: `mlvl`-scaled poison damage on hits
@@ -67,29 +70,31 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 ### B. Physical & Arcane Archetypes (3)
 
 #### 5. Juggernaut *(Heavy Physical)*
-- **HUD Cue:** `Armored · Heavy Blows`
+- **HUD Label:** `Juggernaut`
 - **Boons:**
-  - `damageresist (36)`: **`+25%`** *(cap 99%)*
+  - `damageresist (36)`: **`+35%`** *(cap 99%; aligns with Castalia's ±35% resistance grid)*
   - `item_armor_percent (16)`: **`+100%`**
-  - `damagepercent (25)`: **`+45%`**
+  - `damagepercent (25)`: **`+110%`** *(2.1× physical damage — hits hard without vanilla's 4.5×–9.0× Extra Strong + Fanaticism + Cursed one-shots; vanilla Extra Strong alone is +150%)*
   - `item_crushingblow (136)`: **`+15%`**
   - `item_fastergethitrate (99)`: **`+50%`**
 - **Bust:**
   - `velocitypercent (67)`: **`-15%`** *(slow, telegraphed, kiteable)*
 
 #### 6. Ravager *(Fast Physical)*
-- **HUD Cue:** `Fast · Relentless`
+- **HUD Label:** `Ravager`
 - **Boons:**
   - `velocitypercent (67)`: **`+35%`**
   - `attackrate (68)`: **`+30%`**
   - `other_animrate (69)`: **`+20%`**
+  - `damagepercent (25)`: **`+35%`** *(paired with +30% IAS → ~1.75× physical DPS)*
   - `item_tohit_percent (119)`: **`+50%`**
   - `item_openwounds (135)`: **`+25%`**
 - **Bust:**
   - `item_armor_percent (16)`: **`-25%`** *(aggressive hunter, softer guard)*
+  - `item_fastergethitrate (99)`: **`-50%`** *(staggers easily when struck)*
 
 #### 7. Hexweaver *(Arcane / Caster)*
-- **HUD Cue:** `Arcane · Rapid Caster`
+- **HUD Label:** `Hexweaver`
 - **Boons:**
   - `magicresist (37)`: **`+35%`** *(cap 99%)*
   - `item_fastercastrate (105)`: **`+40%`**
@@ -103,17 +108,17 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 
 ### C. Behavioral / Tactical Archetypes (3)
 
-#### 8. Blood-Drinker *(Vampiric)*
-- **HUD Cue:** `Life Steal · Punishes Unblocked`
+#### 8. Blooddrinker *(Vampiric)*
+- **HUD Label:** `Blooddrinker`
 - **Boons:**
   - `lifedrainmindam (60)`: **`+15%`** *(or C++ `CombatService` heal-on-unblocked-hit capped per hit to prevent infinite stalls)*
-  - `damagepercent (25)`: **`+25%`**
+  - `damagepercent (25)`: **`+45%`** *(harder unblocked hits make life steal genuinely threatening)*
   - `item_openwounds (135)`: **`+35%`**
   - `item_tohit_percent (119)`: **`+35%`**
 - **Counterplay:** Rewards high Block, Defense, Stun, or kiting; unblocked hits sustain the monster.
 
 #### 9. Spellbreaker *(Anti-Caster)*
-- **HUD Cue:** `Wards Magic · Weak to Steel`
+- **HUD Label:** `Spellbreaker`
 - **Boons:**
   - `fireresist (39)`, `lightresist (41)`, `coldresist (43)`, `poisonresist (45)`, `magicresist (37)`: **`+35%`** *(all capped at 99%)*
   - `magic_damage_reduction (35)`: `mlvl`-scaled flat MDR
@@ -121,11 +126,11 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
   - `damageresist (36)`: **`-35%`** *(flips party roles — casters support/CC while physical fighters melt it)*
 
 #### 10. Berserker *(Execute Enrage)*
-- **HUD Cue:** `Enrages Below 40% HP`
+- **HUD Label:** `Berserker`
 - **Above 40% HP:**
-  - `damagepercent (25)`: **`+15%`**
+  - `damagepercent (25)`: **`+20%`**
 - **Below 40% HP** *(live `hitpoints (6)` / `maxhp (7)` check in `OnCastaliaStatRule`)*:
-  - `damagepercent (25)`: **`+75%`**
+  - `damagepercent (25)`: **`+120%`** *(terrifying execute race, still below vanilla's +150% Extra Strong + aura stacks)*
   - `velocitypercent (67)`: **`+40%`**
   - `attackrate (68)`: **`+45%`**
   - `item_tohit_percent (119)`: **`+50%`**

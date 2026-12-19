@@ -14,7 +14,6 @@
 #include "castalia_modules.h"
 #include "inventory_sorter.h"
 #include <D2RLPlugin/api.h>
-#include <D2RLPlugin/combat.h>
 #include <D2RLPlugin/input.h>
 #include <D2RLPlugin/inventory.h>
 #include <D2RLPlugin/item.h>
@@ -1343,41 +1342,6 @@ static const D2RL::ThreadService*    gThreadSvc = nullptr;
 static const D2RL::NetworkService*   gNetSvc = nullptr;
 static const D2RL::LifecycleService* gLifeSvc = nullptr;
 static const D2RL::StatService*      gStatSvc = nullptr;
-static const D2RL::CombatService*    gCombatSvc = nullptr;
-static D2RL::Combat::ListenerHandle  gDashCostHandle = 0;
-
-// Block Paladin Charge (107) and Barbarian Shield Slam (148) when visible Stamina is 0 (<256/256).
-// Both skills carry a 1/256 mana sentinel (displays as 0 mana) so D2R always invokes SkillCostPhase::Check;
-// when Stamina >= 1, we waive the sentinel cost so no mana is deducted.
-static void __cdecl OnDashSkillCost(const D2RL::PluginContext* ctx, D2RL::Combat::SkillCostEvent* ev, void* /*ud*/) noexcept {
-	if (!ctx || !ev || !ev->casterUnit || !gStatSvc || !gStatSvc->readUnitStat) return;
-	if (ev->skillId != 107u && ev->skillId != 148u) return;
-	int32_t stam = 0;
-	if (gStatSvc->readUnitStat(ctx, ev->casterUnit, 10, 0, D2RL::Stats::ValueKind::Effective, &stam) != D2RL::Stats::Result::Success) {
-		return;
-	}
-	if (stam < 256) {
-		ev->resourceStat = 8u; // mana
-		ev->cost         = 0x3FFFFFFF;
-		static uint64_t sLastBlockLogMs = 0;
-		const uint64_t nowMs = GetTickCount64();
-		if (nowMs - sLastBlockLogMs >= 1000) {
-			sLastBlockLogMs = nowMs;
-			LogLine("[CastaliaDash] BLOCKED skill=%u phase=%u stam=%d", ev->skillId, static_cast<uint32_t>(ev->phase), stam);
-		}
-	} else {
-		ev->cost = 0;
-		if (ev->phase == D2RL::Combat::SkillCostPhase::Payment) {
-			ev->action = D2RL::Combat::SkillCostAction::Handled;
-		}
-		static uint64_t sLastAllowLogMs = 0;
-		const uint64_t nowMs = GetTickCount64();
-		if (nowMs - sLastAllowLogMs >= 3000) {
-			sLastAllowLogMs = nowMs;
-			LogLine("[CastaliaDash] ALLOWED skill=%u phase=%u stam=%d", ev->skillId, static_cast<uint32_t>(ev->phase), stam);
-		}
-	}
-}
 static D2RL::Network::ChannelHandle  gCoreNetChan = D2RL::Network::InvalidChannelHandle;
 static std::atomic<bool>             gCoreNetConnected{ false };
 static std::atomic<bool>             gCorePendingNetSend{ false };
@@ -2784,6 +2748,23 @@ static void __cdecl RefreshOnBlockStatsCb(const D2RL::PluginContext* ctx, void* 
 	SendBuffSyncToPeerIfRemote(ctx, task->guid);
 }
 
+static void __cdecl RefreshDashFatigueStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	RefreshUnitStatsBothSides(ctx, player, task->guid, { 93, 96 });
+}
+
+static void QueueRefreshDashFatigueStats(Game* game, uint32_t guid) {
+	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new RefreshOnBlockTask{ game, guid };
+	if (gThreadSvc->runOnGameThread(gCtx, &RefreshDashFatigueStatsCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
 static void QueueRefreshOnBlockStats(Game* game, uint32_t guid) {
 	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
 	auto* task = new RefreshOnBlockTask{ game, guid };
@@ -2909,14 +2890,19 @@ static void __cdecl OnCastaliaStatRule(
 
 	int32_t delta = 0;
 
-	// 1. Stamina Fatigue speed penalties (Players only; Barbarian Bloodlust [skill_chillingarmor=168] exempt)
+	// 1. Stamina Fatigue speed penalties (Players only; Barbarian Bloodlust [skill_chillingarmor=168] exempt).
+	//    Exempt Charge/Shield Slam (dwMode == 18 SEQUENCE) from Fatigue FRW(96)/IAS(93) since they already
+	//    use their own smooth calc2 stamina curve — avoids the 50%-threshold velocity cliff & rubber-banding.
 	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player &&
 		(ev->statId == 96 || ev->statId == 93 || ev->statId == 105 || ev->statId == 99 || ev->statId == 102)) {
+		uint32_t unitMode = 0;
+		SafeReadU32(reinterpret_cast<const uint8_t*>(ev->ownerUnit) + 0x0C, &unitMode);
+		const bool skipDashFatigue = (unitMode == 18u) && (ev->statId == 96 || ev->statId == 93);
 		int32_t stam = 0, maxStam = 0, bloodlust = 0;
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 10, 0, D2RL::Stats::ValueKind::Effective, &stam);
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
-		if (maxStam >= 256 && bloodlust <= 0) {
+		if (!skipDashFatigue && maxStam >= 256 && bloodlust <= 0) {
 			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
 			if (stamPct < 50) {
 				const int32_t e = std::clamp(1000 / (stamPct + 13) - 15, 0, 45);
@@ -3098,6 +3084,7 @@ struct CombatStamState {
 	uint32_t lastBlockTick   = 0;
 	uint32_t stationaryTicks = 0;
 	bool     isPlanted       = false;
+	bool     wasInSeqMode    = false;
 };
 
 static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
@@ -3407,6 +3394,16 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 			gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &bMax) == D2RL::Stats::Result::Success &&
 			bMax >= 512 && bStam < 384) {
 			QueueCombatStamDelta(game, guid, 384 - bStam, false);
+		}
+	}
+
+	// Refresh FRW(96) & IAS(93) on both Server and Client whenever entering/exiting Charge/Shield Slam (dwMode == 18)
+	// so Stamina Fatigue cleanly suspends during dash movement and snaps right back on exit.
+	const bool inSeqNow = (dwMode == 18u);
+	if (inSeqNow != st.wasInSeqMode) {
+		st.wasInSeqMode = inSeqNow;
+		if (bloodlust <= 0) {
+			QueueRefreshDashFatigueStats(game, guid);
 		}
 	}
 
@@ -4118,24 +4115,8 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		if (querySvc(gCtx, D2RL::StatService::Id, D2RL::StatService::AbiVersion, &rawStat) == D2RL::ServiceQueryResult::Success) {
 			gStatSvc = static_cast<const D2RL::StatService*>(rawStat);
 		}
-		const void* rawCombat = nullptr;
-		if (querySvc(gCtx, D2RL::CombatService::Id, D2RL::CombatService::AbiVersion, &rawCombat) == D2RL::ServiceQueryResult::Success) {
-			gCombatSvc = static_cast<const D2RL::CombatService*>(rawCombat);
-		}
-		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d net=%d life=%d stat=%d combat=%d",
-			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0, gLifeSvc ? 1 : 0, gStatSvc ? 1 : 0, gCombatSvc ? 1 : 0);
-
-		if (gCombatSvc && gCombatSvc->registerSkillCostListener) {
-			D2RL::Combat::SkillCostListener scl{};
-			scl.structSize = D2RL::Combat::SkillCostListenerSize;
-			scl.flags      = 0;
-			scl.priority   = 0;
-			scl.reserved   = 0;
-			scl.callback   = &OnDashSkillCost;
-			scl.userData   = nullptr;
-			const auto rc = gCombatSvc->registerSkillCostListener(gCtx, &scl, &gDashCostHandle);
-			LogLine("[CastaliaCore] Registered Dash 0-stamina SkillCostListener rc=%u", static_cast<uint32_t>(rc));
-		}
+		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d net=%d life=%d stat=%d",
+			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0, gLifeSvc ? 1 : 0, gStatSvc ? 1 : 0);
 
 		if (gStatSvc && gStatSvc->registerStatRule) {
 			static constexpr uint32_t kConductionOnlyStats[6] = { 329, 330, 331, 36, 16, 27 };

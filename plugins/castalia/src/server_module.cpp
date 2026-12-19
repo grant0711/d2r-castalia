@@ -2574,6 +2574,192 @@ static void __cdecl OnUniquesCommand(const D2RL::PluginContext* ctx, const char*
 	gChatCommands->reply(ctx, msg.c_str());
 }
 
+// ── Temporary 3-step differential HoverData RVA finder (/hoverprobe) ─────────
+struct DataSectionRange {
+	uint32_t rva;
+	uint32_t size;
+};
+
+static std::vector<DataSectionRange> CollectWritableDataSections(uintptr_t exeBase) noexcept {
+	std::vector<DataSectionRange> out;
+	if (!exeBase) return out;
+	__try {
+		const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(exeBase);
+		if (dos->e_magic != IMAGE_DOS_SIGNATURE) return out;
+		const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(exeBase + dos->e_lfanew);
+		if (nt->Signature != IMAGE_NT_SIGNATURE) return out;
+		const auto* sec = IMAGE_FIRST_SECTION(nt);
+		const uint16_t numSec = nt->FileHeader.NumberOfSections;
+		for (uint16_t s = 0; s < numSec; ++s) {
+			if ((sec[s].Characteristics & IMAGE_SCN_MEM_WRITE) != 0 &&
+				(sec[s].Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0) {
+				const uint32_t sz = std::max(sec[s].Misc.VirtualSize, sec[s].SizeOfRawData);
+				if (sz > 0 && sz <= 64u * 1024u * 1024u) {
+					out.push_back({ sec[s].VirtualAddress, sz });
+				}
+			}
+		}
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		out.clear();
+	}
+	return out;
+}
+
+static bool SafeCopyBytes(uintptr_t addr, void* dst, size_t len) noexcept {
+	__try {
+		std::memcpy(dst, reinterpret_cast<const void*>(addr), len);
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static bool SafeReadUnitHeader(uintptr_t ptr, uint32_t& outType, uint32_t& outId) noexcept {
+	if (ptr < 0x10000ULL || ptr > 0x00007FFFFFFFFFFFULL || (ptr & 7ULL) != 0) return false;
+	__try {
+		const auto* p = reinterpret_cast<const uint32_t*>(ptr);
+		outType = p[0];
+		outId   = p[2];
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static std::atomic<bool> gHoverProbeRunning{ false };
+
+static void __cdecl OnHoverProbeCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
+	if (!ctx || !gBase || !gChatCommands || !gChatCommands->reply) return;
+	if (gHoverProbeRunning.exchange(true)) {
+		gChatCommands->reply(ctx, "[HoverProbe] Already running...");
+		return;
+	}
+	gChatCommands->reply(ctx, "[HoverProbe] 1/3: Keep cursor on EMPTY ground (3s)...");
+	std::thread([]() {
+		auto replyOnUi = [](const std::string& text) {
+			if (!gCtx || !gThreadSvc || !gThreadSvc->runOnUiThread) return;
+			auto* msg = new std::string(text);
+			if (gThreadSvc->runOnUiThread(gCtx, [](const D2RL::PluginContext* c, void* ud) noexcept {
+				std::unique_ptr<std::string> s(static_cast<std::string*>(ud));
+				if (c && gChatCommands && gChatCommands->reply && s) {
+					gChatCommands->reply(c, s->c_str());
+				}
+			}, msg) != D2RL::Threads::Result::Success) {
+				delete msg;
+			}
+		};
+
+		const auto secs = CollectWritableDataSections(gBase);
+		std::this_thread::sleep_for(std::chrono::seconds(3));
+
+		// Snapshot S0 (no hover)
+		std::vector<std::vector<uint8_t>> s0(secs.size());
+		for (size_t si = 0; si < secs.size(); ++si) {
+			s0[si].resize(secs[si].size, 0);
+			SafeCopyBytes(gBase + secs[si].rva, s0[si].data(), secs[si].size);
+		}
+		replyOnUi("[HoverProbe] 2/3: Now HOVER over a Unique monster (hold 4s)...");
+		std::this_thread::sleep_for(std::chrono::seconds(4));
+
+		// Snapshot S1 (hovering Unique)
+		std::vector<std::vector<uint8_t>> s1(secs.size());
+		for (size_t si = 0; si < secs.size(); ++si) {
+			s1[si].resize(secs[si].size, 0);
+			SafeCopyBytes(gBase + secs[si].rva, s1[si].data(), secs[si].size);
+		}
+
+		// Collect active Unique IDs
+		std::vector<uint32_t> activeIds;
+		{
+			std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+			for (const auto& kv : gUniqueArchMap) activeIds.push_back(kv.first);
+		}
+		auto isActiveUnique = [&](uint32_t id) {
+			return id != 0 && std::find(activeIds.begin(), activeIds.end(), id) != activeIds.end();
+		};
+
+		struct Cand { uint32_t rva; uint32_t uid; bool isPtr; uint8_t ctxBytes[16]; };
+		std::vector<Cand> cands;
+		for (size_t si = 0; si < secs.size(); ++si) {
+			const auto& b0 = s0[si];
+			const auto& b1 = s1[si];
+			const size_t n = b1.size();
+			for (size_t off = 0; off + 4 <= n; off += 4) {
+				uint32_t v0 = 0, v1 = 0;
+				std::memcpy(&v0, b0.data() + off, 4);
+				std::memcpy(&v1, b1.data() + off, 4);
+				if (v1 != v0 && isActiveUnique(v1) && cands.size() < 64) {
+					Cand c{};
+					c.rva = secs[si].rva + static_cast<uint32_t>(off);
+					c.uid = v1;
+					c.isPtr = false;
+					const size_t baseOff = (off >= 8) ? (off - 8) : 0;
+					const size_t copyN = std::min<size_t>(16, n - baseOff);
+					std::memcpy(c.ctxBytes, b1.data() + baseOff, copyN);
+					cands.push_back(c);
+				}
+			}
+			for (size_t off = 0; off + 8 <= n; off += 8) {
+				uint64_t p0 = 0, p1 = 0;
+				std::memcpy(&p0, b0.data() + off, 8);
+				std::memcpy(&p1, b1.data() + off, 8);
+				if (p1 != p0 && p1 != 0 && cands.size() < 64) {
+					uint32_t ut = 0, uid = 0;
+					if (SafeReadUnitHeader(static_cast<uintptr_t>(p1), ut, uid) && ut == 1u && isActiveUnique(uid)) {
+						Cand c{};
+						c.rva = secs[si].rva + static_cast<uint32_t>(off);
+						c.uid = uid;
+						c.isPtr = true;
+						cands.push_back(c);
+					}
+				}
+			}
+		}
+
+		replyOnUi("[HoverProbe] 3/3: Move cursor OFF the Unique onto empty ground (3s)...");
+		std::this_thread::sleep_for(std::chrono::seconds(3));
+
+		uint32_t confirmed = 0;
+		for (const auto& c : cands) {
+			if (c.isPtr) {
+				uint64_t p2 = 0;
+				if (SafeCopyBytes(gBase + c.rva, &p2, 8)) {
+					uint32_t ut = 0, uid = 0;
+					const bool stillSame = (p2 != 0 && SafeReadUnitHeader(static_cast<uintptr_t>(p2), ut, uid) && ut == 1u && uid == c.uid);
+					if (!stillSame) {
+						++confirmed;
+						LogLine("[HoverProbe] CONFIRMED PTR rva=0x%x uid=%u after=0x%llx", c.rva, c.uid, (unsigned long long)p2);
+					}
+				}
+			} else {
+				uint32_t v2 = 0;
+				uint8_t after16[16] = {};
+				const uint32_t baseRva = (c.rva >= 8) ? (c.rva - 8) : c.rva;
+				if (SafeCopyBytes(gBase + c.rva, &v2, 4)) {
+					SafeCopyBytes(gBase + baseRva, after16, 16);
+					// Either uid cleared OR preceding flag byte cleared
+					const bool cleared = (v2 != c.uid) || (std::memcmp(c.ctxBytes, after16, 8) != 0);
+					if (cleared) {
+						++confirmed;
+						LogLine("[HoverProbe] CONFIRMED U32 rva=0x%x uid=%u after=%u before[-8..+7]=%02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x after[-8..+7]=%02x%02x%02x%02x %02x%02x%02x%02x",
+							c.rva, c.uid, v2,
+							c.ctxBytes[0], c.ctxBytes[1], c.ctxBytes[2], c.ctxBytes[3],
+							c.ctxBytes[4], c.ctxBytes[5], c.ctxBytes[6], c.ctxBytes[7],
+							c.ctxBytes[8], c.ctxBytes[9], c.ctxBytes[10], c.ctxBytes[11],
+							c.ctxBytes[12], c.ctxBytes[13], c.ctxBytes[14], c.ctxBytes[15],
+							after16[0], after16[1], after16[2], after16[3],
+							after16[4], after16[5], after16[6], after16[7]);
+					}
+				}
+			}
+		}
+		LogLine("[HoverProbe] Done: activeUniques=%zu rawCands=%zu confirmed=%u",
+			activeIds.size(), cands.size(), confirmed);
+		replyOnUi("[HoverProbe] Done! Confirmed=" + std::to_string(confirmed) + " (raw=" + std::to_string(cands.size()) + "). Check log!");
+		gHoverProbeRunning.store(false);
+	}).detach();
+}
+
 static D2RL::Input::ActionResult __cdecl OnSortHotkeyAction(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Input::ActionEvent* ev,
@@ -4991,8 +5177,9 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r2 = gChatCommands->registerCommand(gCtx, "note", &OnNoteCommand, nullptr);
 		const auto r3 = gChatCommands->registerCommand(gCtx, "sort", &OnSortCommand, nullptr);
 		const auto r4 = gChatCommands->registerCommand(gCtx, "uniques", &OnUniquesCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4));
+		const auto r5 = gChatCommands->registerCommand(gCtx, "hoverprobe", &OnHoverProbeCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /hoverprobe=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -5073,6 +5260,7 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "note");
 			gChatCommands->unregisterCommand(gCtx, "sort");
 			gChatCommands->unregisterCommand(gCtx, "uniques");
+			gChatCommands->unregisterCommand(gCtx, "hoverprobe");
 		}
 		gChatCommands = nullptr;
 	}

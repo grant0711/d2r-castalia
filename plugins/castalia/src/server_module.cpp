@@ -1575,7 +1575,7 @@ static std::string BuildUniqueSublinePanelJson() {
 		if (i > 0) j += ",\n";
 		j += "\t\t{\n\t\t\t\"type\": \"TextBoxWidget\", \"name\": \"";
 		j += kSlots[i].name;
-		j += "\",\n\t\t\t\"fields\": {\n\t\t\t\t\"rect\": { \"x\": 0, \"y\": 0, \"width\": 100, \"height\": 54 },\n\t\t\t\t\"text\": \"\",\n\t\t\t\t\"style\": {\n\t\t\t\t\t\"fontColor\": \"";
+		j += "\",\n\t\t\t\"fields\": {\n\t\t\t\t\"rect\": { \"x\": 0, \"y\": 0, \"width\": 100, \"height\": 54 },\n\t\t\t\t\"text\": \"\",\n\t\t\t\t\"fitToText\": true,\n\t\t\t\t\"style\": {\n\t\t\t\t\t\"fontColor\": \"";
 		j += kSlots[i].color;
 		j += "\",\n\t\t\t\t\t\"pointSize\": \"$MediumFontSize\",\n";
 		if (kSlots[i].fontFace) {
@@ -1583,7 +1583,7 @@ static std::string BuildUniqueSublinePanelJson() {
 			j += kSlots[i].fontFace;
 			j += "\",\n";
 		}
-		j += "\t\t\t\t\t\"alignment\": { \"h\": \"center\", \"v\": \"top\" },\n\t\t\t\t\t\"dropShadow\": \"$DefaultDropShadow\"\n\t\t\t\t}\n\t\t\t}\n\t\t}";
+		j += "\t\t\t\t\t\"alignment\": { \"h\": \"left\", \"v\": \"top\" },\n\t\t\t\t\t\"dropShadow\": \"$DefaultDropShadow\"\n\t\t\t\t}\n\t\t\t}\n\t\t}";
 	}
 	j += "\n\t]\n}";
 	return j;
@@ -1639,11 +1639,11 @@ static void RenderUniqueSublineWidgets(
 	};
 	auto addSep = [&]() {
 		static const char* kS[3] = { "S0", "S1", "S2" };
-		if (sIdx < 3) segs.push_back({ kS[sIdx++], "|", 26, 6 });
+		if (sIdx < 3) segs.push_back({ kS[sIdx++], "|", 12, 12 });
 	};
 	auto addComma = [&]() {
 		static const char* kC[5] = { "C0", "C1", "C2", "C3", "C4" };
-		if (cIdx < 5) segs.push_back({ kC[cIdx++], ",", 14, -4 });
+		if (cIdx < 5) segs.push_back({ kC[cIdx++], ",", 10, 0 });
 	};
 
 	const bool hasArch = (st.archetype != CastaliaUnique::Archetype::None);
@@ -1660,10 +1660,10 @@ static void RenderUniqueSublineWidgets(
 	}
 	if ((meta.flags & 1u) != 0) {
 		if (!segs.empty()) addSep();
-		addGold("Demon", segs.empty() ? 0 : 6);
+		addGold("Demon", segs.empty() ? 0 : 12);
 	} else if ((meta.flags & 2u) != 0) {
 		if (!segs.empty()) addSep();
-		addGold("Undead", segs.empty() ? 0 : 6);
+		addGold("Undead", segs.empty() ? 0 : 12);
 	}
 
 	int steps[6];
@@ -1696,35 +1696,28 @@ static void RenderUniqueSublineWidgets(
 	}
 	if (!weakIdx.empty()) {
 		if (!segs.empty()) addSep();
-		addGold("Weak:", segs.empty() ? 0 : 6);
+		addGold("Weak:", segs.empty() ? 0 : 12);
 		for (size_t k = 0; k < weakIdx.size(); ++k) {
 			if (k > 0) addComma();
 			const int ei = weakIdx[k];
 			std::string lbl = kElemName[ei];
 			if (steps[ei] <= -2) lbl += "++";
-			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl), (k == 0) ? 10 : 6 });
+			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl), 10 });
 		}
 	}
 	if (!resIdx.empty()) {
 		if (!segs.empty()) addSep();
-		addGold("Res:", segs.empty() ? 0 : 6);
+		addGold("Res:", segs.empty() ? 0 : 12);
 		for (size_t k = 0; k < resIdx.size(); ++k) {
 			if (k > 0) addComma();
 			const int ei = resIdx[k];
 			std::string lbl = kElemName[ei];
 			if (steps[ei] >= 2) lbl += "++";
-			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl), (k == 0) ? 10 : 6 });
+			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl), 10 });
 		}
 	}
 
-	int32_t totalW = 0;
-	for (size_t i = 0; i < segs.size(); ++i) {
-		if (i > 0) totalW += segs[i].padBefore;
-		totalW += segs[i].w;
-	}
-	int32_t curX = 750 - (totalW / 2);
-
-	// Hide all slots first, then position & show active ones
+	// Hide all slots first, then set text on active slots so fitToText computes exact native glyph widths
 	for (const char* sname : kAllSlots) {
 		D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 		if (gWidgetSvc->findWidget(ctx, panelH, sname, &wh) == D2RL::Widgets::Result::Success &&
@@ -1733,6 +1726,36 @@ static void RenderUniqueSublineWidgets(
 			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 		}
 	}
+
+	// Pass 1: setText + read exact D2R fitToText width via getWidgetRect
+	static std::atomic<uint32_t> sFitLogs{ 0 };
+	for (auto& sg : segs) {
+		D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
+		if (gWidgetSvc->findWidget(ctx, panelH, sg.slot, &wh) == D2RL::Widgets::Result::Success &&
+			wh != D2RL::Widgets::InvalidHandle) {
+			gWidgetSvc->setText(ctx, wh, sg.text.c_str());
+			if (gWidgetSvc->getWidgetRect) {
+				D2RL::Widgets::Rect measured{};
+				if (gWidgetSvc->getWidgetRect(ctx, wh, &measured) == D2RL::Widgets::Result::Success &&
+					measured.width > 0 && measured.width < 1200) {
+					if (sFitLogs.fetch_add(1, std::memory_order_relaxed) < 8) {
+						LogLine("[CastaliaUnique] fitToText '%s' -> measured=%d (est=%d)",
+							sg.text.c_str(), measured.width, sg.w);
+					}
+					sg.w = measured.width;
+				}
+			}
+			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
+		}
+	}
+
+	// Pass 2: position every segment with identical constant gaps centered at x=750
+	int32_t totalW = 0;
+	for (size_t i = 0; i < segs.size(); ++i) {
+		if (i > 0) totalW += segs[i].padBefore;
+		totalW += segs[i].w;
+	}
+	int32_t curX = 750 - (totalW / 2);
 	for (size_t i = 0; i < segs.size(); ++i) {
 		if (i > 0) curX += segs[i].padBefore;
 		const auto& sg = segs[i];
@@ -1741,7 +1764,6 @@ static void RenderUniqueSublineWidgets(
 			wh != D2RL::Widgets::InvalidHandle) {
 			const D2RL::Widgets::Rect r{ curX, 0, sg.w, 54 };
 			gWidgetSvc->setWidgetRect(ctx, wh, &r);
-			gWidgetSvc->setText(ctx, wh, sg.text.c_str());
 			gWidgetSvc->setWidgetVisible(ctx, wh, true);
 			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 		}

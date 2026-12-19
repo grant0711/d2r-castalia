@@ -1354,8 +1354,8 @@ static const D2RL::OverlayService*   gOverlaySvc = nullptr;
 static D2RL::Overlay::CallbackHandle gOverlayCb  = D2RL::Overlay::InvalidCallbackHandle;
 static const D2RL::ResourceService*  gResSvc     = nullptr;
 static const D2RL::PanelService*     gPanelSvc   = nullptr;
-static D2RL::Resources::RegistrationHandle gSublineRes   = D2RL::Resources::InvalidRegistrationHandle;
-static D2RL::Panels::RegistrationHandle    gSublinePanel = D2RL::Panels::InvalidRegistrationHandle;
+static D2RL::Resources::RegistrationHandle gSublineRes   = 0;
+static D2RL::Panels::RegistrationHandle    gSublinePanel = 0;
 static std::string                         gSublinePanelJson;
 static bool                                gSublinePanelOpen = false;
 static uint32_t                            gSublineLastUnitId = 0;
@@ -1617,7 +1617,7 @@ static std::string FormatUniqueSublineText(const UniqueArchetypeState& st, bool 
 
 static void CloseUniqueSublinePanel(const D2RL::PluginContext* ctx) noexcept {
 	if (!gSublinePanelOpen) return;
-	if (ctx && gPanelSvc && gPanelSvc->closePanel && gSublinePanel != D2RL::Panels::InvalidRegistrationHandle) {
+	if (ctx && gPanelSvc && gPanelSvc->closePanel && gSublinePanel != 0) {
 		gPanelSvc->closePanel(ctx, gSublinePanel);
 	}
 	gSublinePanelOpen   = false;
@@ -1631,7 +1631,7 @@ static void __cdecl OnCastaliaOverlayFrame(
 	void* /*userData*/
 ) noexcept {
 	// Pure UI-thread change detector driving our native D2R TextBoxWidget panel (zero ImGui text!)
-	if (!ctx || !gBase || !gPanelSvc || !gWidgetSvc || gSublinePanel == D2RL::Panels::InvalidRegistrationHandle) return;
+	if (!ctx || !gBase || !gPanelSvc || !gWidgetSvc || gSublinePanel == 0) return;
 
 	D2RHoverData hd{};
 	if (!ReadHoverDataSafe(gBase + kRvaHoverData, hd) || hd.isHovered == 0 || hd.unitType != 1u || hd.unitId == 0) {
@@ -5141,18 +5141,18 @@ static void ShutdownPlugin() {
 		gOverlaySvc = nullptr;
 	}
 	CloseUniqueSublinePanel(gCtx);
-	if (gPanelSvc && gCtx && gSublinePanel != D2RL::Panels::InvalidRegistrationHandle) {
+	if (gPanelSvc && gCtx && gSublinePanel != 0) {
 		if (gPanelSvc->unregisterPanel) {
 			gPanelSvc->unregisterPanel(gCtx, gSublinePanel);
 		}
-		gSublinePanel = D2RL::Panels::InvalidRegistrationHandle;
+		gSublinePanel = 0;
 		gPanelSvc = nullptr;
 	}
-	if (gResSvc && gCtx && gSublineRes != D2RL::Resources::InvalidRegistrationHandle) {
+	if (gResSvc && gCtx && gSublineRes != 0) {
 		if (gResSvc->unregisterResource) {
 			gResSvc->unregisterResource(gCtx, gSublineRes);
 		}
-		gSublineRes = D2RL::Resources::InvalidRegistrationHandle;
+		gSublineRes = 0;
 		gResSvc = nullptr;
 	}
 	ClearUniqueArchetypes();

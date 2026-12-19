@@ -9,6 +9,7 @@
       "tables": {
         "skills.txt": {
           "Charge": {
+            "AttackNoMana": "",
             "minmana": "0",
             "manashift": "0",
             "mana": "1",

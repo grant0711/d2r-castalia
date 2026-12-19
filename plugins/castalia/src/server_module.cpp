@@ -1359,10 +1359,22 @@ static void __cdecl OnDashSkillCost(const D2RL::PluginContext* ctx, D2RL::Combat
 	if (stam < 256) {
 		ev->resourceStat = 8u; // mana
 		ev->cost         = 0x3FFFFFFF;
+		static uint64_t sLastBlockLogMs = 0;
+		const uint64_t nowMs = GetTickCount64();
+		if (nowMs - sLastBlockLogMs >= 1000) {
+			sLastBlockLogMs = nowMs;
+			LogLine("[CastaliaDash] BLOCKED skill=%u phase=%u stam=%d", ev->skillId, static_cast<uint32_t>(ev->phase), stam);
+		}
 	} else {
 		ev->cost = 0;
 		if (ev->phase == D2RL::Combat::SkillCostPhase::Payment) {
 			ev->action = D2RL::Combat::SkillCostAction::Handled;
+		}
+		static uint64_t sLastAllowLogMs = 0;
+		const uint64_t nowMs = GetTickCount64();
+		if (nowMs - sLastAllowLogMs >= 3000) {
+			sLastAllowLogMs = nowMs;
+			LogLine("[CastaliaDash] ALLOWED skill=%u phase=%u stam=%d", ev->skillId, static_cast<uint32_t>(ev->phase), stam);
 		}
 	}
 }

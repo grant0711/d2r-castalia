@@ -40,12 +40,12 @@ While player skills cannot read a target monster's HP in `skills.txt`, **monster
 - Setting **`ulvl`-bucketed Co-Op Unique thresholds** at **`>= 2.6×`** (Duo Unique) and **`>= 4.5×`** (Full Party Unique) cleanly escalates **Co-Op Unique packs** (`Lightning Enchanted` Charged Bolts, `Cold`/`Fire Enchanted` death novas, `Aura Enchanted` Paladin auras gated on `maxmana == 0`) **without over-buffing Solo P1 Uniques**.
 - For regular monster families (`Gloams`, `Oblivion Knights`, `Fallen Shamans`, `Succubi`), setting `minHP = maxHP` + `ulvl`-bucketed `maxhp` tiers escalates both Champions/Uniques in Solo and packs in Co-Op.
 
-### D. Co-Op-Only `<40%` HP Boss Enrage Phases (`clc4 = 0..7`, P2+ Only)
-- Act Boss low-HP enrages trigger **strictly at `P2+` (`clc6 >= 2`) when HP drops below `40%`**, ramping smoothly with every additional player (`1` at P2 → `3` at P4 → `7` at P8; always `0` in Solo P1):
+### D. `<40%` HP Act Boss Phase 2 Enrages (`clc4 = 1..8`, Active in Solo P1 & Scaling to P8)
+- Act Boss low-HP enrages trigger at **all player counts (`P1 → P8`)** when HP drops below `40%`, starting at a fair, readable Solo `P1` baseline (`1`) and ramping smoothly with every additional player (`2` at P2 → `4` at P4 → `8` at P8):
   ```text
-  calc4 = (clc6 >= 2) ? ((((stat('hitpoints'.accr) * 100) / max(256, stat('maxhp'.accr))) < 40) ? (clc6 - 1) : 0) : 0
+  calc4 = (((stat('hitpoints'.accr) * 100) / max(256, stat('maxhp'.accr))) < 40) ? clc6 : 0
   ```
-- **Automatic Visual Telegraph:** Because `srvdofunc = 65` / `18` only activates `aurastate` when an `aurastatcalc` is non-zero, the boss looks completely normal above `40%` HP (and in Solo P1), then **immediately flares its Phase 2 overlay** the instant HP crosses `<40%` in `P2+`:
+- **Automatic Visual Telegraph:** Because `srvdofunc = 65` / `18` only activates `aurastate` when an `aurastatcalc` is non-zero, the boss looks completely normal above `40%` HP, then **immediately flares its Phase 2 overlay** the instant HP crosses `<40%`:
   - **Andariel (*Venomous Frenzy*, `bloodlust_state`):** `+velocitypercent` / `+attackrate` (`clc4`-ramped) + lingering poison ground pools on `AndrialSpray`.
   - **Duriel (*Permafrost Rampage*, `holyfreeze` / `shiverarmor`):** Wider/faster `MonHolyFreeze` + radial Frost Nova bursts on `Charge`/`Smite` impacts (no raw movespeed inflation).
   - **Mephisto (*Hatred's Tempest*, `holyshockfront` / `convictionfront`):** Extra `PrimeBolt` bolts (`clc4`-ramped), splitting frost/lightning sparks on `MephistoMissile`, and wider `MephFrostNova`.

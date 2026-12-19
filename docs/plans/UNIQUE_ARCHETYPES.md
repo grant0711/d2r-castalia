@@ -298,9 +298,13 @@ To keep double-offensive or double-speed pairings thrilling without recreating v
 
 ---
 
-## 5. Act Boss Apex Map (Same Axis + Co-Op `<40%` Enrage)
+## 5. Act Boss Apex Map (Same Axis + `<40%` HP Phase 2 Scaling `P1 → P8`)
 
-| Act | Act Boss | Apex Archetype Pair | P2+ `<40%` HP Co-Op Enrage |
+- **Random Uniques (`P1–P8`):** Strictly **1 Archetype** at all player counts for maximum readability; archetype offense/tempo scales smoothly with live player count (`+8–10%` per extra player).
+- **SuperUniques (`P1–P8`):** Strictly **2 Archetypes** + linear `P2–P8` cloned skill scaling (no `<40%` enrage unless one of its 2 archetypes is *Berserker*).
+- **Act Bosses (`P1–P8`):** **2 Archetypes** + bespoke multi-skill kit + **`<40%` HP Phase 2 Enrage active at ALL player counts (`P1 → P8`)** — starting at a fair, readable Solo `P1` baseline (`clc4 = 1`) and scaling smoothly with each additional player (`clc4 = clc6 = 1..8`).
+
+| Act | Act Boss | Apex Archetype Pair | `<40%` HP Phase 2 Enrage (`P1` Baseline → `P8` Apex) |
 |---:|---|---|---|
 | **A1** | **Andariel** | **Blighted** + **Ravager** | *Venomous Frenzy* — faster pursuit/attacks + lingering poison ground pools |
 | **A2** | **Duriel** | **Frostbound** + **Juggernaut** | *Permafrost Rampage* — wider Holy Freeze + radial Frost Nova on Charge/Smite impact |

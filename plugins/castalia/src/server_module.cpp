@@ -1541,19 +1541,19 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 static std::string BuildUniqueSublinePanelJson() {
 	struct SlotDef { const char* name; const char* color; const char* fontFace; };
 	static constexpr SlotDef kSlots[] = {
-		{ "G0", "$FontColorGoldYellow", nullptr },
-		{ "G1", "$FontColorGoldYellow", nullptr },
-		{ "G2", "$FontColorGoldYellow", nullptr },
-		{ "G3", "$FontColorGoldYellow", nullptr },
-		{ "S0", "$FontColorGoldYellow", "Formal" },
-		{ "S1", "$FontColorGoldYellow", "Formal" },
-		{ "S2", "$FontColorGoldYellow", "Formal" },
-		{ "C0", "$FontColorGoldYellow", nullptr },
-		{ "C1", "$FontColorGoldYellow", nullptr },
-		{ "C2", "$FontColorGoldYellow", nullptr },
-		{ "C3", "$FontColorGoldYellow", nullptr },
-		{ "C4", "$FontColorGoldYellow", nullptr },
-		{ "E0", "$FontColorLightGold",  nullptr }, // Phys
+		{ "G0", "$FontColorWhite",      nullptr },
+		{ "G1", "$FontColorWhite",      nullptr },
+		{ "G2", "$FontColorWhite",      nullptr },
+		{ "G3", "$FontColorWhite",      nullptr },
+		{ "S0", "$FontColorWhite",      "Formal" },
+		{ "S1", "$FontColorWhite",      "Formal" },
+		{ "S2", "$FontColorWhite",      "Formal" },
+		{ "C0", "$FontColorWhite",      nullptr },
+		{ "C1", "$FontColorWhite",      nullptr },
+		{ "C2", "$FontColorWhite",      nullptr },
+		{ "C3", "$FontColorWhite",      nullptr },
+		{ "C4", "$FontColorWhite",      nullptr },
+		{ "E0", "$FontColorGoldYellow", nullptr }, // Phys
 		{ "E1", "$FontColorOrange",     nullptr }, // Mag
 		{ "E2", "$FontColorRed",        nullptr }, // Fire
 		{ "E3", "$FontColorYellow",     nullptr }, // Ltng
@@ -1668,10 +1668,14 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 			}
 		}
+		// Place calibration widgets visible at y=-600 (off-screen) so D2R actually runs fitToText layout!
+		const D2RL::Widgets::Rect offscreen{ 0, -600, 100, 54 };
 		for (const auto& it : kBatch0) {
 			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 			if (gWidgetSvc->findWidget(ctx, panelH, it.slot, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
+				if (gWidgetSvc->setWidgetRect) gWidgetSvc->setWidgetRect(ctx, wh, &offscreen);
 				gWidgetSvc->setText(ctx, wh, it.text);
+				gWidgetSvc->setWidgetVisible(ctx, wh, true);
 				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 			}
 		}
@@ -1697,10 +1701,13 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 			}
 		}
+		const D2RL::Widgets::Rect offscreen{ 0, -600, 100, 54 };
 		for (const auto& it : kBatch1) {
 			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 			if (gWidgetSvc->findWidget(ctx, panelH, it.slot, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
+				if (gWidgetSvc->setWidgetRect) gWidgetSvc->setWidgetRect(ctx, wh, &offscreen);
 				gWidgetSvc->setText(ctx, wh, it.text);
+				gWidgetSvc->setWidgetVisible(ctx, wh, true);
 				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 			}
 		}
@@ -1724,8 +1731,10 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 		gPanelSvc->closePanel(ctx, gSublinePanel);
 		gSublinePanelOpen = false;
 		gSublineCalibStage = 3;
-		LogLine("[CastaliaUnique] Pre-measured %zu exact D2R token widths (zero-snap HUD ready)",
-			gMeasuredTokenWidths.size());
+		LogLine("[CastaliaUnique] Pre-measured %zu exact D2R token widths (Demon=%d |= %d Res:=%d Weak:=%d Fire++=%d Cinderborn=%d)",
+			gMeasuredTokenWidths.size(),
+			LookupTokenWidth("Demon"), LookupTokenWidth("|"), LookupTokenWidth("Res:"),
+			LookupTokenWidth("Weak:"), LookupTokenWidth("Fire++"), LookupTokenWidth("Cinderborn"));
 		return true;
 	}
 	if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);

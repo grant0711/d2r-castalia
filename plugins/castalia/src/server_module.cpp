@@ -1400,27 +1400,53 @@ static uintptr_t ScanHoverDataAddress(uintptr_t exeBase) noexcept {
 		if (nt->Signature != IMAGE_NT_SIGNATURE) return 0;
 		const auto* sec = IMAGE_FIRST_SECTION(nt);
 		const uint16_t numSec = nt->FileHeader.NumberOfSections;
+
+		// Collect writable data section bounds (.data / .bss) so we only accept RVAs into global state
+		uint32_t dataMin = UINT32_MAX, dataMax = 0;
+		for (uint16_t s = 0; s < numSec; ++s) {
+			if ((sec[s].Characteristics & IMAGE_SCN_MEM_WRITE) != 0 &&
+				(sec[s].Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0) {
+				const uint32_t sStart = sec[s].VirtualAddress;
+				const uint32_t sEnd   = sStart + std::max(sec[s].Misc.VirtualSize, sec[s].SizeOfRawData);
+				if (sStart < dataMin) dataMin = sStart;
+				if (sEnd > dataMax)   dataMax = sEnd;
+			}
+		}
+
+		uintptr_t firstMatch = 0;
+		uint32_t matchCount = 0;
 		for (uint16_t s = 0; s < numSec; ++s) {
 			if (std::memcmp(sec[s].Name, ".text", 5) != 0) continue;
 			const uint8_t* start = reinterpret_cast<const uint8_t*>(exeBase + sec[s].VirtualAddress);
 			const size_t size = sec[s].Misc.VirtualSize;
 			if (size < 16) continue;
-			for (size_t i = 0; i + 13 <= size; ++i) {
+			for (size_t i = 0; i + 12 <= size; ++i) {
+				// mov byte ptr [rdx + rax*8 + disp32], imm8 (0 or 1)
 				if (start[i] == 0xC6 && start[i + 1] == 0x84 && start[i + 2] == 0xC2 &&
-					start[i + 8] == 0x48 && start[i + 9] == 0x8B && start[i + 10] == 0x74 && start[i + 11] == 0x24) {
+					(start[i + 7] == 0x00 || start[i + 7] == 0x01)) {
 					int32_t disp = 0;
 					std::memcpy(&disp, start + i + 3, sizeof(disp));
-					const int64_t rva = static_cast<int64_t>(disp) - 1;
-					if (rva > 0 && rva < 0x10000000LL) {
-						return exeBase + static_cast<uintptr_t>(rva);
+					const uint32_t uDisp = static_cast<uint32_t>(disp);
+					if (disp > 0 && uDisp >= dataMin && uDisp < dataMax) {
+						const uint32_t rva = uDisp - 1u;
+						if (matchCount < 5) {
+							LogLine("[CastaliaUnique] hover cand #%u at .text+0x%zx: rva=0x%x imm=%u next=%02x%02x%02x%02x",
+								matchCount, static_cast<size_t>(sec[s].VirtualAddress + i), rva,
+								static_cast<unsigned>(start[i + 7]),
+								start[i + 8], start[i + 9], start[i + 10], start[i + 11]);
+						}
+						if (firstMatch == 0) {
+							firstMatch = exeBase + static_cast<uintptr_t>(rva);
+						}
+						++matchCount;
 					}
 				}
 			}
 		}
+		return firstMatch;
 	} __except (EXCEPTION_EXECUTE_HANDLER) {
 		return 0;
 	}
-	return 0;
 }
 
 static bool ReadHoverDataSafe(uintptr_t addr, D2RHoverData& out) noexcept {
@@ -2525,6 +2551,27 @@ static void __cdecl OnSortCommand(const D2RL::PluginContext* ctx, const char* /*
 	if (gChatCommands && gChatCommands->reply) {
 		gChatCommands->reply(ctx, "[Castalia] Sorting inventory...");
 	}
+}
+
+static void __cdecl OnUniquesCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
+	if (!gChatCommands || !gChatCommands->reply) return;
+	std::vector<std::pair<uint32_t, UniqueArchetypeState>> snap;
+	{
+		std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+		snap.assign(gUniqueArchMap.begin(), gUniqueArchMap.end());
+	}
+	if (snap.empty()) {
+		gChatCommands->reply(ctx, "[Castalia] No active Uniques tracked yet.");
+		return;
+	}
+	std::string msg = "[Castalia] Active Uniques (" + std::to_string(snap.size()) + "): ";
+	size_t shown = 0;
+	for (const auto& kv : snap) {
+		if (shown > 0) msg += ", ";
+		msg += "#" + std::to_string(kv.first) + "=" + CastaliaUnique::ArchetypeName(kv.second.archetype);
+		if (++shown >= 8) break;
+	}
+	gChatCommands->reply(ctx, msg.c_str());
 }
 
 static D2RL::Input::ActionResult __cdecl OnSortHotkeyAction(
@@ -4943,8 +4990,9 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r1 = gChatCommands->registerCommand(gCtx, "n", &OnNoteCommand, nullptr);
 		const auto r2 = gChatCommands->registerCommand(gCtx, "note", &OnNoteCommand, nullptr);
 		const auto r3 = gChatCommands->registerCommand(gCtx, "sort", &OnSortCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3));
+		const auto r4 = gChatCommands->registerCommand(gCtx, "uniques", &OnUniquesCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -5024,6 +5072,7 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "n");
 			gChatCommands->unregisterCommand(gCtx, "note");
 			gChatCommands->unregisterCommand(gCtx, "sort");
+			gChatCommands->unregisterCommand(gCtx, "uniques");
 		}
 		gChatCommands = nullptr;
 	}

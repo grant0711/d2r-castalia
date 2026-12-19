@@ -2748,6 +2748,23 @@ static void __cdecl RefreshOnBlockStatsCb(const D2RL::PluginContext* ctx, void* 
 	SendBuffSyncToPeerIfRemote(ctx, task->guid);
 }
 
+static void __cdecl RefreshDashFatigueStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (!player) return;
+	RefreshUnitStatsBothSides(ctx, player, task->guid, { 93, 96 });
+}
+
+static void QueueRefreshDashFatigueStats(Game* game, uint32_t guid) {
+	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new RefreshOnBlockTask{ game, guid };
+	if (gThreadSvc->runOnGameThread(gCtx, &RefreshDashFatigueStatsCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
 static void QueueRefreshOnBlockStats(Game* game, uint32_t guid) {
 	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
 	auto* task = new RefreshOnBlockTask{ game, guid };
@@ -2873,14 +2890,19 @@ static void __cdecl OnCastaliaStatRule(
 
 	int32_t delta = 0;
 
-	// 1. Stamina Fatigue speed penalties (Players only; Barbarian Bloodlust [skill_chillingarmor=168] exempt)
+	// 1. Stamina Fatigue speed penalties (Players only; Barbarian Bloodlust [skill_chillingarmor=168] exempt).
+	//    Exempt Charge/Shield Slam (dwMode == 18 SEQUENCE) from Fatigue FRW(96)/IAS(93) since they already
+	//    use their own smooth calc2 stamina curve — avoids the 50%-threshold velocity cliff & rubber-banding.
 	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player &&
 		(ev->statId == 96 || ev->statId == 93 || ev->statId == 105 || ev->statId == 99 || ev->statId == 102)) {
+		uint32_t unitMode = 0;
+		SafeReadU32(reinterpret_cast<const uint8_t*>(ev->ownerUnit) + 0x0C, &unitMode);
+		const bool skipDashFatigue = (unitMode == 18u) && (ev->statId == 96 || ev->statId == 93);
 		int32_t stam = 0, maxStam = 0, bloodlust = 0;
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 10, 0, D2RL::Stats::ValueKind::Effective, &stam);
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
-		if (maxStam >= 256 && bloodlust <= 0) {
+		if (!skipDashFatigue && maxStam >= 256 && bloodlust <= 0) {
 			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
 			if (stamPct < 50) {
 				const int32_t e = std::clamp(1000 / (stamPct + 13) - 15, 0, 45);
@@ -3062,6 +3084,7 @@ struct CombatStamState {
 	uint32_t lastBlockTick   = 0;
 	uint32_t stationaryTicks = 0;
 	bool     isPlanted       = false;
+	bool     wasInSeqMode    = false;
 };
 
 static std::unordered_map<uint32_t, CombatStamState> gCombatStam;
@@ -3371,6 +3394,16 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 			gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &bMax) == D2RL::Stats::Result::Success &&
 			bMax >= 512 && bStam < 384) {
 			QueueCombatStamDelta(game, guid, 384 - bStam, false);
+		}
+	}
+
+	// Refresh FRW(96) & IAS(93) on both Server and Client whenever entering/exiting Charge/Shield Slam (dwMode == 18)
+	// so Stamina Fatigue cleanly suspends during dash movement and snaps right back on exit.
+	const bool inSeqNow = (dwMode == 18u);
+	if (inSeqNow != st.wasInSeqMode) {
+		st.wasInSeqMode = inSeqNow;
+		if (bloodlust <= 0) {
+			QueueRefreshDashFatigueStats(game, guid);
 		}
 	}
 

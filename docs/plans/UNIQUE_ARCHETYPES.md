@@ -140,14 +140,93 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 
 ---
 
-## 3. Diegetic Roll Pools by Monster Archetype (Random Uniques)
+## 3. Permitted Unique Archetypes by Monster Family (All 64 Spawnable `umon` Families)
 
-Random Uniques roll deterministically from `seed` within pools that match their monster family (e.g., Fallen Shamans never roll *Juggernaut*; Blood Lords never roll *Hexweaver*):
+Random Uniques roll deterministically from `seed` strictly within their monster family's diegetic pool below (202 spawnable `umon` IDs across 64 families; `ancientbarb1..3` are SuperUniques only). Abbreviations: **Cin**=Cinderborn, **Fro**=Frostbound, **Sto**=Stormcaller, **Bli**=Blighted, **Jug**=Juggernaut, **Rav**=Ravager, **Hex**=Hexweaver, **Bld**=Blooddrinker, **Spb**=Spellbreaker, **Ber**=Berserker.
 
-- **Brutes / Hulks** (*Yetis, Blunderbores, Thorn Hulks, Blood Lords, Snow Yetis*): `Juggernaut`, `Berserker`, `Blood-Drinker`, `Spellbreaker`, `Cinderborn`, `Frostbound`
-- **Infantry / Knights** (*Zombies, Skeletons, Goatmen, Corrupt Rogues, Doom Knights, Reanimated Hordes*): `Juggernaut`, `Ravager`, `Berserker`, `Blood-Drinker`, `Spellbreaker`, `Cinderborn`, `Frostbound`, `Stormcaller`, `Blighted`
-- **Swarmers / Skirmishers** (*Fallen, Quill Rats, Foul Crows, Flayers, Scarabs, Vipers, Imps*): `Ravager`, `Berserker`, `Blood-Drinker`, `Cinderborn`, `Stormcaller`, `Blighted`
-- **Casters / Ranged** (*Shamans, Archers, Unravelers, Vampires, Gloams, Oblivion Knights, Succubi*): `Hexweaver`, `Cinderborn`, `Frostbound`, `Stormcaller`, `Blighted`, `Spellbreaker`, `Ravager`
+### A. Casters & Ranged (19 Families)
+
+| Monster Family (`BaseId`) | Spawnable IDs | Native Affinity / Role | Permitted Archetypes |
+| :--- | :--- | :--- | :--- |
+| `skmage_fire1` | `skmage_fire2..4` | Fire Caster (`+Fi`, `-Ph`) | `Cinderborn`, `Hexweaver`, `Spellbreaker` |
+| `skmage_ltng1` | `skmage_ltng3..5` | Ltng Caster (`+Li`, `-Ph`) | `Stormcaller`, `Hexweaver`, `Spellbreaker` |
+| `skmage_pois1` | `skmage_pois4..5` | Pois Caster (`+Po`, `-Ph`) | `Blighted`, `Hexweaver`, `Spellbreaker` |
+| `fallenshaman1` | `fallenshaman1, 2, 4` | Fire Shaman (`+Fi`) | `Cinderborn`, `Hexweaver`, `Spellbreaker` |
+| `fetishshaman1` | `fetishshaman3` | Fire Shaman (`+Fi`, `-Co`) | `Cinderborn`, `Hexweaver`, `Spellbreaker` |
+| `imp1` | `imp1, 2, 4, 6, 8` | Fire Teleport Skirmisher | `Cinderborn`, `Ravager`, `Hexweaver` |
+| `vampire1` | `vampire1..6` | Fire/Arcane Caster (`-Ma`) | `Cinderborn`, `Hexweaver`, `Blooddrinker`, `Spellbreaker` |
+| `willowisp1` | `willowisp1..4` | Ltng Spirit (`+Li`, `+Ph`) | `Stormcaller`, `Hexweaver`, `Spellbreaker` |
+| `cantor1` | `cantor2..3` | Cold/Ltng Priest (`+Ma`, `-Li`) | `Frostbound`, `Stormcaller`, `Hexweaver`, `Spellbreaker` |
+| `unraveler1` | `unraveler1..4` | Unholy/Magic Necromancer (`+Ma`) | `Blighted`, `Hexweaver`, `Spellbreaker`, `Blooddrinker` |
+| `doomknight3` | `doomknight3, dkmag3` | Oblivion Knight (`+Co`, `-Ph`) | `Frostbound`, `Hexweaver`, `Spellbreaker` |
+| `succubus1` | `succubus2..6, 8` | Blood Star / Curse Flier (`-Ph`) | `Hexweaver`, `Blooddrinker`, `Cinderborn`, `Ravager` |
+| `succubuswitch1` | `succubuswitch2, 3, 9` | Stygian Fury (`+Ma`, `-Ph`) | `Hexweaver`, `Blooddrinker`, `Spellbreaker`, `Cinderborn` |
+| `fingermage1` | `fingermage2..3` | Mana-Drain Spirit (`+Ph`, `-Ma`) | `Hexweaver`, `Stormcaller`, `Frostbound` |
+| `cr_archer1` | `cr_archer1, 6, 7, 8` | Rogue Archer (Neutral) | `Cinderborn`, `Frostbound`, `Stormcaller`, `Ravager`, `Spellbreaker` |
+| `sk_archer1` | `sk_archer1, 3, 4, 5` | Skeleton Archer (`+Po`, `-Ph`) | `Blighted`, `Frostbound`, `Cinderborn`, `Ravager` |
+| `slinger1` | `slinger2, 4` | Javelin Slinger (`+Fi`, `-Co`) | `Cinderborn`, `Ravager`, `Berserker`, `Spellbreaker` |
+| `slinger5` | `slinger5, 6` | Cat Slinger (`+Fi`, `-Co`) | `Cinderborn`, `Ravager`, `Berserker`, `Spellbreaker` |
+| `fetishblow1` | `fetishblow3` | Blowdart Fetish (Neutral) | `Blighted`, `Ravager`, `Cinderborn` |
+
+### B. Heavy Brutes, Hulks & Siege (10 Families)
+
+| Monster Family (`BaseId`) | Spawnable IDs | Native Affinity / Role | Permitted Archetypes |
+| :--- | :--- | :--- | :--- |
+| `brute2` | `brute1, 2, 4, 5, 6` | Yeti / Brute (`+Ph`) | `Juggernaut`, `Berserker`, `Blooddrinker`, `Spellbreaker` |
+| `snowyeti1` | `snowyeti1..3` | Snow Yeti (`+Co`, `-Fi`) | `Frostbound`, `Juggernaut`, `Berserker`, `Spellbreaker` |
+| `blunderbore1` | `blunderbore1..4` | Blunderbore / Urdar (`+Ph`) | `Juggernaut`, `Berserker`, `Spellbreaker`, `Blooddrinker` |
+| `thornhulk1` | `thornhulk2..3` | Frenzy Hulk (`+Ph`, `-Li`) | `Juggernaut`, `Berserker`, `Ravager`, `Blooddrinker` |
+| `bloodlord1` | `bloodlord1..7` | Frenzy Blood Lord (`+Ph`, `-Ma`) | `Juggernaut`, `Berserker`, `Blooddrinker`, `Ravager`, `Cinderborn` |
+| `frozenhorror1` | `frozenhorror1..3` | Arctic Horror (`+Co`, `-Fi`) | `Frostbound`, `Juggernaut`, `Spellbreaker` |
+| `megademon1` | `megademon3, 6` | Venom Lord (`+Fi`, `-Co`) | `Cinderborn`, `Juggernaut`, `Berserker`, `Blooddrinker` |
+| `siegebeast1` | `siegebeast2` | Siege Beast (`+Ph`, `-Ma`) | `Juggernaut`, `Berserker`, `Spellbreaker` |
+| `regurgitator1` | `regurgitator1` | Corpse Spitter (Neutral) | `Blighted`, `Juggernaut`, `Blooddrinker`, `Berserker` |
+| `hellbovine` | `hellbovine` | Hell Bovine (`+Ph`) | `Juggernaut`, `Ravager`, `Berserker`, `Stormcaller`, `Spellbreaker` |
+
+### C. Infantry, Knights & Frontline Fighters (18 Families)
+
+| Monster Family (`BaseId`) | Spawnable IDs | Native Affinity / Role | Permitted Archetypes |
+| :--- | :--- | :--- | :--- |
+| `zombie1` | `zombie1, 2, 3, 5` | Zombie (`+Po`, `-Fi`) | `Blighted`, `Juggernaut`, `Blooddrinker` |
+| `mummy1` | `mummy1, 2, 4, 6` | Mummy (`+Po`, `-Fi`) | `Blighted`, `Juggernaut`, `Frostbound` |
+| `skeleton1` | `skeleton1, 4, 5, 6` | Skeleton (`+Po`, `-Ph`) | `Blighted`, `Ravager`, `Berserker`, `Frostbound` |
+| `reanimatedhorde1` | `reanimatedhorde1, 3..6` | Charging Undead (`+Co`, `-Fi`) | `Frostbound`, `Ravager`, `Berserker`, `Juggernaut` |
+| `goatman1` | `goatman1..5` | Goatman (Neutral) | `Juggernaut`, `Ravager`, `Berserker`, `Blooddrinker`, `Spellbreaker` |
+| `corruptrogue1` | `corruptrogue1..6` | Corrupt Rogue (Neutral) | `Ravager`, `Blooddrinker`, `Cinderborn`, `Frostbound`, `Spellbreaker` |
+| `cr_lancer1` | `cr_lancer8` | Corrupt Lancer (Neutral) | `Ravager`, `Stormcaller`, `Spellbreaker`, `Berserker` |
+| `sandraider1` | `sandraider1..5` | Sand Raider (Neutral + Fire Hit) | `Cinderborn`, `Ravager`, `Berserker`, `Blooddrinker` |
+| `pantherwoman1` | `pantherwoman1..2` | Saber Cat (`+Fi`, `-Co`) | `Cinderborn`, `Ravager`, `Berserker`, `Blooddrinker` |
+| `clawviper1` | `clawviper2, 3, 5` | Charging Viper (`+Co`) | `Frostbound`, `Ravager`, `Stormcaller`, `Berserker` |
+| `zealot1` | `zealot1..3` | Zakarum Zealot (`+Ma`, `-Li`) | `Spellbreaker`, `Juggernaut`, `Ravager`, `Berserker` |
+| `doomknight1` | `doomknight1` | Doom Knight (`+Fi`, `-Ma`) | `Cinderborn`, `Juggernaut`, `Berserker`, `Spellbreaker` |
+| `doomknight2` | `doomknight2` | Abyss Knight (`+Li`, `-Co`) | `Stormcaller`, `Hexweaver`, `Spellbreaker`, `Juggernaut` |
+| `overseer1` | `overseer2, 4, 5, 6` | Overseer (`+Fi`) | `Cinderborn`, `Juggernaut`, `Berserker`, `Spellbreaker` |
+| `minion1` | `minion1..2` | Enslaved (`+Co`, `-Po`) | `Frostbound`, `Ravager`, `Berserker` |
+| `deathmauler1` | `deathmauler1, 3` | Death Mauler (`-Po`) | `Juggernaut`, `Ravager`, `Berserker`, `Blooddrinker` |
+| `bighead1` | `bighead1, 5` | Tainted (`+Li`, `-Co`) | `Stormcaller`, `Hexweaver`, `Berserker`, `Spellbreaker` |
+| `vilemother1` | `vilemother1, 3` | Flesh Spawner (Neutral) | `Blighted`, `Blooddrinker`, `Juggernaut` |
+
+### D. Swarmers, Beasts, Bugs & Spirits (17 Families)
+
+| Monster Family (`BaseId`) | Spawnable IDs | Native Affinity / Role | Permitted Archetypes |
+| :--- | :--- | :--- | :--- |
+| `fallen1` | `fallen1, 3, 6` | Fallen / Carver (Neutral) | `Ravager`, `Cinderborn`, `Stormcaller`, `Berserker` |
+| `quillrat1` | `quillrat1..2` | Quill Rat (Neutral) | `Ravager`, `Blighted`, `Cinderborn` |
+| `foulcrow1` | `foulcrow1..2` | Foul Crow (Neutral) | `Ravager`, `Blooddrinker`, `Stormcaller` |
+| `vulture1` | `vulture2..4` | Vulture Demon (Neutral) | `Ravager`, `Blooddrinker`, `Blighted` |
+| `batdemon1` | `batdemon1, 2, 3, 6` | Gloombat (`+Li`/`-Li`, `-Ph`) | `Stormcaller`, `Blooddrinker`, `Ravager`, `Frostbound` |
+| `baboon1` | `baboon3..4` | Dune Beast (Neutral) | `Ravager`, `Berserker`, `Blooddrinker` |
+| `sandleaper1` | `sandleaper1..3` | Sand Leaper (Neutral) | `Ravager`, `Berserker`, `Cinderborn` |
+| `scarab1` | `scarab2..6, 8` | Lightning Scarab (`+Li`, `-Co`) | `Stormcaller`, `Juggernaut`, `Spellbreaker`, `Ravager` |
+| `sandmaggot1` | `sandmaggot1, 2, 7` | Sand Maggot (`+Po`) | `Blighted`, `Juggernaut`, `Frostbound` |
+| `arach1` | `arach2..7` | Giant Spider (`+Fi` or `+Po`) | `Blighted`, `Cinderborn`, `Ravager`, `Blooddrinker` |
+| `fetish1` | `fetish3` | Flayer (Neutral) | `Ravager`, `Berserker`, `Cinderborn`, `Blighted` |
+| `bonefetish1` | `bonefetish3, 5, 6, 7` | Undead Stygian Doll (`+Po`, `-Ph`) | `Blighted`, `Ravager`, `Berserker` |
+| `frogdemon1` | `frogdemon1` | Swamp Dweller (`+Po`, `-Li`) | `Blighted`, `Ravager`, `Blooddrinker` |
+| `mosquito1` | `mosquito1..4` | Giant Mosquito (`-Li`, `-Ph`) | `Blooddrinker`, `Blighted`, `Ravager` |
+| `putriddefiler1` | `putriddefiler1..4` | Putrid Defiler (`+Po`, `-Fi`) | `Blighted`, `Hexweaver`, `Blooddrinker` |
+| `swarm1` | `swarm1, 4, 5` | Incorporeal Swarm (`150% Ph`) | `Blighted`, `Blooddrinker`, `Ravager`, `Stormcaller` |
+| `wraith1` | `wraith1, 2, 3, 5` | Incorporeal Wraith (`150% Ph`) | `Hexweaver`, `Frostbound`, `Stormcaller`, `Blooddrinker` |
 
 ---
 

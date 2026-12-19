@@ -111,6 +111,7 @@ def _names_to_mask(names: list[str]) -> int:
 def generate_unique_archetype_header() -> str:
     monstats_path = os.path.join(MOD_EXCEL, "monstats.txt")
     skills_path = os.path.join(MOD_EXCEL, "skills.txt")
+    levels_path = os.path.join(MOD_EXCEL, "levels.txt")
 
     # Resolve MonLowerResist skill ID from built skills.txt
     mon_lr_id = 458
@@ -120,6 +121,30 @@ def generate_unique_archetype_header() -> str:
                 if (row.get("skill") or "").strip() == "MonLowerResist":
                     mon_lr_id = int(row["*Id"])
                     break
+
+    # Build per-level (normalMaxMlvl, nmMaxMlvl) cutoffs from levels.txt for 100% exact difficulty resolution
+    level_cutoffs: dict[int, tuple[int, int, str]] = {}
+    max_level_id = 0
+    if os.path.isfile(levels_path):
+        with open(levels_path, "r", encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f, delimiter="\t"):
+                lid_s = (row.get("Id") or "").strip()
+                if not lid_s.isdigit():
+                    continue
+                lid = int(lid_s)
+                if lid > max_level_id:
+                    max_level_id = lid
+                n_s = (row.get("MonLvlEx") or "").strip()
+                nm_s = (row.get("MonLvlEx(N)") or "").strip()
+                h_s = (row.get("MonLvlEx(H)") or "").strip()
+                if n_s.isdigit() and nm_s.isdigit() and h_s.isdigit():
+                    n_lvl = int(n_s) + 3
+                    nm_lvl = int(nm_s) + 3
+                    h_lvl = int(h_s) + 3
+                    if n_lvl > 3 and nm_lvl > n_lvl and h_lvl > nm_lvl:
+                        cut_n = (n_lvl + nm_lvl) // 2
+                        cut_nm = (nm_lvl + h_lvl) // 2
+                        level_cutoffs[lid] = (cut_n, cut_nm, (row.get("Name") or "").strip())
 
     # Map every hcIdx (classId) -> 10-bit permitted archetype mask
     class_masks: dict[int, tuple[int, str]] = {}
@@ -199,6 +224,34 @@ def generate_unique_archetype_header() -> str:
 
     lines.extend([
         "};",
+        "",
+        f"inline constexpr size_t kLevelDiffCutoffCount = {max_level_id + 1}u;",
+        "// Per-level midpoint cutoffs { normalMaxMlvl, nmMaxMlvl } derived from levels.txt.",
+        "inline constexpr uint8_t kLevelDiffCutoffs[kLevelDiffCutoffCount][2] = {",
+    ])
+    for lid in range(max_level_id + 1):
+        if lid in level_cutoffs:
+            cn, cnm, lname = level_cutoffs[lid]
+            lines.append(f"    {{ {cn}u, {cnm}u }}, // [{lid}] {lname}")
+        else:
+            lines.append(f"    {{ 0u, 0u }}, // [{lid}]")
+    lines.extend([
+        "};",
+        "",
+        "inline uint8_t ResolveDifficulty(int32_t levelId, int32_t mlvl) noexcept {",
+        "    if (levelId >= 0 && static_cast<size_t>(levelId) < kLevelDiffCutoffCount) {",
+        "        const uint8_t cutN  = kLevelDiffCutoffs[levelId][0];",
+        "        const uint8_t cutNm = kLevelDiffCutoffs[levelId][1];",
+        "        if (cutN > 0 && cutNm > cutN) {",
+        "            if (mlvl <= static_cast<int32_t>(cutN)) return 0u;",
+        "            if (mlvl <= static_cast<int32_t>(cutNm)) return 1u;",
+        "            return 2u;",
+        "        }",
+        "    }",
+        "    if (mlvl <= 38) return 0u;",
+        "    if (mlvl <= 68) return 1u;",
+        "    return 2u;",
+        "}",
         "",
         "inline uint16_t GetArchetypePoolMask(uint32_t classId) noexcept {",
         "    if (classId < kClassArchetypePoolCount && kClassArchetypePool[classId] != 0u) {",

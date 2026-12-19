@@ -1451,8 +1451,15 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	dec->auras[1].skillId = -1;
 	dec->auras[1].level   = 0;
 
-	uint8_t rawDiff = 255u;
-	const uint8_t diff = SafeReadGameDifficulty(req->game, req->monsterLevel, &rawDiff);
+	int32_t levelId = -1;
+	if (gBase && req->unit) {
+		auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+		auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+		if (Room* r = unitRoom(reinterpret_cast<Unit*>(req->unit))) {
+			levelId = static_cast<int32_t>(roomLevel(r));
+		}
+	}
+	const uint8_t diff = CastaliaUnique::ResolveDifficulty(levelId, req->monsterLevel);
 	const int16_t mlvl = static_cast<int16_t>(std::clamp(req->monsterLevel, 1, 110));
 	const CastaliaUnique::Archetype arch = CastaliaUnique::RollArchetypeFromSeed(req->classId, req->seed);
 	const UniqueArchetypeState st{ arch, diff, mlvl, req->classId };
@@ -1496,9 +1503,9 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	BroadcastUniqueArchetypeToPeers(ctx, req->unitId, st);
 
 	if (gUniqueLogCount.fetch_add(1, std::memory_order_relaxed) < 80) {
-		LogLine("[CastaliaUnique] unit=%u class=%u mlvl=%d diff=%u(raw=%u) seed=0x%08x -> %s (P%d)",
-			req->unitId, req->classId, static_cast<int>(mlvl),
-			static_cast<unsigned>(diff), static_cast<unsigned>(rawDiff),
+		LogLine("[CastaliaUnique] unit=%u class=%u lvl=%d mlvl=%d diff=%u seed=0x%08x -> %s (P%d)",
+			req->unitId, req->classId, levelId, static_cast<int>(mlvl),
+			static_cast<unsigned>(diff),
 			req->seed, CastaliaUnique::ArchetypeName(arch), players);
 	}
 	return D2RL::Encounters::Result::Success;
@@ -1510,6 +1517,20 @@ static void __cdecl OnCastaliaOverlayFrame(
 	void* /*userData*/
 ) noexcept {
 	if (!ctx || !frame || !gOverlaySvc || !gOverlaySvc->drawText || !gOverlaySvc->measureText) return;
+	static std::atomic<bool> sProbedMh{ false };
+	if (frame->frameNumber >= 180 && !sProbedMh.exchange(true, std::memory_order_relaxed)) {
+		D2RL::Widgets::WidgetHandle mh = D2RL::Widgets::InvalidHandle;
+		int found = 0;
+		if (gWidgetSvc && gWidgetSvc->findPanel) {
+			if (gWidgetSvc->findPanel(ctx, "HUDMonsterHealth", &mh) == D2RL::Widgets::Result::Success &&
+				mh != D2RL::Widgets::InvalidHandle) {
+				found = 1;
+				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, mh);
+			}
+		}
+		LogLine("[CastaliaUnique] Overlay active (%.0fx%.0f, defaultFont=%.1f) HUDMonsterHealth=%d",
+			frame->screenWidth, frame->screenHeight, frame->defaultTextSize, found);
+	}
 	const uint64_t now = GetTickCount64();
 	const uint64_t lastHover = gHoveredUniqueTickMs.load(std::memory_order_relaxed);
 	if (lastHover == 0 || (now - lastHover) > 150) return;
@@ -3048,9 +3069,14 @@ static void ApplyUniqueArchetypeStatRule(
 	const int32_t mlvl = std::clamp<int32_t>(st.mlvl, 1, 110);
 	const int32_t players = std::clamp(gActivePlayerCount.load(std::memory_order_relaxed), 1, 8);
 
-	// Detect hovered Unique on client when D2R queries resistances for the top monster nameplate.
+	// Detect hovered Unique on client when D2R queries client stats for a Unique monster.
 	const bool isClient = (ev->flags & D2RL::Stats::StatRuleClientUnit) != 0;
-	if (isClient && ev->statId == 39) {
+	if (isClient) {
+		static std::atomic<uint32_t> sClientStatLogs{ 0 };
+		if (sClientStatLogs.fetch_add(1, std::memory_order_relaxed) < 20) {
+			LogLine("[CastaliaUnique] client stat hit unit=%u stat=%u val=%d arch=%s",
+				ev->owner.id, ev->statId, ev->value, CastaliaUnique::ArchetypeName(st.archetype));
+		}
 		gHoveredUniqueId.store(ev->owner.id, std::memory_order_relaxed);
 		gHoveredUniqueTickMs.store(GetTickCount64(), std::memory_order_relaxed);
 		if (st.archetype == CastaliaUnique::Archetype::Berserker) {

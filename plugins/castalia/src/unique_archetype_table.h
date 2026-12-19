@@ -798,6 +798,164 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x390u, // [751] brute6 (brute2)
 };
 
+inline constexpr size_t kLevelDiffCutoffCount = 138u;
+// Per-level midpoint cutoffs { normalMaxMlvl, nmMaxMlvl } derived from levels.txt.
+inline constexpr uint8_t kLevelDiffCutoffs[kLevelDiffCutoffCount][2] = {
+    { 0u, 0u }, // [0]
+    { 0u, 0u }, // [1]
+    { 21u, 54u }, // [2] Act 1 - Wilderness 1
+    { 22u, 55u }, // [3] Act 1 - Wilderness 2
+    { 23u, 55u }, // [4] Act 1 - Wilderness 3
+    { 24u, 56u }, // [5] Act 1 - Wilderness 4
+    { 25u, 56u }, // [6] Act 1 - Wilderness 5
+    { 26u, 57u }, // [7] Act 1 - Wilderness 6
+    { 21u, 60u }, // [8] Act 1 - Cave 1
+    { 22u, 59u }, // [9] Act 1 - Cave 2
+    { 23u, 56u }, // [10] Act 1 - Cave 3
+    { 25u, 62u }, // [11] Act 1 - Cave 4
+    { 27u, 65u }, // [12] Act 1 - Cave 5
+    { 22u, 60u }, // [13] Act 1 - Cave 2 Treasure
+    { 24u, 64u }, // [14] Act 1 - Cave 3 Treasure
+    { 26u, 63u }, // [15] Act 1 - Cave 4 Treasure
+    { 27u, 65u }, // [16] Act 1 - Cave 5 Treasure
+    { 22u, 61u }, // [17] Act 1 - Graveyard
+    { 23u, 63u }, // [18] Act 1 - Crypt 1 A
+    { 23u, 64u }, // [19] Act 1 - Crypt 2 A
+    { 0u, 0u }, // [20]
+    { 25u, 59u }, // [21] Act 1 - Crypt 3 A
+    { 26u, 60u }, // [22] Act 1 - Crypt 3 B
+    { 26u, 61u }, // [23] Act 1 - Crypt 3 C
+    { 27u, 62u }, // [24] Act 1 - Crypt 3 D
+    { 27u, 63u }, // [25] Act 1 - Crypt 3 E
+    { 27u, 58u }, // [26] Act 1 - Monastery
+    { 27u, 58u }, // [27] Act 1 - Courtyard 1
+    { 27u, 58u }, // [28] Act 1 - Barracks
+    { 28u, 59u }, // [29] Act 1 - Jail 1
+    { 28u, 59u }, // [30] Act 1 - Jail 2
+    { 28u, 59u }, // [31] Act 1 - Jail 3
+    { 28u, 59u }, // [32] Act 1 - Courtyard 2
+    { 29u, 60u }, // [33] Act 1 - Cathedral
+    { 29u, 60u }, // [34] Act 1 - Catacombs 1
+    { 29u, 60u }, // [35] Act 1 - Catacombs 2
+    { 30u, 61u }, // [36] Act 1 - Catacombs 3
+    { 30u, 61u }, // [37] Act 1 - Catacombs 4
+    { 25u, 60u }, // [38] Act 1 - Tristram
+    { 49u, 75u }, // [39] Act 1 - Moo Moo Farm
+    { 0u, 0u }, // [40]
+    { 31u, 62u }, // [41] Act 2 - Desert 1
+    { 32u, 63u }, // [42] Act 2 - Desert 2
+    { 33u, 63u }, // [43] Act 2 - Desert 3
+    { 34u, 64u }, // [44] Act 2 - Desert 4
+    { 35u, 64u }, // [45] Act 2 - Desert 5
+    { 37u, 66u }, // [46] Act 2 - Valley of the Kings
+    { 32u, 61u }, // [47] Act 2 - Sewer 1 A
+    { 32u, 61u }, // [48] Act 2 - Sewer 1 B
+    { 33u, 62u }, // [49] Act 2 - Sewer 1 C
+    { 0u, 0u }, // [50]
+    { 35u, 65u }, // [51] Act 2 - Corrupt Harem 1
+    { 36u, 65u }, // [52] Act 2 - Basement 1
+    { 36u, 65u }, // [53] Act 2 - Basement 2
+    { 36u, 66u }, // [54] Act 2 - Basement 3
+    { 33u, 67u }, // [55] Act 2 - Tomb 1 A
+    { 32u, 64u }, // [56] Act 2 - Tomb 2 A
+    { 33u, 66u }, // [57] Act 2 - Tomb 2 B
+    { 35u, 67u }, // [58] Act 2 - Tomb 3 A
+    { 33u, 67u }, // [59] Act 2 - Tomb 1 Treasure
+    { 33u, 66u }, // [60] Act 2 - Tomb 2 Treasure
+    { 36u, 68u }, // [61] Act 2 - Tomb 3 Treasure
+    { 34u, 67u }, // [62] Act 2 - Lair 1 A
+    { 34u, 67u }, // [63] Act 2 - Lair 1 B
+    { 35u, 68u }, // [64] Act 2 - Lair 1 Treasure
+    { 35u, 68u }, // [65] Act 2 - Sewer 2 A
+    { 38u, 67u }, // [66] Act 2 - Tomb Tal 1
+    { 38u, 67u }, // [67] Act 2 - Tomb Tal 2
+    { 38u, 67u }, // [68] Act 2 - Tomb Tal 3
+    { 38u, 67u }, // [69] Act 2 - Tomb Tal 4
+    { 38u, 67u }, // [70] Act 2 - Tomb Tal 5
+    { 38u, 67u }, // [71] Act 2 - Tomb Tal 6
+    { 38u, 67u }, // [72] Act 2 - Tomb Tal 7
+    { 38u, 67u }, // [73] Act 2 - Duriel's Lair
+    { 37u, 66u }, // [74] Act 2 - Arcane
+    { 0u, 0u }, // [75]
+    { 38u, 67u }, // [76] Act 3 - Jungle 1
+    { 39u, 68u }, // [77] Act 3 - Jungle 2
+    { 39u, 68u }, // [78] Act 3 - Jungle 3
+    { 40u, 69u }, // [79] Act 3 - Kurast 1
+    { 40u, 69u }, // [80] Act 3 - Kurast 2
+    { 41u, 69u }, // [81] Act 3 - Kurast 3
+    { 42u, 70u }, // [82] Act 3 - Kurast 4
+    { 42u, 71u }, // [83] Act 3 - Travincal
+    { 39u, 70u }, // [84] Act 3 - Spider 1
+    { 39u, 67u }, // [85] Act 3 - Spider 2
+    { 40u, 71u }, // [86] Act 3 - Dungeon 1 A
+    { 40u, 71u }, // [87] Act 3 - Dungeon 1 B
+    { 40u, 69u }, // [88] Act 3 - Dungeon 2 A
+    { 40u, 69u }, // [89] Act 3 - Dungeon 2 B
+    { 39u, 71u }, // [90] Act 3 - Dungeon 1 Treasure
+    { 40u, 70u }, // [91] Act 3 - Dungeon 2 Treasure
+    { 41u, 71u }, // [92] Act 3 - Sewer 1
+    { 42u, 72u }, // [93] Act 3 - Sewer 2
+    { 41u, 72u }, // [94] Act 3 - Temple 1
+    { 42u, 72u }, // [95] Act 3 - Temple 2
+    { 42u, 72u }, // [96] Act 3 - Temple 3
+    { 43u, 72u }, // [97] Act 3 - Temple 4
+    { 43u, 72u }, // [98] Act 3 - Temple 5
+    { 43u, 72u }, // [99] Act 3 - Temple 6
+    { 43u, 72u }, // [100] Act 3 - Mephisto 1
+    { 43u, 72u }, // [101] Act 3 - Mephisto 2
+    { 44u, 72u }, // [102] Act 3 - Mephisto 3
+    { 0u, 0u }, // [103]
+    { 44u, 72u }, // [104] Act 4 - Mesa 1
+    { 44u, 72u }, // [105] Act 4 - Mesa 2
+    { 45u, 73u }, // [106] Act 4 - Mesa 3
+    { 45u, 74u }, // [107] Act 4 - Lava 1
+    { 46u, 74u }, // [108] Act 4 - Diablo 1
+    { 0u, 0u }, // [109]
+    { 46u, 72u }, // [110] Act 5 - Siege 1
+    { 47u, 73u }, // [111] Act 5 - Barricade 1
+    { 48u, 73u }, // [112] Act 5 - Barricade 2
+    { 49u, 74u }, // [113] Act 5 - Ice Cave 1
+    { 50u, 75u }, // [114] Act 5 - Ice Cave 1A
+    { 50u, 75u }, // [115] Act 5 - Ice Cave 2
+    { 51u, 76u }, // [116] Act 5 - Ice Cave 2A
+    { 50u, 73u }, // [117] Act 5 - Barricade Snow
+    { 51u, 75u }, // [118] Act 5 - Ice Cave 3
+    { 52u, 76u }, // [119] Act 5 - Ice Cave 3A
+    { 55u, 80u }, // [120] Act 5 - Mountain Top
+    { 50u, 76u }, // [121] Act 5 - Temple Entrance
+    { 52u, 76u }, // [122] Act 5 - Temple 1
+    { 53u, 77u }, // [123] Act 5 - Temple 2
+    { 54u, 77u }, // [124] Act 5 - Temple Boss
+    { 50u, 75u }, // [125] Act 5 - Hell 1
+    { 51u, 76u }, // [126] Act 5 - Hell 2
+    { 53u, 76u }, // [127] Act 5 - Hell 3
+    { 55u, 78u }, // [128] Act 5 - Baal Temple 1
+    { 55u, 78u }, // [129] Act 5 - Baal Temple 2
+    { 56u, 78u }, // [130] Act 5 - Baal Temple 3
+    { 57u, 78u }, // [131] Act 5 - Throne Room
+    { 57u, 78u }, // [132] Act 5 - World Stone
+    { 65u, 82u }, // [133] Act 5 - Pandemonium 1
+    { 65u, 82u }, // [134] Act 5 - Pandemonium 2
+    { 65u, 82u }, // [135] Act 5 - Pandemonium 3
+    { 65u, 82u }, // [136] Act 5 - Pandemonium Finale
+    { 55u, 80u }, // [137] Act 5 - Colossal Summit
+};
+
+inline uint8_t ResolveDifficulty(int32_t levelId, int32_t mlvl) noexcept {
+    if (levelId >= 0 && static_cast<size_t>(levelId) < kLevelDiffCutoffCount) {
+        const uint8_t cutN  = kLevelDiffCutoffs[levelId][0];
+        const uint8_t cutNm = kLevelDiffCutoffs[levelId][1];
+        if (cutN > 0 && cutNm > cutN) {
+            if (mlvl <= static_cast<int32_t>(cutN)) return 0u;
+            if (mlvl <= static_cast<int32_t>(cutNm)) return 1u;
+            return 2u;
+        }
+    }
+    if (mlvl <= 38) return 0u;
+    if (mlvl <= 68) return 1u;
+    return 2u;
+}
+
 inline uint16_t GetArchetypePoolMask(uint32_t classId) noexcept {
     if (classId < kClassArchetypePoolCount && kClassArchetypePool[classId] != 0u) {
         return kClassArchetypePool[classId];

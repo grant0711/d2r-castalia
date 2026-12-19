@@ -80,7 +80,7 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 - **Bust:**
   - `velocitypercent (67)`: **`-15%`** *(slow, telegraphed, kiteable)*
 
-#### 6. Ravager *(Fast Physical)*
+#### 6. Ravager *(Fast Physical + Amplify Damage)*
 - **HUD Label:** `Ravager`
 - **Boons:**
   - `velocitypercent (67)`: **`+35%`**
@@ -89,6 +89,7 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
   - `damagepercent (25)`: **`+35%`** *(paired with +30% IAS → ~1.75× physical DPS)*
   - `item_tohit_percent (119)`: **`+50%`**
   - `item_openwounds (135)`: **`+25%`**
+  - `item_skillonhit (198)`: **`35%` Chance to Cast Lvl 1 `Amplify Damage` (`66`) on melee hit** *(layer `(66 << 6) | 1` set via `setUnitStat` on spawn — Castalia's `-33%` Phys Res for 8.0s; blocked hits do not proc it)*
 - **Bust:**
   - `item_armor_percent (16)`: **`-25%`** *(aggressive hunter, softer guard)*
   - `item_fastergethitrate (99)`: **`-50%`** *(staggers easily when struck)*

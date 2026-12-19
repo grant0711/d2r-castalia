@@ -2580,29 +2580,35 @@ struct DataSectionRange {
 	uint32_t size;
 };
 
-static std::vector<DataSectionRange> CollectWritableDataSections(uintptr_t exeBase) noexcept {
-	std::vector<DataSectionRange> out;
-	if (!exeBase) return out;
+static size_t CollectWritableDataSectionsRaw(uintptr_t exeBase, DataSectionRange* out, size_t maxOut) noexcept {
+	if (!exeBase || !out || maxOut == 0) return 0;
+	size_t count = 0;
 	__try {
 		const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(exeBase);
-		if (dos->e_magic != IMAGE_DOS_SIGNATURE) return out;
+		if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
 		const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(exeBase + dos->e_lfanew);
-		if (nt->Signature != IMAGE_NT_SIGNATURE) return out;
+		if (nt->Signature != IMAGE_NT_SIGNATURE) return 0;
 		const auto* sec = IMAGE_FIRST_SECTION(nt);
 		const uint16_t numSec = nt->FileHeader.NumberOfSections;
-		for (uint16_t s = 0; s < numSec; ++s) {
+		for (uint16_t s = 0; s < numSec && count < maxOut; ++s) {
 			if ((sec[s].Characteristics & IMAGE_SCN_MEM_WRITE) != 0 &&
 				(sec[s].Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0) {
 				const uint32_t sz = std::max(sec[s].Misc.VirtualSize, sec[s].SizeOfRawData);
 				if (sz > 0 && sz <= 64u * 1024u * 1024u) {
-					out.push_back({ sec[s].VirtualAddress, sz });
+					out[count++] = DataSectionRange{ sec[s].VirtualAddress, sz };
 				}
 			}
 		}
 	} __except (EXCEPTION_EXECUTE_HANDLER) {
-		out.clear();
+		return 0;
 	}
-	return out;
+	return count;
+}
+
+static std::vector<DataSectionRange> CollectWritableDataSections(uintptr_t exeBase) noexcept {
+	DataSectionRange buf[16]{};
+	const size_t n = CollectWritableDataSectionsRaw(exeBase, buf, 16);
+	return std::vector<DataSectionRange>(buf, buf + n);
 }
 
 static bool SafeCopyBytes(uintptr_t addr, void* dst, size_t len) noexcept {

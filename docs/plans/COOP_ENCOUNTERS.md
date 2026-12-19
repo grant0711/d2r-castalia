@@ -92,7 +92,7 @@ Clone any shared player skill rows into dedicated monster-only rows first, then 
 ### Phase 3 — Expedition Progression Curve: Deterministic Zone Curation, Density & Monster Families
 Align encounter complexity (**Resistance Diversity × Behavioral Archetype Diversity**) with the player's growing active toolkit across Normal → Nightmare → Hell:
 - **Curated Deterministic `levels.txt` (`mon1..10` Normal vs. `nmon1..10` NM/Hell):**
-  - Full zone-by-zone roster, archetype, damage EType, resist, and vulnerability specification: [`docs/plans/EXPEDITION_LEVELS_MATRIX.md`](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md).
+  - Full zone-by-zone roster, archetype, damage EType, resist, and vulnerability specification: [`docs/engine/MONSTERS_AND_BIOMES.md`](file:///home/grant/games/d2r/docs/engine/MONSTERS_AND_BIOMES.md).
   - Replace high-variance `6/3` and `7/3` random pools (`Black Marsh`, `Claw Viper Temple`, `Flayer Jungle`, `Outer Steppes`, `River of Flame`) with curated archetype-slot recipes (`NumMon` matched to pool size) so every zone reliably spawns its intended tactical puzzle (`Swarmer + Brute + Ranged/Caster`).
   - Leverage `mon1..10` (Normal) vs. `nmon1..10` (NM/Hell) so archetype diversity ramps progressively across difficulties, and fill Hell flat spots (`Dry Hills`, `Lower Kurast`, `Bloody Foothills`).
   - *(Optional Stage 2: Campaign-Seeded roster swapper in `castalia_hub` picking 1 monster per archetype pool from a campaign `world_seed` — deterministic within a campaign, varied across campaigns.)*
@@ -215,7 +215,7 @@ Because Castalia targets **D2RLoader**, we are no longer bound by vanilla D2R's 
 3. **26 Signature Dungeon Mini-Bosses (`monstats.txt`):** Custom-paletted, `minHP = maxHP` mini-bosses with bespoke skill loadouts and `coop_bounty` profiles to anchor Castalia's optional dungeons as D&D-style micro-adventure climaxes.
 4. **Two-Role "Combo Packs" for Voice-Chat Callouts:** Pairing slow, high-HP bruisers with fragile aura/hex casters using dedicated buff states so co-op parties naturally coordinate target priority (*"Focus the Hex-Weaver while frontline holds the Juggernaut!"*).
 
-*(Note: Curated zone rosters, vanilla Uniques/Champions with curated `MonUMin`/`MonUMax` elite budgets, the hard `<= 1.10×` Effective Bodies crowd guardrail, Physical/Magic resistance strip guardrails, Incorporeal `wraith1..9` Physical Immunity, and the compact `Weak:` / `Res:` nameplate format live in [`EXPEDITION_LEVELS_MATRIX.md` §7](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md) as part of **`v1.1.0`**. In **`v1.2.0`**, this pass adds `clc6` Act Boss / Super Unique scaling and `coop_bounty` rewards.)*
+*(Note: Curated zone rosters, vanilla Uniques/Champions with curated `MonUMin`/`MonUMax` elite budgets, the hard `<= 1.10×` Effective Bodies crowd guardrail, Physical/Magic resistance strip guardrails, Incorporeal `wraith1..9` Physical Immunity, and the compact `Weak:` / `Res:` nameplate format shipped in **`v1.1.0`** — see [`docs/engine/MONSTERS_AND_BIOMES.md`](file:///home/grant/games/d2r/docs/engine/MONSTERS_AND_BIOMES.md). In **`v1.2.0`**, this pass adds `clc6` Act Boss / Super Unique scaling and `coop_bounty` rewards.)*
 
 
 

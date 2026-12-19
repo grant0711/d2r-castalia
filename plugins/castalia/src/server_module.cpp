@@ -2740,18 +2740,25 @@ static void __cdecl OnHoverProbeCommand(const D2RL::PluginContext* ctx, const ch
 			const auto& b0 = s0[si];
 			const auto& b1 = s1[si];
 			const size_t n = b1.size();
-			for (size_t off = 0; off + 4 <= n; off += 4) {
-				uint32_t v0 = 0, v1 = 0;
-				std::memcpy(&v0, b0.data() + off, 4);
+			for (size_t off = 8; off + 4 <= n; off += 4) {
+				uint32_t v1 = 0;
 				std::memcpy(&v1, b1.data() + off, 4);
-				if (v1 != v0 && isActiveUnique(v1) && cands.size() < 64) {
+				if (!isActiveUnique(v1)) continue;
+				uint32_t v0 = 0;
+				std::memcpy(&v0, b0.data() + off, 4);
+				// Match either:
+				//  (a) unitId itself changed (v1 != v0), OR
+				//  (b) Classic D2RHoverData: flag at [off-8] flipped 0->1 while unitType at [off-4]==1 (even if unitId stayed cached from prior hover!)
+				uint32_t uType1 = 0;
+				std::memcpy(&uType1, b1.data() + off - 4, 4);
+				const bool flagFlipped = (b0[off - 8] == 0 && b1[off - 8] == 1 && uType1 == 1u);
+				if ((v1 != v0 || flagFlipped) && cands.size() < 64) {
 					Cand c{};
 					c.rva = secs[si].rva + static_cast<uint32_t>(off);
 					c.uid = v1;
 					c.isPtr = false;
-					const size_t baseOff = (off >= 8) ? (off - 8) : 0;
-					const size_t copyN = std::min<size_t>(16, n - baseOff);
-					std::memcpy(c.ctxBytes, b1.data() + baseOff, copyN);
+					const size_t copyN = std::min<size_t>(16, n - (off - 8));
+					std::memcpy(c.ctxBytes, b1.data() + (off - 8), copyN);
 					cands.push_back(c);
 				}
 			}

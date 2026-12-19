@@ -742,7 +742,7 @@ def build_site() -> str:
             'turning Energy, Mana regen, and the 0-Mana recovery stances (<b>Prayer</b>, <b>Meditation</b>, <b>Redemption</b>) into core tactical decisions. '
             '<b>Conviction</b> empowers Elemental Skill Damage (capped at <b>+50% self / +33% party</b>) while shattering monster defenses.</p>'
             '<p style="margin:0;">His physical martial arts (<b>Sacrifice</b>, <b>Smite</b>, <b>Charge</b>, and 5-hit <b>Zeal</b>) cost <b>zero Mana</b> and ride Castalia\'s <b>Martial Stamina</b> rules '
-            '(50% &rarr; 100% power with Stamina; stuns cut off below 33% Stamina). <b>Vengeance</b> sweeps in a wide <b>elemental frontal cleave</b>, '
+            '(50% &rarr; 100% power with Stamina; Stun and Knockback cut off below 50% Stamina). <b>Vengeance</b> sweeps in a wide <b>elemental frontal cleave</b>, '
             '<b>Blessed Hammer</b> is reborn as a <b>bouncing Chain Hammer</b> that knocks back and stuns entire packs, and <b>Sanctuary</b> stands alongside <b>Holy Fire</b>, '
             '<b>Holy Freeze</b>, and <b>Holy Shock</b> as a true magic pulse-and-weapon aura.</p>'
             '</div>'
@@ -754,9 +754,10 @@ def build_site() -> str:
             '<b>Stamina Pendulum</b>. When fresh, <b>Well-Rested</b> strikes (<b>Strike</b>, <b>Shield Slam</b>, <b>Concentrate</b>) hit with maximum precision and force; '
             '<b>Stamina Spenders</b> (<b>Leap</b>, <b>Leap Attack</b>, <b>Whirlwind</b>) deliberately burn breath for explosive engagements and sweeping momentum; '
             'and where other fighters falter in fatigue, the Barbarian\'s <b>Exhaustion</b> skills (<b>Flurry</b>, <b>Barrage</b>, <b>Frenzy</b>, <b>Berserk</b>) surge in ferocity, '
-            'while active <b>Bloodlust</b> grants full immunity to global <b>Stamina Fatigue</b> (instantly shaking off prior exhaustion on your next swing).</p>'
+            'while active <b>Bloodlust</b> grants full immunity to global <b>Stamina Fatigue</b> and keeps Stamina from ever hitting zero.</p>'
             '<p style="margin:0;">His Warcries are active battlefield roars on a shared 2-second cadence &mdash; <b>Battle Command</b> (party HP burst heal), <b>Second Wind</b> (party Stamina refill), '
-            '<b>Enduring Cry</b> (party Max Stamina), <b>War Cry</b> (AoE stun &amp; -75% Phys/Magic resistance shred), and self-only <b>Bloodlust</b>.</p>'
+            '<b>Enduring Cry</b> (party Max Stamina), <b>Taunt</b> (reckless-rage pull: boosts enemy damage &amp; speed while exposing Physical Resistance and Attack Rating), '
+            '<b>War Cry</b> (AoE stun &amp; -6% to -25% Physical Resistance), and self-only <b>Bloodlust</b>.</p>'
             '</div>'
         ),
         "ass": (
@@ -1890,7 +1891,7 @@ def build_site() -> str:
             <p>White junk items are eliminated and overall drop volume is sharply curtailed so that nearly every item hitting the ground is worth inspecting, equipping, or crafting. A hidden <b>Vendor-vs-Field item split</b> keeps town vendor odds balanced while monster field drops receive a <b>200% quadratic boost</b> toward useful and top-tier affixes (including Light Radius, Stamina, and Half Freeze). Every monster displays its <span class="d2-gold">elemental vulnerability, resistance, and combat trait</span> directly beneath its health bar.</p>
 
             <h3 class="d2-bright-gold">3. An Unbroken Dungeon, Darkness &amp; Living Resources <sup>(2)(6)</sup></h3>
-            <p>Town Portals, Rejuvenation Potions, and universal <i>Teleport</i> do not exist. Potions heal steadily over time on a short cooldown, <img src="img/items/elixir.png" width="18" height="18" align="absmiddle"> <b>Preparation Elixirs</b> sustain long expeditions, and dungeon <b>Wells</b> and <b>Shrines</b> become vital footholds. Physical martial combat runs on <b>Stamina</b> while spells and sustained prayers demand active <b>Mana</b> discipline. Optional <b>Heart of Darkness Ambience</b> (adapted from <a href="https://github.com/latedozer/Horror-mod" target="_blank" rel="noopener" style="color:#8cd0ff;">latedozer/Horror-mod</a>, MIT) deepens lighting and Act-specific storms as you push into each Act's climax &mdash; making <b>Light Radius</b> (including new <i>Luminous</i>/<i>Solar</i> and <i>of Radiance</i>/<i>of the Sun</i> rolls on Shields &amp; Body Armor) a genuine tactical stat.</p>
+            <p>Town Portals, Rejuvenation Potions, and universal <i>Teleport</i> do not exist. Potions heal steadily over time on a short cooldown, <img src="img/items/elixir.png" width="18" height="18" align="absmiddle"> <b>Preparation Elixirs</b> sustain long expeditions (without town pre-stacking), and dungeon <b>Wells</b> and <b>Shrines</b> become vital footholds. Spells and sustained prayers demand active <b>Mana</b> discipline, while martial combat runs on a unified <b>Stamina Engine</b>: swings and dashes spend breath, dropping below <b>50% Stamina</b> brings on <b>Stamina Fatigue</b> (gradual speed penalties and loss of Stun/Knockback), and pausing to catch your breath triggers <b>2&times; front-loaded recovery</b>. Optional <b>Heart of Darkness Ambience</b> (adapted from <a href="https://github.com/latedozer/Horror-mod" target="_blank" rel="noopener" style="color:#8cd0ff;">latedozer/Horror-mod</a>, MIT) deepens lighting and Act-specific storms as you push into each Act's climax &mdash; making <b>Light Radius</b> (including new <i>Luminous</i>/<i>Solar</i> and <i>of Radiance</i>/<i>of the Sun</i> rolls on Shields &amp; Body Armor) a genuine tactical stat.</p>
           </td>
           <td width="50%" valign="top" bgcolor="#0e0b08">
             <h3 class="d2-bright-gold" style="margin-top:0;">4. No Dominant Meta &mdash; Real Tradeoffs Everywhere <sup>(3)(5)</sup></h3>
@@ -1898,14 +1899,14 @@ def build_site() -> str:
             <ul>
               <li><b>Item Rarities:</b> <span class="d2-blue">Magic</span> (highest single-stat ceilings &amp; exclusive traits), <span class="d2-yellow">Rare</span> (broad multi-stat workhorses), <span class="d2-orange">Crafted</span> (deterministic Gem boons with non-offsettable busts + 2 Runes), and <span class="d2-unique">Uniques</span>/<span class="d2-green">Sets</span> (familiar vanilla identities or distillable Jewels) each hold their own crown.</li>
               <li><b>Unique &amp; Set Transparency (Vanilla Baseline + Global Rules):</b> Every droppable Unique and Set starts from its exact vanilla D2R stats &mdash; modified by transparent global rules: no Runewords, no Unique Charms or Unique Jewels (no Sunder Charms, Annihilus, Torch, Gheed's, or Rainbow Facets), zero Elemental Pierce (converted to <code>+% Elemental Skill Damage</code>), <code>Cannot Be Frozen</code> &rarr; <code>Half Freeze Duration</code>, Gold Find compressed (<code>0.45&times;</code>), Knockback curated to Heavy 2H weapons &amp; Crossbows, and retired/reworked skills cleanly stripped or swapped to balanced equivalents.</li>
-              <li><b>Curated Castalia Unique Mechanics (Discoverable In-Game, Zero Spoiler List):</b> Alongside two universal upgrades &mdash; <b>20s Self-Repair &rarr; Skill Charge Replenishment</b> (any equipped active/swap item that repairs durability or quantity restores +1 charge every 20s) and <b>4-Second Mana Recoup</b> (replacing vanilla <code>Damage Taken Goes to Mana</code> on Uniques/Sets, triggering on all HP damage including spells &amp; post-Mana Burn, capped at 50%) &mdash; a hand-curated set of neglected vanilla Uniques carry self-explanatory Castalia traits (all distillable into Jewels): <b>Life Recoup</b> (4s, 50% cap), <b>Missing-Life Enhanced Damage</b> (linear, uncapped), <b>True On-Block Perks</b> (instant Life/Mana or timed 3&ndash;4s Riposte ED%, Elemental Skill Dmg%, FCR, or FRW), <b>Stand-Your-Ground</b> (1.5s stationary DR%, Siege ED%, IAS, or Tri-Elemental Absorb), and <b>First-Hit Guard</b> (flat PDR &amp; MDR after 4s untouched).</li>
+              <li><b>Castalia Relic Mechanics (Discoverable In-Game, Zero Spoiler List):</b> Every item that self-repairs also <b>replenishes 1 skill charge every 20 seconds</b> (active or swap), and vanilla <code>Damage Taken Goes to Mana</code> on Uniques/Sets is upgraded to <b>4-Second Mana Recoup</b> (triggered by all HP damage, including spells). Select neglected Uniques also carry grounded, distillable Castalia traits &mdash; <b>Life Recoup</b> (4s), <b>Missing-Life Enhanced Damage</b>, <b>True On-Block Perks</b> (instant recovery or 3&ndash;4s counter windows), <b>Stand-Your-Ground</b> (fortress bonuses after 1.5s stationary), and <b>First-Hit Guard</b> (opening-blow mitigation after 4s untouched).</li>
               <li><b>Gear &amp; Weapon Archetypes:</b> Light, medium, and heavy armor trade agility and stamina for defense and protection; two-handed weapons and staves compete meaningfully against one-handed weapon-and-shield setups.</li>
               <li><b>Mutually Exclusive Stances &amp; Auras:</b> Classes commit to active, competing stances, warcries, and prayers with real trade-offs rather than stacking every buff passively at once.</li>
               <li><b>No Free Immunity Breakers:</b> Zero Sunder Charms and zero personal elemental pierce ensure no single-element build solves every encounter &mdash; rewarding hybrid toolkits, mercenaries, and co-op teamwork.</li>
             </ul>
 
             <h3 class="d2-bright-gold" id="gold-economy">5. The Combat Gold Standard <sup>(7)</sup></h3>
-            <p style="margin-bottom:0;">Low vendor sell caps eliminate hauling scrap back to town. Gold is earned directly from combat, Super Chests, and <b>Gold Find</b> &mdash; and spent on equipment repairs, socketing materials, Lockbox Keys, and Act-partitioned Magic vendors (with an instant in-town <b>Vendor Stock Refresh</b> button adapted from <a href="https://github.com/RuffDood/RuffnecKk-D2RLoader-Suite" target="_blank" rel="noopener" style="color:#8cd0ff;">RuffnecKk-D2RLoader-Suite</a>, MIT).</p>
+            <p style="margin-bottom:0;">Low vendor sell caps eliminate hauling scrap back to town. Gold is earned directly from combat, Super Chests, and <b>Gold Find</b> &mdash; and spent on equipment repairs, socketing materials, Lockbox Keys, and Act-partitioned Magic vendors (with D2RLoader 1.4+'s native in-town <b>Vendor Stock Refresh</b> button).</p>
           </td>
         </tr>
       </table>
@@ -2020,7 +2021,7 @@ def build_site() -> str:
         <ul style="margin:0;padding-left:18px;">
           <li style="margin-bottom:6px;"><b class="d2-gold">Windows Installer (<code>CastaliaLauncher-Setup.exe</code>) &amp; Clean Uninstall:</b> Per-user install with automatic Battle.net &amp; Steam D2R path detection across any drive, 1-click Mod &amp; Launcher updates (SHA-256 verified), and a safe <b>Uninstall Castalia</b> option in Settings that leaves vanilla D2R and other mods completely untouched.</li>
           <li style="margin-bottom:6px;"><b class="d2-gold">Solo Play &amp; Crash-Safe Isolated Profiles:</b> Create Solo characters at any Level (1&ndash;99) and Act/WP with 1-click Respec and an optional <b>Solo Expedition Mode</b> toggle. Co-Op launches mount only your selected character (preventing wrong-character joins), isolate mod settings, and automatically recover cleanly on exit or crash.</li>
-          <li style="margin-bottom:0;"><b class="d2-gold">2 Bundled Mod-Scoped D2RLoader Plugins + Native 1.4+ Vendor Refresh:</b> <code>castalia.dll</code> (unified core plugin: 1-click Co-Op Host/Direct Join auto-navigation &amp; guide overlay, Expedition Mode field WP removal &amp; 15s one-way Summoning Stone portals, and anonymous zone telemetry) and <code>d2rl-horror-night.dll</code> (<b>Heart of Darkness Ambience</b>, adapted from <a href="https://github.com/latedozer/Horror-mod" target="_blank" rel="noopener" style="color:#8cd0ff;">latedozer/Horror-mod</a>, MIT), plus D2RLoader 1.4+ native <b>Town Vendor Stock Refresh</b> (based on <a href="https://github.com/RuffDood/RuffnecKk-D2RLoader-Suite" target="_blank" rel="noopener" style="color:#8cd0ff;">RuffnecKk-D2RLoader-Suite</a>, MIT).</li>
+          <li style="margin-bottom:0;"><b class="d2-gold">2 Bundled Mod-Scoped D2RLoader Plugins + Native 1.4+ Vendor Refresh:</b> <code>castalia.dll</code> (unified core plugin: 1-click Co-Op Host/Direct Join auto-navigation, Expedition Mode field WP removal &amp; 15s Summoning Stone portals, Combat Stamina &amp; Relic mechanics, 1-click <b>Inventory Auto-Sort</b> via the Inventory satchel button / <code>Alt+S</code> / <code>/sort</code> with live Launcher category ordering while leaving your Horadric Cube untouched, and anonymous zone telemetry) and <code>d2rl-horror-night.dll</code> (<b>Heart of Darkness Ambience</b>, adapted from <a href="https://github.com/latedozer/Horror-mod" target="_blank" rel="noopener" style="color:#8cd0ff;">latedozer/Horror-mod</a>, MIT), plus D2RLoader 1.4+ native <b>Town Vendor Stock Refresh</b>.</li>
         </ul>
       </div>
     </div>
@@ -2142,7 +2143,7 @@ def build_site() -> str:
       <div class="section-block">
         <div class="section-title-bar">
           <h2>CASTALIA DEVELOPMENT ROADMAP &mdash; v{mod_version} &rarr; v1.5</h2>
-          <div class="section-sub">Staged release plan from live v1.0 foundation through World Biomes, Co-Op Crucible, and all 7/7 reworked classes</div>
+          <div class="section-sub">Staged release plan from live v1.1 World Biomes through the Co-Op Crucible and all 7/7 reworked classes</div>
         </div>
 
         <div style="border:1px solid #4a3c28;background:#14100b;padding:12px 16px;margin:10px 0 14px 0;line-height:1.6;font-size:13px;color:#d8cbb8;">
@@ -2157,23 +2158,24 @@ def build_site() -> str:
             <th align="left" width="16%">Status</th>
             <th align="left" width="68%">Key Features &amp; Player Impact</th>
           </tr>
-          <tr bgcolor="#17120c">
-            <td><b class="d2-bright-gold">v1.1.0</b><br><span class="d2-gold">Biomes &amp; Expedition Pacing</span></td>
-            <td><span style="display:inline-block;background:#3a2b14;border:1px solid #d4af37;color:#f5e1a4;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">NEXT UP</span></td>
+          <tr bgcolor="#120e0a">
+            <td><b class="d2-bright-gold">v1.1.x</b><br><span class="d2-gold">Biomes &amp; Expedition Pacing</span></td>
+            <td><span style="display:inline-block;background:#1a3320;border:1px solid #4fa865;color:#a8f0b8;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">SHIPPED</span></td>
             <td style="line-height:1.55;">
               <ul style="margin:0;padding-left:18px;">
-                <li style="margin-bottom:4px;"><b class="d2-gold">Balanced 6-Element 5-Act Diegetic Biomes:</b> Every Act is curated with readable, lore-grounded monster ecosystems so no element is brick-walled across an entire Act while preserving sharp resistance identities.</li>
-                <li style="margin-bottom:4px;"><b class="d2-gold">Deterministic Sawtooth Act Pacing:</b> Opening zones start brisk and readable (2 monster archetypes) before escalating into tense, multi-archetype climax dungeons (3&ndash;4 archetypes) for each Act finale.</li>
-                <li style="margin-bottom:0;"><b class="d2-gold">Progressive Difficulty Density &amp; Pack Sizes:</b> Tailored pack sizes and encounter density across Normal, Nightmare, and Hell &mdash; 100% save-compatible with v1.0 characters.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Curated 5-Act Biomes &amp; Diegetic Drops:</b> Readable <code>&plusmn;35% / &plusmn;70%</code> monster affinities across Normal, Nightmare, and Hell, Terror Zones &amp; Heralds disabled, Unique Hulk Captains leading zone retinues, and archetype-fitting equipment drops.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Unified 50% Stamina &amp; Skill Polish:</b> Single 50% Stamina threshold, smooth rubber-band-free Charge &amp; Shield Slam, and reworked Barbarian Taunt.</li>
+                <li style="margin-bottom:0;"><b class="d2-gold">Inventory Auto-Sort QoL:</b> One-click Inventory satchel button (<code>Alt+S</code> / <code>/sort</code>) with live Launcher category ordering (Horadric Cube untouched).</li>
               </ul>
             </td>
           </tr>
-          <tr bgcolor="#120e0a">
+          <tr bgcolor="#17120c">
             <td><b class="d2-bright-gold">v1.2.0</b><br><span class="d2-gold">The Co-Op Crucible</span></td>
-            <td><span style="display:inline-block;background:#1e1a14;border:1px solid #6b5839;color:#d4c3a3;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">DESIGNED</span></td>
+            <td><span style="display:inline-block;background:#3a2b14;border:1px solid #d4af37;color:#f5e1a4;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">NEXT UP</span></td>
             <td style="line-height:1.55;">
               <ul style="margin:0;padding-left:18px;">
-                <li style="margin-bottom:4px;"><b class="d2-gold">Player-Count-Aware Act Bosses &amp; Super Uniques:</b> All 5 Act Bosses scale tempo, extra sub-missiles, AoE, and elemental spells with party size (P2&ndash;P8) and unlock bespoke <b>&lt;40% HP Co-Op Enrage Phases</b>; Super Uniques scale linearly with party size and Hell Random Uniques escalate cleanly.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Player-Count-Aware Act Bosses &amp; Super Uniques:</b> All 5 Act Bosses scale tempo, extra sub-missiles, AoE, and elemental spells with party size (P2&ndash;P8) and unlock bespoke <b>&lt;40% HP Co-Op Enrage Phases</b>; Super Uniques scale linearly with party size.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Unique Archetype Director:</b> Replaces vanilla's 5-keyword affix wall on random Uniques with clean, aura-free tactical archetypes (<i>Juggernaut</i>, <i>Spellbreaker</i>, <i>Berserker</i>, <i>Blood-Drinker</i>, etc.) and a single readable HUD cue.</li>
                 <li style="margin-bottom:4px;"><b class="d2-gold">Proximity Co-Op Combat Bounty:</b> Teammates actively fighting together earn a scaling proximity <b>Magic Find (+15%/player) &amp; Gold Find (+20%/player)</b> bounty, rewarding combat gear over pure MF and preventing town leeching.</li>
                 <li style="margin-bottom:0;"><b class="d2-gold">Calibrated Co-Op Gem &amp; Rune Drops:</b> Tuned Boss/Champion pick &amp; NoDrop curves so 2&ndash;5 player parties scale Gems, Runes, and crafting bases cleanly without altering solo P1 averages.</li>
               </ul>

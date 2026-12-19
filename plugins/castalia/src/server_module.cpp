@@ -1370,22 +1370,67 @@ struct CastaliaUniqueSyncPacket {
 };
 static_assert(sizeof(CastaliaUniqueSyncPacket) == 16);
 
+struct D2RHoverData {
+	uint8_t  isHovered;     // +0x00
+	uint8_t  isItemTooltip; // +0x01
+	uint8_t  pad[2];        // +0x02
+	uint32_t unitType;      // +0x04 (1 == Monster)
+	uint32_t unitId;        // +0x08
+};
+static_assert(sizeof(D2RHoverData) == 12);
+
 static std::mutex gUniqueArchMutex;
 static std::unordered_map<uint32_t, UniqueArchetypeState> gUniqueArchMap;
-static std::atomic<int32_t>  gActivePlayerCount{ 1 };
-static std::atomic<uint32_t> gHoveredUniqueId{ 0 };
-static std::atomic<uint64_t> gHoveredUniqueTickMs{ 0 };
-static std::atomic<uint8_t>  gHoveredUniqueEnraged{ 0 };
-static std::atomic<uint32_t> gUniqueLogCount{ 0 };
+static std::atomic<int32_t>   gActivePlayerCount{ 1 };
+static std::atomic<uintptr_t> gHoverDataAddr{ 0 };
+static std::atomic<bool>      gHoverScanAttempted{ false };
+static std::atomic<uint32_t>  gUniqueLogCount{ 0 };
 
 static void ClearUniqueArchetypes() noexcept {
-	{
-		std::lock_guard<std::mutex> lk(gUniqueArchMutex);
-		gUniqueArchMap.clear();
+	std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+	gUniqueArchMap.clear();
+}
+
+static uintptr_t ScanHoverDataAddress(uintptr_t exeBase) noexcept {
+	if (!exeBase) return 0;
+	__try {
+		const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(exeBase);
+		if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
+		const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(exeBase + dos->e_lfanew);
+		if (nt->Signature != IMAGE_NT_SIGNATURE) return 0;
+		const auto* sec = IMAGE_FIRST_SECTION(nt);
+		const uint16_t numSec = nt->FileHeader.NumberOfSections;
+		for (uint16_t s = 0; s < numSec; ++s) {
+			if (std::memcmp(sec[s].Name, ".text", 5) != 0) continue;
+			const uint8_t* start = reinterpret_cast<const uint8_t*>(exeBase + sec[s].VirtualAddress);
+			const size_t size = sec[s].Misc.VirtualSize;
+			if (size < 16) continue;
+			for (size_t i = 0; i + 13 <= size; ++i) {
+				if (start[i] == 0xC6 && start[i + 1] == 0x84 && start[i + 2] == 0xC2 &&
+					start[i + 8] == 0x48 && start[i + 9] == 0x8B && start[i + 10] == 0x74 && start[i + 11] == 0x24) {
+					int32_t disp = 0;
+					std::memcpy(&disp, start + i + 3, sizeof(disp));
+					const int64_t rva = static_cast<int64_t>(disp) - 1;
+					if (rva > 0 && rva < 0x10000000LL) {
+						return exeBase + static_cast<uintptr_t>(rva);
+					}
+				}
+			}
+		}
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return 0;
 	}
-	gHoveredUniqueId.store(0, std::memory_order_relaxed);
-	gHoveredUniqueTickMs.store(0, std::memory_order_relaxed);
-	gHoveredUniqueEnraged.store(0, std::memory_order_relaxed);
+	return 0;
+}
+
+static bool ReadHoverDataSafe(uintptr_t addr, D2RHoverData& out) noexcept {
+	if (!addr) return false;
+	__try {
+		std::memcpy(&out, reinterpret_cast<const void*>(addr), sizeof(out));
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
 }
 
 static bool LookupUniqueArchetype(uint32_t unitId, UniqueArchetypeState& out) noexcept {
@@ -1517,37 +1562,30 @@ static void __cdecl OnCastaliaOverlayFrame(
 	void* /*userData*/
 ) noexcept {
 	if (!ctx || !frame || !gOverlaySvc || !gOverlaySvc->drawText || !gOverlaySvc->measureText) return;
-	static std::atomic<bool> sProbedMh{ false };
-	if (frame->frameNumber >= 180 && !sProbedMh.exchange(true, std::memory_order_relaxed)) {
-		D2RL::Widgets::WidgetHandle mh = D2RL::Widgets::InvalidHandle;
-		int found = 0;
-		if (gWidgetSvc && gWidgetSvc->findPanel) {
-			if (gWidgetSvc->findPanel(ctx, "HUDMonsterHealth", &mh) == D2RL::Widgets::Result::Success &&
-				mh != D2RL::Widgets::InvalidHandle) {
-				found = 1;
-				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, mh);
-			}
-		}
-		LogLine("[CastaliaUnique] Overlay active (%.0fx%.0f, defaultFont=%.1f) HUDMonsterHealth=%d",
-			frame->screenWidth, frame->screenHeight, frame->defaultTextSize, found);
-	}
-	const uint64_t now = GetTickCount64();
-	const uint64_t lastHover = gHoveredUniqueTickMs.load(std::memory_order_relaxed);
-	if (lastHover == 0 || (now - lastHover) > 150) return;
 
-	const uint32_t uid = gHoveredUniqueId.load(std::memory_order_relaxed);
-	if (uid == 0) return;
+	// Lazy-scan live decrypted D2R.exe .text once gameplay overlay starts
+	if (!gHoverScanAttempted.exchange(true, std::memory_order_relaxed)) {
+		const uintptr_t addr = ScanHoverDataAddress(gBase);
+		gHoverDataAddr.store(addr, std::memory_order_relaxed);
+		LogLine("[CastaliaUnique] Overlay active (%.0fx%.0f, defaultFont=%.1f) hoverData=0x%llx (rva=0x%llx)",
+			frame->screenWidth, frame->screenHeight, frame->defaultTextSize,
+			(unsigned long long)addr,
+			addr > gBase ? (unsigned long long)(addr - gBase) : 0ULL);
+	}
+
+	const uintptr_t hoverAddr = gHoverDataAddr.load(std::memory_order_relaxed);
+	D2RHoverData hd{};
+	if (!ReadHoverDataSafe(hoverAddr, hd)) return;
+	if (hd.isHovered == 0 || hd.unitType != 1u || hd.unitId == 0) return;
 
 	UniqueArchetypeState st{};
-	if (!LookupUniqueArchetype(uid, st) || st.archetype == CastaliaUnique::Archetype::None) return;
+	if (!LookupUniqueArchetype(hd.unitId, st) || st.archetype == CastaliaUnique::Archetype::None) return;
 
-	const bool enraged = (st.archetype == CastaliaUnique::Archetype::Berserker) &&
-	                     (gHoveredUniqueEnraged.load(std::memory_order_relaxed) != 0);
-	const char* label = enraged ? "Berserker  [Enraged]" : CastaliaUnique::ArchetypeName(st.archetype);
+	const char* label = CastaliaUnique::ArchetypeName(st.archetype);
 	const uint32_t len = static_cast<uint32_t>(std::strlen(label));
 	if (len == 0) return;
 
-	const float fontSize = std::clamp(frame->screenHeight * 0.0165f, 14.0f, 26.0f);
+	const float fontSize = std::clamp(frame->screenHeight * 0.0175f, 14.0f, 26.0f);
 	D2RL::Overlay::MeasureTextRequest mr{};
 	mr.structSize = D2RL::Overlay::MeasureTextRequestSize;
 	mr.canvas     = frame->canvas;
@@ -1560,14 +1598,13 @@ static void __cdecl OnCastaliaOverlayFrame(
 	if (gOverlaySvc->measureText(ctx, &mr, &tm) != D2RL::Overlay::Result::Success) return;
 
 	const float x = (frame->screenWidth - tm.width) * 0.5f;
-	const float y = frame->screenHeight * 0.092f;
+	const float y = frame->screenHeight * 0.095f;
 
-	// Subtle dark drop shadow for crisp readability over any terrain
 	D2RL::Overlay::TextRequest shadow{};
 	shadow.structSize = D2RL::Overlay::TextRequestSize;
 	shadow.canvas     = frame->canvas;
 	shadow.position   = { x + 1.5f, y + 1.5f };
-	shadow.color      = { 0.0f, 0.0f, 0.0f, 0.85f };
+	shadow.color      = { 0.0f, 0.0f, 0.0f, 0.88f };
 	shadow.textSize   = fontSize;
 	shadow.text       = label;
 	shadow.textLength = len;
@@ -1577,9 +1614,7 @@ static void __cdecl OnCastaliaOverlayFrame(
 	fg.structSize = D2RL::Overlay::TextRequestSize;
 	fg.canvas     = frame->canvas;
 	fg.position   = { x, y };
-	fg.color      = enraged
-		? D2RL::Overlay::Color{ 1.0f, 0.34f, 0.20f, 0.98f }
-		: D2RL::Overlay::Color{ 0.93f, 0.79f, 0.46f, 0.96f };
+	fg.color      = D2RL::Overlay::Color{ 0.93f, 0.79f, 0.46f, 0.98f };
 	fg.textSize   = fontSize;
 	fg.text       = label;
 	fg.textLength = len;
@@ -3068,26 +3103,6 @@ static void ApplyUniqueArchetypeStatRule(
 	const uint8_t d = std::min<uint8_t>(st.diff, 2u);
 	const int32_t mlvl = std::clamp<int32_t>(st.mlvl, 1, 110);
 	const int32_t players = std::clamp(gActivePlayerCount.load(std::memory_order_relaxed), 1, 8);
-
-	// Detect hovered Unique on client when D2R queries client stats for a Unique monster.
-	const bool isClient = (ev->flags & D2RL::Stats::StatRuleClientUnit) != 0;
-	if (isClient) {
-		static std::atomic<uint32_t> sClientStatLogs{ 0 };
-		if (sClientStatLogs.fetch_add(1, std::memory_order_relaxed) < 20) {
-			LogLine("[CastaliaUnique] client stat hit unit=%u stat=%u val=%d arch=%s",
-				ev->owner.id, ev->statId, ev->value, CastaliaUnique::ArchetypeName(st.archetype));
-		}
-		gHoveredUniqueId.store(ev->owner.id, std::memory_order_relaxed);
-		gHoveredUniqueTickMs.store(GetTickCount64(), std::memory_order_relaxed);
-		if (st.archetype == CastaliaUnique::Archetype::Berserker) {
-			int32_t hp = 0, maxHp = 0;
-			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 6, 0, D2RL::Stats::ValueKind::Effective, &hp);
-			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp);
-			gHoveredUniqueEnraged.store((maxHp > 0 && hp * 100 < maxHp * 40) ? 1u : 0u, std::memory_order_relaxed);
-		} else {
-			gHoveredUniqueEnraged.store(0u, std::memory_order_relaxed);
-		}
-	}
 
 	// Helper for 99%-capped resistance additions (preserves native >=100% immunities like Wraith 150% Phys).
 	auto addResCapped = [&](int32_t add) {

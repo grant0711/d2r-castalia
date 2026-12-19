@@ -1464,6 +1464,31 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideBoss(
 
 static void BroadcastUniqueArchetypeToPeers(const D2RL::PluginContext* ctx, uint32_t unitId, const UniqueArchetypeState& st) noexcept;
 
+static int SafeInjectMultishotEnchant(void* unit) noexcept {
+	if (!unit) return -1;
+	__try {
+		auto* monData = *reinterpret_cast<uint8_t**>(reinterpret_cast<uint8_t*>(unit) + 0x10);
+		if (!monData) return -1;
+		// Locate Aura Enchanted (30 = 0x1E) inside MonsterData::anEnchants[9] (normally +0x1C),
+		// then append Multishot (29 = 0x1D) into the next empty slot (skipping if already present).
+		for (int off = 0x1B; off <= 0x26; ++off) {
+			if (monData[off] == 30u) {
+				for (int slot = off; slot < off + 9 && slot <= 0x29; ++slot) {
+					if (monData[slot] == 29u) return slot;
+					if (monData[slot] == 0u) {
+						monData[slot] = 29u;
+						return slot;
+					}
+				}
+				return -2;
+			}
+		}
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return -3;
+	}
+	return -1;
+}
+
 static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Encounters::AuraRequest* req,
@@ -1524,6 +1549,9 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 			const int32_t chance = std::min(60, kLrChance[diff] + 2 * (players - 1));
 			const uint32_t layer = (CastaliaUnique::kMonLowerResistSkillId << 6) | kLrLevel[diff];
 			gStatSvc->setUnitStat(ctx, req->unit, 198, layer, chance);
+		} else if (arch == CastaliaUnique::Archetype::Marksman) {
+			const int slotOff = SafeInjectMultishotEnchant(req->unit);
+			LogLine("[CastaliaUnique] Marksman unit=%u multishot inject slotOff=0x%x", req->unitId, slotOff);
 		}
 	}
 
@@ -1643,11 +1671,12 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 		{ "E3", "Undead" },       { "E4", "Weak:" },       { "E5", "Res:" },        { "R0", "," },
 		{ "S0", "|" },
 	};
-	// Batch 1 (all 12 element labels)
+	// Batch 1 (all 12 element labels + Marksman)
 	static constexpr CalibItem kBatch1[] = {
 		{ "G0", "Phys" },   { "G1", "Phys++" }, { "G2", "Mag" },    { "G3", "Mag++" },
 		{ "C0", "Fire" },   { "C1", "Fire++" }, { "C2", "Ltng" },   { "C3", "Ltng++" },
 		{ "C4", "Cold" },   { "E0", "Cold++" }, { "E1", "Pois" },   { "E2", "Pois++" },
+		{ "E3", "Marksman" },
 	};
 	static const char* kAllSlots[] = {
 		"G0","G1","G2","G3","S0","S1","S2","C0","C1","C2","C3","C4",
@@ -1832,6 +1861,9 @@ static void RenderUniqueSublineWidgets(
 		break;
 	case CastaliaUnique::Archetype::Berserker:
 		if (enraged) steps[0] -= 1;
+		break;
+	case CastaliaUnique::Archetype::Marksman:
+		steps[0] -= 1;
 		break;
 	default: break;
 	}
@@ -3682,6 +3714,22 @@ static void ApplyUniqueArchetypeStatRule(
 			case 36:  addResCapped(-35); break;                                 // Reckless glass-cannon execute race (strict -35%)
 			default: break;
 			}
+		}
+		break;
+	}
+
+	case CastaliaUnique::Archetype::Marksman: {
+		static constexpr int32_t kMrkEd[3]  = { 15, 25, 35 };
+		static constexpr int32_t kMrkSpd[3] = { 15, 20, 25 };
+		static constexpr int32_t kMrkAr[3]  = { 35, 50, 65 };
+		switch (ev->statId) {
+		case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kMrkEd[d], players)); break;
+		case 68:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kMrkSpd[d], players)); break;
+		case 105: ev->value += kMrkSpd[d]; break;                               // item_fastercastrate
+		case 119: ev->value += ScaleForPlayers(kMrkAr[d], players); break;      // item_tohit_percent
+		case 36:  addResCapped(-35); break;                                     // Glass sniper: -35% Phys DR
+		case 16:  ev->value -= 25; break;                                       // Bust: -25% Defense
+		default: break;
 		}
 		break;
 	}

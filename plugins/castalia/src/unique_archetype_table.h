@@ -17,9 +17,10 @@ enum class Archetype : uint8_t {
     Blooddrinker = 8,
     Spellbreaker = 9,
     Berserker    = 10,
+    Marksman     = 11,
 };
 
-inline constexpr uint8_t  kArchetypeCount          = 10u;
+inline constexpr uint8_t  kArchetypeCount          = 11u;
 inline constexpr uint32_t kAmplifyDamageSkillId    = 66u;
 inline constexpr uint32_t kMonLowerResistSkillId   = 458u;
 inline constexpr uint16_t kDefaultArchetypeMask    = 0x330u;
@@ -36,6 +37,7 @@ inline const char* ArchetypeName(Archetype a) noexcept {
         case Archetype::Blooddrinker: return "Blooddrinker";
         case Archetype::Spellbreaker: return "Spellbreaker";
         case Archetype::Berserker:    return "Berserker";
+        case Archetype::Marksman:     return "Marksman";
         default:                      return "";
     }
 }
@@ -102,16 +104,16 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x3B0u, // [55] goatman3 (goatman1)
     0x3B0u, // [56] goatman4 (goatman1)
     0x3B0u, // [57] goatman5 (goatman1)
-    0x141u, // [58] fallenshaman1 (fallenshaman1)
-    0x141u, // [59] fallenshaman2 (fallenshaman1)
-    0x141u, // [60] fallenshaman3 (fallenshaman1)
-    0x141u, // [61] fallenshaman4 (fallenshaman1)
-    0x141u, // [62] fallenshaman5 (fallenshaman1)
-    0x029u, // [63] quillrat1 (quillrat1)
-    0x029u, // [64] quillrat2 (quillrat1)
-    0x029u, // [65] quillrat3 (quillrat1)
-    0x029u, // [66] quillrat4 (quillrat1)
-    0x029u, // [67] quillrat5 (quillrat1)
+    0x541u, // [58] fallenshaman1 (fallenshaman1)
+    0x541u, // [59] fallenshaman2 (fallenshaman1)
+    0x541u, // [60] fallenshaman3 (fallenshaman1)
+    0x541u, // [61] fallenshaman4 (fallenshaman1)
+    0x541u, // [62] fallenshaman5 (fallenshaman1)
+    0x429u, // [63] quillrat1 (quillrat1)
+    0x429u, // [64] quillrat2 (quillrat1)
+    0x429u, // [65] quillrat3 (quillrat1)
+    0x429u, // [66] quillrat4 (quillrat1)
+    0x429u, // [67] quillrat5 (quillrat1)
     0x01Au, // [68] sandmaggot1 (sandmaggot1)
     0x01Au, // [69] sandmaggot2 (sandmaggot1)
     0x01Au, // [70] sandmaggot3 (sandmaggot1)
@@ -145,11 +147,11 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x01Au, // [98] mummy3 (mummy1)
     0x01Au, // [99] mummy4 (mummy1)
     0x01Au, // [100] mummy5 (mummy1)
-    0x1C8u, // [101] unraveler1 (unraveler1)
-    0x1C8u, // [102] unraveler2 (unraveler1)
-    0x1C8u, // [103] unraveler3 (unraveler1)
-    0x1C8u, // [104] unraveler4 (unraveler1)
-    0x1C8u, // [105] unraveler5 (unraveler1)
+    0x5C8u, // [101] unraveler1 (unraveler1)
+    0x5C8u, // [102] unraveler2 (unraveler1)
+    0x5C8u, // [103] unraveler3 (unraveler1)
+    0x5C8u, // [104] unraveler4 (unraveler1)
+    0x5C8u, // [105] unraveler5 (unraveler1)
     0x000u, // [106]
     0x000u, // [107]
     0x000u, // [108]
@@ -162,10 +164,10 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x0A8u, // [115] mosquito2 (mosquito1)
     0x0A8u, // [116] mosquito3 (mosquito1)
     0x0A8u, // [117] mosquito4 (mosquito1)
-    0x144u, // [118] willowisp1 (willowisp1)
-    0x144u, // [119] willowisp2 (willowisp1)
-    0x144u, // [120] willowisp3 (willowisp1)
-    0x144u, // [121] willowisp4 (willowisp1)
+    0x544u, // [118] willowisp1 (willowisp1)
+    0x544u, // [119] willowisp2 (willowisp1)
+    0x544u, // [120] willowisp3 (willowisp1)
+    0x544u, // [121] willowisp4 (willowisp1)
     0x0A9u, // [122] arach1 (arach1)
     0x0A9u, // [123] arach2 (arach1)
     0x0A9u, // [124] arach3 (arach1)
@@ -175,11 +177,11 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x2B0u, // [128] thornhulk2 (thornhulk1)
     0x2B0u, // [129] thornhulk3 (thornhulk1)
     0x2B0u, // [130] thornhulk4 (thornhulk1)
-    0x1C1u, // [131] vampire1 (vampire1)
-    0x1C1u, // [132] vampire2 (vampire1)
-    0x1C1u, // [133] vampire3 (vampire1)
-    0x1C1u, // [134] vampire4 (vampire1)
-    0x1C1u, // [135] vampire5 (vampire1)
+    0x5C1u, // [131] vampire1 (vampire1)
+    0x5C1u, // [132] vampire2 (vampire1)
+    0x5C1u, // [133] vampire3 (vampire1)
+    0x5C1u, // [134] vampire4 (vampire1)
+    0x5C1u, // [135] vampire5 (vampire1)
     0x0A6u, // [136] batdemon1 (batdemon1)
     0x0A6u, // [137] batdemon2 (batdemon1)
     0x0A6u, // [138] batdemon3 (batdemon1)
@@ -204,21 +206,21 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x000u, // [157]
     0x000u, // [158]
     0x000u, // [159]
-    0x3A7u, // [160] cr_archer1 (cr_archer1)
-    0x3A7u, // [161] cr_archer2 (cr_archer1)
-    0x3A7u, // [162] cr_archer3 (cr_archer1)
-    0x3A7u, // [163] cr_archer4 (cr_archer1)
-    0x3A7u, // [164] cr_archer5 (cr_archer1)
+    0x7A7u, // [160] cr_archer1 (cr_archer1)
+    0x7A7u, // [161] cr_archer2 (cr_archer1)
+    0x7A7u, // [162] cr_archer3 (cr_archer1)
+    0x7A7u, // [163] cr_archer4 (cr_archer1)
+    0x7A7u, // [164] cr_archer5 (cr_archer1)
     0x324u, // [165] cr_lancer1 (cr_lancer1)
     0x324u, // [166] cr_lancer2 (cr_lancer1)
     0x324u, // [167] cr_lancer3 (cr_lancer1)
     0x324u, // [168] cr_lancer4 (cr_lancer1)
     0x324u, // [169] cr_lancer5 (cr_lancer1)
-    0x02Bu, // [170] sk_archer1 (sk_archer1)
-    0x02Bu, // [171] sk_archer2 (sk_archer1)
-    0x02Bu, // [172] sk_archer3 (sk_archer1)
-    0x02Bu, // [173] sk_archer4 (sk_archer1)
-    0x02Bu, // [174] sk_archer5 (sk_archer1)
+    0x42Bu, // [170] sk_archer1 (sk_archer1)
+    0x42Bu, // [171] sk_archer2 (sk_archer1)
+    0x42Bu, // [172] sk_archer3 (sk_archer1)
+    0x42Bu, // [173] sk_archer4 (sk_archer1)
+    0x42Bu, // [174] sk_archer5 (sk_archer1)
     0x000u, // [175]
     0x000u, // [176]
     0x000u, // [177]
@@ -282,10 +284,10 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x330u, // [235] zealot1 (zealot1)
     0x330u, // [236] zealot2 (zealot1)
     0x330u, // [237] zealot3 (zealot1)
-    0x146u, // [238] cantor1 (cantor1)
-    0x146u, // [239] cantor2 (cantor1)
-    0x146u, // [240] cantor3 (cantor1)
-    0x146u, // [241] cantor4 (cantor1)
+    0x546u, // [238] cantor1 (cantor1)
+    0x546u, // [239] cantor2 (cantor1)
+    0x546u, // [240] cantor3 (cantor1)
+    0x546u, // [241] cantor4 (cantor1)
     0x000u, // [242]
     0x000u, // [243]
     0x000u, // [244]
@@ -318,15 +320,15 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x000u, // [271]
     0x000u, // [272]
     0x000u, // [273]
-    0x148u, // [274] skmage_pois1 (skmage_pois1)
-    0x148u, // [275] skmage_pois2 (skmage_pois1)
-    0x148u, // [276] skmage_pois3 (skmage_pois1)
-    0x148u, // [277] skmage_pois4 (skmage_pois1)
-    0x141u, // [278] fetishshaman1 (fetishshaman1)
-    0x141u, // [279] fetishshaman2 (fetishshaman1)
-    0x141u, // [280] fetishshaman3 (fetishshaman1)
-    0x141u, // [281] fetishshaman4 (fetishshaman1)
-    0x141u, // [282] fetishshaman5 (fetishshaman1)
+    0x548u, // [274] skmage_pois1 (skmage_pois1)
+    0x548u, // [275] skmage_pois2 (skmage_pois1)
+    0x548u, // [276] skmage_pois3 (skmage_pois1)
+    0x548u, // [277] skmage_pois4 (skmage_pois1)
+    0x541u, // [278] fetishshaman1 (fetishshaman1)
+    0x541u, // [279] fetishshaman2 (fetishshaman1)
+    0x541u, // [280] fetishshaman3 (fetishshaman1)
+    0x541u, // [281] fetishshaman4 (fetishshaman1)
+    0x541u, // [282] fetishshaman5 (fetishshaman1)
     0x000u, // [283]
     0x000u, // [284]
     0x000u, // [285]
@@ -348,15 +350,15 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x000u, // [301]
     0x000u, // [302]
     0x000u, // [303]
-    0x046u, // [304] fingermage1 (fingermage1)
-    0x046u, // [305] fingermage2 (fingermage1)
-    0x046u, // [306] fingermage3 (fingermage1)
+    0x446u, // [304] fingermage1 (fingermage1)
+    0x446u, // [305] fingermage2 (fingermage1)
+    0x446u, // [306] fingermage3 (fingermage1)
     0x298u, // [307] regurgitator1 (regurgitator1)
     0x298u, // [308] regurgitator2 (regurgitator1)
     0x298u, // [309] regurgitator3 (regurgitator1)
     0x311u, // [310] doomknight1 (doomknight1)
     0x154u, // [311] doomknight2 (doomknight2)
-    0x142u, // [312] doomknight3 (doomknight3)
+    0x542u, // [312] doomknight3 (doomknight3)
     0x000u, // [313]
     0x000u, // [314]
     0x000u, // [315]
@@ -417,34 +419,34 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x000u, // [370]
     0x000u, // [371]
     0x000u, // [372]
-    0x321u, // [373] slinger1 (slinger1)
-    0x321u, // [374] slinger2 (slinger1)
-    0x321u, // [375] slinger3 (slinger1)
-    0x321u, // [376] slinger4 (slinger1)
+    0x721u, // [373] slinger1 (slinger1)
+    0x721u, // [374] slinger2 (slinger1)
+    0x721u, // [375] slinger3 (slinger1)
+    0x721u, // [376] slinger4 (slinger1)
     0x000u, // [377]
     0x000u, // [378]
     0x000u, // [379]
     0x000u, // [380]
     0x000u, // [381]
     0x000u, // [382]
-    0x141u, // [383] skmage_fire1 (skmage_fire1)
-    0x141u, // [384] skmage_fire2 (skmage_fire1)
-    0x141u, // [385] skmage_fire3 (skmage_fire1)
-    0x141u, // [386] skmage_fire4 (skmage_fire1)
-    0x144u, // [387] skmage_ltng1 (skmage_ltng1)
-    0x144u, // [388] skmage_ltng2 (skmage_ltng1)
-    0x144u, // [389] skmage_ltng3 (skmage_ltng1)
-    0x144u, // [390] skmage_ltng4 (skmage_ltng1)
+    0x541u, // [383] skmage_fire1 (skmage_fire1)
+    0x541u, // [384] skmage_fire2 (skmage_fire1)
+    0x541u, // [385] skmage_fire3 (skmage_fire1)
+    0x541u, // [386] skmage_fire4 (skmage_fire1)
+    0x544u, // [387] skmage_ltng1 (skmage_ltng1)
+    0x544u, // [388] skmage_ltng2 (skmage_ltng1)
+    0x544u, // [389] skmage_ltng3 (skmage_ltng1)
+    0x544u, // [390] skmage_ltng4 (skmage_ltng1)
     0x000u, // [391]
     0x000u, // [392]
     0x000u, // [393]
-    0x321u, // [394] slinger5 (slinger5)
-    0x321u, // [395] slinger6 (slinger5)
-    0x029u, // [396] fetishblow1 (fetishblow1)
-    0x029u, // [397] fetishblow2 (fetishblow1)
-    0x029u, // [398] fetishblow3 (fetishblow1)
-    0x029u, // [399] fetishblow4 (fetishblow1)
-    0x029u, // [400] fetishblow5 (fetishblow1)
+    0x721u, // [394] slinger5 (slinger5)
+    0x721u, // [395] slinger6 (slinger5)
+    0x429u, // [396] fetishblow1 (fetishblow1)
+    0x429u, // [397] fetishblow2 (fetishblow1)
+    0x429u, // [398] fetishblow3 (fetishblow1)
+    0x429u, // [399] fetishblow4 (fetishblow1)
+    0x429u, // [400] fetishblow5 (fetishblow1)
     0x000u, // [401]
     0x000u, // [402]
     0x000u, // [403]
@@ -513,16 +515,16 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x000u, // [466]
     0x000u, // [467]
     0x000u, // [468]
-    0x0E1u, // [469] succubus1 (succubus1)
-    0x0E1u, // [470] succubus2 (succubus1)
-    0x0E1u, // [471] succubus3 (succubus1)
-    0x0E1u, // [472] succubus4 (succubus1)
-    0x0E1u, // [473] succubus5 (succubus1)
-    0x1C1u, // [474] succubuswitch1 (succubuswitch1)
-    0x1C1u, // [475] succubuswitch2 (succubuswitch1)
-    0x1C1u, // [476] succubuswitch3 (succubuswitch1)
-    0x1C1u, // [477] succubuswitch4 (succubuswitch1)
-    0x1C1u, // [478] succubuswitch5 (succubuswitch1)
+    0x4E1u, // [469] succubus1 (succubus1)
+    0x4E1u, // [470] succubus2 (succubus1)
+    0x4E1u, // [471] succubus3 (succubus1)
+    0x4E1u, // [472] succubus4 (succubus1)
+    0x4E1u, // [473] succubus5 (succubus1)
+    0x5C1u, // [474] succubuswitch1 (succubuswitch1)
+    0x5C1u, // [475] succubuswitch2 (succubuswitch1)
+    0x5C1u, // [476] succubuswitch3 (succubuswitch1)
+    0x5C1u, // [477] succubuswitch4 (succubuswitch1)
+    0x5C1u, // [478] succubuswitch5 (succubuswitch1)
     0x311u, // [479] overseer1 (overseer1)
     0x311u, // [480] overseer2 (overseer1)
     0x311u, // [481] overseer3 (overseer1)
@@ -536,11 +538,11 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x000u, // [489]
     0x000u, // [490]
     0x000u, // [491]
-    0x061u, // [492] imp1 (imp1)
-    0x061u, // [493] imp2 (imp1)
-    0x061u, // [494] imp3 (imp1)
-    0x061u, // [495] imp4 (imp1)
-    0x061u, // [496] imp5 (imp1)
+    0x461u, // [492] imp1 (imp1)
+    0x461u, // [493] imp2 (imp1)
+    0x461u, // [494] imp3 (imp1)
+    0x461u, // [495] imp4 (imp1)
+    0x461u, // [496] imp5 (imp1)
     0x000u, // [497]
     0x000u, // [498]
     0x000u, // [499]
@@ -619,11 +621,11 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x000u, // [572]
     0x000u, // [573]
     0x000u, // [574]
-    0x02Bu, // [575] sk_archer6 (sk_archer1)
-    0x02Bu, // [576] sk_archer7 (sk_archer1)
-    0x02Bu, // [577] sk_archer8 (sk_archer1)
-    0x02Bu, // [578] sk_archer9 (sk_archer1)
-    0x02Bu, // [579] sk_archer10 (sk_archer1)
+    0x42Bu, // [575] sk_archer6 (sk_archer1)
+    0x42Bu, // [576] sk_archer7 (sk_archer1)
+    0x42Bu, // [577] sk_archer8 (sk_archer1)
+    0x42Bu, // [578] sk_archer9 (sk_archer1)
+    0x42Bu, // [579] sk_archer10 (sk_archer1)
     0x344u, // [580] bighead6 (bighead1)
     0x344u, // [581] bighead7 (bighead1)
     0x344u, // [582] bighead8 (bighead1)
@@ -649,28 +651,28 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x2A1u, // [602] sandraider9 (sandraider1)
     0x2A1u, // [603] sandraider10 (sandraider1)
     0x2B0u, // [604] deathmauler6 (deathmauler1)
-    0x029u, // [605] quillrat6 (quillrat1)
-    0x029u, // [606] quillrat7 (quillrat1)
-    0x029u, // [607] quillrat8 (quillrat1)
+    0x429u, // [605] quillrat6 (quillrat1)
+    0x429u, // [606] quillrat7 (quillrat1)
+    0x429u, // [607] quillrat8 (quillrat1)
     0x0A8u, // [608] vulture5 (vulture1)
     0x2B0u, // [609] thornhulk5 (thornhulk1)
-    0x321u, // [610] slinger7 (slinger1)
-    0x321u, // [611] slinger8 (slinger1)
-    0x321u, // [612] slinger9 (slinger1)
-    0x3A7u, // [613] cr_archer6 (cr_archer1)
-    0x3A7u, // [614] cr_archer7 (cr_archer1)
+    0x721u, // [610] slinger7 (slinger1)
+    0x721u, // [611] slinger8 (slinger1)
+    0x721u, // [612] slinger9 (slinger1)
+    0x7A7u, // [613] cr_archer6 (cr_archer1)
+    0x7A7u, // [614] cr_archer7 (cr_archer1)
     0x324u, // [615] cr_lancer6 (cr_lancer1)
     0x324u, // [616] cr_lancer7 (cr_lancer1)
     0x324u, // [617] cr_lancer8 (cr_lancer1)
     0x390u, // [618] blunderbore5 (blunderbore1)
     0x390u, // [619] blunderbore6 (blunderbore1)
-    0x141u, // [620] skmage_fire5 (skmage_fire1)
-    0x141u, // [621] skmage_fire6 (skmage_fire1)
-    0x144u, // [622] skmage_ltng5 (skmage_ltng1)
-    0x144u, // [623] skmage_ltng6 (skmage_ltng1)
+    0x541u, // [620] skmage_fire5 (skmage_fire1)
+    0x541u, // [621] skmage_fire6 (skmage_fire1)
+    0x544u, // [622] skmage_ltng5 (skmage_ltng1)
+    0x544u, // [623] skmage_ltng6 (skmage_ltng1)
     0x000u, // [624]
-    0x148u, // [625] skmage_pois5 (skmage_pois1)
-    0x148u, // [626] skmage_pois6 (skmage_pois1)
+    0x548u, // [625] skmage_pois5 (skmage_pois1)
+    0x548u, // [626] skmage_pois6 (skmage_pois1)
     0x2A1u, // [627] pantherwoman5 (pantherwoman1)
     0x2A1u, // [628] pantherwoman6 (pantherwoman1)
     0x221u, // [629] sandleaper6 (sandleaper1)
@@ -678,20 +680,20 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x0C6u, // [631] wraith6 (wraith1)
     0x0C6u, // [632] wraith7 (wraith1)
     0x0C6u, // [633] wraith8 (wraith1)
-    0x0E1u, // [634] succubus6 (succubus1)
-    0x0E1u, // [635] succubus7 (succubus1)
-    0x1C1u, // [636] succubuswitch6 (succubuswitch1)
-    0x1C1u, // [637] succubuswitch7 (succubuswitch1)
-    0x1C1u, // [638] succubuswitch8 (succubuswitch1)
-    0x144u, // [639] willowisp5 (willowisp1)
-    0x144u, // [640] willowisp6 (willowisp1)
-    0x144u, // [641] willowisp7 (willowisp1)
+    0x4E1u, // [634] succubus6 (succubus1)
+    0x4E1u, // [635] succubus7 (succubus1)
+    0x5C1u, // [636] succubuswitch6 (succubuswitch1)
+    0x5C1u, // [637] succubuswitch7 (succubuswitch1)
+    0x5C1u, // [638] succubuswitch8 (succubuswitch1)
+    0x544u, // [639] willowisp5 (willowisp1)
+    0x544u, // [640] willowisp6 (willowisp1)
+    0x544u, // [641] willowisp7 (willowisp1)
     0x225u, // [642] fallen6 (fallen1)
     0x225u, // [643] fallen7 (fallen1)
     0x225u, // [644] fallen8 (fallen1)
-    0x141u, // [645] fallenshaman6 (fallenshaman1)
-    0x141u, // [646] fallenshaman7 (fallenshaman1)
-    0x141u, // [647] fallenshaman8 (fallenshaman1)
+    0x541u, // [645] fallenshaman6 (fallenshaman1)
+    0x541u, // [646] fallenshaman7 (fallenshaman1)
+    0x541u, // [647] fallenshaman8 (fallenshaman1)
     0x22Au, // [648] skeleton6 (skeleton1)
     0x22Au, // [649] skeleton7 (skeleton1)
     0x0A6u, // [650] batdemon6 (batdemon1)
@@ -703,22 +705,22 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x229u, // [656] fetish6 (fetish1)
     0x229u, // [657] fetish7 (fetish1)
     0x229u, // [658] fetish8 (fetish1)
-    0x029u, // [659] fetishblow6 (fetishblow1)
-    0x029u, // [660] fetishblow7 (fetishblow1)
-    0x029u, // [661] fetishblow8 (fetishblow1)
-    0x141u, // [662] fetishshaman6 (fetishshaman1)
-    0x141u, // [663] fetishshaman7 (fetishshaman1)
-    0x141u, // [664] fetishshaman8 (fetishshaman1)
+    0x429u, // [659] fetishblow6 (fetishblow1)
+    0x429u, // [660] fetishblow7 (fetishblow1)
+    0x429u, // [661] fetishblow8 (fetishblow1)
+    0x541u, // [662] fetishshaman6 (fetishshaman1)
+    0x541u, // [663] fetishshaman7 (fetishshaman1)
+    0x541u, // [664] fetishshaman8 (fetishshaman1)
     0x2A0u, // [665] baboon7 (baboon1)
     0x2A0u, // [666] baboon8 (baboon1)
-    0x1C8u, // [667] unraveler6 (unraveler1)
-    0x1C8u, // [668] unraveler7 (unraveler1)
-    0x1C8u, // [669] unraveler8 (unraveler1)
-    0x1C8u, // [670] unraveler9 (unraveler1)
+    0x5C8u, // [667] unraveler6 (unraveler1)
+    0x5C8u, // [668] unraveler7 (unraveler1)
+    0x5C8u, // [669] unraveler8 (unraveler1)
+    0x5C8u, // [670] unraveler9 (unraveler1)
     0x330u, // [671] zealot4 (zealot1)
     0x330u, // [672] zealot5 (zealot1)
-    0x146u, // [673] cantor5 (cantor1)
-    0x146u, // [674] cantor6 (cantor1)
+    0x546u, // [673] cantor5 (cantor1)
+    0x546u, // [674] cantor6 (cantor1)
     0x098u, // [675] vilemother4 (vilemother1)
     0x098u, // [676] vilemother5 (vilemother1)
     0x000u, // [677]
@@ -732,21 +734,21 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x0A9u, // [685] arach6 (arach1)
     0x291u, // [686] megademon4 (megademon1)
     0x291u, // [687] megademon5 (megademon1)
-    0x061u, // [688] imp6 (imp1)
-    0x061u, // [689] imp7 (imp1)
+    0x461u, // [688] imp6 (imp1)
+    0x461u, // [689] imp7 (imp1)
     0x228u, // [690] bonefetish6 (bonefetish1)
     0x228u, // [691] bonefetish7 (bonefetish1)
-    0x046u, // [692] fingermage4 (fingermage1)
-    0x046u, // [693] fingermage5 (fingermage1)
+    0x446u, // [692] fingermage4 (fingermage1)
+    0x446u, // [693] fingermage5 (fingermage1)
     0x298u, // [694] regurgitator4 (regurgitator1)
-    0x1C1u, // [695] vampire6 (vampire1)
-    0x1C1u, // [696] vampire7 (vampire1)
-    0x1C1u, // [697] vampire8 (vampire1)
+    0x5C1u, // [695] vampire6 (vampire1)
+    0x5C1u, // [696] vampire7 (vampire1)
+    0x5C1u, // [697] vampire8 (vampire1)
     0x232u, // [698] reanimatedhorde6 (reanimatedhorde1)
     0x311u, // [699] dkfig1 (doomknight1)
     0x311u, // [700] dkfig2 (doomknight1)
-    0x142u, // [701] dkmag1 (doomknight3)
-    0x142u, // [702] dkmag2 (doomknight3)
+    0x542u, // [701] dkmag1 (doomknight3)
+    0x542u, // [702] dkmag2 (doomknight3)
     0x01Au, // [703] mummy6 (mummy1)
     0x000u, // [704]
     0x000u, // [705]
@@ -757,27 +759,27 @@ inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {
     0x000u, // [710]
     0x000u, // [711]
     0x291u, // [712] megademon6 (megademon1)
-    0x142u, // [713] dkmag3 (doomknight3)
-    0x061u, // [714] imp8 (imp1)
+    0x542u, // [713] dkmag3 (doomknight3)
+    0x461u, // [714] imp8 (imp1)
     0x0ACu, // [715] swarm5 (swarm1)
     0x01Au, // [716] sandmaggot7 (sandmaggot1)
     0x0A9u, // [717] arach7 (arach1)
     0x134u, // [718] scarab8 (scarab1)
-    0x0E1u, // [719] succubus8 (succubus1)
-    0x1C1u, // [720] succubuswitch9 (succubuswitch1)
+    0x4E1u, // [719] succubus8 (succubus1)
+    0x5C1u, // [720] succubuswitch9 (succubuswitch1)
     0x1A3u, // [721] corruptrogue6 (corruptrogue1)
-    0x3A7u, // [722] cr_archer8 (cr_archer1)
+    0x7A7u, // [722] cr_archer8 (cr_archer1)
     0x324u, // [723] cr_lancer9 (cr_lancer1)
     0x311u, // [724] overseer6 (overseer1)
     0x22Au, // [725] skeleton8 (skeleton1)
-    0x02Bu, // [726] sk_archer11 (sk_archer1)
-    0x141u, // [727] skmage_fire7 (skmage_fire1)
-    0x144u, // [728] skmage_ltng7 (skmage_ltng1)
+    0x42Bu, // [726] sk_archer11 (sk_archer1)
+    0x541u, // [727] skmage_fire7 (skmage_fire1)
+    0x544u, // [728] skmage_ltng7 (skmage_ltng1)
     0x000u, // [729]
-    0x148u, // [730] skmage_pois7 (skmage_pois1)
-    0x1C1u, // [731] vampire9 (vampire1)
+    0x548u, // [730] skmage_pois7 (skmage_pois1)
+    0x5C1u, // [731] vampire9 (vampire1)
     0x0C6u, // [732] wraith9 (wraith1)
-    0x144u, // [733] willowisp8 (willowisp1)
+    0x544u, // [733] willowisp8 (willowisp1)
     0x000u, // [734]
     0x000u, // [735]
     0x000u, // [736]

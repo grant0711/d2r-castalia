@@ -141,6 +141,17 @@ Values listed as `N / NM / H` scale progressively across **Normal / Nightmare / 
   - `item_tohit_percent (119)`: **`+50%`**
   - `damageresist (36)`: **`-35%`** *(reckless glass-cannon execute race)*
 
+#### 11. Marksman *(Ranged / Missile Volley)*
+- **HUD Label:** `Marksman`
+- **Boons:**
+  - Native **3-missile fan spread** (`monumod 29` injected into `anEnchants`; works on all `MissA1`/`MissA2` archers, slingers, quill rats, blowdarts, skeleton mages, and `Skill1` missile casters)
+  - `damagepercent (25)`: **`+15% / +25% / +35%`** *(kept modest so overlapping volleys don't one-shot)*
+  - `attackrate (68)` & `item_fastercastrate (105)`: **`+15% / +20% / +25%`**
+  - `item_tohit_percent (119)`: **`+35% / +50% / +65%`**
+- **Bust (Glass Sniper — rewards gap-closing):**
+  - `damageresist (36)`: **`-35%`** *(strict `±35%` grid)*
+  - `item_armor_percent (16)`: **`-25%`**
+
 ---
 
 ## 3. Permitted Unique Archetypes by Monster Family (All 64 Spawnable `umon` Families)

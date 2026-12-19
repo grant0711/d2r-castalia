@@ -2195,6 +2195,7 @@ def build_monstats(cfg: dict) -> str:
     # UniqueSublinePanel renders ONE unified single line below every monster's health bar.
     for _r in rows:
         _r["DescStr"] = ""
+    m_updates.append((3216, "monsteruniqueprop7", ""))
     m_updates.append((3218, "monsteruniqueprop9", ""))
     m_updates.append((10077, "UndeadDescriptX", ""))
     m_updates.append((10078, "DemonID", ""))

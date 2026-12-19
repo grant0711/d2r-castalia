@@ -1668,12 +1668,10 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 			}
 		}
-		// Place calibration widgets visible at y=-600 (off-screen) so D2R actually runs fitToText layout!
-		const D2RL::Widgets::Rect offscreen{ 0, -600, 100, 54 };
+		// Keep widgets on-screen (y=0) during 2-frame town calibration so D2R does not cull fitToText!
 		for (const auto& it : kBatch0) {
 			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 			if (gWidgetSvc->findWidget(ctx, panelH, it.slot, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
-				if (gWidgetSvc->setWidgetRect) gWidgetSvc->setWidgetRect(ctx, wh, &offscreen);
 				gWidgetSvc->setText(ctx, wh, it.text);
 				gWidgetSvc->setWidgetVisible(ctx, wh, true);
 				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
@@ -1691,6 +1689,18 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 	}
 
 	if (gSublineCalibStage == 1) {
+		// Wait until D2R has actually run fitToText on G0 ("Cinderborn" != initial 100px)
+		D2RL::Widgets::WidgetHandle probeH = D2RL::Widgets::InvalidHandle;
+		int32_t probeW = 100;
+		if (gWidgetSvc->findWidget(ctx, panelH, "G0", &probeH) == D2RL::Widgets::Result::Success && probeH != D2RL::Widgets::InvalidHandle) {
+			D2RL::Widgets::Rect pr{};
+			if (gWidgetSvc->getWidgetRect(ctx, probeH, &pr) == D2RL::Widgets::Result::Success) probeW = pr.width;
+			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, probeH);
+		}
+		if (probeW == 100) {
+			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);
+			return false;
+		}
 		for (const auto& it : kBatch0) {
 			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 			if (gWidgetSvc->findWidget(ctx, panelH, it.slot, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
@@ -1698,14 +1708,13 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 				if (gWidgetSvc->getWidgetRect(ctx, wh, &r) == D2RL::Widgets::Result::Success && r.width > 0 && r.width < 1200) {
 					gMeasuredTokenWidths[it.text] = r.width;
 				}
+				gWidgetSvc->setWidgetVisible(ctx, wh, false);
 				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 			}
 		}
-		const D2RL::Widgets::Rect offscreen{ 0, -600, 100, 54 };
 		for (const auto& it : kBatch1) {
 			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 			if (gWidgetSvc->findWidget(ctx, panelH, it.slot, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
-				if (gWidgetSvc->setWidgetRect) gWidgetSvc->setWidgetRect(ctx, wh, &offscreen);
 				gWidgetSvc->setText(ctx, wh, it.text);
 				gWidgetSvc->setWidgetVisible(ctx, wh, true);
 				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
@@ -1717,6 +1726,19 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 	}
 
 	if (gSublineCalibStage == 2) {
+		// Wait until D2R has actually run fitToText on G0 ("Phys" != "Cinderborn" width)
+		const int32_t prevG0 = LookupTokenWidth("Cinderborn");
+		D2RL::Widgets::WidgetHandle probeH = D2RL::Widgets::InvalidHandle;
+		int32_t probeW = prevG0;
+		if (gWidgetSvc->findWidget(ctx, panelH, "G0", &probeH) == D2RL::Widgets::Result::Success && probeH != D2RL::Widgets::InvalidHandle) {
+			D2RL::Widgets::Rect pr{};
+			if (gWidgetSvc->getWidgetRect(ctx, probeH, &pr) == D2RL::Widgets::Result::Success) probeW = pr.width;
+			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, probeH);
+		}
+		if (probeW == prevG0) {
+			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);
+			return false;
+		}
 		for (const auto& it : kBatch1) {
 			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 			if (gWidgetSvc->findWidget(ctx, panelH, it.slot, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
@@ -1724,6 +1746,7 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 				if (gWidgetSvc->getWidgetRect(ctx, wh, &r) == D2RL::Widgets::Result::Success && r.width > 0 && r.width < 1200) {
 					gMeasuredTokenWidths[it.text] = r.width;
 				}
+				gWidgetSvc->setWidgetVisible(ctx, wh, false);
 				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 			}
 		}
@@ -1731,10 +1754,11 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 		gPanelSvc->closePanel(ctx, gSublinePanel);
 		gSublinePanelOpen = false;
 		gSublineCalibStage = 3;
-		LogLine("[CastaliaUnique] Pre-measured %zu exact D2R token widths (Demon=%d |= %d Res:=%d Weak:=%d Fire++=%d Cinderborn=%d)",
+		LogLine("[CastaliaUnique] Pre-measured %zu exact D2R token widths (Demon=%d Undead=%d |= %d ,=%d Res:=%d Weak:=%d Phys=%d Fire++=%d Pois++=%d Cinderborn=%d)",
 			gMeasuredTokenWidths.size(),
-			LookupTokenWidth("Demon"), LookupTokenWidth("|"), LookupTokenWidth("Res:"),
-			LookupTokenWidth("Weak:"), LookupTokenWidth("Fire++"), LookupTokenWidth("Cinderborn"));
+			LookupTokenWidth("Demon"), LookupTokenWidth("Undead"), LookupTokenWidth("|"), LookupTokenWidth(","),
+			LookupTokenWidth("Res:"), LookupTokenWidth("Weak:"), LookupTokenWidth("Phys"),
+			LookupTokenWidth("Fire++"), LookupTokenWidth("Pois++"), LookupTokenWidth("Cinderborn"));
 		return true;
 	}
 	if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);

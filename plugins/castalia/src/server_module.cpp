@@ -1536,33 +1536,121 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	return D2RL::Encounters::Result::Success;
 }
 
-static std::string FormatUniqueSublineText(const UniqueArchetypeState& st, bool enraged) {
-	static const char* kElemName[6] = {
-		"Phys", // 0
-		"Mag",  // 1
-		"Fire", // 2
-		"Ltng", // 3
-		"Cold", // 4
-		"Pois", // 5
+static std::string BuildUniqueSublinePanelJson() {
+	struct SlotDef { const char* name; const char* color; const char* fontFace; };
+	static constexpr SlotDef kSlots[] = {
+		{ "G0", "$FontColorGoldYellow", nullptr },
+		{ "G1", "$FontColorGoldYellow", nullptr },
+		{ "G2", "$FontColorGoldYellow", nullptr },
+		{ "G3", "$FontColorGoldYellow", nullptr },
+		{ "S0", "$FontColorGoldYellow", "Formal" },
+		{ "S1", "$FontColorGoldYellow", "Formal" },
+		{ "S2", "$FontColorGoldYellow", "Formal" },
+		{ "C0", "$FontColorGoldYellow", nullptr },
+		{ "C1", "$FontColorGoldYellow", nullptr },
+		{ "C2", "$FontColorGoldYellow", nullptr },
+		{ "C3", "$FontColorGoldYellow", nullptr },
+		{ "C4", "$FontColorGoldYellow", nullptr },
+		{ "E0", "$FontColorLightGold",  nullptr }, // Phys
+		{ "E1", "$FontColorOrange",     nullptr }, // Mag
+		{ "E2", "$FontColorRed",        nullptr }, // Fire
+		{ "E3", "$FontColorYellow",     nullptr }, // Ltng
+		{ "E4", "$FontColorBlue",       nullptr }, // Cold
+		{ "E5", "$FontColorGreen",      nullptr }, // Pois
+		{ "R0", "$FontColorRed",        nullptr }, // [Enraged]
+	};
+	std::string j = R"json({
+	"type": "Panel", "name": "castalia/UniqueSublinePanel",
+	"fields": {
+		"priority": -90,
+		"anchor": { "x": 0.5, "y": 0.0 },
+		"rect": { "x": -700, "y": 148, "width": 1400, "height": 54 },
+		"focusOnShow": false,
+		"canStealFocus": false,
+		"eatAllInput": false
+	},
+	"children": [
+)json";
+	for (size_t i = 0; i < sizeof(kSlots) / sizeof(kSlots[0]); ++i) {
+		if (i > 0) j += ",\n";
+		j += "\t\t{\n\t\t\t\"type\": \"TextBoxWidget\", \"name\": \"";
+		j += kSlots[i].name;
+		j += "\",\n\t\t\t\"fields\": {\n\t\t\t\t\"rect\": { \"x\": 0, \"y\": 0, \"width\": 100, \"height\": 54 },\n\t\t\t\t\"text\": \"\",\n\t\t\t\t\"style\": {\n\t\t\t\t\t\"fontColor\": \"";
+		j += kSlots[i].color;
+		j += "\",\n\t\t\t\t\t\"pointSize\": \"$MediumFontSize\",\n";
+		if (kSlots[i].fontFace) {
+			j += "\t\t\t\t\t\"fontFace\": \"";
+			j += kSlots[i].fontFace;
+			j += "\",\n";
+		}
+		j += "\t\t\t\t\t\"alignment\": { \"h\": \"center\", \"v\": \"top\" },\n\t\t\t\t\t\"dropShadow\": \"$DefaultDropShadow\"\n\t\t\t\t}\n\t\t\t}\n\t\t}";
+	}
+	j += "\n\t]\n}";
+	return j;
+}
+
+static int32_t EstimateExocetWidth(const std::string& s) noexcept {
+	int32_t w = 0;
+	for (unsigned char ch : s) {
+		if (ch == ' ') w += 9;
+		else if (ch == '|' || ch == 'I' || ch == 'i' || ch == 'l' || ch == ':' || ch == ',' || ch == '.') w += 10;
+		else if (ch == '+' || ch == '[' || ch == ']') w += 14;
+		else if (ch == 'W' || ch == 'M' || ch == 'm' || ch == 'w') w += 22;
+		else if (ch >= 'A' && ch <= 'Z') w += 17;
+		else w += 14;
+	}
+	return std::max(12, w + 4);
+}
+
+static void RenderUniqueSublineWidgets(
+	const D2RL::PluginContext* ctx,
+	D2RL::Widgets::WidgetHandle panelH,
+	const UniqueArchetypeState& st,
+	bool enraged
+) noexcept {
+	if (!ctx || !gWidgetSvc || !gWidgetSvc->findWidget || !gWidgetSvc->setText ||
+		!gWidgetSvc->setWidgetRect || !gWidgetSvc->setWidgetVisible) return;
+
+	static const char* kAllSlots[] = {
+		"G0","G1","G2","G3","S0","S1","S2","C0","C1","C2","C3","C4",
+		"E0","E1","E2","E3","E4","E5","R0"
+	};
+	static const char* kElemName[6] = { "Phys", "Mag", "Fire", "Ltng", "Cold", "Pois" };
+	static const char* kElemSlot[6] = { "E0", "E1", "E2", "E3", "E4", "E5" };
+
+	struct Seg { const char* slot; std::string text; int32_t w; };
+	std::vector<Seg> segs;
+	int gIdx = 0, sIdx = 0, cIdx = 0;
+	auto addGold = [&](const std::string& t) {
+		static const char* kG[4] = { "G0", "G1", "G2", "G3" };
+		if (gIdx < 4) segs.push_back({ kG[gIdx++], t, EstimateExocetWidth(t) });
+	};
+	auto addSep = [&]() {
+		static const char* kS[3] = { "S0", "S1", "S2" };
+		if (sIdx < 3) segs.push_back({ kS[sIdx++], "|", 22 });
+	};
+	auto addComma = [&]() {
+		static const char* kC[5] = { "C0", "C1", "C2", "C3", "C4" };
+		if (cIdx < 5) segs.push_back({ kC[cIdx++], ",", 14 });
 	};
 
-	std::string out = CastaliaUnique::ArchetypeName(st.archetype);
+	addGold(CastaliaUnique::ArchetypeName(st.archetype));
 	if (enraged && st.archetype == CastaliaUnique::Archetype::Berserker) {
-		out += " [Enraged]";
+		segs.push_back({ "R0", "[Enraged]", EstimateExocetWidth("[Enraged]") });
 	}
 
-	// Base monster metadata (Demon/Undead + base ±35% resistance steps)
 	CastaliaUnique::MonsterHudMeta meta{};
 	if (st.classId < CastaliaUnique::kClassArchetypePoolCount) {
 		meta = CastaliaUnique::kMonsterHudMeta[st.classId];
 	}
 	if ((meta.flags & 1u) != 0) {
-		out += " | Demon";
+		addSep();
+		addGold("Demon");
 	} else if ((meta.flags & 2u) != 0) {
-		out += " | Undead";
+		addSep();
+		addGold("Undead");
 	}
 
-	// Combine base ±35% steps with archetype ±35% shifts (strict ±35% / ±70% grid)
 	int steps[6];
 	for (int i = 0; i < 6; ++i) steps[i] = meta.resSteps[i];
 	switch (st.archetype) {
@@ -1582,31 +1670,63 @@ static std::string FormatUniqueSublineText(const UniqueArchetypeState& st, bool 
 	default: break;
 	}
 	if ((meta.flags & 4u) != 0) {
-		steps[0] = 0; // Incorporeal Wraiths already display D2R's native "Immune to Physical"
+		steps[0] = 0; // Incorporeal Wraiths already display native "Immune to Physical"
 	}
 
-	std::string weakStr, resStr;
+	std::vector<int> weakIdx, resIdx;
 	for (int i = 0; i < 6; ++i) {
 		const int s = std::clamp(steps[i], -2, 2);
-		if (s < 0) {
-			if (!weakStr.empty()) weakStr += ", ";
-			weakStr += kElemName[i];
-			if (s <= -2) weakStr += "++";
-		} else if (s > 0) {
-			if (!resStr.empty()) resStr += ", ";
-			resStr += kElemName[i];
-			if (s >= 2) resStr += "++";
+		if (s < 0) weakIdx.push_back(i);
+		else if (s > 0) resIdx.push_back(i);
+	}
+	if (!weakIdx.empty()) {
+		addSep();
+		addGold("Weak:");
+		for (size_t k = 0; k < weakIdx.size(); ++k) {
+			if (k > 0) addComma();
+			const int ei = weakIdx[k];
+			std::string lbl = kElemName[ei];
+			if (steps[ei] <= -2) lbl += "++";
+			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl) });
 		}
 	}
-	if (!weakStr.empty()) {
-		out += " | Weak: ";
-		out += weakStr;
+	if (!resIdx.empty()) {
+		addSep();
+		addGold("Res:");
+		for (size_t k = 0; k < resIdx.size(); ++k) {
+			if (k > 0) addComma();
+			const int ei = resIdx[k];
+			std::string lbl = kElemName[ei];
+			if (steps[ei] >= 2) lbl += "++";
+			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl) });
+		}
 	}
-	if (!resStr.empty()) {
-		out += " | Res: ";
-		out += resStr;
+
+	int32_t totalW = 0;
+	for (const auto& sg : segs) totalW += sg.w;
+	int32_t curX = 700 - (totalW / 2);
+
+	// Hide all slots first, then position & show active ones
+	for (const char* sname : kAllSlots) {
+		D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
+		if (gWidgetSvc->findWidget(ctx, panelH, sname, &wh) == D2RL::Widgets::Result::Success &&
+			wh != D2RL::Widgets::InvalidHandle) {
+			gWidgetSvc->setWidgetVisible(ctx, wh, false);
+			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
+		}
 	}
-	return out;
+	for (const auto& sg : segs) {
+		D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
+		if (gWidgetSvc->findWidget(ctx, panelH, sg.slot, &wh) == D2RL::Widgets::Result::Success &&
+			wh != D2RL::Widgets::InvalidHandle) {
+			const D2RL::Widgets::Rect r{ curX, 0, sg.w, 54 };
+			gWidgetSvc->setWidgetRect(ctx, wh, &r);
+			gWidgetSvc->setText(ctx, wh, sg.text.c_str());
+			gWidgetSvc->setWidgetVisible(ctx, wh, true);
+			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
+		}
+		curX += sg.w;
+	}
 }
 
 static void CloseUniqueSublinePanel(const D2RL::PluginContext* ctx) noexcept {
@@ -1659,16 +1779,10 @@ static void __cdecl OnCastaliaOverlayFrame(
 	}
 
 	D2RL::Widgets::WidgetHandle panelH = D2RL::Widgets::InvalidHandle;
-	if (gWidgetSvc->findPanel && gWidgetSvc->findWidget && gWidgetSvc->setText &&
+	if (gWidgetSvc->findPanel &&
 		gWidgetSvc->findPanel(ctx, "castalia/UniqueSublinePanel", &panelH) == D2RL::Widgets::Result::Success &&
 		panelH != D2RL::Widgets::InvalidHandle) {
-		D2RL::Widgets::WidgetHandle txtH = D2RL::Widgets::InvalidHandle;
-		if (gWidgetSvc->findWidget(ctx, panelH, "SublineText", &txtH) == D2RL::Widgets::Result::Success &&
-			txtH != D2RL::Widgets::InvalidHandle) {
-			const std::string line = FormatUniqueSublineText(st, enraged);
-			gWidgetSvc->setText(ctx, txtH, line.c_str());
-			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, txtH);
-		}
+		RenderUniqueSublineWidgets(ctx, panelH, st, enraged);
 		if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);
 	}
 	gSublineLastUnitId  = hd.unitId;
@@ -4778,32 +4892,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 			D2RL::HasResourceServiceField(gResSvc, D2RL::ResourceServiceRequiredSize) &&
 			gCtx->QueryService(&gPanelSvc) == D2RL::ServiceQueryResult::Success &&
 			D2RL::HasPanelServiceField(gPanelSvc, D2RL::PanelServiceRequiredSize)) {
-			gSublinePanelJson = R"json({
-	"type": "Panel", "name": "castalia/UniqueSublinePanel",
-	"fields": {
-		"priority": -90,
-		"anchor": { "x": 0.5, "y": 0.0 },
-		"rect": { "x": -700, "y": 148, "width": 1400, "height": 54 },
-		"focusOnShow": false,
-		"canStealFocus": false,
-		"eatAllInput": false
-	},
-	"children": [
-		{
-			"type": "TextBoxWidget", "name": "SublineText",
-			"fields": {
-				"rect": { "x": 0, "y": 0, "width": 1400, "height": 54 },
-				"text": "",
-				"style": {
-					"fontColor": "$FontColorGoldYellow",
-					"pointSize": "$MediumFontSize",
-					"alignment": { "h": "center", "v": "top" },
-					"dropShadow": "$DefaultDropShadow"
-				}
-			}
-		}
-	]
-})json";
+			gSublinePanelJson = BuildUniqueSublinePanelJson();
 			D2RL::Resources::ResourceRegistration rreg{};
 			rreg.structSize = D2RL::Resources::ResourceRegistrationSize;
 			rreg.flags      = 0;

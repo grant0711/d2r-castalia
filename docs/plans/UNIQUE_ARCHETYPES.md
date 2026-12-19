@@ -19,7 +19,9 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 
 ---
 
-## 2. The 10 Canonical Unique Archetypes (`itemstatcost.txt`)
+## 2. The 10 Canonical Unique Archetypes (`itemstatcost.txt`, `N / NM / H` Scaling)
+
+Values listed as `N / NM / H` scale progressively across **Normal / Nightmare / Hell** (replacing vanilla's 1 / 2 / 3 random `monumod` affix count with deterministic difficulty scaling).
 
 ### A. Elemental Archetypes (4)
 
@@ -27,8 +29,8 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 - **HUD Label:** `Cinderborn`
 - **Boons:**
   - `fireresist (39)`: **`+35%`** *(cap 99%)*
-  - `firemindam (48)` / `firemaxdam (49)`: `mlvl`-scaled fire damage on melee/missile hits
-  - `passive_fire_mastery (329)`: **`+35%`** *(empowers native Fire spells)*
+  - `firemindam (48)` / `firemaxdam (49)`: `mlvl`-scaled fire damage (`1.0× / 1.4× / 1.8×` across N/NM/H)
+  - `passive_fire_mastery (329)`: **`+25% / +40% / +60%`** *(empowers native Fire spells)*
 - **Bust (Fire Law):**
   - `damageresist (36)`: **`-15%`**
 
@@ -36,10 +38,10 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 - **HUD Label:** `Frostbound`
 - **Boons:**
   - `coldresist (43)`: **`+35%`** *(cap 99%)*
-  - `damageresist (36)`: **`+15%`** *(cap 99%; matches Cryostasis physical durability)*
-  - `coldmindam (54)` / `coldmaxdam (55)`: `mlvl`-scaled cold damage on melee/missile hits
+  - `damageresist (36)`: **`+15% / +20% / +25%`** *(cap 99%; matches Cryostasis physical durability)*
+  - `coldmindam (54)` / `coldmaxdam (55)`: `mlvl`-scaled cold damage (`1.0× / 1.4× / 1.8×` across N/NM/H)
   - `coldlength (56)`: **`+75` frames (3.0s)** chill duration
-  - `passive_cold_mastery (331)`: **`+35%`** *(empowers native Cold spells)*
+  - `passive_cold_mastery (331)`: **`+25% / +40% / +60%`** *(empowers native Cold spells)*
 - **Bust (Cold Law):**
   - `velocitypercent (67)`: **`-15%`**
   - `attackrate (68)`: **`-15%`**
@@ -48,10 +50,10 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 - **HUD Label:** `Stormcaller`
 - **Boons:**
   - `lightresist (41)`: **`+35%`** *(cap 99%)*
-  - `velocitypercent (67)`: **`+20%`** *(matches Overcharge speed surge)*
-  - `attackrate (68)`: **`+20%`** *(matches Overcharge speed surge)*
-  - `lightmindam (50)` / `lightmaxdam (51)`: high-variance `mlvl`-scaled lightning damage on hits
-  - `passive_ltng_mastery (330)`: **`+35%`** *(empowers native Lightning spells)*
+  - `velocitypercent (67)`: **`+15% / +20% / +25%`** *(matches Overcharge speed surge)*
+  - `attackrate (68)`: **`+15% / +20% / +25%`** *(matches Overcharge speed surge)*
+  - `lightmindam (50)` / `lightmaxdam (51)`: high-variance `mlvl`-scaled lightning damage (`1.0× / 1.4× / 1.9×`)
+  - `passive_ltng_mastery (330)`: **`+25% / +40% / +60%`** *(empowers native Lightning spells)*
 - **Bust (Lightning Law):**
   - `item_armor_percent (16)`: **`-35%`**
 
@@ -59,9 +61,9 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 - **HUD Label:** `Blighted`
 - **Boons:**
   - `poisonresist (45)`: **`+35%`** *(cap 99%)*
-  - `poisonmindam (57)` / `poisonmaxdam (58)`: `mlvl`-scaled poison damage on hits
+  - `poisonmindam (57)` / `poisonmaxdam (58)`: `mlvl`-scaled poison damage (`1.0× / 1.5× / 2.0×`)
   - `poisonlength (59)`: **`+125` frames (5.0s)** poison duration
-  - `passive_pois_mastery (332)`: **`+35%`** *(empowers native Poison spells)*
+  - `passive_pois_mastery (332)`: **`+25% / +40% / +60%`** *(empowers native Poison spells)*
 - **Bust (Poison Law):**
   - `item_maxhp_percent (76)`: **`-20%`** *(applied on spawn so bar starts full at 80% HP)*
 
@@ -74,8 +76,8 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 - **Boons:**
   - `damageresist (36)`: **`+35%`** *(cap 99%; aligns with Castalia's ±35% resistance grid)*
   - `item_armor_percent (16)`: **`+100%`**
-  - `damagepercent (25)`: **`+110%`** *(2.1× physical damage — hits hard without vanilla's 4.5×–9.0× Extra Strong + Fanaticism + Cursed one-shots; vanilla Extra Strong alone is +150%)*
-  - `item_crushingblow (136)`: **`+15%`**
+  - `damagepercent (25)`: **`+90% / +130% / +175%`** *(`1.9× / 2.3× / 2.75×` physical damage — hits hard like a true Juggernaut without vanilla's 4.5×–9.0× Extra Strong + Fanaticism + Cursed one-shots)*
+  - `item_crushingblow (136)`: **`10% / 15% / 25%`**
   - `item_fastergethitrate (99)`: **`+50%`**
 - **Bust:**
   - `velocitypercent (67)`: **`-15%`** *(slow, telegraphed, kiteable)*
@@ -83,13 +85,13 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 #### 6. Ravager *(Fast Physical + Amplify Damage)*
 - **HUD Label:** `Ravager`
 - **Boons:**
-  - `velocitypercent (67)`: **`+35%`**
-  - `attackrate (68)`: **`+30%`**
-  - `other_animrate (69)`: **`+20%`**
-  - `damagepercent (25)`: **`+35%`** *(paired with +30% IAS → ~1.75× physical DPS)*
-  - `item_tohit_percent (119)`: **`+50%`**
+  - `velocitypercent (67)`: **`+25% / +35% / +40%`**
+  - `attackrate (68)`: **`+20% / +30% / +35%`**
+  - `other_animrate (69)`: **`+15% / +20% / +25%`**
+  - `damagepercent (25)`: **`+25% / +40% / +60%`**
+  - `item_tohit_percent (119)`: **`+40% / +50% / +65%`**
   - `item_openwounds (135)`: **`+25%`**
-  - `item_skillonhit (198)`: **`35%` Chance to Cast Lvl 1 `Amplify Damage` (`66`) on melee hit** *(layer `(66 << 6) | 1` set via `setUnitStat` on spawn — Castalia's `-33%` Phys Res for 8.0s; blocked hits do not proc it)*
+  - `item_skillonhit (198)`: **`25% / 35% / 45%` Chance to Cast Lvl 1 `Amplify Damage` (`66`) on melee hit** *(layer `(66 << 6) | 1` — Castalia's `-33%` Phys Res for 8.0s; blocked hits do not proc it)*
 - **Bust:**
   - `item_armor_percent (16)`: **`-25%`** *(aggressive hunter, softer guard)*
   - `item_fastergethitrate (99)`: **`-50%`** *(staggers easily when struck)*
@@ -98,11 +100,11 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 - **HUD Label:** `Hexweaver`
 - **Boons:**
   - `magicresist (37)`: **`+35%`** *(cap 99%)*
-  - `item_fastercastrate (105)`: **`+40%`**
-  - `magicmindam (52)` / `magicmaxdam (53)`: `mlvl`-scaled magic damage on hits
-  - `passive_mag_mastery (357)`: **`+35%`**
+  - `item_fastercastrate (105)`: **`+25% / +35% / +50%`**
+  - `magicmindam (52)` / `magicmaxdam (53)`: `mlvl`-scaled magic damage (`1.0× / 1.4× / 1.8×`)
+  - `passive_mag_mastery (357)`: **`+25% / +40% / +60%`**
   - `manadrainmindam (62)`: calibrated light mana siphon
-  - `item_skillonhit (198)`: **`35%` Chance to Cast monster-only `MonLowerResist`** on melee or missile hit *(cloned dedicated monster curse row decoupled from Necromancer slot `91`: `-30%` Fire/Cold/Lightning/Poison/**Magic** Resist on players for `8.0s` via `aurastat1..5`; fires on both `domeleedamage` and `domissiledamage`, blocked hits do not proc it)*
+  - `item_skillonhit (198)`: **`25% / 35% / 45%` Chance to Cast monster-only `MonLowerResist`** on melee or missile hit *(cloned dedicated monster curse row: `-20% / -25% / -35%` Fire/Cold/Lightning/Poison/Magic Resist on players for `8.0s` via `aurastat1..5`; fires on both `domeleedamage` and `domissiledamage`, blocked hits do not proc it)*
 - **Bust:**
   - `damageresist (36)`: **`-15%`** *(fragile to steel)*
 
@@ -113,10 +115,10 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 #### 8. Blooddrinker *(Vampiric)*
 - **HUD Label:** `Blooddrinker`
 - **Boons:**
-  - `lifedrainmindam (60)`: **`+15%`** *(or C++ `CombatService` heal-on-unblocked-hit capped per hit to prevent infinite stalls)*
-  - `damagepercent (25)`: **`+45%`** *(harder unblocked hits make life steal genuinely threatening)*
-  - `item_openwounds (135)`: **`+35%`**
-  - `item_tohit_percent (119)`: **`+35%`**
+  - `lifedrainmindam (60)`: **`12% / 15% / 20%`** *(or C++ `CombatService` heal-on-unblocked-hit capped per hit to prevent infinite stalls)*
+  - `damagepercent (25)`: **`+40% / +65% / +95%`** *(harder unblocked hits make life steal genuinely threatening)*
+  - `item_openwounds (135)`: **`+25% / +35% / +50%`**
+  - `item_tohit_percent (119)`: **`+35% / +50% / +65%`**
 - **Counterplay:** Rewards high Block, Defense, Stun, or kiting; unblocked hits sustain the monster.
 
 #### 9. Spellbreaker *(Anti-Caster)*
@@ -124,17 +126,18 @@ Every elemental archetype obeys the **exact same Law of Elements** players alrea
 - **Boons:**
   - `fireresist (39)`, `lightresist (41)`, `coldresist (43)`, `poisonresist (45)`, `magicresist (37)`: **`+35%`** *(all capped at 99%)*
   - `magic_damage_reduction (35)`: `mlvl`-scaled flat MDR
+  - `damagepercent (25)`: **`+15% / +25% / +35%`** *(so it isn't a harmless punching bag)*
 - **Bust:**
   - `damageresist (36)`: **`-35%`** *(flips party roles — casters support/CC while physical fighters melt it)*
 
 #### 10. Berserker *(Execute Enrage)*
 - **HUD Label:** `Berserker`
 - **Above 40% HP:**
-  - `damagepercent (25)`: **`+20%`**
+  - `damagepercent (25)`: **`+20% / +25% / +30%`**
 - **Below 40% HP** *(live `hitpoints (6)` / `maxhp (7)` check in `OnCastaliaStatRule`)*:
-  - `damagepercent (25)`: **`+120%`** *(terrifying execute race, still below vanilla's +150% Extra Strong + aura stacks)*
-  - `velocitypercent (67)`: **`+40%`**
-  - `attackrate (68)`: **`+45%`**
+  - `damagepercent (25)`: **`+90% / +130% / +180%`** *(terrifying execute race)*
+  - `velocitypercent (67)`: **`+30% / +40% / +45%`**
+  - `attackrate (68)`: **`+35% / +45% / +55%`**
   - `item_tohit_percent (119)`: **`+50%`**
   - `damageresist (36)`: **`-20%`** *(reckless glass-cannon execute race)*
 
@@ -229,41 +232,53 @@ Random Uniques roll deterministically from `seed` strictly within their monster 
 
 ---
 
-## 4. SuperUnique Signature Map (Exaggerated / Dual-Archetype)
+## 4. SuperUnique Dual-Archetype System (Transparent 2-Archetype Stacking)
 
-SuperUniques sit one rung above Random Uniques on the same axis (~`1.35×` archetype expression or a signature dual-archetype pairing, plus linear `P2–P8` co-op skill scaling):
+Every SuperUnique is a **hand-curated pair of 2 Canonical Archetypes** (displayed cleanly as e.g. `Cinderborn · Juggernaut`), stacking both archetypes' stats transparently — zero new mechanics for players to memorize, and emergent dual-archetype interactions!
 
-| Act | SuperUnique | Zone | Signature Archetype(s) |
+### Stacking Guardrails (Preventing Degenerate Combos)
+To keep double-offensive or double-speed pairings thrilling without recreating vanilla's `9×` one-shot spikes:
+- **Combined `damagepercent` cap:** **`+130%` (Normal) / `+180%` (NM) / `+235%` (Hell)** *(e.g. `Juggernaut + Berserker` `<40%` HP caps at `3.35×` instead of `4.55×`, still brutal without instant one-shots)*.
+- **Combined `velocitypercent` / `attackrate` cap:** **`+45% / +55% / +60%`** *(keeps `Stormcaller + Ravager` fast and readable without teleport-speed animation glitches)*.
+- **Resistance cap:** **`99%`** on all 6 resistances (zero accidental immunities).
+
+### Emergent Dual-Archetype Examples
+- **`Cinderborn + Juggernaut`** (*The Smith*, *Hephasto*): Cinderborn's `-15%` Phys DR trims Juggernaut's `+35%` → net `+20%` Phys DR, `+35%` FiRes, heavy Physical + Fire blows, slow stride.
+- **`Juggernaut + Berserker`** (*Treehead Woodfist*, *Shenk*, *Lister*): Starts as a slow armored tank (`+35%` Phys DR, `-15%` FRW); below 40% HP, cracks open (`+15%` Phys DR) and surges into a fast, crushing berserker (`+30%` net FRW, `+55%` IAS, `+235%` Hell ED cap).
+- **`Stormcaller + Ravager`** (*Fangskin*, *Bartuc*): Blistering speed (`+60%` cap), Lightning + Amplify Damage, AND double-exposed guard (`-60%` Def, `-50%` FHR) — a glass-cannon assassin that staggers when you counter-hit.
+- **`Hexweaver + Spellbreaker`** (*Lord De Seis*, *Nihlathak*): Wards all magic/elements (`+35%` all res, `+70%` MagRes), rapid `MonLowerResist`, and double physical weakness (`-50%` Phys DR).
+
+| Act | SuperUnique | Zone | Dual Archetype Pair |
 |---:|---|---|---|
 | **A1** | **Corpsefire** | Den of Evil | **Blighted** + **Juggernaut** |
-| **A1** | **Bishibosh** | Cold Plains | **Cinderborn** *(Exaggerated)* |
-| **A1** | **Blood Raven** | Burial Grounds | **Ravager** + **Hexweaver** *(Ranged Kiter + Raise Dead)* |
-| **A1** | **Bonebreak** | Crypt | **Juggernaut** *(Exaggerated)* |
-| **A1** | **Coldcrow** | Cave 1 | **Frostbound** *(Exaggerated)* |
-| **A1** | **Rakanishu** | Stony Field | **Stormcaller** *(Exaggerated)* |
+| **A1** | **Bishibosh** | Cold Plains | **Cinderborn** + **Hexweaver** |
+| **A1** | **Blood Raven** | Burial Grounds | **Ravager** + **Hexweaver** |
+| **A1** | **Bonebreak** | Crypt | **Juggernaut** + **Blighted** |
+| **A1** | **Coldcrow** | Cave 1 | **Frostbound** + **Ravager** |
+| **A1** | **Rakanishu** | Stony Field | **Stormcaller** + **Berserker** |
 | **A1** | **Treehead Woodfist** | Dark Wood | **Juggernaut** + **Berserker** |
-| **A1** | **Griswold** | Tristram | **Juggernaut** + **Blood-Drinker** |
-| **A1** | **The Countess** | Tower Cellar 5 | **Cinderborn** + **Hexweaver** |
+| **A1** | **Griswold** | Tristram | **Juggernaut** + **Blooddrinker** |
+| **A1** | **The Countess** | Tower Cellar 5 | **Cinderborn** + **Blooddrinker** |
 | **A1** | **Pitspawn Fouldog** | Jail 2 | **Frostbound** + **Ravager** |
 | **A1** | **The Smith** | Barracks | **Juggernaut** + **Cinderborn** |
 | **A1** | **Boneash** | Cathedral | **Blighted** + **Frostbound** |
 | **A2** | **Radament** | Sewers 3 | **Blighted** + **Hexweaver** |
 | **A2** | **Creeping Feature** | Stony Tomb 2 | **Frostbound** + **Juggernaut** |
-| **A2** | **Bloodwitch the Wild** | Halls of the Dead 3 | **Ravager** + **Blood-Drinker** |
+| **A2** | **Bloodwitch the Wild** | Halls of the Dead 3 | **Ravager** + **Blooddrinker** |
 | **A2** | **Beetleburst** | Far Oasis | **Stormcaller** + **Spellbreaker** |
 | **A2** | **Coldworm the Burrower** | Maggot Lair 3 | **Blighted** + **Frostbound** |
 | **A2** | **Dark Elder** | Lost City | **Ravager** + **Blighted** |
 | **A2** | **Fangskin** | Claw Viper Temple 2 | **Stormcaller** + **Ravager** |
 | **A2** | **Fire Eye** | Palace Cellar 3 | **Cinderborn** + **Ravager** |
-| **A2** | **The Summoner** | Arcane Sanctuary | **Hexweaver** *(Exaggerated — Tri-Element)* |
+| **A2** | **The Summoner** | Arcane Sanctuary | **Hexweaver** + **Frostbound** |
 | **A2** | **Ancient Kaa** | False Tomb | **Stormcaller** + **Hexweaver** |
 | **A3** | **Sszark the Burning** | Spider Cavern | **Berserker** + **Blighted** |
 | **A3** | **Witch Doctor Endugu** | Flayer Dungeon 3 | **Cinderborn** + **Hexweaver** |
 | **A3** | **Stormtree** | Lower Kurast | **Stormcaller** + **Berserker** |
-| **A3** | **Battlemaid Sarina** | Ruined Temple | **Ravager** + **Blood-Drinker** |
-| **A3** | **Icehawk Riftwing** | Sewers 1 | **Frostbound** + **Ravager** |
-| **A3** | **Ismail / Geleb / Toorc** | Travincal | **Hexweaver** / **Cinderborn** / **Frostbound** *(Council Trio)* |
-| **A3** | **Bremm / Wyand / Maffer** | Durance 3 | **Stormcaller** / **Spellbreaker** / **Ravager** *(Council Trio)* |
+| **A3** | **Battlemaid Sarina** | Ruined Temple | **Ravager** + **Blooddrinker** |
+| **A3** | **Icehawk Riftwing** | Sewers 1 | **Frostbound** + **Blooddrinker** |
+| **A3** | **Ismail / Geleb / Toorc** | Travincal | **Hexweaver+Ravager** / **Cinderborn+Juggernaut** / **Frostbound+Spellbreaker** |
+| **A3** | **Bremm / Wyand / Maffer** | Durance 3 | **Stormcaller+Hexweaver** / **Spellbreaker+Blooddrinker** / **Ravager+Berserker** |
 | **A4** | **Izual** | Plains of Despair | **Frostbound** + **Juggernaut** |
 | **A4** | **Hephasto the Armorer** | River of Flame | **Juggernaut** + **Cinderborn** |
 | **A4** | **Grand Vizier of Chaos** | Chaos Sanctuary | **Cinderborn** + **Hexweaver** |
@@ -271,15 +286,15 @@ SuperUniques sit one rung above Random Uniques on the same axis (~`1.35×` arche
 | **A4** | **Infector of Souls** | Chaos Sanctuary | **Cinderborn** + **Ravager** |
 | **A5** | **Shenk the Overseer** | Bloody Foothills | **Juggernaut** + **Berserker** |
 | **A5** | **Dac Farren** | Bloody Foothills | **Frostbound** + **Cinderborn** |
-| **A5** | **Eldritch / Eyeback / Sharptooth** | Frigid Highlands | **Ravager** / **Berserker** / **Blood-Drinker** |
-| **A5** | **Thresh Socket** | Arreat Plateau | **Juggernaut** *(Exaggerated)* |
+| **A5** | **Eldritch / Eyeback / Sharptooth** | Frigid Highlands | **Ravager+Cinderborn** / **Berserker+Ravager** / **Blooddrinker+Juggernaut** |
+| **A5** | **Thresh Socket** | Arreat Plateau | **Juggernaut** + **Spellbreaker** |
 | **A5** | **Bonesaw Breaker** | Glacial Trail | **Ravager** + **Berserker** |
 | **A5** | **Frozenstein** | Frozen River | **Frostbound** + **Juggernaut** |
 | **A5** | **Snapchip Shatter** | Icy Cellar | **Frostbound** + **Berserker** |
 | **A5** | **Pindleskin** | Nihlathak's Temple | **Ravager** + **Cinderborn** |
-| **A5** | **Nihlathak** | Halls of Vaught | **Hexweaver** *(Exaggerated)* |
-| **A5** | **Talic / Madawc / Korlic** | Arreat Summit | **Juggernaut** / **Spellbreaker** / **Berserker** |
-| **A5** | **Baal Waves 1–5** | Throne of Destruction | **Cinderborn** → **Blighted** → **Stormcaller** → **Cinderborn+Ravager** → **Juggernaut+Berserker** |
+| **A5** | **Nihlathak** | Halls of Vaught | **Hexweaver** + **Spellbreaker** |
+| **A5** | **Talic / Madawc / Korlic** | Arreat Summit | **Juggernaut+Cinderborn** / **Spellbreaker+Stormcaller** / **Berserker+Frostbound** |
+| **A5** | **Baal Waves 1–5** | Throne of Destruction | **Cinderborn+Hexweaver** → **Blighted+Hexweaver** → **Stormcaller+Spellbreaker** → **Cinderborn+Ravager** → **Juggernaut+Berserker** |
 
 ---
 

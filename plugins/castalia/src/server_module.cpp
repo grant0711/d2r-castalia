@@ -1537,22 +1537,22 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 }
 
 static std::string FormatUniqueSublineText(const UniqueArchetypeState& st, bool enraged) {
-	// Native D2R UTF-8 color codes (ÿc = 0xC3 0xBF 'c'):
-	// ÿc0=White, ÿc1=Red(Fire), ÿc2=Green(Pois), ÿc3=Blue(Cold), ÿc4=Gold(Phys), ÿc8=Orange(Mag), ÿc9=Yellow(Ltng)
+	// Native D2R TextBoxWidget pipe-color syntax (|cAARRGGBB ... |r, literal pipe = ||)
+	// Exact RGB values from D2R _profilehd.json (GoldYellow, Orange, Red, Yellow, Blue, Green)
 	static const char* kElemPrefix[6] = {
-		"\xC3\xBF" "c4Phys", // 0: Phys
-		"\xC3\xBF" "c8Mag",  // 1: Mag
-		"\xC3\xBF" "c1Fire", // 2: Fire
-		"\xC3\xBF" "c9Ltng", // 3: Ltng
-		"\xC3\xBF" "c3Cold", // 4: Cold
-		"\xC3\xBF" "c2Pois", // 5: Pois
+		"|cFFC7B377Phys", // 0: Phys
+		"|cFFFFA800Mag",  // 1: Mag
+		"|cFFFC4646Fire", // 2: Fire
+		"|cFFFFFF64Ltng", // 3: Ltng
+		"|cFF6E6EFFCold", // 4: Cold
+		"|cFF00FC00Pois", // 5: Pois
 	};
-	static const char* kReset = "\xC3\xBF" "c0";
+	static const char* kReset = "|r";
 
 	// Start with Archetype name (pure white matching native D2R subline; crimson-red tag if Berserker <40% HP)
 	std::string out = CastaliaUnique::ArchetypeName(st.archetype);
 	if (enraged && st.archetype == CastaliaUnique::Archetype::Berserker) {
-		out += " \xC3\xBF" "c1[Enraged]\xC3\xBF" "c0";
+		out += " |cFFFC4646[Enraged]|r";
 	}
 
 	// Base monster metadata (Demon/Undead + base ±35% resistance steps)
@@ -1561,9 +1561,9 @@ static std::string FormatUniqueSublineText(const UniqueArchetypeState& st, bool 
 		meta = CastaliaUnique::kMonsterHudMeta[st.classId];
 	}
 	if ((meta.flags & 1u) != 0) {
-		out += " | Demon";
+		out += " || Demon";
 	} else if ((meta.flags & 2u) != 0) {
-		out += " | Undead";
+		out += " || Undead";
 	}
 
 	// Combine base ±35% steps with archetype ±35% shifts (strict ±35% / ±70% grid)
@@ -1605,11 +1605,11 @@ static std::string FormatUniqueSublineText(const UniqueArchetypeState& st, bool 
 		}
 	}
 	if (!weakStr.empty()) {
-		out += " | Weak: ";
+		out += " || Weak: ";
 		out += weakStr;
 	}
 	if (!resStr.empty()) {
-		out += " | Res: ";
+		out += " || Res: ";
 		out += resStr;
 	}
 	return out;
@@ -4801,7 +4801,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				"rect": { "x": 0, "y": 0, "width": 1400, "height": 54 },
 				"text": "",
 				"style": {
-					"pointSize": "$SmallFontSize",
+					"pointSize": "$MediumFontSize",
 					"alignment": { "h": "center", "v": "top" },
 					"options": { "pipeCharacterBehavior": "handle" },
 					"dropShadow": "$DefaultDropShadow"

@@ -1360,7 +1360,8 @@ static std::string                         gSublinePanelJson;
 static bool                                gSublinePanelOpen = false;
 static uint32_t                            gSublineLastUnitId = 0;
 static bool                                gSublineLastEnraged = false;
-static bool                                gSublineNeedsRelayout = false;
+static int                                 gSublineCalibStage = 0; // 0=not started, 1=batch0 set, 2=batch1 set, 3=done
+static std::unordered_map<std::string, int32_t> gMeasuredTokenWidths;
 static D2RL::Network::ChannelHandle  gCoreNetChan = D2RL::Network::InvalidChannelHandle;
 
 // ── Castalia v1.2.0 Unique Archetype Director (Phase 1: Random Uniques) ───────
@@ -1615,12 +1616,127 @@ static bool SafeReadUnitClassId(const Unit* u, uint32_t& outClassId) noexcept {
 	}
 }
 
+static int32_t LookupTokenWidth(const std::string& s) noexcept {
+	auto it = gMeasuredTokenWidths.find(s);
+	if (it != gMeasuredTokenWidths.end() && it->second > 0) {
+		return it->second;
+	}
+	return EstimateExocetWidth(s);
+}
+
+static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept {
+	if (gSublineCalibStage >= 3) return true;
+	if (!ctx || !gPanelSvc || !gWidgetSvc || gSublinePanel == 0) return false;
+	if (!gPanelSvc->openPanel || !gPanelSvc->closePanel ||
+		!gWidgetSvc->findPanel || !gWidgetSvc->findWidget ||
+		!gWidgetSvc->setText || !gWidgetSvc->getWidgetRect || !gWidgetSvc->setWidgetVisible) {
+		gSublineCalibStage = 3;
+		return true;
+	}
+
+	// Batch 0 (17 Exocet + 1 Formal '|'): fits in our 19 widget slots in one hidden frame
+	struct CalibItem { const char* slot; const char* text; };
+	static constexpr CalibItem kBatch0[] = {
+		{ "G0", "Cinderborn" },   { "G1", "Frostbound" },  { "G2", "Stormcaller" }, { "G3", "Blighted" },
+		{ "C0", "Juggernaut" },   { "C1", "Ravager" },     { "C2", "Hexweaver" },   { "C3", "Blooddrinker" },
+		{ "C4", "Spellbreaker" }, { "E0", "Berserker" },   { "E1", "[Enraged]" },   { "E2", "Demon" },
+		{ "E3", "Undead" },       { "E4", "Weak:" },       { "E5", "Res:" },        { "R0", "," },
+		{ "S0", "|" },
+	};
+	// Batch 1 (all 12 element labels)
+	static constexpr CalibItem kBatch1[] = {
+		{ "G0", "Phys" },   { "G1", "Phys++" }, { "G2", "Mag" },    { "G3", "Mag++" },
+		{ "C0", "Fire" },   { "C1", "Fire++" }, { "C2", "Ltng" },   { "C3", "Ltng++" },
+		{ "C4", "Cold" },   { "E0", "Cold++" }, { "E1", "Pois" },   { "E2", "Pois++" },
+	};
+	static const char* kAllSlots[] = {
+		"G0","G1","G2","G3","S0","S1","S2","C0","C1","C2","C3","C4",
+		"E0","E1","E2","E3","E4","E5","R0"
+	};
+
+	if (gSublineCalibStage == 0) {
+		gPanelSvc->openPanel(ctx, gSublinePanel);
+		D2RL::Widgets::WidgetHandle panelH = D2RL::Widgets::InvalidHandle;
+		if (gWidgetSvc->findPanel(ctx, "castalia/UniqueSublinePanel", &panelH) != D2RL::Widgets::Result::Success ||
+			panelH == D2RL::Widgets::InvalidHandle) {
+			return false;
+		}
+		for (const char* sname : kAllSlots) {
+			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
+			if (gWidgetSvc->findWidget(ctx, panelH, sname, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
+				gWidgetSvc->setWidgetVisible(ctx, wh, false);
+				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
+			}
+		}
+		for (const auto& it : kBatch0) {
+			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
+			if (gWidgetSvc->findWidget(ctx, panelH, it.slot, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
+				gWidgetSvc->setText(ctx, wh, it.text);
+				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
+			}
+		}
+		if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);
+		gSublineCalibStage = 1;
+		return false;
+	}
+
+	D2RL::Widgets::WidgetHandle panelH = D2RL::Widgets::InvalidHandle;
+	if (gWidgetSvc->findPanel(ctx, "castalia/UniqueSublinePanel", &panelH) != D2RL::Widgets::Result::Success ||
+		panelH == D2RL::Widgets::InvalidHandle) {
+		return false;
+	}
+
+	if (gSublineCalibStage == 1) {
+		for (const auto& it : kBatch0) {
+			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
+			if (gWidgetSvc->findWidget(ctx, panelH, it.slot, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
+				D2RL::Widgets::Rect r{};
+				if (gWidgetSvc->getWidgetRect(ctx, wh, &r) == D2RL::Widgets::Result::Success && r.width > 0 && r.width < 1200) {
+					gMeasuredTokenWidths[it.text] = r.width;
+				}
+				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
+			}
+		}
+		for (const auto& it : kBatch1) {
+			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
+			if (gWidgetSvc->findWidget(ctx, panelH, it.slot, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
+				gWidgetSvc->setText(ctx, wh, it.text);
+				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
+			}
+		}
+		if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);
+		gSublineCalibStage = 2;
+		return false;
+	}
+
+	if (gSublineCalibStage == 2) {
+		for (const auto& it : kBatch1) {
+			D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
+			if (gWidgetSvc->findWidget(ctx, panelH, it.slot, &wh) == D2RL::Widgets::Result::Success && wh != D2RL::Widgets::InvalidHandle) {
+				D2RL::Widgets::Rect r{};
+				if (gWidgetSvc->getWidgetRect(ctx, wh, &r) == D2RL::Widgets::Result::Success && r.width > 0 && r.width < 1200) {
+					gMeasuredTokenWidths[it.text] = r.width;
+				}
+				if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
+			}
+		}
+		if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);
+		gPanelSvc->closePanel(ctx, gSublinePanel);
+		gSublinePanelOpen = false;
+		gSublineCalibStage = 3;
+		LogLine("[CastaliaUnique] Pre-measured %zu exact D2R token widths (zero-snap HUD ready)",
+			gMeasuredTokenWidths.size());
+		return true;
+	}
+	if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);
+	return true;
+}
+
 static void RenderUniqueSublineWidgets(
 	const D2RL::PluginContext* ctx,
 	D2RL::Widgets::WidgetHandle panelH,
 	const UniqueArchetypeState& st,
-	bool enraged,
-	bool useMeasuredWidths
+	bool enraged
 ) noexcept {
 	if (!ctx || !gWidgetSvc || !gWidgetSvc->findWidget || !gWidgetSvc->setText ||
 		!gWidgetSvc->setWidgetRect || !gWidgetSvc->setWidgetVisible) return;
@@ -1637,22 +1753,22 @@ static void RenderUniqueSublineWidgets(
 	int gIdx = 0, sIdx = 0, cIdx = 0;
 	auto addGold = [&](const std::string& t, int32_t padBefore = 0) {
 		static const char* kG[4] = { "G0", "G1", "G2", "G3" };
-		if (gIdx < 4) segs.push_back({ kG[gIdx++], t, EstimateExocetWidth(t), padBefore });
+		if (gIdx < 4) segs.push_back({ kG[gIdx++], t, LookupTokenWidth(t), padBefore });
 	};
 	auto addSep = [&]() {
 		static const char* kS[3] = { "S0", "S1", "S2" };
-		if (sIdx < 3) segs.push_back({ kS[sIdx++], "|", 12, 12 });
+		if (sIdx < 3) segs.push_back({ kS[sIdx++], "|", LookupTokenWidth("|"), 12 });
 	};
 	auto addComma = [&]() {
 		static const char* kC[5] = { "C0", "C1", "C2", "C3", "C4" };
-		if (cIdx < 5) segs.push_back({ kC[cIdx++], ",", 10, 0 });
+		if (cIdx < 5) segs.push_back({ kC[cIdx++], ",", LookupTokenWidth(","), 0 });
 	};
 
 	const bool hasArch = (st.archetype != CastaliaUnique::Archetype::None);
 	if (hasArch) {
 		addGold(CastaliaUnique::ArchetypeName(st.archetype), 0);
 		if (enraged && st.archetype == CastaliaUnique::Archetype::Berserker) {
-			segs.push_back({ "R0", "[Enraged]", EstimateExocetWidth("[Enraged]"), 10 });
+			segs.push_back({ "R0", "[Enraged]", LookupTokenWidth("[Enraged]"), 10 });
 		}
 	}
 
@@ -1704,7 +1820,7 @@ static void RenderUniqueSublineWidgets(
 			const int ei = weakIdx[k];
 			std::string lbl = kElemName[ei];
 			if (steps[ei] <= -2) lbl += "++";
-			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl), 10 });
+			segs.push_back({ kElemSlot[ei], lbl, LookupTokenWidth(lbl), 10 });
 		}
 	}
 	if (!resIdx.empty()) {
@@ -1715,11 +1831,11 @@ static void RenderUniqueSublineWidgets(
 			const int ei = resIdx[k];
 			std::string lbl = kElemName[ei];
 			if (steps[ei] >= 2) lbl += "++";
-			segs.push_back({ kElemSlot[ei], lbl, EstimateExocetWidth(lbl), 10 });
+			segs.push_back({ kElemSlot[ei], lbl, LookupTokenWidth(lbl), 10 });
 		}
 	}
 
-	// Hide all slots first, then set text on active slots so fitToText computes exact native glyph widths
+	// Hide all slots first, then place every active segment at its exact pre-measured coordinates in 1 frame (zero snap!)
 	for (const char* sname : kAllSlots) {
 		D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 		if (gWidgetSvc->findWidget(ctx, panelH, sname, &wh) == D2RL::Widgets::Result::Success &&
@@ -1729,27 +1845,6 @@ static void RenderUniqueSublineWidgets(
 		}
 	}
 
-	// Pass 1: on initial hover (frame 1), setText and use clean estimates so stale widths from the
-	// previous monster never cause overlap. On frame 2 (useMeasuredWidths=true), D2R's fitToText
-	// pass has completed, so getWidgetRect returns the exact rasterized glyph width of every word!
-	for (auto& sg : segs) {
-		D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
-		if (gWidgetSvc->findWidget(ctx, panelH, sg.slot, &wh) == D2RL::Widgets::Result::Success &&
-			wh != D2RL::Widgets::InvalidHandle) {
-			if (!useMeasuredWidths) {
-				gWidgetSvc->setText(ctx, wh, sg.text.c_str());
-			} else if (gWidgetSvc->getWidgetRect) {
-				D2RL::Widgets::Rect measured{};
-				if (gWidgetSvc->getWidgetRect(ctx, wh, &measured) == D2RL::Widgets::Result::Success &&
-					measured.width > 0 && measured.width < 1200) {
-					sg.w = measured.width;
-				}
-			}
-			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
-		}
-	}
-
-	// Pass 2: position every segment with identical constant gaps centered at x=750
 	int32_t totalW = 0;
 	for (size_t i = 0; i < segs.size(); ++i) {
 		if (i > 0) totalW += segs[i].padBefore;
@@ -1763,6 +1858,7 @@ static void RenderUniqueSublineWidgets(
 		if (gWidgetSvc->findWidget(ctx, panelH, sg.slot, &wh) == D2RL::Widgets::Result::Success &&
 			wh != D2RL::Widgets::InvalidHandle) {
 			const D2RL::Widgets::Rect r{ curX, 0, sg.w, 54 };
+			gWidgetSvc->setText(ctx, wh, sg.text.c_str());
 			gWidgetSvc->setWidgetRect(ctx, wh, &r);
 			gWidgetSvc->setWidgetVisible(ctx, wh, true);
 			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
@@ -1776,10 +1872,9 @@ static void CloseUniqueSublinePanel(const D2RL::PluginContext* ctx) noexcept {
 	if (ctx && gPanelSvc && gPanelSvc->closePanel && gSublinePanel != 0) {
 		gPanelSvc->closePanel(ctx, gSublinePanel);
 	}
-	gSublinePanelOpen     = false;
-	gSublineLastUnitId    = 0;
-	gSublineLastEnraged   = false;
-	gSublineNeedsRelayout = false;
+	gSublinePanelOpen   = false;
+	gSublineLastUnitId  = 0;
+	gSublineLastEnraged = false;
 }
 
 static void __cdecl OnCastaliaOverlayFrame(
@@ -1789,6 +1884,14 @@ static void __cdecl OnCastaliaOverlayFrame(
 ) noexcept {
 	// Pure UI-thread change detector driving our native D2R TextBoxWidget panel (zero ImGui text!)
 	if (!ctx || !gBase || !gPanelSvc || !gWidgetSvc || gSublinePanel == 0) return;
+
+	// Silently pre-measure all 29 exact D2R token widths once on game entry (~50ms, invisible)
+	if (gSublineCalibStage < 3) {
+		if (gLastGame != nullptr) {
+			StepSublineTokenCalibration(ctx);
+		}
+		return;
+	}
 
 	D2RHoverData hd{};
 	if (!ReadHoverDataSafe(gBase + kRvaHoverData, hd) || hd.isHovered == 0 || hd.unitType != 1u || hd.unitId == 0) {
@@ -1835,8 +1938,7 @@ static void __cdecl OnCastaliaOverlayFrame(
 		return;
 	}
 
-	const bool sameTarget = (gSublinePanelOpen && gSublineLastUnitId == hd.unitId && gSublineLastEnraged == enraged);
-	if (sameTarget && !gSublineNeedsRelayout) {
+	if (gSublinePanelOpen && gSublineLastUnitId == hd.unitId && gSublineLastEnraged == enraged) {
 		return;
 	}
 
@@ -1849,9 +1951,7 @@ static void __cdecl OnCastaliaOverlayFrame(
 	if (gWidgetSvc->findPanel &&
 		gWidgetSvc->findPanel(ctx, "castalia/UniqueSublinePanel", &panelH) == D2RL::Widgets::Result::Success &&
 		panelH != D2RL::Widgets::InvalidHandle) {
-		const bool isRelayoutPass = (sameTarget && gSublineNeedsRelayout);
-		RenderUniqueSublineWidgets(ctx, panelH, st, enraged, isRelayoutPass);
-		gSublineNeedsRelayout = !isRelayoutPass;
+		RenderUniqueSublineWidgets(ctx, panelH, st, enraged);
 		if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);
 	}
 	gSublineLastUnitId  = hd.unitId;

@@ -1,0 +1,89 @@
+{
+  "_comment": "Castalia v1.2.0 Unique Archetype Balance Config — hot-reloaded on New Game or /reloadarchetypes (zero DLL rebuild!)",
+  "global": {
+    "player_scale_pct_per_extra": 8,
+    "minion_scale_pct": 50,
+    "ed_cap": [130, 180, 235],
+    "speed_cap": [45, 55, 60],
+    "mastery": [25, 40, 60],
+    "elem_scale_pct": [100, 140, 180],
+    "ltng_scale_pct": [100, 140, 190],
+    "pois_scale_pct": [100, 150, 200]
+  },
+  "cinderborn": {
+    "phys_res_delta": -35,
+    "fire_res_delta": 35
+  },
+  "frostbound": {
+    "phys_res_delta": 35,
+    "cold_res_delta": 35,
+    "cold_length_frames": 75,
+    "frw": [-15, -15, -15],
+    "ias": [-15, -15, -15]
+  },
+  "stormcaller": {
+    "ltng_res_delta": 35,
+    "frw": [15, 20, 25],
+    "ias": [15, 20, 25],
+    "def": [-35, -35, -35]
+  },
+  "blighted": {
+    "pois_res_delta": 35,
+    "pois_length_frames": 125,
+    "spawn_hp_pct": 80
+  },
+  "juggernaut": {
+    "phys_res_delta": 35,
+    "def": [100, 100, 100],
+    "ed": [90, 130, 175],
+    "cb": [10, 15, 25],
+    "fhr": [50, 50, 50],
+    "frw": [-15, -15, -15]
+  },
+  "ravager": {
+    "frw": [25, 35, 40],
+    "ias": [20, 30, 35],
+    "anim": [15, 20, 25],
+    "ed": [25, 40, 60],
+    "ar": [40, 50, 65],
+    "ow": [25, 25, 25],
+    "def": [-25, -25, -25],
+    "fhr": [-50, -50, -50],
+    "proc_chance": [25, 35, 45]
+  },
+  "hexweaver": {
+    "mag_res_delta": 35,
+    "phys_res_delta": -35,
+    "fcr": [25, 35, 50],
+    "mana_drain": [3, 5, 8],
+    "proc_chance": [25, 35, 45]
+  },
+  "blooddrinker": {
+    "ls": [12, 15, 20],
+    "ed": [40, 65, 95],
+    "ow": [25, 35, 50],
+    "ar": [35, 50, 65]
+  },
+  "spellbreaker": {
+    "all_elem_res_delta": 35,
+    "phys_res_delta": -35,
+    "ed": [15, 25, 35]
+  },
+  "berserker": {
+    "enrage_hp_pct": 40,
+    "calm_ed": [20, 25, 30],
+    "rage_ed": [90, 130, 180],
+    "rage_frw": [30, 40, 45],
+    "rage_ias": [35, 45, 55],
+    "rage_ar": [50, 50, 50],
+    "rage_phys_res_delta": -35
+  },
+  "marksman": {
+    "ed": [15, 25, 35],
+    "ias": [15, 20, 25],
+    "fcr": [15, 20, 25],
+    "ar": [35, 50, 65],
+    "phys_res_delta": -35,
+    "def": [-25, -25, -25]
+  }
+}

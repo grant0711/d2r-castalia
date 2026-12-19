@@ -330,4 +330,15 @@ def generate_unique_archetype_header() -> str:
 
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))
+
+    # Sync archetype_balance.json -> mods/<active_mod>/d2rloader/config/castalia-archetypes.json
+    import shutil
+    from .common import MOD_ROOT
+    src_bal = os.path.join(REPO_ROOT, "tools", "mod_builder", "archetype_balance.json")
+    if os.path.isfile(src_bal):
+        mod_dir = os.path.dirname(MOD_ROOT)  # .../mods/castalia-dev
+        cfg_dir = os.path.join(mod_dir, "d2rloader", "config")
+        os.makedirs(cfg_dir, exist_ok=True)
+        shutil.copy2(src_bal, os.path.join(cfg_dir, "castalia-archetypes.json"))
+
     return out_path

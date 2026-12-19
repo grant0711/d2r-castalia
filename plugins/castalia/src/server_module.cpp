@@ -1364,13 +1364,241 @@ static int                                 gSublineCalibStage = 0; // 0=not star
 static std::unordered_map<std::string, int32_t> gMeasuredTokenWidths;
 static D2RL::Network::ChannelHandle  gCoreNetChan = D2RL::Network::InvalidChannelHandle;
 
-// ── Castalia v1.2.0 Unique Archetype Director (Phase 1: Random Uniques) ───────
+// ── Castalia v1.2.0 Unique Archetype Director (Hot-Reloadable JSON + Minion Inheritance) ──
 struct UniqueArchetypeState {
 	CastaliaUnique::Archetype archetype;
-	uint8_t                   diff;    // 0=Normal, 1=Nightmare, 2=Hell
+	uint8_t                   diff;     // 0=Normal, 1=Nightmare, 2=Hell
 	int16_t                   mlvl;
 	uint32_t                  classId;
+	uint8_t                   isMinion; // 0=Unique leader, 1=Minion inheriting 50% echo
 };
+
+struct ArchetypeBalanceConfig {
+	int32_t playerScalePctPerExtra = 8;
+	int32_t minionScalePct         = 50;
+	int32_t edCap[3]               = { 130, 180, 235 };
+	int32_t speedCap[3]            = { 45, 55, 60 };
+	int32_t mastery[3]             = { 25, 40, 60 };
+	int32_t elemScalePct[3]        = { 100, 140, 180 };
+	int32_t ltngScalePct[3]        = { 100, 140, 190 };
+	int32_t poisScalePct[3]        = { 100, 150, 200 };
+
+	// Cinderborn
+	int32_t cinPhysRes = -35, cinFireRes = 35;
+	// Frostbound
+	int32_t froPhysRes = 35, froColdRes = 35, froColdLen = 75;
+	int32_t froFrw[3] = { -15, -15, -15 }, froIas[3] = { -15, -15, -15 };
+	// Stormcaller
+	int32_t stoLtngRes = 35;
+	int32_t stoFrw[3] = { 15, 20, 25 }, stoIas[3] = { 15, 20, 25 }, stoDef[3] = { -35, -35, -35 };
+	// Blighted
+	int32_t bliPoisRes = 35, bliPoisLen = 125, bliSpawnHpPct = 80;
+	// Juggernaut
+	int32_t jugPhysRes = 35;
+	int32_t jugDef[3] = { 100, 100, 100 }, jugEd[3] = { 90, 130, 175 }, jugCb[3] = { 10, 15, 25 };
+	int32_t jugFhr[3] = { 50, 50, 50 }, jugFrw[3] = { -15, -15, -15 };
+	// Ravager
+	int32_t ravFrw[3] = { 25, 35, 40 }, ravIas[3] = { 20, 30, 35 }, ravAnim[3] = { 15, 20, 25 };
+	int32_t ravEd[3] = { 25, 40, 60 }, ravAr[3] = { 40, 50, 65 }, ravOw[3] = { 25, 25, 25 };
+	int32_t ravDef[3] = { -25, -25, -25 }, ravFhr[3] = { -50, -50, -50 }, ravProc[3] = { 25, 35, 45 };
+	// Hexweaver
+	int32_t hexMagRes = 35, hexPhysRes = -35;
+	int32_t hexFcr[3] = { 25, 35, 50 }, hexManaDrain[3] = { 3, 5, 8 }, hexProc[3] = { 25, 35, 45 };
+	// Blooddrinker
+	int32_t bldLs[3] = { 12, 15, 20 }, bldEd[3] = { 40, 65, 95 }, bldOw[3] = { 25, 35, 50 }, bldAr[3] = { 35, 50, 65 };
+	// Spellbreaker
+	int32_t spbAllRes = 35, spbPhysRes = -35;
+	int32_t spbEd[3] = { 15, 25, 35 };
+	// Berserker
+	int32_t berEnrageHpPct = 40, berRagePhysRes = -35;
+	int32_t berCalmEd[3] = { 20, 25, 30 }, berRageEd[3] = { 90, 130, 180 };
+	int32_t berRageFrw[3] = { 30, 40, 45 }, berRageIas[3] = { 35, 45, 55 }, berRageAr[3] = { 50, 50, 50 };
+	// Marksman
+	int32_t mrkPhysRes = -35;
+	int32_t mrkEd[3] = { 15, 25, 35 }, mrkIas[3] = { 15, 20, 25 }, mrkFcr[3] = { 15, 20, 25 };
+	int32_t mrkAr[3] = { 35, 50, 65 }, mrkDef[3] = { -25, -25, -25 };
+};
+
+static std::mutex gArchBalMutex;
+static ArchetypeBalanceConfig gArchBal{};
+
+static std::string ExtractJsonBlock(const std::string& json, const char* sectionKey) {
+	const std::string needle = std::string("\"") + sectionKey + "\"";
+	size_t pos = json.find(needle);
+	if (pos == std::string::npos) return {};
+	size_t open = json.find('{', pos + needle.size());
+	if (open == std::string::npos) return {};
+	int depth = 0;
+	for (size_t i = open; i < json.size(); ++i) {
+		if (json[i] == '{') ++depth;
+		else if (json[i] == '}') {
+			if (--depth == 0) return json.substr(open, i - open + 1);
+		}
+	}
+	return {};
+}
+
+static bool ParseJsonIntInBlock(const std::string& blk, const char* key, int32_t& out) {
+	if (blk.empty()) return false;
+	const std::string needle = std::string("\"") + key + "\"";
+	size_t pos = blk.find(needle);
+	if (pos == std::string::npos) return false;
+	size_t colon = blk.find(':', pos + needle.size());
+	if (colon == std::string::npos) return false;
+	const char* p = blk.c_str() + colon + 1;
+	while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+	char* end = nullptr;
+	long v = std::strtol(p, &end, 10);
+	if (end == p) return false;
+	out = static_cast<int32_t>(v);
+	return true;
+}
+
+static bool ParseJsonInt3InBlock(const std::string& blk, const char* key, int32_t out[3]) {
+	if (blk.empty()) return false;
+	const std::string needle = std::string("\"") + key + "\"";
+	size_t pos = blk.find(needle);
+	if (pos == std::string::npos) return false;
+	size_t open = blk.find('[', pos + needle.size());
+	size_t close = (open != std::string::npos) ? blk.find(']', open) : std::string::npos;
+	if (open == std::string::npos || close == std::string::npos) return false;
+	int32_t vals[3] = { out[0], out[1], out[2] };
+	const char* p = blk.c_str() + open + 1;
+	const char* lim = blk.c_str() + close;
+	int idx = 0;
+	while (p < lim && idx < 3) {
+		while (p < lim && (*p == ' ' || *p == '\t' || *p == ',' || *p == '\r' || *p == '\n')) ++p;
+		if (p >= lim) break;
+		char* end = nullptr;
+		long v = std::strtol(p, &end, 10);
+		if (end == p) break;
+		vals[idx++] = static_cast<int32_t>(v);
+		p = end;
+	}
+	if (idx == 3) {
+		out[0] = vals[0]; out[1] = vals[1]; out[2] = vals[2];
+		return true;
+	}
+	return false;
+}
+
+static bool LoadArchetypeBalanceConfig() noexcept {
+	const std::string path = castalia::GetModD2RLoaderDir() + "/config/castalia-archetypes.json";
+	std::ifstream ifs(path);
+	if (!ifs.is_open()) {
+		LogLine("[CastaliaUnique] No external %s found; using built-in balance defaults.", path.c_str());
+		return false;
+	}
+	std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	if (raw.empty()) return false;
+
+	ArchetypeBalanceConfig c{};
+	auto bG = ExtractJsonBlock(raw, "global");
+	ParseJsonIntInBlock(bG, "player_scale_pct_per_extra", c.playerScalePctPerExtra);
+	ParseJsonIntInBlock(bG, "minion_scale_pct", c.minionScalePct);
+	ParseJsonInt3InBlock(bG, "ed_cap", c.edCap);
+	ParseJsonInt3InBlock(bG, "speed_cap", c.speedCap);
+	ParseJsonInt3InBlock(bG, "mastery", c.mastery);
+	ParseJsonInt3InBlock(bG, "elem_scale_pct", c.elemScalePct);
+	ParseJsonInt3InBlock(bG, "ltng_scale_pct", c.ltngScalePct);
+	ParseJsonInt3InBlock(bG, "pois_scale_pct", c.poisScalePct);
+
+	auto bCin = ExtractJsonBlock(raw, "cinderborn");
+	ParseJsonIntInBlock(bCin, "phys_res_delta", c.cinPhysRes);
+	ParseJsonIntInBlock(bCin, "fire_res_delta", c.cinFireRes);
+
+	auto bFro = ExtractJsonBlock(raw, "frostbound");
+	ParseJsonIntInBlock(bFro, "phys_res_delta", c.froPhysRes);
+	ParseJsonIntInBlock(bFro, "cold_res_delta", c.froColdRes);
+	ParseJsonIntInBlock(bFro, "cold_length_frames", c.froColdLen);
+	ParseJsonInt3InBlock(bFro, "frw", c.froFrw);
+	ParseJsonInt3InBlock(bFro, "ias", c.froIas);
+
+	auto bSto = ExtractJsonBlock(raw, "stormcaller");
+	ParseJsonIntInBlock(bSto, "ltng_res_delta", c.stoLtngRes);
+	ParseJsonInt3InBlock(bSto, "frw", c.stoFrw);
+	ParseJsonInt3InBlock(bSto, "ias", c.stoIas);
+	ParseJsonInt3InBlock(bSto, "def", c.stoDef);
+
+	auto bBli = ExtractJsonBlock(raw, "blighted");
+	ParseJsonIntInBlock(bBli, "pois_res_delta", c.bliPoisRes);
+	ParseJsonIntInBlock(bBli, "pois_length_frames", c.bliPoisLen);
+	ParseJsonIntInBlock(bBli, "spawn_hp_pct", c.bliSpawnHpPct);
+
+	auto bJug = ExtractJsonBlock(raw, "juggernaut");
+	ParseJsonIntInBlock(bJug, "phys_res_delta", c.jugPhysRes);
+	ParseJsonInt3InBlock(bJug, "def", c.jugDef);
+	ParseJsonInt3InBlock(bJug, "ed", c.jugEd);
+	ParseJsonInt3InBlock(bJug, "cb", c.jugCb);
+	ParseJsonInt3InBlock(bJug, "fhr", c.jugFhr);
+	ParseJsonInt3InBlock(bJug, "frw", c.jugFrw);
+
+	auto bRav = ExtractJsonBlock(raw, "ravager");
+	ParseJsonInt3InBlock(bRav, "frw", c.ravFrw);
+	ParseJsonInt3InBlock(bRav, "ias", c.ravIas);
+	ParseJsonInt3InBlock(bRav, "anim", c.ravAnim);
+	ParseJsonInt3InBlock(bRav, "ed", c.ravEd);
+	ParseJsonInt3InBlock(bRav, "ar", c.ravAr);
+	ParseJsonInt3InBlock(bRav, "ow", c.ravOw);
+	ParseJsonInt3InBlock(bRav, "def", c.ravDef);
+	ParseJsonInt3InBlock(bRav, "fhr", c.ravFhr);
+	ParseJsonInt3InBlock(bRav, "proc_chance", c.ravProc);
+
+	auto bHex = ExtractJsonBlock(raw, "hexweaver");
+	ParseJsonIntInBlock(bHex, "mag_res_delta", c.hexMagRes);
+	ParseJsonIntInBlock(bHex, "phys_res_delta", c.hexPhysRes);
+	ParseJsonInt3InBlock(bHex, "fcr", c.hexFcr);
+	ParseJsonInt3InBlock(bHex, "mana_drain", c.hexManaDrain);
+	ParseJsonInt3InBlock(bHex, "proc_chance", c.hexProc);
+
+	auto bBld = ExtractJsonBlock(raw, "blooddrinker");
+	ParseJsonInt3InBlock(bBld, "ls", c.bldLs);
+	ParseJsonInt3InBlock(bBld, "ed", c.bldEd);
+	ParseJsonInt3InBlock(bBld, "ow", c.bldOw);
+	ParseJsonInt3InBlock(bBld, "ar", c.bldAr);
+
+	auto bSpb = ExtractJsonBlock(raw, "spellbreaker");
+	ParseJsonIntInBlock(bSpb, "all_elem_res_delta", c.spbAllRes);
+	ParseJsonIntInBlock(bSpb, "phys_res_delta", c.spbPhysRes);
+	ParseJsonInt3InBlock(bSpb, "ed", c.spbEd);
+
+	auto bBer = ExtractJsonBlock(raw, "berserker");
+	ParseJsonIntInBlock(bBer, "enrage_hp_pct", c.berEnrageHpPct);
+	ParseJsonIntInBlock(bBer, "rage_phys_res_delta", c.berRagePhysRes);
+	ParseJsonInt3InBlock(bBer, "calm_ed", c.berCalmEd);
+	ParseJsonInt3InBlock(bBer, "rage_ed", c.berRageEd);
+	ParseJsonInt3InBlock(bBer, "rage_frw", c.berRageFrw);
+	ParseJsonInt3InBlock(bBer, "rage_ias", c.berRageIas);
+	ParseJsonInt3InBlock(bBer, "rage_ar", c.berRageAr);
+
+	auto bMrk = ExtractJsonBlock(raw, "marksman");
+	ParseJsonIntInBlock(bMrk, "phys_res_delta", c.mrkPhysRes);
+	ParseJsonInt3InBlock(bMrk, "ed", c.mrkEd);
+	ParseJsonInt3InBlock(bMrk, "ias", c.mrkIas);
+	ParseJsonInt3InBlock(bMrk, "fcr", c.mrkFcr);
+	ParseJsonInt3InBlock(bMrk, "ar", c.mrkAr);
+	ParseJsonInt3InBlock(bMrk, "def", c.mrkDef);
+
+	{
+		std::lock_guard<std::mutex> lk(gArchBalMutex);
+		gArchBal = c;
+	}
+	LogLine("[CastaliaUnique] Loaded castalia-archetypes.json (pScale=+%d%%/p, minionScale=%d%%, jugED=%d/%d/%d)",
+		c.playerScalePctPerExtra, c.minionScalePct, c.jugEd[0], c.jugEd[1], c.jugEd[2]);
+	return true;
+}
+
+static ArchetypeBalanceConfig SnapshotArchBal() noexcept {
+	std::lock_guard<std::mutex> lk(gArchBalMutex);
+	return gArchBal;
+}
+
+struct PendingMinionLink {
+	uint32_t             leaderUnitId;
+	UniqueArchetypeState leaderState;
+	uint32_t             dueTick;
+};
+static std::vector<PendingMinionLink> gPendingMinionLinks;
 
 struct CastaliaUniqueSyncPacket {
 	uint32_t unitId;
@@ -1402,6 +1630,7 @@ static void ClearUniqueArchetypes() noexcept {
 	std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 	gUniqueArchMap.clear();
 	gEnragedBerserkers.clear();
+	gPendingMinionLinks.clear();
 }
 
 static bool ReadHoverDataSafe(uintptr_t addr, D2RHoverData& out) noexcept {
@@ -1444,10 +1673,10 @@ static uint8_t SafeReadGameDifficulty(const void* game, int32_t mlvl, uint8_t* o
 	return 2u;
 }
 
-static int32_t ScaleForPlayers(int32_t baseVal, int32_t players) noexcept {
+static int32_t ScaleForPlayers(int32_t baseVal, int32_t players, int32_t pctPerExtra = 8) noexcept {
 	const int32_t p = std::clamp(players, 1, 8);
-	if (p <= 1 || baseVal == 0) return baseVal;
-	return (baseVal * (100 + 8 * (p - 1))) / 100;
+	if (p <= 1 || baseVal == 0 || pctPerExtra == 0) return baseVal;
+	return (baseVal * (100 + pctPerExtra * (p - 1))) / 100;
 }
 
 static D2RL::Encounters::Result __cdecl OnCastaliaDecideHerald(
@@ -1514,11 +1743,13 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	const uint8_t diff = CastaliaUnique::ResolveDifficulty(levelId, req->monsterLevel);
 	const int16_t mlvl = static_cast<int16_t>(std::clamp(req->monsterLevel, 1, 110));
 	const CastaliaUnique::Archetype arch = CastaliaUnique::RollArchetypeFromSeed(req->classId, req->seed);
-	const UniqueArchetypeState st{ arch, diff, mlvl, req->classId };
+	const UniqueArchetypeState st{ arch, diff, mlvl, req->classId, 0u };
+	const ArchetypeBalanceConfig bal = SnapshotArchBal();
 
 	{
 		std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 		gUniqueArchMap[req->unitId] = st;
+		gPendingMinionLinks.push_back({ req->unitId, st, gTickCount + 2u });
 	}
 
 	const int32_t players = std::clamp(gActivePlayerCount.load(std::memory_order_relaxed), 1, 8);
@@ -1526,27 +1757,24 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	// Apply spawn-time / layered stats directly to the Unique unit.
 	if (ctx && req->unit && gStatSvc && gStatSvc->setUnitStat && gStatSvc->readUnitStat) {
 		if (arch == CastaliaUnique::Archetype::Blighted) {
-			// Poison Law (Venom's Tithe): -20% Max Life on spawn so HP bar starts cleanly full at 80%.
+			// Poison Law (Venom's Tithe): reduced Max Life on spawn so HP bar starts cleanly full.
+			const int32_t hpPct = std::clamp(bal.bliSpawnHpPct, 40, 100);
 			int32_t baseMaxHp = 0, baseHp = 0;
 			if (gStatSvc->readUnitStat(ctx, req->unit, 7, 0, D2RL::Stats::ValueKind::Base, &baseMaxHp) == D2RL::Stats::Result::Success &&
 				baseMaxHp > 256) {
-				const int32_t newMaxHp = std::max(256, (baseMaxHp * 80) / 100);
+				const int32_t newMaxHp = std::max(256, (baseMaxHp * hpPct) / 100);
 				gStatSvc->setUnitStat(ctx, req->unit, 7, 0, newMaxHp);
 				if (gStatSvc->readUnitStat(ctx, req->unit, 6, 0, D2RL::Stats::ValueKind::Base, &baseHp) == D2RL::Stats::Result::Success) {
 					gStatSvc->setUnitStat(ctx, req->unit, 6, 0, std::min(baseHp, newMaxHp));
 				}
 			}
 		} else if (arch == CastaliaUnique::Archetype::Ravager) {
-			// 25% / 35% / 45% CTC Lvl 1 Amplify Damage (66) on melee hit (+2% per extra player, cap 60%).
-			static constexpr int32_t kAmpChance[3] = { 25, 35, 45 };
-			const int32_t chance = std::min(60, kAmpChance[diff] + 2 * (players - 1));
+			const int32_t chance = std::min(60, bal.ravProc[diff] + 2 * (players - 1));
 			const uint32_t layer = (CastaliaUnique::kAmplifyDamageSkillId << 6) | 1u;
 			gStatSvc->setUnitStat(ctx, req->unit, 198, layer, chance);
 		} else if (arch == CastaliaUnique::Archetype::Hexweaver) {
-			// 25% / 35% / 45% CTC MonLowerResist (458) on melee or missile hit (lvl 1/2/4 -> -20/-25/-35% all 5 resists, 8.0s).
-			static constexpr int32_t kLrChance[3] = { 25, 35, 45 };
 			static constexpr uint32_t kLrLevel[3] = { 1u, 2u, 4u };
-			const int32_t chance = std::min(60, kLrChance[diff] + 2 * (players - 1));
+			const int32_t chance = std::min(60, bal.hexProc[diff] + 2 * (players - 1));
 			const uint32_t layer = (CastaliaUnique::kMonLowerResistSkillId << 6) | kLrLevel[diff];
 			gStatSvc->setUnitStat(ctx, req->unit, 198, layer, chance);
 		} else if (arch == CastaliaUnique::Archetype::Marksman) {
@@ -1566,6 +1794,141 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	return D2RL::Encounters::Result::Success;
 }
 
+static bool SafeCheckIsMinionUnit(const Unit* u, uint32_t& outUnitId, uint32_t& outClassId) noexcept {
+	if (!u) return false;
+	__try {
+		const auto* p = reinterpret_cast<const uint32_t*>(u);
+		if (p[0] != 1u) return false; // Must be Monster
+		outClassId = p[1];
+		outUnitId  = p[2];
+		const auto* monData = *reinterpret_cast<const uint8_t* const*>(reinterpret_cast<const uint8_t*>(u) + 0x10);
+		if (!monData) return false;
+		// MonsterData::MonsterTypeFlags (+0x1A): bit 0x10 = Minion, bit 0x08 = Unique
+		const uint8_t flags = monData[0x1A];
+		return ((flags & 0x10u) != 0) && ((flags & 0x08u) == 0);
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static void LinkPendingUniqueMinions(Game* game) noexcept {
+	if (!game || !gBase) return;
+	std::vector<PendingMinionLink> ready;
+	{
+		std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+		if (gPendingMinionLinks.empty()) return;
+		for (size_t i = 0; i < gPendingMinionLinks.size(); ) {
+			if (gTickCount >= gPendingMinionLinks[i].dueTick) {
+				ready.push_back(gPendingMinionLinks[i]);
+				gPendingMinionLinks.erase(gPendingMinionLinks.begin() + static_cast<ptrdiff_t>(i));
+			} else {
+				++i;
+			}
+		}
+	}
+	if (ready.empty()) return;
+
+	auto findUnit  = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+
+	// Resolve each ready leader's exact Room* first so simultaneous multi-Unique spawns in the
+	// same zone match minions by (1) same room + same classId, (2) same room, (3) near room + same classId, (4) near room.
+	struct ResolvedLeader {
+		PendingMinionLink link;
+		Room*             room;
+		std::vector<Room*> nearRooms;
+	};
+	std::vector<ResolvedLeader> leaders;
+	leaders.reserve(ready.size());
+	std::vector<Room*> allCandidateRooms;
+
+	for (const auto& item : ready) {
+		Unit* leader = findUnit(game, 1u, item.leaderUnitId);
+		if (!leader) continue;
+		Room* centerRoom = unitRoom(leader);
+		if (!centerRoom) continue;
+		DiscoverRoomsNearLayout(centerRoom, roomLevel);
+
+		ResolvedLeader rl{ item, centerRoom, {} };
+		rl.nearRooms.push_back(centerRoom);
+		if (std::find(allCandidateRooms.begin(), allCandidateRooms.end(), centerRoom) == allCandidateRooms.end()) {
+			allCandidateRooms.push_back(centerRoom);
+		}
+		if (gNearPtrOff >= 0 && gNearCntOff >= 0) {
+			uintptr_t arr = 0;
+			uint32_t cnt = 0;
+			if (SafeReadPtr(reinterpret_cast<const uint8_t*>(centerRoom) + gNearPtrOff, &arr) &&
+				SafeReadU32(reinterpret_cast<const uint8_t*>(centerRoom) + gNearCntOff, &cnt) &&
+				arr > 0x10000 && cnt > 0 && cnt <= 32) {
+				for (uint32_t ri = 0; ri < cnt; ++ri) {
+					uintptr_t rp = 0;
+					if (SafeReadPtr(reinterpret_cast<const uint8_t*>(arr) + ri * sizeof(uintptr_t), &rp) && rp > 0x10000) {
+						Room* r = reinterpret_cast<Room*>(rp);
+						if (std::find(rl.nearRooms.begin(), rl.nearRooms.end(), r) == rl.nearRooms.end()) {
+							rl.nearRooms.push_back(r);
+						}
+						if (std::find(allCandidateRooms.begin(), allCandidateRooms.end(), r) == allCandidateRooms.end()) {
+							allCandidateRooms.push_back(r);
+						}
+					}
+				}
+			}
+		}
+		leaders.push_back(std::move(rl));
+	}
+	if (leaders.empty()) return;
+
+	for (Room* r : allCandidateRooms) {
+		uintptr_t cur = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(r) + kRoomUnitFirstOff, &cur)) continue;
+		int guard = 0;
+		while (cur > 0x10000 && ++guard < 256) {
+			Unit* u = reinterpret_cast<Unit*>(cur);
+			uint32_t mid = 0, mcid = 0;
+			if (SafeCheckIsMinionUnit(u, mid, mcid) && mid != 0) {
+				// Pick best-scoring leader for this minion (score: 4=sameRoom+sameClass, 3=sameRoom, 2=nearRoom+sameClass, 1=nearRoom)
+				const ResolvedLeader* best = nullptr;
+				int bestScore = 0;
+				for (const auto& rl : leaders) {
+					const bool sameRoom = (rl.room == r);
+					const bool nearRoom = sameRoom || (std::find(rl.nearRooms.begin(), rl.nearRooms.end(), r) != rl.nearRooms.end());
+					if (!nearRoom) continue;
+					const bool sameClass = (rl.link.leaderState.classId == mcid);
+					const int score = (sameRoom ? 3 : 1) + (sameClass ? 1 : 0);
+					if (score > bestScore) {
+						bestScore = score;
+						best = &rl;
+					}
+				}
+				if (best) {
+					bool inserted = false;
+					UniqueArchetypeState mst{
+						best->link.leaderState.archetype,
+						best->link.leaderState.diff,
+						best->link.leaderState.mlvl,
+						mcid,
+						1u // isMinion
+					};
+					{
+						std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+						if (gUniqueArchMap.find(mid) == gUniqueArchMap.end()) {
+							gUniqueArchMap[mid] = mst;
+							inserted = true;
+						}
+					}
+					if (inserted) {
+						BroadcastUniqueArchetypeToPeers(gCtx, mid, mst);
+					}
+				}
+			}
+			uintptr_t nxt = 0;
+			if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(cur) + kUnitRoomNextOff, &nxt) || nxt == cur) break;
+			cur = nxt;
+		}
+	}
+}
+
 static std::string BuildUniqueSublinePanelJson() {
 	struct SlotDef { const char* name; const char* color; const char* fontFace; };
 	static constexpr SlotDef kSlots[] = {
@@ -1573,6 +1936,7 @@ static std::string BuildUniqueSublinePanelJson() {
 		{ "G1", "$FontColorWhite",      nullptr },
 		{ "G2", "$FontColorWhite",      nullptr },
 		{ "G3", "$FontColorWhite",      nullptr },
+		{ "G4", "$FontColorWhite",      nullptr },
 		{ "S0", "$FontColorWhite",      "Formal" },
 		{ "S1", "$FontColorWhite",      "Formal" },
 		{ "S2", "$FontColorWhite",      "Formal" },
@@ -1671,15 +2035,15 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 		{ "E3", "Undead" },       { "E4", "Weak:" },       { "E5", "Res:" },        { "R0", "," },
 		{ "S0", "|" },
 	};
-	// Batch 1 (all 12 element labels + Marksman)
+	// Batch 1 (all 12 element labels + Marksman + Minion)
 	static constexpr CalibItem kBatch1[] = {
 		{ "G0", "Phys" },   { "G1", "Phys++" }, { "G2", "Mag" },    { "G3", "Mag++" },
 		{ "C0", "Fire" },   { "C1", "Fire++" }, { "C2", "Ltng" },   { "C3", "Ltng++" },
 		{ "C4", "Cold" },   { "E0", "Cold++" }, { "E1", "Pois" },   { "E2", "Pois++" },
-		{ "E3", "Marksman" },
+		{ "E3", "Marksman" }, { "E4", "Minion" },
 	};
 	static const char* kAllSlots[] = {
-		"G0","G1","G2","G3","S0","S1","S2","C0","C1","C2","C3","C4",
+		"G0","G1","G2","G3","G4","S0","S1","S2","C0","C1","C2","C3","C4",
 		"E0","E1","E2","E3","E4","E5","R0"
 	};
 
@@ -1804,7 +2168,7 @@ static void RenderUniqueSublineWidgets(
 		!gWidgetSvc->setWidgetRect || !gWidgetSvc->setWidgetVisible) return;
 
 	static const char* kAllSlots[] = {
-		"G0","G1","G2","G3","S0","S1","S2","C0","C1","C2","C3","C4",
+		"G0","G1","G2","G3","G4","S0","S1","S2","C0","C1","C2","C3","C4",
 		"E0","E1","E2","E3","E4","E5","R0"
 	};
 	static const char* kElemName[6] = { "Phys", "Mag", "Fire", "Ltng", "Cold", "Pois" };
@@ -1814,8 +2178,8 @@ static void RenderUniqueSublineWidgets(
 	std::vector<Seg> segs;
 	int gIdx = 0, sIdx = 0, cIdx = 0;
 	auto addGold = [&](const std::string& t, int32_t padBefore = 0) {
-		static const char* kG[4] = { "G0", "G1", "G2", "G3" };
-		if (gIdx < 4) segs.push_back({ kG[gIdx++], t, LookupTokenWidth(t), padBefore });
+		static const char* kG[5] = { "G0", "G1", "G2", "G3", "G4" };
+		if (gIdx < 5) segs.push_back({ kG[gIdx++], t, LookupTokenWidth(t), padBefore });
 	};
 	auto addSep = [&]() {
 		static const char* kS[3] = { "S0", "S1", "S2" };
@@ -1829,6 +2193,9 @@ static void RenderUniqueSublineWidgets(
 	const bool hasArch = (st.archetype != CastaliaUnique::Archetype::None);
 	if (hasArch) {
 		addGold(CastaliaUnique::ArchetypeName(st.archetype), 0);
+		if (st.isMinion != 0) {
+			addGold("Minion", 10);
+		}
 		if (enraged && st.archetype == CastaliaUnique::Archetype::Berserker) {
 			segs.push_back({ "R0", "[Enraged]", LookupTokenWidth("[Enraged]"), 10 });
 		}
@@ -1848,24 +2215,27 @@ static void RenderUniqueSublineWidgets(
 
 	int steps[6];
 	for (int i = 0; i < 6; ++i) steps[i] = meta.resSteps[i];
-	switch (st.archetype) {
-	case CastaliaUnique::Archetype::Cinderborn:   steps[2] += 1; steps[0] -= 1; break;
-	case CastaliaUnique::Archetype::Frostbound:   steps[4] += 1; steps[0] += 1; break;
-	case CastaliaUnique::Archetype::Stormcaller:  steps[3] += 1; break;
-	case CastaliaUnique::Archetype::Blighted:     steps[5] += 1; break;
-	case CastaliaUnique::Archetype::Juggernaut:   steps[0] += 1; break;
-	case CastaliaUnique::Archetype::Hexweaver:    steps[1] += 1; steps[0] -= 1; break;
-	case CastaliaUnique::Archetype::Spellbreaker:
-		for (int i = 1; i < 6; ++i) steps[i] += 1;
-		steps[0] -= 1;
-		break;
-	case CastaliaUnique::Archetype::Berserker:
-		if (enraged) steps[0] -= 1;
-		break;
-	case CastaliaUnique::Archetype::Marksman:
-		steps[0] -= 1;
-		break;
-	default: break;
+	// Minions keep their base monster resistances; only Unique leaders get ±35% archetype shifts
+	if (st.isMinion == 0) {
+		switch (st.archetype) {
+		case CastaliaUnique::Archetype::Cinderborn:   steps[2] += 1; steps[0] -= 1; break;
+		case CastaliaUnique::Archetype::Frostbound:   steps[4] += 1; steps[0] += 1; break;
+		case CastaliaUnique::Archetype::Stormcaller:  steps[3] += 1; break;
+		case CastaliaUnique::Archetype::Blighted:     steps[5] += 1; break;
+		case CastaliaUnique::Archetype::Juggernaut:   steps[0] += 1; break;
+		case CastaliaUnique::Archetype::Hexweaver:    steps[1] += 1; steps[0] -= 1; break;
+		case CastaliaUnique::Archetype::Spellbreaker:
+			for (int i = 1; i < 6; ++i) steps[i] += 1;
+			steps[0] -= 1;
+			break;
+		case CastaliaUnique::Archetype::Berserker:
+			if (enraged) steps[0] -= 1;
+			break;
+		case CastaliaUnique::Archetype::Marksman:
+			steps[0] -= 1;
+			break;
+		default: break;
+		}
 	}
 	if ((meta.flags & 4u) != 0) {
 		steps[0] = 0; // Incorporeal Wraiths already display native "Immune to Physical"
@@ -2766,6 +3136,7 @@ static void BroadcastUniqueArchetypeToPeers(
 	pkt.archetype     = static_cast<uint8_t>(st.archetype);
 	pkt.diff          = st.diff;
 	pkt.activePlayers = static_cast<uint8_t>(std::clamp(gActivePlayerCount.load(std::memory_order_relaxed), 1, 8));
+	pkt.pad[0]        = st.isMinion;
 	for (auto peer : peers) {
 		gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 7, &pkt, static_cast<uint32_t>(sizeof(pkt)));
 	}
@@ -2950,6 +3321,15 @@ static void __cdecl OnUniquesCommand(const D2RL::PluginContext* ctx, const char*
 	gChatCommands->reply(ctx, msg.c_str());
 }
 
+static void __cdecl OnReloadArchetypesCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
+	const bool ok = LoadArchetypeBalanceConfig();
+	if (gChatCommands && gChatCommands->reply) {
+		gChatCommands->reply(ctx, ok
+			? "[Castalia] Reloaded castalia-archetypes.json live!"
+			: "[Castalia] castalia-archetypes.json not found; using defaults.");
+	}
+}
+
 static D2RL::Input::ActionResult __cdecl OnSortHotkeyAction(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Input::ActionEvent* ev,
@@ -3105,7 +3485,8 @@ static void __cdecl OnCoreNetClientMessage(
 				static_cast<CastaliaUnique::Archetype>(pkt.archetype),
 				std::min<uint8_t>(pkt.diff, 2u),
 				pkt.mlvl,
-				pkt.classId
+				pkt.classId,
+				pkt.pad[0]
 			};
 			if (pkt.activePlayers >= 1 && pkt.activePlayers <= 8) {
 				gActivePlayerCount.store(pkt.activePlayers, std::memory_order_relaxed);
@@ -3523,216 +3904,187 @@ static void ApplyUniqueArchetypeStatRule(
 		return;
 	}
 
+	const ArchetypeBalanceConfig bal = SnapshotArchBal();
 	const uint8_t d = std::min<uint8_t>(st.diff, 2u);
 	const int32_t mlvl = std::clamp<int32_t>(st.mlvl, 1, 110);
 	const int32_t players = std::clamp(gActivePlayerCount.load(std::memory_order_relaxed), 1, 8);
+	const bool isMinion = (st.isMinion != 0);
+	const int32_t mPct = isMinion ? std::clamp(bal.minionScalePct, 0, 100) : 100;
+	const int32_t pExtra = bal.playerScalePctPerExtra;
 
-	// Helper for 99%-capped resistance additions (preserves native >=100% immunities like Wraith 150% Phys).
+	auto scaleVal = [&](int32_t v) -> int32_t {
+		int32_t s = ScaleForPlayers(v, players, pExtra);
+		return isMinion ? ((s * mPct) / 100) : s;
+	};
+	auto scalePlain = [&](int32_t v) -> int32_t {
+		return isMinion ? ((v * mPct) / 100) : v;
+	};
+
+	// Helper for 99%-capped resistance additions (leaders only; preserves native >=100% immunities like Wraith 150% Phys).
 	auto addResCapped = [&](int32_t add) {
+		if (isMinion) return;
 		if (add > 0) {
-			if (ev->value < 100) {
-				ev->value = std::min(99, ev->value + add);
-			}
+			if (ev->value < 100) ev->value = std::min(99, ev->value + add);
 		} else if (add < 0) {
-			if (ev->value < 100) {
-				ev->value += add;
-			}
+			if (ev->value < 100) ev->value += add;
 		}
 	};
 
-	// Diff-scaled elemental damage baseline (calibrated for N / NM / H mlvl progression)
-	static constexpr int32_t kElemScalePct[3] = { 100, 140, 180 };
-	static constexpr int32_t kLtngScalePct[3] = { 100, 140, 190 };
-	static constexpr int32_t kPoisScalePct[3] = { 100, 150, 200 };
-	static constexpr int32_t kMastery[3]      = { 25, 40, 60 };
-	static constexpr int32_t kSpdCap[3]       = { 45, 55, 60 };
-	static constexpr int32_t kEdCap[3]        = { 130, 180, 235 };
-
-	const int32_t elemMin = std::max(2, (ScaleForPlayers((2 + mlvl / 2) * kElemScalePct[d] / 100, players)));
-	const int32_t elemMax = std::max(4, (ScaleForPlayers((5 + mlvl) * kElemScalePct[d] / 100, players)));
+	const int32_t elemMin = std::max(1, scaleVal(((2 + mlvl / 2) * bal.elemScalePct[d]) / 100));
+	const int32_t elemMax = std::max(2, scaleVal(((5 + mlvl) * bal.elemScalePct[d]) / 100));
 
 	switch (st.archetype) {
 	case CastaliaUnique::Archetype::Cinderborn:
 		switch (ev->statId) {
-		case 39:  addResCapped(35); break;                                      // fireresist +35% (cap 99%)
-		case 48:  ev->value += elemMin; break;                                  // firemindam
-		case 49:  ev->value += elemMax; break;                                  // firemaxdam
-		case 329: ev->value += kMastery[d]; break;                              // passive_fire_mastery
-		case 36:  addResCapped(-35); break;                                     // Fire Law: strict -35% Phys DR
+		case 39:  addResCapped(bal.cinFireRes); break;
+		case 48:  ev->value += elemMin; break;
+		case 49:  ev->value += elemMax; break;
+		case 329: ev->value += scalePlain(bal.mastery[d]); break;
+		case 36:  addResCapped(bal.cinPhysRes); break;
 		default: break;
 		}
 		break;
 
-	case CastaliaUnique::Archetype::Frostbound: {
+	case CastaliaUnique::Archetype::Frostbound:
 		switch (ev->statId) {
-		case 43:  addResCapped(35); break;                                      // coldresist +35%
-		case 36:  addResCapped(35); break;                                      // damageresist +35% (strict ±35% grid)
-		case 54:  ev->value += elemMin; break;                                  // coldmindam
-		case 55:  ev->value += elemMax; break;                                  // coldmaxdam
-		case 56:  ev->value += 75; break;                                       // coldlength +3.0s
-		case 331: ev->value += kMastery[d]; break;                              // passive_cold_mastery
-		case 67:  ev->value -= 15; break;                                       // Cold Law: -15% FRW
-		case 68:  ev->value -= 15; break;                                       // Cold Law: -15% IAS
+		case 43:  addResCapped(bal.froColdRes); break;
+		case 36:  addResCapped(bal.froPhysRes); break;
+		case 54:  ev->value += elemMin; break;
+		case 55:  ev->value += elemMax; break;
+		case 56:  ev->value += scalePlain(bal.froColdLen); break;
+		case 331: ev->value += scalePlain(bal.mastery[d]); break;
+		case 67:  ev->value += bal.froFrw[d]; break;
+		case 68:  ev->value += bal.froIas[d]; break;
 		default: break;
 		}
 		break;
-	}
 
 	case CastaliaUnique::Archetype::Stormcaller: {
-		static constexpr int32_t kStormSpd[3] = { 15, 20, 25 };
-		const int32_t spd = std::min(kSpdCap[d], ScaleForPlayers(kStormSpd[d], players));
+		const int32_t spdFrw = std::min(bal.speedCap[d], scaleVal(bal.stoFrw[d]));
+		const int32_t spdIas = std::min(bal.speedCap[d], scaleVal(bal.stoIas[d]));
 		switch (ev->statId) {
-		case 41:  addResCapped(35); break;                                      // lightresist +35%
-		case 67:  ev->value += spd; break;                                      // velocitypercent
-		case 68:  ev->value += spd; break;                                      // attackrate
-		case 50:  ev->value += std::max(1, ScaleForPlayers((1 + mlvl / 4) * kLtngScalePct[d] / 100, players)); break;
-		case 51:  ev->value += std::max(6, ScaleForPlayers((8 + (mlvl * 3) / 2) * kLtngScalePct[d] / 100, players)); break;
-		case 330: ev->value += kMastery[d]; break;                              // passive_ltng_mastery
-		case 16:  ev->value -= 35; break;                                       // Lightning Law: -35% Defense
+		case 41:  addResCapped(bal.stoLtngRes); break;
+		case 67:  ev->value += spdFrw; break;
+		case 68:  ev->value += spdIas; break;
+		case 50:  ev->value += std::max(1, scaleVal(((1 + mlvl / 4) * bal.ltngScalePct[d]) / 100)); break;
+		case 51:  ev->value += std::max(3, scaleVal(((8 + (mlvl * 3) / 2) * bal.ltngScalePct[d]) / 100)); break;
+		case 330: ev->value += scalePlain(bal.mastery[d]); break;
+		case 16:  if (!isMinion) ev->value += bal.stoDef[d]; break;
 		default: break;
 		}
 		break;
 	}
 
 	case CastaliaUnique::Archetype::Blighted: {
-		// Poison min/max in D2R itemstatcost is 8.8 fixed-point damage/frame (256 = 1 dmg/frame = 25 dps).
-		// Over 125 frames (5s), biteDmg / 125 * 256 ~= biteDmg * 2.05.
-		const int32_t poisRate = std::max(16, ScaleForPlayers((12 + mlvl * 3) * kPoisScalePct[d] / 100, players));
+		const int32_t poisRate = std::max(8, scaleVal(((12 + mlvl * 3) * bal.poisScalePct[d]) / 100));
 		switch (ev->statId) {
-		case 45:  addResCapped(35); break;                                      // poisonresist +35%
-		case 57:  ev->value += poisRate; break;                                 // poisonmindam (8.8/frame)
-		case 58:  ev->value += (poisRate * 3) / 2; break;                       // poisonmaxdam (8.8/frame)
-		case 59:  ev->value += 125; break;                                      // poisonlength +5.0s
-		case 332: ev->value += kMastery[d]; break;                              // passive_pois_mastery
+		case 45:  addResCapped(bal.bliPoisRes); break;
+		case 57:  ev->value += poisRate; break;
+		case 58:  ev->value += (poisRate * 3) / 2; break;
+		case 59:  ev->value += scalePlain(bal.bliPoisLen); break;
+		case 332: ev->value += scalePlain(bal.mastery[d]); break;
 		default: break;
 		}
 		break;
 	}
 
-	case CastaliaUnique::Archetype::Juggernaut: {
-		static constexpr int32_t kJugEd[3] = { 90, 130, 175 };
-		static constexpr int32_t kJugCb[3] = { 10, 15, 25 };
+	case CastaliaUnique::Archetype::Juggernaut:
 		switch (ev->statId) {
-		case 36:  addResCapped(35); break;                                      // damageresist +35%
-		case 16:  ev->value += 100; break;                                      // item_armor_percent +100%
-		case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kJugEd[d], players)); break;
-		case 136: ev->value += kJugCb[d]; break;                                // item_crushingblow
-		case 99:  ev->value += 50; break;                                       // item_fastergethitrate +50%
-		case 67:  ev->value -= 15; break;                                       // Bust: -15% FRW
+		case 36:  addResCapped(bal.jugPhysRes); break;
+		case 16:  ev->value += scalePlain(bal.jugDef[d]); break;
+		case 25:  ev->value += std::min(bal.edCap[d], scaleVal(bal.jugEd[d])); break;
+		case 136: if (!isMinion) ev->value += bal.jugCb[d]; break;
+		case 99:  if (!isMinion) ev->value += bal.jugFhr[d]; break;
+		case 67:  ev->value += bal.jugFrw[d]; break;
 		default: break;
 		}
 		break;
-	}
 
-	case CastaliaUnique::Archetype::Ravager: {
-		static constexpr int32_t kRavFrw[3]  = { 25, 35, 40 };
-		static constexpr int32_t kRavIas[3]  = { 20, 30, 35 };
-		static constexpr int32_t kRavAnim[3] = { 15, 20, 25 };
-		static constexpr int32_t kRavEd[3]   = { 25, 40, 60 };
-		static constexpr int32_t kRavAr[3]   = { 40, 50, 65 };
+	case CastaliaUnique::Archetype::Ravager:
 		switch (ev->statId) {
-		case 67:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kRavFrw[d], players)); break;
-		case 68:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kRavIas[d], players)); break;
-		case 69:  ev->value += kRavAnim[d]; break;
-		case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kRavEd[d], players)); break;
-		case 119: ev->value += ScaleForPlayers(kRavAr[d], players); break;
-		case 135: ev->value += 25; break;                                       // item_openwounds +25%
-		case 16:  ev->value -= 25; break;                                       // Bust: -25% Defense
-		case 99:  ev->value -= 50; break;                                       // Bust: -50% FHR (staggers easily)
+		case 67:  ev->value += std::min(bal.speedCap[d], scaleVal(bal.ravFrw[d])); break;
+		case 68:  ev->value += std::min(bal.speedCap[d], scaleVal(bal.ravIas[d])); break;
+		case 69:  ev->value += scalePlain(bal.ravAnim[d]); break;
+		case 25:  ev->value += std::min(bal.edCap[d], scaleVal(bal.ravEd[d])); break;
+		case 119: ev->value += scaleVal(bal.ravAr[d]); break;
+		case 135: if (!isMinion) ev->value += bal.ravOw[d]; break;
+		case 16:  if (!isMinion) ev->value += bal.ravDef[d]; break;
+		case 99:  if (!isMinion) ev->value += bal.ravFhr[d]; break;
 		default: break;
 		}
 		break;
-	}
 
-	case CastaliaUnique::Archetype::Hexweaver: {
-		static constexpr int32_t kHexFcr[3] = { 25, 35, 50 };
-		static constexpr int32_t kHexMp[3]  = { 3, 5, 8 };
+	case CastaliaUnique::Archetype::Hexweaver:
 		switch (ev->statId) {
-		case 37:  addResCapped(35); break;                                      // magicresist +35%
-		case 105: ev->value += kHexFcr[d]; break;                               // item_fastercastrate
-		case 52:  ev->value += elemMin; break;                                  // magicmindam
-		case 53:  ev->value += elemMax; break;                                  // magicmaxdam
-		case 357: ev->value += kMastery[d]; break;                              // passive_mag_mastery
-		case 62:  ev->value += kHexMp[d]; break;                                // light calibrated mana siphon
-		case 36:  addResCapped(-35); break;                                     // Bust: strict -35% Phys DR
+		case 37:  addResCapped(bal.hexMagRes); break;
+		case 105: ev->value += scalePlain(bal.hexFcr[d]); break;
+		case 52:  ev->value += elemMin; break;
+		case 53:  ev->value += elemMax; break;
+		case 357: ev->value += scalePlain(bal.mastery[d]); break;
+		case 62:  if (!isMinion) ev->value += bal.hexManaDrain[d]; break;
+		case 36:  addResCapped(bal.hexPhysRes); break;
 		default: break;
 		}
 		break;
-	}
 
-	case CastaliaUnique::Archetype::Blooddrinker: {
-		static constexpr int32_t kBldLs[3] = { 12, 15, 20 };
-		static constexpr int32_t kBldEd[3] = { 40, 65, 95 };
-		static constexpr int32_t kBldOw[3] = { 25, 35, 50 };
-		static constexpr int32_t kBldAr[3] = { 35, 50, 65 };
+	case CastaliaUnique::Archetype::Blooddrinker:
 		switch (ev->statId) {
-		case 60:  ev->value += kBldLs[d]; break;                                // lifedrainmindam
-		case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kBldEd[d], players)); break;
-		case 135: ev->value += kBldOw[d]; break;                                // item_openwounds
-		case 119: ev->value += ScaleForPlayers(kBldAr[d], players); break;      // item_tohit_percent
+		case 60:  ev->value += scalePlain(bal.bldLs[d]); break;
+		case 25:  ev->value += std::min(bal.edCap[d], scaleVal(bal.bldEd[d])); break;
+		case 135: if (!isMinion) ev->value += bal.bldOw[d]; break;
+		case 119: ev->value += scaleVal(bal.bldAr[d]); break;
 		default: break;
 		}
 		break;
-	}
 
-	case CastaliaUnique::Archetype::Spellbreaker: {
-		static constexpr int32_t kSpbEd[3] = { 15, 25, 35 };
+	case CastaliaUnique::Archetype::Spellbreaker:
 		switch (ev->statId) {
 		case 39: case 41: case 43: case 45: case 37:
-			addResCapped(35); break;                                            // +35% all 5 elem/magic res (cap 99%)
-		case 35:  ev->value += std::max(3, 2 + (mlvl * (d + 1)) / 6); break;    // mlvl-scaled flat MDR
-		case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kSpbEd[d], players)); break;
-		case 36:  addResCapped(-35); break;                                     // Bust: -35% Phys DR
+			addResCapped(bal.spbAllRes); break;
+		case 35:  ev->value += std::max(1, scalePlain(std::max(3, 2 + (mlvl * (d + 1)) / 6))); break;
+		case 25:  ev->value += std::min(bal.edCap[d], scaleVal(bal.spbEd[d])); break;
+		case 36:  addResCapped(bal.spbPhysRes); break;
 		default: break;
 		}
 		break;
-	}
 
 	case CastaliaUnique::Archetype::Berserker: {
-		static constexpr int32_t kBerCalmEd[3] = { 20, 25, 30 };
-		static constexpr int32_t kBerRageEd[3] = { 90, 130, 180 };
-		static constexpr int32_t kBerFrw[3]    = { 30, 40, 45 };
-		static constexpr int32_t kBerIas[3]    = { 35, 45, 55 };
 		int32_t hp = 0, maxHp = 0;
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 6, 0, D2RL::Stats::ValueKind::Effective, &hp);
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp);
-		const bool enraged = (maxHp > 0 && hp * 100 < maxHp * 40);
+		const bool enraged = (maxHp > 0 && hp * 100 < maxHp * bal.berEnrageHpPct);
 		{
 			std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 			gEnragedBerserkers[ev->owner.id] = enraged ? 1u : 0u;
 		}
 		if (!enraged) {
 			if (ev->statId == 25) {
-				ev->value += std::min(kEdCap[d], ScaleForPlayers(kBerCalmEd[d], players));
+				ev->value += std::min(bal.edCap[d], scaleVal(bal.berCalmEd[d]));
 			}
 		} else {
 			switch (ev->statId) {
-			case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kBerRageEd[d], players)); break;
-			case 67:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kBerFrw[d], players)); break;
-			case 68:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kBerIas[d], players)); break;
-			case 119: ev->value += 50; break;
-			case 36:  addResCapped(-35); break;                                 // Reckless glass-cannon execute race (strict -35%)
+			case 25:  ev->value += std::min(bal.edCap[d], scaleVal(bal.berRageEd[d])); break;
+			case 67:  ev->value += std::min(bal.speedCap[d], scaleVal(bal.berRageFrw[d])); break;
+			case 68:  ev->value += std::min(bal.speedCap[d], scaleVal(bal.berRageIas[d])); break;
+			case 119: ev->value += scalePlain(bal.berRageAr[d]); break;
+			case 36:  addResCapped(bal.berRagePhysRes); break;
 			default: break;
 			}
 		}
 		break;
 	}
 
-	case CastaliaUnique::Archetype::Marksman: {
-		static constexpr int32_t kMrkEd[3]  = { 15, 25, 35 };
-		static constexpr int32_t kMrkSpd[3] = { 15, 20, 25 };
-		static constexpr int32_t kMrkAr[3]  = { 35, 50, 65 };
+	case CastaliaUnique::Archetype::Marksman:
 		switch (ev->statId) {
-		case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kMrkEd[d], players)); break;
-		case 68:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kMrkSpd[d], players)); break;
-		case 105: ev->value += kMrkSpd[d]; break;                               // item_fastercastrate
-		case 119: ev->value += ScaleForPlayers(kMrkAr[d], players); break;      // item_tohit_percent
-		case 36:  addResCapped(-35); break;                                     // Glass sniper: -35% Phys DR
-		case 16:  ev->value -= 25; break;                                       // Bust: -25% Defense
+		case 25:  ev->value += std::min(bal.edCap[d], scaleVal(bal.mrkEd[d])); break;
+		case 68:  ev->value += std::min(bal.speedCap[d], scaleVal(bal.mrkIas[d])); break;
+		case 105: ev->value += scalePlain(bal.mrkFcr[d]); break;
+		case 119: ev->value += scaleVal(bal.mrkAr[d]); break;
+		case 36:  addResCapped(bal.mrkPhysRes); break;
+		case 16:  if (!isMinion) ev->value += bal.mrkDef[d]; break;
 		default: break;
 		}
 		break;
-	}
 
 	default:
 		break;
@@ -4903,6 +5255,7 @@ static void FrameHook(Game* game) {
 		gCombatStam.clear();
 		gPlayerRecoup.clear();
 		ClearUniqueArchetypes();
+		LoadArchetypeBalanceConfig();
 		gActivePlayerCount.store(1, std::memory_order_relaxed);
 		{
 			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
@@ -4995,6 +5348,7 @@ static void FrameHook(Game* game) {
 		}
 	}
 	SamplePlayerSkills25Hz(game);
+	LinkPendingUniqueMinions(game);
 	{
 		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 		iterPlayers(game, &ProcessPlayerCombatStaminaCb, nullptr);
@@ -5071,6 +5425,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		gLogFile = std::fopen("castalia-expedition.log", "w");
 	}
 	LogLine("castalia-expedition v0.5.2 init: D2R base=0x%llx", (unsigned long long)gBase);
+	LoadArchetypeBalanceConfig();
 
 	const D2RL::PluginApi* api = gCtx->GetApi();
 	if (auto querySvc = D2RL::ApiQueryService(api)) {
@@ -5412,8 +5767,9 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r2 = gChatCommands->registerCommand(gCtx, "note", &OnNoteCommand, nullptr);
 		const auto r3 = gChatCommands->registerCommand(gCtx, "sort", &OnSortCommand, nullptr);
 		const auto r4 = gChatCommands->registerCommand(gCtx, "uniques", &OnUniquesCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4));
+		const auto r5 = gChatCommands->registerCommand(gCtx, "reloadarchetypes", &OnReloadArchetypesCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -5509,6 +5865,7 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "note");
 			gChatCommands->unregisterCommand(gCtx, "sort");
 			gChatCommands->unregisterCommand(gCtx, "uniques");
+			gChatCommands->unregisterCommand(gCtx, "reloadarchetypes");
 		}
 		gChatCommands = nullptr;
 	}

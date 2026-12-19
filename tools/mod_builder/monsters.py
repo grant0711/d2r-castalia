@@ -2197,6 +2197,7 @@ def build_monstats(cfg: dict) -> str:
         _r["DescStr"] = ""
     m_updates.append((3216, "monsteruniqueprop7", ""))
     m_updates.append((3218, "monsteruniqueprop9", ""))
+    m_updates.append((3221, "minion", ""))
     m_updates.append((10077, "UndeadDescriptX", ""))
     m_updates.append((10078, "DemonID", ""))
 

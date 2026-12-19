@@ -346,6 +346,7 @@ class TestEngineContracts(unittest.TestCase):
         allowed_mon_overrides = {
             "monsteruniqueprop7": "",  # Blanked "Multiple Shots" — rendered via Marksman archetype on unified subline
             "monsteruniqueprop9": "",  # Blanked "Aura Enchanted" for Castalia v1.2 Unique Archetype Director
+            "minion": "",              # Blanked "Minion" — rendered as "<Archetype> Minion" on unified subline
             "UndeadDescriptX": "",     # Blanked "Undead" — rendered on unified Castalia native subline
             "DemonID": "",             # Blanked "Demon" — rendered on unified Castalia native subline
         }

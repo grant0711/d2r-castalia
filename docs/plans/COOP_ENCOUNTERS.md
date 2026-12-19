@@ -217,6 +217,14 @@ Because Castalia targets **D2RLoader**, we are no longer bound by vanilla D2R's 
 
 *(Note: Curated zone rosters, vanilla Uniques/Champions with curated `MonUMin`/`MonUMax` elite budgets, the hard `<= 1.10×` Effective Bodies crowd guardrail, Physical/Magic resistance strip guardrails, Incorporeal `wraith1..9` Physical Immunity, and the compact `Weak:` / `Res:` nameplate format shipped in **`v1.1.0`** — see [`docs/engine/MONSTERS_AND_BIOMES.md`](file:///home/grant/games/d2r/docs/engine/MONSTERS_AND_BIOMES.md). In **`v1.2.0`**, this pass adds `clc6` Act Boss / Super Unique scaling and `coop_bounty` rewards.)*
 
+### Future Todo (Post-Act Bosses): Expedition `world_seed` Locking
+- **Sequencing:** Defer until Random Unique Single-Archetypes, SuperUnique Dual-Archetypes, and Act Boss Apex kits are all implemented and verified.
+- **Concept:** Generate and persist a human-readable `world_seed` (e.g., `CAST-7F3A9C`) per Expedition / Co-Op Campaign in the Castalia Launcher to lock:
+  1. **Level layouts & exits** (`dwMapSeed` in `.d2s` for Solo; targeted server map-seed override in `castalia.dll` for Co-Op — **never** vanilla `-seed`, which freezes global item/chest loot RNG).
+  2. **Zone monster rosters** (automatically locked by the level's map seed).
+  3. **Optional Unique Archetype seeding** (`(world_seed, diff, levelId, classId, spawnIndex)` vs. fresh per-run `(spawnSeed, classId)`).
+- **Always Keep Pseudo-Random:** Loot drops, chest/rack rolls, shrine types, pack patrol positions, and combat rolls.
+
 
 
 

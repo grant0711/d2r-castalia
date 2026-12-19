@@ -1,0 +1,236 @@
+"""
+Generate plugins/castalia/src/unique_archetype_table.h from Castalia's
+63-family Unique Archetype permitted pools and compiled monstats.txt / skills.txt.
+"""
+from __future__ import annotations
+
+import csv
+import os
+
+from .common import MOD_EXCEL, REPO_ROOT
+
+# Canonical archetype IDs (1..10; 0 = None). Bit index = id - 1.
+ARCHETYPE_IDS: dict[str, int] = {
+    "Cinderborn":   1,
+    "Frostbound":   2,
+    "Stormcaller":  3,
+    "Blighted":     4,
+    "Juggernaut":   5,
+    "Ravager":      6,
+    "Hexweaver":    7,
+    "Blooddrinker": 8,
+    "Spellbreaker": 9,
+    "Berserker":    10,
+}
+
+# Permitted Unique Archetypes per monster family (BaseId) — exact contract from docs/plans/UNIQUE_ARCHETYPES.md
+FAMILY_POOLS: dict[str, list[str]] = {
+    # A. Casters & Ranged (19 Families)
+    "skmage_fire1":   ["Cinderborn", "Hexweaver", "Spellbreaker"],
+    "skmage_ltng1":   ["Stormcaller", "Hexweaver", "Spellbreaker"],
+    "skmage_pois1":   ["Blighted", "Hexweaver", "Spellbreaker"],
+    "fallenshaman1":  ["Cinderborn", "Hexweaver", "Spellbreaker"],
+    "fetishshaman1":  ["Cinderborn", "Hexweaver", "Spellbreaker"],
+    "imp1":           ["Cinderborn", "Ravager", "Hexweaver"],
+    "vampire1":       ["Cinderborn", "Hexweaver", "Blooddrinker", "Spellbreaker"],
+    "willowisp1":     ["Stormcaller", "Hexweaver", "Spellbreaker"],
+    "cantor1":        ["Frostbound", "Stormcaller", "Hexweaver", "Spellbreaker"],
+    "unraveler1":     ["Blighted", "Hexweaver", "Spellbreaker", "Blooddrinker"],
+    "doomknight3":    ["Frostbound", "Hexweaver", "Spellbreaker"],
+    "succubus1":      ["Hexweaver", "Blooddrinker", "Cinderborn", "Ravager"],
+    "succubuswitch1": ["Hexweaver", "Blooddrinker", "Spellbreaker", "Cinderborn"],
+    "fingermage1":    ["Hexweaver", "Stormcaller", "Frostbound"],
+    "cr_archer1":     ["Cinderborn", "Frostbound", "Stormcaller", "Ravager", "Blooddrinker", "Berserker", "Spellbreaker"],
+    "sk_archer1":     ["Blighted", "Frostbound", "Cinderborn", "Ravager"],
+    "slinger1":       ["Cinderborn", "Ravager", "Berserker", "Spellbreaker"],
+    "slinger5":       ["Cinderborn", "Ravager", "Berserker", "Spellbreaker"],
+    "fetishblow1":    ["Blighted", "Ravager", "Cinderborn"],
+
+    # B. Heavy Brutes, Hulks & Siege (9 Families)
+    "brute2":         ["Juggernaut", "Berserker", "Blooddrinker", "Spellbreaker"],
+    "snowyeti1":      ["Frostbound", "Juggernaut", "Berserker", "Spellbreaker"],
+    "blunderbore1":   ["Juggernaut", "Berserker", "Spellbreaker", "Blooddrinker"],
+    "thornhulk1":     ["Juggernaut", "Berserker", "Ravager", "Blooddrinker"],
+    "bloodlord1":     ["Juggernaut", "Berserker", "Blooddrinker", "Ravager", "Cinderborn"],
+    "frozenhorror1":  ["Frostbound", "Juggernaut", "Spellbreaker"],
+    "megademon1":     ["Cinderborn", "Juggernaut", "Berserker", "Blooddrinker"],
+    "siegebeast1":    ["Juggernaut", "Berserker", "Spellbreaker"],
+    "regurgitator1":  ["Blighted", "Juggernaut", "Blooddrinker", "Berserker"],
+
+    # C. Infantry, Knights & Frontline Fighters (18 Families)
+    "zombie1":          ["Blighted", "Juggernaut", "Blooddrinker"],
+    "mummy1":           ["Blighted", "Juggernaut", "Frostbound"],
+    "skeleton1":        ["Blighted", "Ravager", "Berserker", "Frostbound"],
+    "reanimatedhorde1": ["Frostbound", "Ravager", "Berserker", "Juggernaut"],
+    "goatman1":         ["Juggernaut", "Ravager", "Berserker", "Blooddrinker", "Spellbreaker"],
+    "corruptrogue1":    ["Ravager", "Blooddrinker", "Cinderborn", "Frostbound", "Spellbreaker"],
+    "cr_lancer1":       ["Ravager", "Stormcaller", "Spellbreaker", "Berserker"],
+    "sandraider1":      ["Cinderborn", "Ravager", "Berserker", "Blooddrinker"],
+    "pantherwoman1":    ["Cinderborn", "Ravager", "Berserker", "Blooddrinker"],
+    "clawviper1":       ["Frostbound", "Ravager", "Stormcaller", "Berserker"],
+    "zealot1":          ["Spellbreaker", "Juggernaut", "Ravager", "Berserker"],
+    "doomknight1":      ["Cinderborn", "Juggernaut", "Berserker", "Spellbreaker"],
+    "doomknight2":      ["Stormcaller", "Hexweaver", "Spellbreaker", "Juggernaut"],
+    "overseer1":        ["Cinderborn", "Juggernaut", "Berserker", "Spellbreaker"],
+    "minion1":          ["Frostbound", "Ravager", "Berserker"],
+    "deathmauler1":     ["Juggernaut", "Ravager", "Berserker", "Blooddrinker"],
+    "bighead1":         ["Stormcaller", "Hexweaver", "Berserker", "Spellbreaker"],
+    "vilemother1":      ["Blighted", "Blooddrinker", "Juggernaut"],
+
+    # D. Swarmers, Beasts, Bugs & Spirits (17 Families)
+    "fallen1":        ["Ravager", "Cinderborn", "Stormcaller", "Berserker"],
+    "quillrat1":      ["Ravager", "Blighted", "Cinderborn"],
+    "foulcrow1":      ["Ravager", "Blooddrinker", "Stormcaller"],
+    "vulture1":       ["Ravager", "Blooddrinker", "Blighted"],
+    "batdemon1":      ["Stormcaller", "Blooddrinker", "Ravager", "Frostbound"],
+    "baboon1":        ["Ravager", "Berserker", "Blooddrinker"],
+    "sandleaper1":    ["Ravager", "Berserker", "Cinderborn"],
+    "scarab1":        ["Stormcaller", "Juggernaut", "Spellbreaker", "Ravager"],
+    "sandmaggot1":    ["Blighted", "Juggernaut", "Frostbound"],
+    "arach1":         ["Blighted", "Cinderborn", "Ravager", "Blooddrinker"],
+    "fetish1":        ["Ravager", "Berserker", "Cinderborn", "Blighted"],
+    "bonefetish1":    ["Blighted", "Ravager", "Berserker"],
+    "frogdemon1":     ["Blighted", "Ravager", "Blooddrinker"],
+    "mosquito1":      ["Blooddrinker", "Blighted", "Ravager"],
+    "putriddefiler1": ["Blighted", "Hexweaver", "Blooddrinker"],
+    "swarm1":         ["Blighted", "Blooddrinker", "Ravager", "Stormcaller"],
+    "wraith1":        ["Hexweaver", "Frostbound", "Stormcaller", "Blooddrinker"],
+}
+
+DEFAULT_FALLBACK_POOL = ["Juggernaut", "Ravager", "Berserker", "Spellbreaker"]
+
+
+def _names_to_mask(names: list[str]) -> int:
+    mask = 0
+    for n in names:
+        aid = ARCHETYPE_IDS[n]
+        mask |= 1 << (aid - 1)
+    return mask
+
+
+def generate_unique_archetype_header() -> str:
+    monstats_path = os.path.join(MOD_EXCEL, "monstats.txt")
+    skills_path = os.path.join(MOD_EXCEL, "skills.txt")
+
+    # Resolve MonLowerResist skill ID from built skills.txt
+    mon_lr_id = 458
+    if os.path.isfile(skills_path):
+        with open(skills_path, "r", encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f, delimiter="\t"):
+                if (row.get("skill") or "").strip() == "MonLowerResist":
+                    mon_lr_id = int(row["*Id"])
+                    break
+
+    # Map every hcIdx (classId) -> 10-bit permitted archetype mask
+    class_masks: dict[int, tuple[int, str]] = {}
+    max_hcidx = 0
+    with open(monstats_path, "r", encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f, delimiter="\t"):
+            hc_s = (row.get("*hcIdx") or "").strip()
+            if not hc_s.isdigit():
+                continue
+            hc = int(hc_s)
+            if hc > max_hcidx:
+                max_hcidx = hc
+            base_id = (row.get("BaseId") or "").strip()
+            mon_id = (row.get("Id") or "").strip()
+            pool = FAMILY_POOLS.get(base_id) or FAMILY_POOLS.get(mon_id)
+            if pool:
+                class_masks[hc] = (_names_to_mask(pool), f"{mon_id} ({base_id})")
+
+    fallback_mask = _names_to_mask(DEFAULT_FALLBACK_POOL)
+
+    out_path = os.path.join(REPO_ROOT, "plugins", "castalia", "src", "unique_archetype_table.h")
+    lines: list[str] = [
+        "#pragma once",
+        "// AUTO-GENERATED by tools/mod_builder/unique_archetypes.py — DO NOT EDIT BY HAND.",
+        "#include <cstdint>",
+        "#include <cstddef>",
+        "",
+        "namespace CastaliaUnique {",
+        "",
+        "enum class Archetype : uint8_t {",
+        "    None         = 0,",
+        "    Cinderborn   = 1,",
+        "    Frostbound   = 2,",
+        "    Stormcaller  = 3,",
+        "    Blighted     = 4,",
+        "    Juggernaut   = 5,",
+        "    Ravager      = 6,",
+        "    Hexweaver    = 7,",
+        "    Blooddrinker = 8,",
+        "    Spellbreaker = 9,",
+        "    Berserker    = 10,",
+        "};",
+        "",
+        "inline constexpr uint8_t  kArchetypeCount          = 10u;",
+        "inline constexpr uint32_t kAmplifyDamageSkillId    = 66u;",
+        f"inline constexpr uint32_t kMonLowerResistSkillId   = {mon_lr_id}u;",
+        f"inline constexpr uint16_t kDefaultArchetypeMask    = 0x{fallback_mask:03X}u;",
+        "",
+        "inline const char* ArchetypeName(Archetype a) noexcept {",
+        "    switch (a) {",
+        '        case Archetype::Cinderborn:   return "Cinderborn";',
+        '        case Archetype::Frostbound:   return "Frostbound";',
+        '        case Archetype::Stormcaller:  return "Stormcaller";',
+        '        case Archetype::Blighted:     return "Blighted";',
+        '        case Archetype::Juggernaut:   return "Juggernaut";',
+        '        case Archetype::Ravager:      return "Ravager";',
+        '        case Archetype::Hexweaver:    return "Hexweaver";',
+        '        case Archetype::Blooddrinker: return "Blooddrinker";',
+        '        case Archetype::Spellbreaker: return "Spellbreaker";',
+        '        case Archetype::Berserker:    return "Berserker";',
+        '        default:                      return "";',
+        "    }",
+        "}",
+        "",
+        f"inline constexpr size_t kClassArchetypePoolCount = {max_hcidx + 1}u;",
+        "// 10-bit permitted archetype bitmask indexed by MonStats *hcIdx (classId).",
+        "// 0 means fallback to kDefaultArchetypeMask.",
+        "inline constexpr uint16_t kClassArchetypePool[kClassArchetypePoolCount] = {",
+    ]
+
+    for hc in range(max_hcidx + 1):
+        if hc in class_masks:
+            m, label = class_masks[hc]
+            lines.append(f"    0x{m:03X}u, // [{hc}] {label}")
+        else:
+            lines.append(f"    0x000u, // [{hc}]")
+
+    lines.extend([
+        "};",
+        "",
+        "inline uint16_t GetArchetypePoolMask(uint32_t classId) noexcept {",
+        "    if (classId < kClassArchetypePoolCount && kClassArchetypePool[classId] != 0u) {",
+        "        return kClassArchetypePool[classId];",
+        "    }",
+        "    return kDefaultArchetypeMask;",
+        "}",
+        "",
+        "inline Archetype RollArchetypeFromSeed(uint32_t classId, uint32_t seed) noexcept {",
+        "    const uint16_t mask = GetArchetypePoolMask(classId);",
+        "    uint8_t choices[kArchetypeCount];",
+        "    uint8_t count = 0;",
+        "    for (uint8_t i = 0; i < kArchetypeCount; ++i) {",
+        "        if (mask & static_cast<uint16_t>(1u << i)) {",
+        "            choices[count++] = static_cast<uint8_t>(i + 1u);",
+        "        }",
+        "    }",
+        "    if (count == 0) return Archetype::Juggernaut;",
+        "    // Murmur3-style avalanche mix for uniform distribution across name seeds",
+        "    uint32_t h = seed ^ (classId * 0x9E3779B9u);",
+        "    h ^= h >> 16;",
+        "    h *= 0x85EBCA6Bu;",
+        "    h ^= h >> 13;",
+        "    h *= 0xC2B2AE35u;",
+        "    h ^= h >> 16;",
+        "    return static_cast<Archetype>(choices[h % count]);",
+        "}",
+        "",
+        "} // namespace CastaliaUnique",
+        "",
+    ])
+
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+    return out_path

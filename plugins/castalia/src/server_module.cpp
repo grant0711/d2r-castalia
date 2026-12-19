@@ -13,12 +13,15 @@
 #include <windows.h>
 #include "castalia_modules.h"
 #include "inventory_sorter.h"
+#include "unique_archetype_table.h"
 #include <D2RLPlugin/api.h>
+#include <D2RLPlugin/encounters.h>
 #include <D2RLPlugin/input.h>
 #include <D2RLPlugin/inventory.h>
 #include <D2RLPlugin/item.h>
 #include <D2RLPlugin/lifecycle_events.h>
 #include <D2RLPlugin/network.h>
+#include <D2RLPlugin/overlay.h>
 #include <D2RLPlugin/shared_events.h>
 #include <D2RLPlugin/stats.h>
 #include <D2RLPlugin/threads.h>
@@ -1342,7 +1345,225 @@ static const D2RL::ThreadService*    gThreadSvc = nullptr;
 static const D2RL::NetworkService*   gNetSvc = nullptr;
 static const D2RL::LifecycleService* gLifeSvc = nullptr;
 static const D2RL::StatService*      gStatSvc = nullptr;
+static const D2RL::EncounterService* gEncounterSvc = nullptr;
+static D2RL::Encounters::ProviderHandle gEncounterProvider = D2RL::Encounters::InvalidProviderHandle;
+static const D2RL::OverlayService*   gOverlaySvc = nullptr;
+static D2RL::Overlay::CallbackHandle gOverlayCb  = D2RL::Overlay::InvalidCallbackHandle;
 static D2RL::Network::ChannelHandle  gCoreNetChan = D2RL::Network::InvalidChannelHandle;
+
+// ── Castalia v1.2.0 Unique Archetype Director (Phase 1: Random Uniques) ───────
+struct UniqueArchetypeState {
+	CastaliaUnique::Archetype archetype;
+	uint8_t                   diff;    // 0=Normal, 1=Nightmare, 2=Hell
+	int16_t                   mlvl;
+	uint32_t                  classId;
+};
+
+struct CastaliaUniqueSyncPacket {
+	uint32_t unitId;
+	uint32_t classId;
+	int16_t  mlvl;
+	uint8_t  archetype;
+	uint8_t  diff;
+	uint8_t  activePlayers;
+	uint8_t  pad[3];
+};
+static_assert(sizeof(CastaliaUniqueSyncPacket) == 16);
+
+static std::mutex gUniqueArchMutex;
+static std::unordered_map<uint32_t, UniqueArchetypeState> gUniqueArchMap;
+static std::atomic<int32_t>  gActivePlayerCount{ 1 };
+static std::atomic<uint32_t> gHoveredUniqueId{ 0 };
+static std::atomic<uint64_t> gHoveredUniqueTickMs{ 0 };
+static std::atomic<uint8_t>  gHoveredUniqueEnraged{ 0 };
+static std::atomic<uint32_t> gUniqueLogCount{ 0 };
+
+static void ClearUniqueArchetypes() noexcept {
+	{
+		std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+		gUniqueArchMap.clear();
+	}
+	gHoveredUniqueId.store(0, std::memory_order_relaxed);
+	gHoveredUniqueTickMs.store(0, std::memory_order_relaxed);
+	gHoveredUniqueEnraged.store(0, std::memory_order_relaxed);
+}
+
+static bool LookupUniqueArchetype(uint32_t unitId, UniqueArchetypeState& out) noexcept {
+	std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+	auto it = gUniqueArchMap.find(unitId);
+	if (it == gUniqueArchMap.end()) return false;
+	out = it->second;
+	return true;
+}
+
+static void EraseUniqueArchetype(uint32_t unitId) noexcept {
+	std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+	gUniqueArchMap.erase(unitId);
+}
+
+static uint8_t SafeReadGameDifficulty(const void* game, int32_t mlvl, uint8_t* outRaw = nullptr) noexcept {
+	uint8_t raw = 255u;
+	if (game != nullptr) {
+		__try {
+			raw = *(reinterpret_cast<const uint8_t*>(game) + 0x6D);
+		} __except (EXCEPTION_EXECUTE_HANDLER) {
+			raw = 255u;
+		}
+	}
+	if (outRaw) *outRaw = raw;
+	if (raw <= 2u) return raw;
+	if (mlvl <= 42) return 0u;
+	if (mlvl <= 68) return 1u;
+	return 2u;
+}
+
+static int32_t ScaleForPlayers(int32_t baseVal, int32_t players) noexcept {
+	const int32_t p = std::clamp(players, 1, 8);
+	if (p <= 1 || baseVal == 0) return baseVal;
+	return (baseVal * (100 + 8 * (p - 1))) / 100;
+}
+
+static D2RL::Encounters::Result __cdecl OnCastaliaDecideHerald(
+	const D2RL::PluginContext*, const D2RL::Encounters::HeraldRequest*, D2RL::Encounters::HeraldDecision*, void*
+) noexcept {
+	return D2RL::Encounters::Result::Unsupported;
+}
+
+static D2RL::Encounters::Result __cdecl OnCastaliaDecideBoss(
+	const D2RL::PluginContext*, const D2RL::Encounters::BossRequest*, D2RL::Encounters::BossDecision*, void*
+) noexcept {
+	return D2RL::Encounters::Result::Unsupported;
+}
+
+static void BroadcastUniqueArchetypeToPeers(const D2RL::PluginContext* ctx, uint32_t unitId, const UniqueArchetypeState& st) noexcept;
+
+static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Encounters::AuraRequest* req,
+	D2RL::Encounters::AuraDecision* dec,
+	void* /*userData*/
+) noexcept {
+	if (!req || !dec) return D2RL::Encounters::Result::InvalidArgument;
+
+	// Suppress both visible aura slots cleanly (zero aura clutter on Random Uniques).
+	dec->auras[0].skillId = -1;
+	dec->auras[0].level   = 0;
+	dec->auras[1].skillId = -1;
+	dec->auras[1].level   = 0;
+
+	uint8_t rawDiff = 255u;
+	const uint8_t diff = SafeReadGameDifficulty(req->game, req->monsterLevel, &rawDiff);
+	const int16_t mlvl = static_cast<int16_t>(std::clamp(req->monsterLevel, 1, 110));
+	const CastaliaUnique::Archetype arch = CastaliaUnique::RollArchetypeFromSeed(req->classId, req->seed);
+	const UniqueArchetypeState st{ arch, diff, mlvl, req->classId };
+
+	{
+		std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+		gUniqueArchMap[req->unitId] = st;
+	}
+
+	const int32_t players = std::clamp(gActivePlayerCount.load(std::memory_order_relaxed), 1, 8);
+
+	// Apply spawn-time / layered stats directly to the Unique unit.
+	if (ctx && req->unit && gStatSvc && gStatSvc->setUnitStat && gStatSvc->readUnitStat) {
+		if (arch == CastaliaUnique::Archetype::Blighted) {
+			// Poison Law (Venom's Tithe): -20% Max Life on spawn so HP bar starts cleanly full at 80%.
+			int32_t baseMaxHp = 0, baseHp = 0;
+			if (gStatSvc->readUnitStat(ctx, req->unit, 7, 0, D2RL::Stats::ValueKind::Base, &baseMaxHp) == D2RL::Stats::Result::Success &&
+				baseMaxHp > 256) {
+				const int32_t newMaxHp = std::max(256, (baseMaxHp * 80) / 100);
+				gStatSvc->setUnitStat(ctx, req->unit, 7, 0, newMaxHp);
+				if (gStatSvc->readUnitStat(ctx, req->unit, 6, 0, D2RL::Stats::ValueKind::Base, &baseHp) == D2RL::Stats::Result::Success) {
+					gStatSvc->setUnitStat(ctx, req->unit, 6, 0, std::min(baseHp, newMaxHp));
+				}
+			}
+		} else if (arch == CastaliaUnique::Archetype::Ravager) {
+			// 25% / 35% / 45% CTC Lvl 1 Amplify Damage (66) on melee hit (+2% per extra player, cap 60%).
+			static constexpr int32_t kAmpChance[3] = { 25, 35, 45 };
+			const int32_t chance = std::min(60, kAmpChance[diff] + 2 * (players - 1));
+			const uint32_t layer = (CastaliaUnique::kAmplifyDamageSkillId << 6) | 1u;
+			gStatSvc->setUnitStat(ctx, req->unit, 198, layer, chance);
+		} else if (arch == CastaliaUnique::Archetype::Hexweaver) {
+			// 25% / 35% / 45% CTC MonLowerResist (458) on melee or missile hit (lvl 1/2/4 -> -20/-25/-35% all 5 resists, 8.0s).
+			static constexpr int32_t kLrChance[3] = { 25, 35, 45 };
+			static constexpr uint32_t kLrLevel[3] = { 1u, 2u, 4u };
+			const int32_t chance = std::min(60, kLrChance[diff] + 2 * (players - 1));
+			const uint32_t layer = (CastaliaUnique::kMonLowerResistSkillId << 6) | kLrLevel[diff];
+			gStatSvc->setUnitStat(ctx, req->unit, 198, layer, chance);
+		}
+	}
+
+	BroadcastUniqueArchetypeToPeers(ctx, req->unitId, st);
+
+	if (gUniqueLogCount.fetch_add(1, std::memory_order_relaxed) < 80) {
+		LogLine("[CastaliaUnique] unit=%u class=%u mlvl=%d diff=%u(raw=%u) seed=0x%08x -> %s (P%d)",
+			req->unitId, req->classId, static_cast<int>(mlvl),
+			static_cast<unsigned>(diff), static_cast<unsigned>(rawDiff),
+			req->seed, CastaliaUnique::ArchetypeName(arch), players);
+	}
+	return D2RL::Encounters::Result::Success;
+}
+
+static void __cdecl OnCastaliaOverlayFrame(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Overlay::Frame* frame,
+	void* /*userData*/
+) noexcept {
+	if (!ctx || !frame || !gOverlaySvc || !gOverlaySvc->drawText || !gOverlaySvc->measureText) return;
+	const uint64_t now = GetTickCount64();
+	const uint64_t lastHover = gHoveredUniqueTickMs.load(std::memory_order_relaxed);
+	if (lastHover == 0 || (now - lastHover) > 150) return;
+
+	const uint32_t uid = gHoveredUniqueId.load(std::memory_order_relaxed);
+	if (uid == 0) return;
+
+	UniqueArchetypeState st{};
+	if (!LookupUniqueArchetype(uid, st) || st.archetype == CastaliaUnique::Archetype::None) return;
+
+	const bool enraged = (st.archetype == CastaliaUnique::Archetype::Berserker) &&
+	                     (gHoveredUniqueEnraged.load(std::memory_order_relaxed) != 0);
+	const char* label = enraged ? "Berserker  [Enraged]" : CastaliaUnique::ArchetypeName(st.archetype);
+	const uint32_t len = static_cast<uint32_t>(std::strlen(label));
+	if (len == 0) return;
+
+	const float fontSize = std::clamp(frame->screenHeight * 0.0165f, 14.0f, 26.0f);
+	D2RL::Overlay::MeasureTextRequest mr{};
+	mr.structSize = D2RL::Overlay::MeasureTextRequestSize;
+	mr.canvas     = frame->canvas;
+	mr.textSize   = fontSize;
+	mr.text       = label;
+	mr.textLength = len;
+
+	D2RL::Overlay::TextMetrics tm{};
+	tm.structSize = D2RL::Overlay::TextMetricsSize;
+	if (gOverlaySvc->measureText(ctx, &mr, &tm) != D2RL::Overlay::Result::Success) return;
+
+	const float x = (frame->screenWidth - tm.width) * 0.5f;
+	const float y = frame->screenHeight * 0.092f;
+
+	// Subtle dark drop shadow for crisp readability over any terrain
+	D2RL::Overlay::TextRequest shadow{};
+	shadow.structSize = D2RL::Overlay::TextRequestSize;
+	shadow.canvas     = frame->canvas;
+	shadow.position   = { x + 1.5f, y + 1.5f };
+	shadow.color      = { 0.0f, 0.0f, 0.0f, 0.85f };
+	shadow.textSize   = fontSize;
+	shadow.text       = label;
+	shadow.textLength = len;
+	gOverlaySvc->drawText(ctx, &shadow);
+
+	D2RL::Overlay::TextRequest fg{};
+	fg.structSize = D2RL::Overlay::TextRequestSize;
+	fg.canvas     = frame->canvas;
+	fg.position   = { x, y };
+	fg.color      = enraged
+		? D2RL::Overlay::Color{ 1.0f, 0.34f, 0.20f, 0.98f }
+		: D2RL::Overlay::Color{ 0.93f, 0.79f, 0.46f, 0.96f };
+	fg.textSize   = fontSize;
+	fg.text       = label;
+	fg.textLength = len;
+	gOverlaySvc->drawText(ctx, &fg);
+}
 static std::atomic<bool>             gCoreNetConnected{ false };
 static std::atomic<bool>             gCorePendingNetSend{ false };
 static bool                          gCorePlayerWasDead = false;
@@ -2067,6 +2288,31 @@ static void RegisterConnectedPeer(D2RL::Network::PeerHandle peer, uint32_t guid)
 	}
 }
 
+static void BroadcastUniqueArchetypeToPeers(
+	const D2RL::PluginContext* ctx,
+	uint32_t unitId,
+	const UniqueArchetypeState& st
+) noexcept {
+	if (!ctx || !gNetSvc || !gNetSvc->sendToClient || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	std::vector<D2RL::Network::PeerHandle> peers;
+	{
+		std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+		if (gConnectedPeers.empty()) return;
+		peers.reserve(gConnectedPeers.size());
+		for (const auto& kv : gConnectedPeers) peers.push_back(kv.first);
+	}
+	CastaliaUniqueSyncPacket pkt{};
+	pkt.unitId        = unitId;
+	pkt.classId       = st.classId;
+	pkt.mlvl          = st.mlvl;
+	pkt.archetype     = static_cast<uint8_t>(st.archetype);
+	pkt.diff          = st.diff;
+	pkt.activePlayers = static_cast<uint8_t>(std::clamp(gActivePlayerCount.load(std::memory_order_relaxed), 1, 8));
+	for (auto peer : peers) {
+		gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 7, &pkt, static_cast<uint32_t>(sizeof(pkt)));
+	}
+}
+
 static void ApplyJoinerBuffSync(const D2RL::PluginContext* ctx, const CastaliaBuffSyncPacket& pkt) noexcept;
 
 static std::string ReadCastaliaSortConfigText() {
@@ -2371,6 +2617,21 @@ static void __cdecl OnCoreNetClientMessage(
 		CastaliaBuffSyncPacket pkt{};
 		std::memcpy(&pkt, data, sizeof(pkt));
 		ApplyJoinerBuffSync(ctx, pkt);
+	} else if (messageId == 7 && data && size == sizeof(CastaliaUniqueSyncPacket)) {
+		CastaliaUniqueSyncPacket pkt{};
+		std::memcpy(&pkt, data, sizeof(pkt));
+		if (pkt.unitId != 0 && pkt.archetype >= 1 && pkt.archetype <= CastaliaUnique::kArchetypeCount) {
+			std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+			gUniqueArchMap[pkt.unitId] = UniqueArchetypeState{
+				static_cast<CastaliaUnique::Archetype>(pkt.archetype),
+				std::min<uint8_t>(pkt.diff, 2u),
+				pkt.mlvl,
+				pkt.classId
+			};
+			if (pkt.activePlayers >= 1 && pkt.activePlayers <= 8) {
+				gActivePlayerCount.store(pkt.activePlayers, std::memory_order_relaxed);
+			}
+		}
 	}
 }
 
@@ -2485,6 +2746,7 @@ static void __cdecl OnCoreGameplayEvent(
 	}
 	if (event->kind == D2RL::Lifecycle::GameplayEventKind::GameLeft) {
 		gCaveLightAdaptStartMs.store(0, std::memory_order_relaxed);
+		ClearUniqueArchetypes();
 		return;
 	}
 	if (!gNetSvc || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
@@ -2773,12 +3035,237 @@ static void QueueRefreshOnBlockStats(Game* game, uint32_t guid) {
 	}
 }
 
+static void ApplyUniqueArchetypeStatRule(
+	const D2RL::PluginContext* ctx,
+	D2RL::Stats::StatRuleEvent* ev
+) noexcept {
+	UniqueArchetypeState st{};
+	if (!LookupUniqueArchetype(ev->owner.id, st) || st.archetype == CastaliaUnique::Archetype::None) {
+		return;
+	}
+
+	const uint8_t d = std::min<uint8_t>(st.diff, 2u);
+	const int32_t mlvl = std::clamp<int32_t>(st.mlvl, 1, 110);
+	const int32_t players = std::clamp(gActivePlayerCount.load(std::memory_order_relaxed), 1, 8);
+
+	// Detect hovered Unique on client when D2R queries resistances for the top monster nameplate.
+	const bool isClient = (ev->flags & D2RL::Stats::StatRuleClientUnit) != 0;
+	if (isClient && ev->statId == 39) {
+		gHoveredUniqueId.store(ev->owner.id, std::memory_order_relaxed);
+		gHoveredUniqueTickMs.store(GetTickCount64(), std::memory_order_relaxed);
+		if (st.archetype == CastaliaUnique::Archetype::Berserker) {
+			int32_t hp = 0, maxHp = 0;
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 6, 0, D2RL::Stats::ValueKind::Effective, &hp);
+			gStatSvc->readUnitStat(ctx, ev->ownerUnit, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp);
+			gHoveredUniqueEnraged.store((maxHp > 0 && hp * 100 < maxHp * 40) ? 1u : 0u, std::memory_order_relaxed);
+		} else {
+			gHoveredUniqueEnraged.store(0u, std::memory_order_relaxed);
+		}
+	}
+
+	// Helper for 99%-capped resistance additions (preserves native >=100% immunities like Wraith 150% Phys).
+	auto addResCapped = [&](int32_t add) {
+		if (add > 0) {
+			if (ev->value < 100) {
+				ev->value = std::min(99, ev->value + add);
+			}
+		} else if (add < 0) {
+			if (ev->value < 100) {
+				ev->value += add;
+			}
+		}
+	};
+
+	// Diff-scaled elemental damage baseline (calibrated for N / NM / H mlvl progression)
+	static constexpr int32_t kElemScalePct[3] = { 100, 140, 180 };
+	static constexpr int32_t kLtngScalePct[3] = { 100, 140, 190 };
+	static constexpr int32_t kPoisScalePct[3] = { 100, 150, 200 };
+	static constexpr int32_t kMastery[3]      = { 25, 40, 60 };
+	static constexpr int32_t kSpdCap[3]       = { 45, 55, 60 };
+	static constexpr int32_t kEdCap[3]        = { 130, 180, 235 };
+
+	const int32_t elemMin = std::max(2, (ScaleForPlayers((2 + mlvl / 2) * kElemScalePct[d] / 100, players)));
+	const int32_t elemMax = std::max(4, (ScaleForPlayers((5 + mlvl) * kElemScalePct[d] / 100, players)));
+
+	switch (st.archetype) {
+	case CastaliaUnique::Archetype::Cinderborn:
+		switch (ev->statId) {
+		case 39:  addResCapped(35); break;                                      // fireresist +35% (cap 99%)
+		case 48:  ev->value += elemMin; break;                                  // firemindam
+		case 49:  ev->value += elemMax; break;                                  // firemaxdam
+		case 329: ev->value += kMastery[d]; break;                              // passive_fire_mastery
+		case 36:  addResCapped(-15); break;                                     // Fire Law: -15% Phys DR
+		default: break;
+		}
+		break;
+
+	case CastaliaUnique::Archetype::Frostbound: {
+		static constexpr int32_t kFrostDr[3] = { 15, 20, 25 };
+		switch (ev->statId) {
+		case 43:  addResCapped(35); break;                                      // coldresist +35%
+		case 36:  addResCapped(kFrostDr[d]); break;                             // damageresist +15/20/25%
+		case 54:  ev->value += elemMin; break;                                  // coldmindam
+		case 55:  ev->value += elemMax; break;                                  // coldmaxdam
+		case 56:  ev->value += 75; break;                                       // coldlength +3.0s
+		case 331: ev->value += kMastery[d]; break;                              // passive_cold_mastery
+		case 67:  ev->value -= 15; break;                                       // Cold Law: -15% FRW
+		case 68:  ev->value -= 15; break;                                       // Cold Law: -15% IAS
+		default: break;
+		}
+		break;
+	}
+
+	case CastaliaUnique::Archetype::Stormcaller: {
+		static constexpr int32_t kStormSpd[3] = { 15, 20, 25 };
+		const int32_t spd = std::min(kSpdCap[d], ScaleForPlayers(kStormSpd[d], players));
+		switch (ev->statId) {
+		case 41:  addResCapped(35); break;                                      // lightresist +35%
+		case 67:  ev->value += spd; break;                                      // velocitypercent
+		case 68:  ev->value += spd; break;                                      // attackrate
+		case 50:  ev->value += std::max(1, ScaleForPlayers((1 + mlvl / 4) * kLtngScalePct[d] / 100, players)); break;
+		case 51:  ev->value += std::max(6, ScaleForPlayers((8 + (mlvl * 3) / 2) * kLtngScalePct[d] / 100, players)); break;
+		case 330: ev->value += kMastery[d]; break;                              // passive_ltng_mastery
+		case 16:  ev->value -= 35; break;                                       // Lightning Law: -35% Defense
+		default: break;
+		}
+		break;
+	}
+
+	case CastaliaUnique::Archetype::Blighted: {
+		// Poison min/max in D2R itemstatcost is 8.8 fixed-point damage/frame (256 = 1 dmg/frame = 25 dps).
+		// Over 125 frames (5s), biteDmg / 125 * 256 ~= biteDmg * 2.05.
+		const int32_t poisRate = std::max(16, ScaleForPlayers((12 + mlvl * 3) * kPoisScalePct[d] / 100, players));
+		switch (ev->statId) {
+		case 45:  addResCapped(35); break;                                      // poisonresist +35%
+		case 57:  ev->value += poisRate; break;                                 // poisonmindam (8.8/frame)
+		case 58:  ev->value += (poisRate * 3) / 2; break;                       // poisonmaxdam (8.8/frame)
+		case 59:  ev->value += 125; break;                                      // poisonlength +5.0s
+		case 332: ev->value += kMastery[d]; break;                              // passive_pois_mastery
+		default: break;
+		}
+		break;
+	}
+
+	case CastaliaUnique::Archetype::Juggernaut: {
+		static constexpr int32_t kJugEd[3] = { 90, 130, 175 };
+		static constexpr int32_t kJugCb[3] = { 10, 15, 25 };
+		switch (ev->statId) {
+		case 36:  addResCapped(35); break;                                      // damageresist +35%
+		case 16:  ev->value += 100; break;                                      // item_armor_percent +100%
+		case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kJugEd[d], players)); break;
+		case 136: ev->value += kJugCb[d]; break;                                // item_crushingblow
+		case 99:  ev->value += 50; break;                                       // item_fastergethitrate +50%
+		case 67:  ev->value -= 15; break;                                       // Bust: -15% FRW
+		default: break;
+		}
+		break;
+	}
+
+	case CastaliaUnique::Archetype::Ravager: {
+		static constexpr int32_t kRavFrw[3]  = { 25, 35, 40 };
+		static constexpr int32_t kRavIas[3]  = { 20, 30, 35 };
+		static constexpr int32_t kRavAnim[3] = { 15, 20, 25 };
+		static constexpr int32_t kRavEd[3]   = { 25, 40, 60 };
+		static constexpr int32_t kRavAr[3]   = { 40, 50, 65 };
+		switch (ev->statId) {
+		case 67:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kRavFrw[d], players)); break;
+		case 68:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kRavIas[d], players)); break;
+		case 69:  ev->value += kRavAnim[d]; break;
+		case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kRavEd[d], players)); break;
+		case 119: ev->value += ScaleForPlayers(kRavAr[d], players); break;
+		case 135: ev->value += 25; break;                                       // item_openwounds +25%
+		case 16:  ev->value -= 25; break;                                       // Bust: -25% Defense
+		case 99:  ev->value -= 50; break;                                       // Bust: -50% FHR (staggers easily)
+		default: break;
+		}
+		break;
+	}
+
+	case CastaliaUnique::Archetype::Hexweaver: {
+		static constexpr int32_t kHexFcr[3] = { 25, 35, 50 };
+		static constexpr int32_t kHexMp[3]  = { 3, 5, 8 };
+		switch (ev->statId) {
+		case 37:  addResCapped(35); break;                                      // magicresist +35%
+		case 105: ev->value += kHexFcr[d]; break;                               // item_fastercastrate
+		case 52:  ev->value += elemMin; break;                                  // magicmindam
+		case 53:  ev->value += elemMax; break;                                  // magicmaxdam
+		case 357: ev->value += kMastery[d]; break;                              // passive_mag_mastery
+		case 62:  ev->value += kHexMp[d]; break;                                // light calibrated mana siphon
+		case 36:  addResCapped(-15); break;                                     // Bust: -15% Phys DR
+		default: break;
+		}
+		break;
+	}
+
+	case CastaliaUnique::Archetype::Blooddrinker: {
+		static constexpr int32_t kBldLs[3] = { 12, 15, 20 };
+		static constexpr int32_t kBldEd[3] = { 40, 65, 95 };
+		static constexpr int32_t kBldOw[3] = { 25, 35, 50 };
+		static constexpr int32_t kBldAr[3] = { 35, 50, 65 };
+		switch (ev->statId) {
+		case 60:  ev->value += kBldLs[d]; break;                                // lifedrainmindam
+		case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kBldEd[d], players)); break;
+		case 135: ev->value += kBldOw[d]; break;                                // item_openwounds
+		case 119: ev->value += ScaleForPlayers(kBldAr[d], players); break;      // item_tohit_percent
+		default: break;
+		}
+		break;
+	}
+
+	case CastaliaUnique::Archetype::Spellbreaker: {
+		static constexpr int32_t kSpbEd[3] = { 15, 25, 35 };
+		switch (ev->statId) {
+		case 39: case 41: case 43: case 45: case 37:
+			addResCapped(35); break;                                            // +35% all 5 elem/magic res (cap 99%)
+		case 35:  ev->value += std::max(3, 2 + (mlvl * (d + 1)) / 6); break;    // mlvl-scaled flat MDR
+		case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kSpbEd[d], players)); break;
+		case 36:  addResCapped(-35); break;                                     // Bust: -35% Phys DR
+		default: break;
+		}
+		break;
+	}
+
+	case CastaliaUnique::Archetype::Berserker: {
+		static constexpr int32_t kBerCalmEd[3] = { 20, 25, 30 };
+		static constexpr int32_t kBerRageEd[3] = { 90, 130, 180 };
+		static constexpr int32_t kBerFrw[3]    = { 30, 40, 45 };
+		static constexpr int32_t kBerIas[3]    = { 35, 45, 55 };
+		int32_t hp = 0, maxHp = 0;
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 6, 0, D2RL::Stats::ValueKind::Effective, &hp);
+		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp);
+		const bool enraged = (maxHp > 0 && hp * 100 < maxHp * 40);
+		if (!enraged) {
+			if (ev->statId == 25) {
+				ev->value += std::min(kEdCap[d], ScaleForPlayers(kBerCalmEd[d], players));
+			}
+		} else {
+			switch (ev->statId) {
+			case 25:  ev->value += std::min(kEdCap[d], ScaleForPlayers(kBerRageEd[d], players)); break;
+			case 67:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kBerFrw[d], players)); break;
+			case 68:  ev->value += std::min(kSpdCap[d], ScaleForPlayers(kBerIas[d], players)); break;
+			case 119: ev->value += 50; break;
+			case 36:  addResCapped(-20); break;                                 // Reckless glass-cannon execute race
+			default: break;
+			}
+		}
+		break;
+	}
+
+	default:
+		break;
+	}
+}
+
 static void __cdecl OnCastaliaStatRule(
 	const D2RL::PluginContext* ctx,
 	D2RL::Stats::StatRuleEvent* ev,
 	void* /*userData*/
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
+
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Monster) {
+		ApplyUniqueArchetypeStatRule(ctx, ev);
+	}
 
 	// Track the local player's Client Unit* (both Host local client and Joiner client) so timed/stationary
 	// stat refreshes invalidate both Server combat stats and Client LCS display immediately.
@@ -3932,6 +4419,8 @@ static void FrameHook(Game* game) {
 		gLastClientPlayerUnit.store(nullptr, std::memory_order_relaxed);
 		gCombatStam.clear();
 		gPlayerRecoup.clear();
+		ClearUniqueArchetypes();
+		gActivePlayerCount.store(1, std::memory_order_relaxed);
 		{
 			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
 			gOnBlockBuffs.clear();
@@ -4028,8 +4517,16 @@ static void FrameHook(Game* game) {
 		iterPlayers(game, &ProcessPlayerCombatStaminaCb, nullptr);
 		iterPlayers(game, &ProcessPlayerRecoupCb, nullptr);
 	}
-	if ((gTickCount % 25) == 0 && gThreadSvc && gThreadSvc->runOnGameThread) {
-		gThreadSvc->runOnGameThread(gCtx, &ReplenishEquippedChargesCb, nullptr);
+	if ((gTickCount % 25) == 0) {
+		int32_t pCount = 0;
+		auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
+		iterPlayers(game, [](Game*, Unit*, void* ud) {
+			++(*static_cast<int32_t*>(ud));
+		}, &pCount);
+		gActivePlayerCount.store(std::clamp(pCount, 1, 8), std::memory_order_relaxed);
+		if (gThreadSvc && gThreadSvc->runOnGameThread) {
+			gThreadSvc->runOnGameThread(gCtx, &ReplenishEquippedChargesCb, nullptr);
+		}
 	}
 	if ((gTickCount % 10) == 0 && gThreadSvc && gThreadSvc->runOnUiThread && gWidgetSvc) {
 		gThreadSvc->runOnUiThread(gCtx, &WireSortButtonOnUiThreadCb, nullptr);
@@ -4060,6 +4557,9 @@ static void __cdecl OnCoreMonsterDeath(
 ) noexcept {
 	if (!event || !ctx || !gBase || !gLastGame || !gStatSvc || !gStatSvc->readUnitStat) return;
 	if (!D2RL::Lifecycle::HasMonsterDeathEventField(event, D2RL::Lifecycle::MonsterDeathEventRequiredSize)) return;
+	if (event->monster.type == D2RL::Lifecycle::UnitType::Monster && event->monster.id != 0) {
+		EraseUniqueArchetype(event->monster.id);
+	}
 	if (event->killer.type != D2RL::Lifecycle::UnitType::Player || event->killer.id == 0) return;
 
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
@@ -4115,8 +4615,44 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		if (querySvc(gCtx, D2RL::StatService::Id, D2RL::StatService::AbiVersion, &rawStat) == D2RL::ServiceQueryResult::Success) {
 			gStatSvc = static_cast<const D2RL::StatService*>(rawStat);
 		}
-		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d net=%d life=%d stat=%d",
-			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0, gLifeSvc ? 1 : 0, gStatSvc ? 1 : 0);
+		const void* rawEnc = nullptr;
+		if (querySvc(gCtx, D2RL::EncounterService::Id, D2RL::EncounterService::AbiVersion, &rawEnc) == D2RL::ServiceQueryResult::Success) {
+			gEncounterSvc = static_cast<const D2RL::EncounterService*>(rawEnc);
+		}
+		const void* rawOvl = nullptr;
+		if (querySvc(gCtx, D2RL::OverlayService::Id, D2RL::OverlayService::AbiVersion, &rawOvl) == D2RL::ServiceQueryResult::Success) {
+			gOverlaySvc = static_cast<const D2RL::OverlayService*>(rawOvl);
+		}
+		LogLine("[CastaliaCore] SDK services: inv=%d item=%d thread=%d net=%d life=%d stat=%d enc=%d ovl=%d",
+			gInvSvc ? 1 : 0, gItemSvc ? 1 : 0, gThreadSvc ? 1 : 0, gNetSvc ? 1 : 0,
+			gLifeSvc ? 1 : 0, gStatSvc ? 1 : 0, gEncounterSvc ? 1 : 0, gOverlaySvc ? 1 : 0);
+
+		if (gEncounterSvc && gEncounterSvc->registerProvider) {
+			D2RL::Encounters::ProviderRegistration ep{};
+			ep.structSize   = D2RL::Encounters::ProviderRegistrationSize;
+			ep.flags        = 0;
+			ep.decideHerald = &OnCastaliaDecideHerald;
+			ep.decideBoss   = &OnCastaliaDecideBoss;
+			ep.userData     = nullptr;
+			ep.decideAura   = &OnCastaliaDecideAura;
+			ep.reserved     = 0;
+			const auto erc = gEncounterSvc->registerProvider(gCtx, &ep, &gEncounterProvider);
+			LogLine("[CastaliaUnique] EncounterService::registerProvider rc=%u handle=%llu",
+				static_cast<unsigned>(erc), (unsigned long long)gEncounterProvider);
+		}
+
+		if (gOverlaySvc && gOverlaySvc->registerFrameCallback) {
+			D2RL::Overlay::CallbackRegistration oreg{};
+			oreg.structSize = D2RL::Overlay::CallbackRegistrationSize;
+			oreg.flags      = 0;
+			oreg.phase      = D2RL::Overlay::Phase::AfterGameUi;
+			oreg.priority   = 0;
+			oreg.callback   = &OnCastaliaOverlayFrame;
+			oreg.userData   = nullptr;
+			const auto orc = gOverlaySvc->registerFrameCallback(gCtx, &oreg, &gOverlayCb);
+			LogLine("[CastaliaUnique] OverlayService::registerFrameCallback rc=%u handle=%llu",
+				static_cast<unsigned>(orc), (unsigned long long)gOverlayCb);
+		}
 
 		if (gStatSvc && gStatSvc->registerStatRule) {
 			static constexpr uint32_t kConductionOnlyStats[6] = { 329, 330, 331, 36, 16, 27 };
@@ -4129,9 +4665,13 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				rule.priority        = 0;
 				rule.statId          = sid;
 				rule.unitMask        = D2RL::Stats::RulePlayers | D2RL::Stats::RuleMonsters;
-				rule.dependencyCount = 2;
+				rule.dependencyCount = (sid == 36) ? 4u : 2u;
 				rule.dependencies[0] = 173; // target0
 				rule.dependencies[1] = 84;  // unsentparam1
+				if (sid == 36) {
+					rule.dependencies[2] = 6; // hitpoints (Berserker <40% HP -20% Phys DR)
+					rule.dependencies[3] = 7; // maxhp
+				}
 				rule.callback        = &OnCastaliaStatRule;
 				rule.userData        = nullptr;
 				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
@@ -4247,7 +4787,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				fhRule.flags           = 0;
 				fhRule.priority        = 0;
 				fhRule.statId          = fhStat; // normal_damage_reduction / magic_damage_reduction
-				fhRule.unitMask        = D2RL::Stats::RulePlayers;
+				fhRule.unitMask        = (fhStat == 35) ? (D2RL::Stats::RulePlayers | D2RL::Stats::RuleMonsters) : D2RL::Stats::RulePlayers;
 				fhRule.dependencyCount = 1;
 				fhRule.dependencies[0] = 292; // item_find_gold_bytime (First-Hit Guard Flat PDR & MDR)
 				fhRule.callback        = &OnCastaliaStatRule;
@@ -4257,7 +4797,41 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 					++ok;
 				}
 			}
-			LogLine("[CastaliaCore] StatService unified rules registered: %u/21", ok);
+			// Castalia v1.2.0 Unique Archetype Director monster-only stat rules
+			// (Stats 36, 16, 105, 99, 329, 330, 331, 35 are already registered on RuleMonsters above.)
+			static constexpr uint32_t kUniqueMonStats[] = {
+				37, 39, 41, 43, 45,                // magic/fire/light/cold/poison resists (99% cap)
+				48, 49, 50, 51, 52, 53,            // fire/light/magic min/max dmg
+				54, 55, 56, 57, 58, 59,            // cold/poison min/max/length
+				60, 62,                            // lifedrainmindam, manadrainmindam
+				25, 67, 68, 69, 119, 135, 136,     // damagepercent, frw, ias, animrate, ar%, ow, cb
+				332, 357                           // passive_pois_mastery, passive_mag_mastery
+			};
+			uint32_t monOk = 0;
+			for (uint32_t sid : kUniqueMonStats) {
+				D2RL::Stats::StatRule mRule{};
+				mRule.structSize = D2RL::Stats::StatRuleSize;
+				mRule.flags      = 0;
+				mRule.priority   = 0;
+				mRule.statId     = sid;
+				mRule.unitMask   = D2RL::Stats::RuleMonsters;
+				// Berserker <40% HP execute enrage dynamically depends on hitpoints (6) & maxhp (7)
+				if (sid == 25 || sid == 67 || sid == 68 || sid == 119) {
+					mRule.dependencyCount = 2;
+					mRule.dependencies[0] = 6;
+					mRule.dependencies[1] = 7;
+				} else {
+					mRule.dependencyCount = 0;
+				}
+				mRule.callback = &OnCastaliaStatRule;
+				mRule.userData = nullptr;
+				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;
+				if (gStatSvc->registerStatRule(gCtx, &mRule, &rh) == D2RL::Stats::Result::Success) {
+					++monOk;
+				}
+			}
+			LogLine("[CastaliaCore] StatService unified rules registered: %u/21 (unique_mon=%u/%u)",
+				ok, monOk, static_cast<unsigned>(sizeof(kUniqueMonStats) / sizeof(kUniqueMonStats[0])));
 		}
 
 		if (gNetSvc && gNetSvc->registerChannel) {
@@ -4375,6 +4949,21 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 }
 
 static void ShutdownPlugin() {
+	if (gEncounterSvc && gCtx && gEncounterProvider != D2RL::Encounters::InvalidProviderHandle) {
+		if (gEncounterSvc->unregisterProvider) {
+			gEncounterSvc->unregisterProvider(gCtx, gEncounterProvider);
+		}
+		gEncounterProvider = D2RL::Encounters::InvalidProviderHandle;
+		gEncounterSvc = nullptr;
+	}
+	if (gOverlaySvc && gCtx && gOverlayCb != D2RL::Overlay::InvalidCallbackHandle) {
+		if (gOverlaySvc->unregisterFrameCallback) {
+			gOverlaySvc->unregisterFrameCallback(gCtx, gOverlayCb);
+		}
+		gOverlayCb = D2RL::Overlay::InvalidCallbackHandle;
+		gOverlaySvc = nullptr;
+	}
+	ClearUniqueArchetypes();
 	if (gSharedEvents && gCtx && gUiMsgListener != 0) {
 		if (gSharedEvents->unregisterUiMessageListener) {
 			gSharedEvents->unregisterUiMessageListener(gCtx, gUiMsgListener);

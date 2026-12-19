@@ -444,7 +444,9 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         ("MonHolyFreeze", "Holy Freeze"),
         ("MonFanaticism", "Fanaticism"),
         ("MonConviction", "Conviction"),
-    ] + MONSTER_SKILL_CLONES
+    ] + MONSTER_SKILL_CLONES + [
+        ("MonLowerResist", "Lower Resist"),
+    ]
     _van_to_mon_missile = {van_m: new_m for new_m, van_m, _ in MONSTER_MISSILE_CLONES}
     _existing_skills = {r.get("skill", "") for r in s_rows}
     for mon_name, van_name in _mon_aura_clones:
@@ -474,6 +476,21 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
             mr["aurastatcalc1"] = "0 - min(50, 20 + lvl * 2)"
             mr["aurastatcalc2"] = "0 - min(50, 20 + lvl * 2)"
             mr["aurastatcalc3"] = "0 - min(50, 20 + lvl * 2)"
+        elif mon_name == "MonLowerResist":
+            # Castalia Hexweaver monster-only Lower Resist curse (zero player access):
+            # Debuffs all 5 elemental/magic resistances (-20% @ lvl1 N, -25% @ lvl2 NM, -35% @ lvl4 H)
+            # for exact 8.0s (200 frames) in a compact 4-subtile radius.
+            mr["aurastat1"] = "fireresist"
+            mr["aurastat2"] = "lightresist"
+            mr["aurastat3"] = "coldresist"
+            mr["aurastat4"] = "poisonresist"
+            mr["aurastat5"] = "magicresist"
+            for _ai in range(1, 6):
+                mr[f"aurastatcalc{_ai}"] = "0 - (15 + lvl * 5)"
+            mr["Param1"] = "4"
+            mr["Param2"] = "0"
+            mr["Param3"] = "200"
+            mr["Param4"] = "0"
         mr["*eol"] = "0"
         s_rows.append(mr)
         _existing_skills.add(mon_name)

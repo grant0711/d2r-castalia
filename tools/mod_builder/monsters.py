@@ -2190,6 +2190,10 @@ def build_monstats(cfg: dict) -> str:
         if src == "bnet.json":
             b_updates.append((eid, k_name, desc_text))
 
+    # Blank "Aura Enchanted" (id=3218, monsteruniqueprop9) so our Unique Archetype Director's
+    # hidden Aura Enchanted trigger never prints "Aura Enchanted" on Unique nameplates.
+    m_updates.append((3218, "monsteruniqueprop9", ""))
+
     m_entries = upsert_string_entries(read_strings_json("monsters.json"), m_updates)
     write_strings_json("monsters.json", m_entries)
     if b_updates:
@@ -2339,6 +2343,21 @@ def build_monumod(cfg: dict) -> str:
         uid = row.get("id", "").strip()
         if uid in progressive_constants:
             row["constants"] = progressive_constants[uid]
+        # Castalia v1.2.0 Unique Archetype Director:
+        # Restrict random Unique affix rolls strictly to Aura Enchanted (id=30, blanked HUD string)
+        # so 100% of random Uniques invoke EncounterService::decideAura (which suppresses the visible
+        # aura and assigns 1 of 10 canonical Castalia archetypes). Champion weights remain vanilla.
+        if uid == "30":
+            row["upick"] = "6"
+            row["upick (N)"] = "6"
+            row["upick (H)"] = "6"
+        else:
+            if row.get("upick", "").strip():
+                row["upick"] = ""
+            if row.get("upick (N)", "").strip():
+                row["upick (N)"] = ""
+            if row.get("upick (H)", "").strip():
+                row["upick (H)"] = ""
     return write_tsv("monumod.txt", headers, rows)
 
 
@@ -2906,6 +2925,7 @@ def build_hd_monsters_json() -> str:
 
 
 def build_monsters_all(cfg: dict) -> list[str]:
+    from .unique_archetypes import generate_unique_archetype_header
     return [
         build_monstats(cfg),
         build_levels(cfg),
@@ -2919,4 +2939,5 @@ def build_monsters_all(cfg: dict) -> list[str]:
         build_charstats(cfg),
         build_desecratedzones(cfg),
         build_hd_monsters_json(),
+        generate_unique_archetype_header(),
     ]

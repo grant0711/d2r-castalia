@@ -1360,6 +1360,7 @@ static std::string                         gSublinePanelJson;
 static bool                                gSublinePanelOpen = false;
 static uint32_t                            gSublineLastUnitId = 0;
 static bool                                gSublineLastEnraged = false;
+static bool                                gSublineNeedsRelayout = false;
 static D2RL::Network::ChannelHandle  gCoreNetChan = D2RL::Network::InvalidChannelHandle;
 
 // ── Castalia v1.2.0 Unique Archetype Director (Phase 1: Random Uniques) ───────
@@ -1618,7 +1619,8 @@ static void RenderUniqueSublineWidgets(
 	const D2RL::PluginContext* ctx,
 	D2RL::Widgets::WidgetHandle panelH,
 	const UniqueArchetypeState& st,
-	bool enraged
+	bool enraged,
+	bool useMeasuredWidths
 ) noexcept {
 	if (!ctx || !gWidgetSvc || !gWidgetSvc->findWidget || !gWidgetSvc->setText ||
 		!gWidgetSvc->setWidgetRect || !gWidgetSvc->setWidgetVisible) return;
@@ -1727,21 +1729,19 @@ static void RenderUniqueSublineWidgets(
 		}
 	}
 
-	// Pass 1: setText + read exact D2R fitToText width via getWidgetRect
-	static std::atomic<uint32_t> sFitLogs{ 0 };
+	// Pass 1: on initial hover (frame 1), setText and use clean estimates so stale widths from the
+	// previous monster never cause overlap. On frame 2 (useMeasuredWidths=true), D2R's fitToText
+	// pass has completed, so getWidgetRect returns the exact rasterized glyph width of every word!
 	for (auto& sg : segs) {
 		D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 		if (gWidgetSvc->findWidget(ctx, panelH, sg.slot, &wh) == D2RL::Widgets::Result::Success &&
 			wh != D2RL::Widgets::InvalidHandle) {
-			gWidgetSvc->setText(ctx, wh, sg.text.c_str());
-			if (gWidgetSvc->getWidgetRect) {
+			if (!useMeasuredWidths) {
+				gWidgetSvc->setText(ctx, wh, sg.text.c_str());
+			} else if (gWidgetSvc->getWidgetRect) {
 				D2RL::Widgets::Rect measured{};
 				if (gWidgetSvc->getWidgetRect(ctx, wh, &measured) == D2RL::Widgets::Result::Success &&
 					measured.width > 0 && measured.width < 1200) {
-					if (sFitLogs.fetch_add(1, std::memory_order_relaxed) < 8) {
-						LogLine("[CastaliaUnique] fitToText '%s' -> measured=%d (est=%d)",
-							sg.text.c_str(), measured.width, sg.w);
-					}
 					sg.w = measured.width;
 				}
 			}
@@ -1776,9 +1776,10 @@ static void CloseUniqueSublinePanel(const D2RL::PluginContext* ctx) noexcept {
 	if (ctx && gPanelSvc && gPanelSvc->closePanel && gSublinePanel != 0) {
 		gPanelSvc->closePanel(ctx, gSublinePanel);
 	}
-	gSublinePanelOpen   = false;
-	gSublineLastUnitId  = 0;
-	gSublineLastEnraged = false;
+	gSublinePanelOpen     = false;
+	gSublineLastUnitId    = 0;
+	gSublineLastEnraged   = false;
+	gSublineNeedsRelayout = false;
 }
 
 static void __cdecl OnCastaliaOverlayFrame(
@@ -1834,7 +1835,8 @@ static void __cdecl OnCastaliaOverlayFrame(
 		return;
 	}
 
-	if (gSublinePanelOpen && gSublineLastUnitId == hd.unitId && gSublineLastEnraged == enraged) {
+	const bool sameTarget = (gSublinePanelOpen && gSublineLastUnitId == hd.unitId && gSublineLastEnraged == enraged);
+	if (sameTarget && !gSublineNeedsRelayout) {
 		return;
 	}
 
@@ -1847,7 +1849,9 @@ static void __cdecl OnCastaliaOverlayFrame(
 	if (gWidgetSvc->findPanel &&
 		gWidgetSvc->findPanel(ctx, "castalia/UniqueSublinePanel", &panelH) == D2RL::Widgets::Result::Success &&
 		panelH != D2RL::Widgets::InvalidHandle) {
-		RenderUniqueSublineWidgets(ctx, panelH, st, enraged);
+		const bool isRelayoutPass = (sameTarget && gSublineNeedsRelayout);
+		RenderUniqueSublineWidgets(ctx, panelH, st, enraged, isRelayoutPass);
+		gSublineNeedsRelayout = !isRelayoutPass;
 		if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, panelH);
 	}
 	gSublineLastUnitId  = hd.unitId;

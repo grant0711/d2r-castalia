@@ -55,6 +55,7 @@ static constexpr uint32_t kRvaFindUnit    = 0x48fe80;
 static constexpr uint32_t kRvaDetachUnit  = 0x4a5800;
 static constexpr uint32_t kRvaRoomForget  = 0x2ef4d0;
 static constexpr uint32_t kRvaRemoveUnit  = 0x48faa0;
+static constexpr uint32_t kRvaHoverData   = 0x2a41630; // D2RHoverData { uint8_t isHovered; pad[3]; uint32_t unitType; uint32_t unitId; }
 
 static constexpr int32_t  kRoomUnitFirstOff     = 0xa8;
 static constexpr int32_t  kUnitRoomNextOff      = 0x160;
@@ -1381,75 +1382,14 @@ static_assert(sizeof(D2RHoverData) == 12);
 
 static std::mutex gUniqueArchMutex;
 static std::unordered_map<uint32_t, UniqueArchetypeState> gUniqueArchMap;
+static std::unordered_map<uint32_t, uint8_t>              gEnragedBerserkers;
 static std::atomic<int32_t>   gActivePlayerCount{ 1 };
-static std::atomic<uintptr_t> gHoverDataAddr{ 0 };
-static std::atomic<bool>      gHoverScanAttempted{ false };
 static std::atomic<uint32_t>  gUniqueLogCount{ 0 };
-static std::mutex             gHoverBannerMutex;
-static std::string            gHoverBannerText;
-static std::atomic<uint64_t>  gHoverBannerExpireMs{ 0 };
 
 static void ClearUniqueArchetypes() noexcept {
 	std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 	gUniqueArchMap.clear();
-}
-
-static uintptr_t ScanHoverDataAddress(uintptr_t exeBase) noexcept {
-	if (!exeBase) return 0;
-	__try {
-		const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(exeBase);
-		if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
-		const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(exeBase + dos->e_lfanew);
-		if (nt->Signature != IMAGE_NT_SIGNATURE) return 0;
-		const auto* sec = IMAGE_FIRST_SECTION(nt);
-		const uint16_t numSec = nt->FileHeader.NumberOfSections;
-
-		// Collect writable data section bounds (.data / .bss) so we only accept RVAs into global state
-		uint32_t dataMin = UINT32_MAX, dataMax = 0;
-		for (uint16_t s = 0; s < numSec; ++s) {
-			if ((sec[s].Characteristics & IMAGE_SCN_MEM_WRITE) != 0 &&
-				(sec[s].Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0) {
-				const uint32_t sStart = sec[s].VirtualAddress;
-				const uint32_t sEnd   = sStart + std::max(sec[s].Misc.VirtualSize, sec[s].SizeOfRawData);
-				if (sStart < dataMin) dataMin = sStart;
-				if (sEnd > dataMax)   dataMax = sEnd;
-			}
-		}
-
-		uintptr_t firstMatch = 0;
-		uint32_t matchCount = 0;
-		for (uint16_t s = 0; s < numSec; ++s) {
-			if (std::memcmp(sec[s].Name, ".text", 5) != 0) continue;
-			const uint8_t* start = reinterpret_cast<const uint8_t*>(exeBase + sec[s].VirtualAddress);
-			const size_t size = sec[s].Misc.VirtualSize;
-			if (size < 16) continue;
-			for (size_t i = 0; i + 12 <= size; ++i) {
-				// mov byte ptr [rdx + rax*8 + disp32], imm8 (0 or 1)
-				if (start[i] == 0xC6 && start[i + 1] == 0x84 && start[i + 2] == 0xC2 &&
-					(start[i + 7] == 0x00 || start[i + 7] == 0x01)) {
-					int32_t disp = 0;
-					std::memcpy(&disp, start + i + 3, sizeof(disp));
-					const uint32_t uDisp = static_cast<uint32_t>(disp);
-					if (disp > 0 && uDisp >= dataMin && uDisp < dataMax) {
-						const uint32_t rva = uDisp - 1u;
-						if (matchCount < 5) {
-							LogLine("[CastaliaUnique] hover cand #%u at .text+0x%zx: rva=0x%x imm=%u next=%02x%02x%02x%02x",
-								matchCount, static_cast<size_t>(sec[s].VirtualAddress + i), rva,
-								static_cast<unsigned>(start[i + 7]),
-								start[i + 8], start[i + 9], start[i + 10], start[i + 11]);
-						}
-						if (firstMatch == 0) {
-							firstMatch = exeBase + static_cast<uintptr_t>(rva);
-						}
-						++matchCount;
-					}
-				}
-			}
-		}
-		return firstMatch;
-	} __except (EXCEPTION_EXECUTE_HANDLER) {
-		return 0;
-	}
+	gEnragedBerserkers.clear();
 }
 
 static bool ReadHoverDataSafe(uintptr_t addr, D2RHoverData& out) noexcept {
@@ -1473,6 +1413,7 @@ static bool LookupUniqueArchetype(uint32_t unitId, UniqueArchetypeState& out) no
 static void EraseUniqueArchetype(uint32_t unitId) noexcept {
 	std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 	gUniqueArchMap.erase(unitId);
+	gEnragedBerserkers.erase(unitId);
 }
 
 static uint8_t SafeReadGameDifficulty(const void* game, int32_t mlvl, uint8_t* outRaw = nullptr) noexcept {
@@ -1590,59 +1531,26 @@ static void __cdecl OnCastaliaOverlayFrame(
 	const D2RL::Overlay::Frame* frame,
 	void* /*userData*/
 ) noexcept {
-	if (!ctx || !frame || !gOverlaySvc || !gOverlaySvc->drawText || !gOverlaySvc->measureText) return;
+	if (!ctx || !frame || !gBase || !gOverlaySvc || !gOverlaySvc->drawText || !gOverlaySvc->measureText) return;
 
-	// Lazy-scan live decrypted D2R.exe .text once gameplay overlay starts
-	if (!gHoverScanAttempted.exchange(true, std::memory_order_relaxed)) {
-		const uintptr_t addr = ScanHoverDataAddress(gBase);
-		gHoverDataAddr.store(addr, std::memory_order_relaxed);
-		LogLine("[CastaliaUnique] Overlay active (%.0fx%.0f, defaultFont=%.1f) hoverData=0x%llx (rva=0x%llx)",
-			frame->screenWidth, frame->screenHeight, frame->defaultTextSize,
-			(unsigned long long)addr,
-			addr > gBase ? (unsigned long long)(addr - gBase) : 0ULL);
-	}
-
-	const uintptr_t hoverAddr = gHoverDataAddr.load(std::memory_order_relaxed);
-	// Render temporary /hoverprobe countdown banner if active
-	if (GetTickCount64() < gHoverBannerExpireMs.load(std::memory_order_relaxed)) {
-		std::string btxt;
-		{
-			std::lock_guard<std::mutex> lk(gHoverBannerMutex);
-			btxt = gHoverBannerText;
-		}
-		if (!btxt.empty()) {
-			const float bsz = std::clamp(frame->screenHeight * 0.024f, 16.0f, 30.0f);
-			D2RL::Overlay::MeasureTextRequest bmr{};
-			bmr.structSize = D2RL::Overlay::MeasureTextRequestSize;
-			bmr.canvas     = frame->canvas;
-			bmr.textSize   = bsz;
-			bmr.text       = btxt.c_str();
-			bmr.textLength = static_cast<uint32_t>(btxt.size());
-			D2RL::Overlay::TextMetrics btm{};
-			btm.structSize = D2RL::Overlay::TextMetricsSize;
-			if (gOverlaySvc->measureText(ctx, &bmr, &btm) == D2RL::Overlay::Result::Success) {
-				const float bx = (frame->screenWidth - btm.width) * 0.5f;
-				const float by = frame->screenHeight * 0.16f;
-				D2RL::Overlay::TextRequest btr{};
-				btr.structSize = D2RL::Overlay::TextRequestSize;
-				btr.canvas     = frame->canvas;
-				btr.position   = { bx, by };
-				btr.color      = { 1.0f, 0.92f, 0.45f, 1.0f };
-				btr.textSize   = bsz;
-				btr.text       = btxt.c_str();
-				btr.textLength = static_cast<uint32_t>(btxt.size());
-				gOverlaySvc->drawText(ctx, &btr);
-			}
-		}
-	}
 	D2RHoverData hd{};
-	if (!ReadHoverDataSafe(hoverAddr, hd)) return;
+	if (!ReadHoverDataSafe(gBase + kRvaHoverData, hd)) return;
 	if (hd.isHovered == 0 || hd.unitType != 1u || hd.unitId == 0) return;
 
 	UniqueArchetypeState st{};
-	if (!LookupUniqueArchetype(hd.unitId, st) || st.archetype == CastaliaUnique::Archetype::None) return;
+	bool enraged = false;
+	{
+		std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+		auto it = gUniqueArchMap.find(hd.unitId);
+		if (it == gUniqueArchMap.end() || it->second.archetype == CastaliaUnique::Archetype::None) return;
+		st = it->second;
+		if (st.archetype == CastaliaUnique::Archetype::Berserker) {
+			auto eit = gEnragedBerserkers.find(hd.unitId);
+			enraged = (eit != gEnragedBerserkers.end() && eit->second != 0);
+		}
+	}
 
-	const char* label = CastaliaUnique::ArchetypeName(st.archetype);
+	const char* label = enraged ? "Berserker  [Enraged]" : CastaliaUnique::ArchetypeName(st.archetype);
 	const uint32_t len = static_cast<uint32_t>(std::strlen(label));
 	if (len == 0) return;
 
@@ -1675,7 +1583,9 @@ static void __cdecl OnCastaliaOverlayFrame(
 	fg.structSize = D2RL::Overlay::TextRequestSize;
 	fg.canvas     = frame->canvas;
 	fg.position   = { x, y };
-	fg.color      = D2RL::Overlay::Color{ 0.93f, 0.79f, 0.46f, 0.98f };
+	fg.color      = enraged
+		? D2RL::Overlay::Color{ 1.0f, 0.34f, 0.20f, 0.98f }
+		: D2RL::Overlay::Color{ 0.93f, 0.79f, 0.46f, 0.98f };
 	fg.textSize   = fontSize;
 	fg.text       = label;
 	fg.textLength = len;
@@ -2609,219 +2519,6 @@ static void __cdecl OnUniquesCommand(const D2RL::PluginContext* ctx, const char*
 	gChatCommands->reply(ctx, msg.c_str());
 }
 
-// ── Temporary 3-step differential HoverData RVA finder (/hoverprobe) ─────────
-struct DataSectionRange {
-	uint32_t rva;
-	uint32_t size;
-};
-
-static size_t CollectWritableDataSectionsRaw(uintptr_t exeBase, DataSectionRange* out, size_t maxOut) noexcept {
-	if (!exeBase || !out || maxOut == 0) return 0;
-	size_t count = 0;
-	__try {
-		const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(exeBase);
-		if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
-		const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(exeBase + dos->e_lfanew);
-		if (nt->Signature != IMAGE_NT_SIGNATURE) return 0;
-		const auto* sec = IMAGE_FIRST_SECTION(nt);
-		const uint16_t numSec = nt->FileHeader.NumberOfSections;
-		for (uint16_t s = 0; s < numSec && count < maxOut; ++s) {
-			if ((sec[s].Characteristics & IMAGE_SCN_MEM_WRITE) != 0 &&
-				(sec[s].Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0) {
-				const uint32_t sz = std::max(sec[s].Misc.VirtualSize, sec[s].SizeOfRawData);
-				if (sz > 0 && sz <= 64u * 1024u * 1024u) {
-					out[count++] = DataSectionRange{ sec[s].VirtualAddress, sz };
-				}
-			}
-		}
-	} __except (EXCEPTION_EXECUTE_HANDLER) {
-		return 0;
-	}
-	return count;
-}
-
-static std::vector<DataSectionRange> CollectWritableDataSections(uintptr_t exeBase) noexcept {
-	DataSectionRange buf[16]{};
-	const size_t n = CollectWritableDataSectionsRaw(exeBase, buf, 16);
-	return std::vector<DataSectionRange>(buf, buf + n);
-}
-
-static void SetHoverBanner(const std::string& text, uint64_t durationMs = 5000) noexcept {
-	{
-		std::lock_guard<std::mutex> lk(gHoverBannerMutex);
-		gHoverBannerText = text;
-	}
-	gHoverBannerExpireMs.store(GetTickCount64() + durationMs, std::memory_order_relaxed);
-}
-
-static bool SafeCopyBytes(uintptr_t addr, void* dst, size_t len) noexcept {
-	uint8_t* out = static_cast<uint8_t*>(dst);
-	size_t copied = 0;
-	while (copied < len) {
-		MEMORY_BASIC_INFORMATION mbi{};
-		if (VirtualQuery(reinterpret_cast<const void*>(addr + copied), &mbi, sizeof(mbi)) == 0) {
-			break;
-		}
-		const size_t regionEnd = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize - addr;
-		const size_t chunk = std::min(len - copied, regionEnd - copied);
-		const bool readable = (mbi.State == MEM_COMMIT) &&
-			((mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE)) != 0) &&
-			((mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0);
-		if (readable && chunk > 0) {
-			__try {
-				std::memcpy(out + copied, reinterpret_cast<const void*>(addr + copied), chunk);
-			} __except (EXCEPTION_EXECUTE_HANDLER) {}
-		}
-		copied += (chunk > 0) ? chunk : 4096;
-	}
-	return true;
-}
-
-static bool SafeReadUnitHeader(uintptr_t ptr, uint32_t& outType, uint32_t& outId) noexcept {
-	if (ptr < 0x10000ULL || ptr > 0x00007FFFFFFFFFFFULL || (ptr & 7ULL) != 0) return false;
-	MEMORY_BASIC_INFORMATION mbi{};
-	if (VirtualQuery(reinterpret_cast<const void*>(ptr), &mbi, sizeof(mbi)) == 0) return false;
-	if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0) return false;
-	if ((mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY)) == 0) return false;
-	__try {
-		const auto* p = reinterpret_cast<const uint32_t*>(ptr);
-		outType = p[0];
-		outId   = p[2];
-		return true;
-	} __except (EXCEPTION_EXECUTE_HANDLER) {
-		return false;
-	}
-}
-
-static std::atomic<bool> gHoverProbeRunning{ false };
-
-static void __cdecl OnHoverProbeCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
-	if (!ctx || !gBase || !gChatCommands || !gChatCommands->reply) return;
-	if (gHoverProbeRunning.exchange(true)) {
-		gChatCommands->reply(ctx, "[HoverProbe] Already running...");
-		return;
-	}
-	gChatCommands->reply(ctx, "[HoverProbe] Started! Follow the on-screen banner.");
-	SetHoverBanner("[HoverProbe] 1/3: Keep cursor on EMPTY ground (3s)...", 4000);
-	std::thread([]() {
-		const auto secs = CollectWritableDataSections(gBase);
-		LogLine("[HoverProbe] Started across %zu writable data sections", secs.size());
-		std::this_thread::sleep_for(std::chrono::seconds(3));
-
-		// Snapshot S0 (no hover)
-		std::vector<std::vector<uint8_t>> s0(secs.size());
-		for (size_t si = 0; si < secs.size(); ++si) {
-			s0[si].resize(secs[si].size, 0);
-			SafeCopyBytes(gBase + secs[si].rva, s0[si].data(), secs[si].size);
-		}
-		SetHoverBanner("[HoverProbe] 2/3: HOVER over the Unique monster NOW (hold 4s)...", 5000);
-		std::this_thread::sleep_for(std::chrono::seconds(4));
-
-		// Snapshot S1 (hovering Unique)
-		std::vector<std::vector<uint8_t>> s1(secs.size());
-		for (size_t si = 0; si < secs.size(); ++si) {
-			s1[si].resize(secs[si].size, 0);
-			SafeCopyBytes(gBase + secs[si].rva, s1[si].data(), secs[si].size);
-		}
-
-		// Collect active Unique IDs
-		std::vector<uint32_t> activeIds;
-		{
-			std::lock_guard<std::mutex> lk(gUniqueArchMutex);
-			for (const auto& kv : gUniqueArchMap) activeIds.push_back(kv.first);
-		}
-		auto isActiveUnique = [&](uint32_t id) {
-			return id != 0 && std::find(activeIds.begin(), activeIds.end(), id) != activeIds.end();
-		};
-
-		struct Cand { uint32_t rva; uint32_t uid; bool isPtr; uint8_t ctxBytes[16]; };
-		std::vector<Cand> cands;
-		for (size_t si = 0; si < secs.size(); ++si) {
-			const auto& b0 = s0[si];
-			const auto& b1 = s1[si];
-			const size_t n = b1.size();
-			for (size_t off = 8; off + 4 <= n; off += 4) {
-				uint32_t v1 = 0;
-				std::memcpy(&v1, b1.data() + off, 4);
-				if (!isActiveUnique(v1)) continue;
-				uint32_t v0 = 0;
-				std::memcpy(&v0, b0.data() + off, 4);
-				// Match either:
-				//  (a) unitId itself changed (v1 != v0), OR
-				//  (b) Classic D2RHoverData: flag at [off-8] flipped 0->1 while unitType at [off-4]==1 (even if unitId stayed cached from prior hover!)
-				uint32_t uType1 = 0;
-				std::memcpy(&uType1, b1.data() + off - 4, 4);
-				const bool flagFlipped = (b0[off - 8] == 0 && b1[off - 8] == 1 && uType1 == 1u);
-				if ((v1 != v0 || flagFlipped) && cands.size() < 64) {
-					Cand c{};
-					c.rva = secs[si].rva + static_cast<uint32_t>(off);
-					c.uid = v1;
-					c.isPtr = false;
-					const size_t copyN = std::min<size_t>(16, n - (off - 8));
-					std::memcpy(c.ctxBytes, b1.data() + (off - 8), copyN);
-					cands.push_back(c);
-				}
-			}
-			for (size_t off = 0; off + 8 <= n; off += 8) {
-				uint64_t p0 = 0, p1 = 0;
-				std::memcpy(&p0, b0.data() + off, 8);
-				std::memcpy(&p1, b1.data() + off, 8);
-				if (p1 != p0 && p1 >= 0x10000000ULL && p1 <= 0x00007FFFFFFFFFFFULL && (p1 & 7ULL) == 0 && cands.size() < 64) {
-					uint32_t ut = 0, uid = 0;
-					if (SafeReadUnitHeader(static_cast<uintptr_t>(p1), ut, uid) && ut == 1u && isActiveUnique(uid)) {
-						Cand c{};
-						c.rva = secs[si].rva + static_cast<uint32_t>(off);
-						c.uid = uid;
-						c.isPtr = true;
-						cands.push_back(c);
-					}
-				}
-			}
-		}
-
-		SetHoverBanner("[HoverProbe] 3/3: Move cursor OFF the Unique onto EMPTY ground (3s)...", 4000);
-		std::this_thread::sleep_for(std::chrono::seconds(3));
-
-		uint32_t confirmed = 0;
-		for (const auto& c : cands) {
-			if (c.isPtr) {
-				uint64_t p2 = 0;
-				if (SafeCopyBytes(gBase + c.rva, &p2, 8)) {
-					uint32_t ut = 0, uid = 0;
-					const bool stillSame = (p2 != 0 && SafeReadUnitHeader(static_cast<uintptr_t>(p2), ut, uid) && ut == 1u && uid == c.uid);
-					if (!stillSame) {
-						++confirmed;
-						LogLine("[HoverProbe] CONFIRMED PTR rva=0x%x uid=%u after=0x%llx", c.rva, c.uid, (unsigned long long)p2);
-					}
-				}
-			} else {
-				uint32_t v2 = 0;
-				uint8_t after16[16] = {};
-				const uint32_t baseRva = (c.rva >= 8) ? (c.rva - 8) : c.rva;
-				if (SafeCopyBytes(gBase + c.rva, &v2, 4)) {
-					SafeCopyBytes(gBase + baseRva, after16, 16);
-					const bool cleared = (v2 != c.uid) || (std::memcmp(c.ctxBytes, after16, 8) != 0);
-					if (cleared) {
-						++confirmed;
-						LogLine("[HoverProbe] CONFIRMED U32 rva=0x%x uid=%u after=%u before[-8..+7]=%02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x after[-8..+7]=%02x%02x%02x%02x %02x%02x%02x%02x",
-							c.rva, c.uid, v2,
-							c.ctxBytes[0], c.ctxBytes[1], c.ctxBytes[2], c.ctxBytes[3],
-							c.ctxBytes[4], c.ctxBytes[5], c.ctxBytes[6], c.ctxBytes[7],
-							c.ctxBytes[8], c.ctxBytes[9], c.ctxBytes[10], c.ctxBytes[11],
-							c.ctxBytes[12], c.ctxBytes[13], c.ctxBytes[14], c.ctxBytes[15],
-							after16[0], after16[1], after16[2], after16[3],
-							after16[4], after16[5], after16[6], after16[7]);
-					}
-				}
-			}
-		}
-		LogLine("[HoverProbe] Done: activeUniques=%zu rawCands=%zu confirmed=%u",
-			activeIds.size(), cands.size(), confirmed);
-		SetHoverBanner("[HoverProbe] DONE! Confirmed=" + std::to_string(confirmed) + " (raw=" + std::to_string(cands.size()) + ")", 4000);
-		gHoverProbeRunning.store(false);
-	}).detach();
-}
-
 static D2RL::Input::ActionResult __cdecl OnSortHotkeyAction(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Input::ActionEvent* ev,
@@ -3570,6 +3267,10 @@ static void ApplyUniqueArchetypeStatRule(
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 6, 0, D2RL::Stats::ValueKind::Effective, &hp);
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp);
 		const bool enraged = (maxHp > 0 && hp * 100 < maxHp * 40);
+		{
+			std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+			gEnragedBerserkers[ev->owner.id] = enraged ? 1u : 0u;
+		}
 		if (!enraged) {
 			if (ev->statId == 25) {
 				ev->value += std::min(kEdCap[d], ScaleForPlayers(kBerCalmEd[d], players));
@@ -5239,9 +4940,8 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r2 = gChatCommands->registerCommand(gCtx, "note", &OnNoteCommand, nullptr);
 		const auto r3 = gChatCommands->registerCommand(gCtx, "sort", &OnSortCommand, nullptr);
 		const auto r4 = gChatCommands->registerCommand(gCtx, "uniques", &OnUniquesCommand, nullptr);
-		const auto r5 = gChatCommands->registerCommand(gCtx, "hoverprobe", &OnHoverProbeCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /hoverprobe=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5));
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -5322,7 +5022,6 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "note");
 			gChatCommands->unregisterCommand(gCtx, "sort");
 			gChatCommands->unregisterCommand(gCtx, "uniques");
-			gChatCommands->unregisterCommand(gCtx, "hoverprobe");
 		}
 		gChatCommands = nullptr;
 	}

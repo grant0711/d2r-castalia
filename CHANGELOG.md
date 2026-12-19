@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.1.2] - 2026-12-19
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+- **Charge & Shield Slam Rubber-Banding Fix:** Suspended Stamina Fatigue's movement/attack speed penalty during active Charge and Shield Slam dashes (and cleanly re-applied it on exit) so both skills glide smoothly along their stamina-scaled speed curve from 100% down to 0% Stamina with zero threshold rubber-banding.
+
 ## [v1.1.1] - 2026-12-18
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

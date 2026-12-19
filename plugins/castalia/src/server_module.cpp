@@ -1564,7 +1564,7 @@ static std::string BuildUniqueSublinePanelJson() {
 	"fields": {
 		"priority": -90,
 		"anchor": { "x": 0.5, "y": 0.0 },
-		"rect": { "x": -750, "y": 114, "width": 1500, "height": 54 },
+		"rect": { "x": -750, "y": 148, "width": 1500, "height": 54 },
 		"focusOnShow": false,
 		"canStealFocus": false,
 		"eatAllInput": false

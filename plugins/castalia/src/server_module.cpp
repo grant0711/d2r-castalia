@@ -3602,12 +3602,25 @@ static std::vector<uint32_t> gPlayersProbeDataRvas;
 static std::vector<uint32_t> gPlayersProbeGameOffs;
 static bool gPlayersProbeInit = false;
 
-static bool SafeReadU32At(uintptr_t addr, uint32_t& out) noexcept {
+static void SafeScanRegionU32(uintptr_t start, uintptr_t end, uintptr_t base, uint32_t target, std::vector<uint32_t>& out) noexcept {
 	__try {
-		out = *reinterpret_cast<const uint32_t*>(addr);
-		return true;
+		for (uintptr_t p = (start + 3u) & ~uintptr_t(3u); p + 4 <= end; p += 4) {
+			if (*reinterpret_cast<const uint32_t*>(p) == target) {
+				out.push_back(static_cast<uint32_t>(p - base));
+			}
+		}
 	} __except (EXCEPTION_EXECUTE_HANDLER) {
-		return false;
+	}
+}
+
+static void SafeFilterU32(uintptr_t base, const std::vector<uint32_t>& in, uint32_t target, std::vector<uint32_t>& out) noexcept {
+	__try {
+		for (uint32_t off : in) {
+			if (*reinterpret_cast<const uint32_t*>(base + off) == target) {
+				out.push_back(off);
+			}
+		}
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
 	}
 }
 
@@ -3643,7 +3656,7 @@ static void __cdecl OnProbePlayersCommand(const D2RL::PluginContext* ctx, const 
 	if (!gPlayersProbeInit) {
 		gPlayersProbeDataRvas.clear();
 		gPlayersProbeGameOffs.clear();
-		// Scan committed readable pages in D2R.exe .data
+		// Scan committed readable pages in D2R.exe .data (one __try per region -> <2ms)
 		uintptr_t cur = gBase + kDataStartRva;
 		const uintptr_t end = gBase + kDataEndRva;
 		while (cur < end) {
@@ -3652,48 +3665,28 @@ static void __cdecl OnProbePlayersCommand(const D2RL::PluginContext* ctx, const 
 				break;
 			}
 			const uintptr_t regEnd = std::min(end, reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize);
+			if (regEnd <= cur) break;
 			const bool readable = (mbi.State == MEM_COMMIT) &&
 				((mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE)) != 0) &&
 				((mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0);
 			if (readable) {
-				for (uintptr_t p = (cur + 3u) & ~uintptr_t(3u); p + 4 <= regEnd; p += 4) {
-					uint32_t v = 0;
-					if (SafeReadU32At(p, v) && v == target) {
-						gPlayersProbeDataRvas.push_back(static_cast<uint32_t>(p - gBase));
-					}
-				}
+				SafeScanRegionU32(cur, regEnd, gBase, target, gPlayersProbeDataRvas);
 			}
 			cur = regEnd;
 		}
 		if (gLastGame) {
 			const uintptr_t gAddr = reinterpret_cast<uintptr_t>(gLastGame);
-			for (uint32_t off = 0; off + 4 <= kGameScanMax; off += 4) {
-				uint32_t v = 0;
-				if (SafeReadU32At(gAddr + off, v) && v == target) {
-					gPlayersProbeGameOffs.push_back(off);
-				}
-			}
+			SafeScanRegionU32(gAddr, gAddr + kGameScanMax, gAddr, target, gPlayersProbeGameOffs);
 		}
 		gPlayersProbeInit = true;
 	} else {
 		std::vector<uint32_t> nextData;
-		for (uint32_t rva : gPlayersProbeDataRvas) {
-			uint32_t v = 0;
-			if (SafeReadU32At(gBase + rva, v) && v == target) {
-				nextData.push_back(rva);
-			}
-		}
+		SafeFilterU32(gBase, gPlayersProbeDataRvas, target, nextData);
 		gPlayersProbeDataRvas.swap(nextData);
 
 		std::vector<uint32_t> nextGame;
 		if (gLastGame) {
-			const uintptr_t gAddr = reinterpret_cast<uintptr_t>(gLastGame);
-			for (uint32_t off : gPlayersProbeGameOffs) {
-				uint32_t v = 0;
-				if (SafeReadU32At(gAddr + off, v) && v == target) {
-					nextGame.push_back(off);
-				}
-			}
+			SafeFilterU32(reinterpret_cast<uintptr_t>(gLastGame), gPlayersProbeGameOffs, target, nextGame);
 		}
 		gPlayersProbeGameOffs.swap(nextGame);
 	}

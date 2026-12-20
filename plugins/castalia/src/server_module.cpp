@@ -3598,117 +3598,62 @@ static void __cdecl OnReloadArchetypesCommand(const D2RL::PluginContext* ctx, co
 	}
 }
 
-static std::vector<uint32_t> gPlayersProbeDataRvas;
-static std::vector<uint32_t> gPlayersProbeGameOffs;
-static bool gPlayersProbeInit = false;
+static std::string gSettingsJsonPath;
+static FILETIME    gSettingsLastWrite{};
+static int32_t     gCachedOfflinePlayersX = 1;
 
-static void SafeScanRegionU32(uintptr_t start, uintptr_t end, uintptr_t base, uint32_t target, std::vector<uint32_t>& out) noexcept {
-	__try {
-		for (uintptr_t p = (start + 3u) & ~uintptr_t(3u); p + 4 <= end; p += 4) {
-			if (*reinterpret_cast<const uint32_t*>(p) == target) {
-				out.push_back(static_cast<uint32_t>(p - base));
-			}
+static std::string ResolveModSettingsJsonPath() {
+	char userProfile[MAX_PATH]{};
+	const DWORD len = GetEnvironmentVariableA("USERPROFILE", userProfile, MAX_PATH);
+	if (len == 0 || len >= MAX_PATH) return {};
+
+	// Extract mod folder name from ".../mods/<modName>/d2rloader"
+	std::string dir = castalia::GetModD2RLoaderDir();
+	for (char& ch : dir) if (ch == '\\') ch = '/';
+	while (!dir.empty() && dir.back() == '/') dir.pop_back();
+	std::string modName;
+	const size_t lastSlash = dir.rfind('/');
+	if (lastSlash != std::string::npos) {
+		const std::string parent = dir.substr(0, lastSlash);
+		const size_t parentSlash = parent.rfind('/');
+		if (parentSlash != std::string::npos) {
+			modName = parent.substr(parentSlash + 1);
 		}
-	} __except (EXCEPTION_EXECUTE_HANDLER) {
 	}
+
+	const std::string base = std::string(userProfile) + "\\Saved Games\\Diablo II Resurrected";
+	if (!modName.empty()) {
+		const std::string modSettings = base + "\\mods\\" + modName + "\\Settings.json";
+		if (GetFileAttributesA(modSettings.c_str()) != INVALID_FILE_ATTRIBUTES) {
+			return modSettings;
+		}
+	}
+	return base + "\\Settings.json";
 }
 
-static void SafeFilterU32(uintptr_t base, const std::vector<uint32_t>& in, uint32_t target, std::vector<uint32_t>& out) noexcept {
-	__try {
-		for (uint32_t off : in) {
-			if (*reinterpret_cast<const uint32_t*>(base + off) == target) {
-				out.push_back(off);
-			}
-		}
-	} __except (EXCEPTION_EXECUTE_HANDLER) {
+static int32_t PollOfflineDifficultyScaling() noexcept {
+	if (gSettingsJsonPath.empty()) {
+		gSettingsJsonPath = ResolveModSettingsJsonPath();
+		if (gSettingsJsonPath.empty()) return gCachedOfflinePlayersX;
 	}
-}
+	WIN32_FILE_ATTRIBUTE_DATA fad{};
+	if (!GetFileAttributesExA(gSettingsJsonPath.c_str(), GetFileExInfoStandard, &fad)) {
+		return gCachedOfflinePlayersX;
+	}
+	if (fad.ftLastWriteTime.dwLowDateTime == gSettingsLastWrite.dwLowDateTime &&
+		fad.ftLastWriteTime.dwHighDateTime == gSettingsLastWrite.dwHighDateTime) {
+		return gCachedOfflinePlayersX;
+	}
+	std::ifstream ifs(gSettingsJsonPath);
+	if (!ifs.is_open()) return gCachedOfflinePlayersX;
+	std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	gSettingsLastWrite = fad.ftLastWriteTime;
 
-static void __cdecl OnProbePlayersCommand(const D2RL::PluginContext* ctx, const char* arguments, void* /*userData*/) noexcept {
-	if (!arguments || !*arguments) {
-		if (gChatCommands && gChatCommands->reply) {
-			gChatCommands->reply(ctx, "[Castalia] Usage: /pp <1..8> (after /players N) or /pp reset");
-		}
-		return;
+	int32_t val = gCachedOfflinePlayersX;
+	if (ParseJsonIntInBlock(raw, "Offline Difficulty Scaling", val)) {
+		gCachedOfflinePlayersX = std::clamp(val, 1, 8);
 	}
-	while (*arguments == ' ' || *arguments == '\t') ++arguments;
-	if (std::strncmp(arguments, "reset", 5) == 0) {
-		gPlayersProbeDataRvas.clear();
-		gPlayersProbeGameOffs.clear();
-		gPlayersProbeInit = false;
-		if (gChatCommands && gChatCommands->reply) {
-			gChatCommands->reply(ctx, "[Castalia] /pp probe reset.");
-		}
-		return;
-	}
-	const uint32_t target = static_cast<uint32_t>(std::atoi(arguments));
-	if (target < 1 || target > 8 || gBase == 0) {
-		if (gChatCommands && gChatCommands->reply) {
-			gChatCommands->reply(ctx, "[Castalia] /pp expects 1..8.");
-		}
-		return;
-	}
-
-	constexpr uint32_t kDataStartRva = 0x198b000;
-	constexpr uint32_t kDataEndRva   = 0x2623000;
-	constexpr uint32_t kGameScanMax  = 0x2000;
-
-	if (!gPlayersProbeInit) {
-		gPlayersProbeDataRvas.clear();
-		gPlayersProbeGameOffs.clear();
-		// Scan committed readable pages in D2R.exe .data (one __try per region -> <2ms)
-		uintptr_t cur = gBase + kDataStartRva;
-		const uintptr_t end = gBase + kDataEndRva;
-		while (cur < end) {
-			MEMORY_BASIC_INFORMATION mbi{};
-			if (VirtualQuery(reinterpret_cast<const void*>(cur), &mbi, sizeof(mbi)) == 0 || mbi.RegionSize == 0) {
-				break;
-			}
-			const uintptr_t regEnd = std::min(end, reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize);
-			if (regEnd <= cur) break;
-			const bool readable = (mbi.State == MEM_COMMIT) &&
-				((mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE)) != 0) &&
-				((mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0);
-			if (readable) {
-				SafeScanRegionU32(cur, regEnd, gBase, target, gPlayersProbeDataRvas);
-			}
-			cur = regEnd;
-		}
-		if (gLastGame) {
-			const uintptr_t gAddr = reinterpret_cast<uintptr_t>(gLastGame);
-			SafeScanRegionU32(gAddr, gAddr + kGameScanMax, gAddr, target, gPlayersProbeGameOffs);
-		}
-		gPlayersProbeInit = true;
-	} else {
-		std::vector<uint32_t> nextData;
-		SafeFilterU32(gBase, gPlayersProbeDataRvas, target, nextData);
-		gPlayersProbeDataRvas.swap(nextData);
-
-		std::vector<uint32_t> nextGame;
-		if (gLastGame) {
-			SafeFilterU32(reinterpret_cast<uintptr_t>(gLastGame), gPlayersProbeGameOffs, target, nextGame);
-		}
-		gPlayersProbeGameOffs.swap(nextGame);
-	}
-
-	LogLine("[CastaliaPlayersProbe] target=%u -> dataCands=%zu gameCands=%zu",
-		target, gPlayersProbeDataRvas.size(), gPlayersProbeGameOffs.size());
-	if (gPlayersProbeDataRvas.size() <= 40) {
-		for (uint32_t rva : gPlayersProbeDataRvas) {
-			LogLine("[CastaliaPlayersProbe]   .data RVA = 0x%x", rva);
-		}
-	}
-	if (gPlayersProbeGameOffs.size() <= 40) {
-		for (uint32_t off : gPlayersProbeGameOffs) {
-			LogLine("[CastaliaPlayersProbe]   Game+0x%x", off);
-		}
-	}
-	if (gChatCommands && gChatCommands->reply) {
-		char buf[160]{};
-		std::snprintf(buf, sizeof(buf), "[Castalia] /pp %u -> .data=%zu, Game=%zu (logged)",
-			target, gPlayersProbeDataRvas.size(), gPlayersProbeGameOffs.size());
-		gChatCommands->reply(ctx, buf);
-	}
+	return gCachedOfflinePlayersX;
 }
 
 static D2RL::Input::ActionResult __cdecl OnSortHotkeyAction(
@@ -5854,7 +5799,11 @@ static void FrameHook(Game* game) {
 		gPlayerRecoup.clear();
 		ClearUniqueArchetypes();
 		LoadArchetypeBalanceConfig();
-		gActivePlayerCount.store(1, std::memory_order_relaxed);
+		gSettingsLastWrite = {};
+		const int32_t initOfflineX = PollOfflineDifficultyScaling();
+		gActivePlayerCount.store(std::clamp(initOfflineX, 1, 8), std::memory_order_relaxed);
+		LogLine("[CastaliaUnique] New game initial player scaling = P%d (Settings.json: %s)",
+			std::clamp(initOfflineX, 1, 8), gSettingsJsonPath.c_str());
 		{
 			std::lock_guard<std::mutex> lk(gOnBlockBuffMutex);
 			gOnBlockBuffs.clear();
@@ -5958,7 +5907,14 @@ static void FrameHook(Game* game) {
 		iterPlayers(game, [](Game*, Unit*, void* ud) {
 			++(*static_cast<int32_t*>(ud));
 		}, &pCount);
-		gActivePlayerCount.store(std::clamp(pCount, 1, 8), std::memory_order_relaxed);
+		const int32_t connected = std::clamp(pCount, 1, 8);
+		const int32_t offlineX  = PollOfflineDifficultyScaling();
+		const int32_t effective = (connected > 1) ? connected : std::clamp(offlineX, 1, 8);
+		const int32_t prev = gActivePlayerCount.exchange(effective, std::memory_order_relaxed);
+		if (prev != effective) {
+			LogLine("[CastaliaUnique] Effective player scaling -> P%d (connected=%d, offlineSettings=%d)",
+				effective, connected, offlineX);
+		}
 		if (gThreadSvc && gThreadSvc->runOnGameThread) {
 			gThreadSvc->runOnGameThread(gCtx, &ReplenishEquippedChargesCb, nullptr);
 		}
@@ -6366,9 +6322,8 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r3 = gChatCommands->registerCommand(gCtx, "sort", &OnSortCommand, nullptr);
 		const auto r4 = gChatCommands->registerCommand(gCtx, "uniques", &OnUniquesCommand, nullptr);
 		const auto r5 = gChatCommands->registerCommand(gCtx, "reloadarchetypes", &OnReloadArchetypesCommand, nullptr);
-		const auto r6 = gChatCommands->registerCommand(gCtx, "pp", &OnProbePlayersCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /pp=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6));
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -6465,7 +6420,6 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "sort");
 			gChatCommands->unregisterCommand(gCtx, "uniques");
 			gChatCommands->unregisterCommand(gCtx, "reloadarchetypes");
-			gChatCommands->unregisterCommand(gCtx, "pp");
 		}
 		gChatCommands = nullptr;
 	}

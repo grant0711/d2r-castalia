@@ -422,14 +422,14 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
     # leaving Castalia Core charms (cc1..cc4), Merc Core slots (mc1..mc3), and Summon sumskill slots
     # 100% free for parallel srvdofunc auras (e.g. Pal Corpse Reap on cc1) and combat itemevents.
 
-    # Physical resistance strip guardrails (mutually exclusive curse=1 slot with Barb War Cry -25%):
-    # Cap Amplify Damage at -33% PDR and Decrepify at -17% PDR (max -43% with Sorc Fire Burn -10%).
+    # Physical resistance strip alignment with Castalia's ±35%/±70% resistance grid:
+    # Amplify Damage = -70% PDR (2 tiers), Decrepify = -35% PDR/Slow/Dmg (1 tier).
     for _r in s_rows:
         sk_name = (_r.get("skill") or "").strip()
         if sk_name == "Amplify Damage":
-            _r["Param5"] = "33"
+            _r["Param5"] = "70"
         elif sk_name == "Decrepify":
-            _r["Param5"] = "-17"
+            _r["Param5"] = "-35"
 
     # Append 8 dedicated monster-only aura clones (decoupled from Paladin Aura Mana Devotion clc6
     # and Resist Fire/Cold/Lightning synergies) for Curated Captains via monprop.txt `aura`.

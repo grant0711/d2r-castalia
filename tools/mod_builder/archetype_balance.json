@@ -8,7 +8,7 @@
     "mastery": [25, 40, 60],
     "elem_scale_pct": [100, 140, 180],
     "ltng_scale_pct": [100, 140, 190],
-    "pois_scale_pct": [100, 150, 200]
+    "pois_scale_pct": [250, 375, 500]
   },
   "cinderborn": {
     "phys_res_delta": -35,
@@ -29,13 +29,13 @@
   },
   "plaguebearer": {
     "pois_res_delta": 35,
-    "pois_length_frames": 125,
+    "pois_length_frames": 375,
     "spawn_hp_pct": 80
   },
   "juggernaut": {
     "phys_res_delta": 35,
     "def": [100, 100, 100],
-    "ed": [90, 130, 175],
+    "ed": [70, 100, 130],
     "cb": [10, 15, 25],
     "fhr": [50, 50, 50],
     "frw": [-15, -15, -15]
@@ -44,7 +44,7 @@
     "frw": [25, 35, 40],
     "ias": [20, 30, 35],
     "anim": [15, 20, 25],
-    "ed": [25, 40, 60],
+    "ed": [20, 30, 45],
     "ar": [40, 50, 65],
     "ow": [25, 25, 25],
     "def": [-25, -25, -25],
@@ -60,7 +60,7 @@
   },
   "blooddrinker": {
     "heal_pct": [6, 8, 10],
-    "ed": [40, 65, 95],
+    "ed": [30, 50, 70],
     "ow": [25, 35, 50],
     "ar": [35, 50, 65]
   },
@@ -72,7 +72,7 @@
   "berserker": {
     "enrage_hp_pct": 40,
     "calm_ed": [20, 25, 30],
-    "rage_ed": [90, 130, 180],
+    "rage_ed": [70, 100, 135],
     "rage_frw": [50, 65, 80],
     "rage_ias": [60, 75, 90],
     "rage_ar": [50, 50, 50],

@@ -1952,6 +1952,17 @@ static std::string BuildUniqueSublinePanelJson() {
 		{ "E4", "$FontColorBlue",       nullptr }, // Cold
 		{ "E5", "$FontColorGreen",      nullptr }, // Pois
 		{ "R0", "$FontColorRed",        nullptr }, // [Enraged]
+		{ "A1",  "$FontColorRed",                             nullptr }, // Cinderborn
+		{ "A2",  "$FontColorBlue",                            nullptr }, // Frostbound
+		{ "A3",  "$FontColorYellow",                          nullptr }, // Stormcaller
+		{ "A4",  "$FontColorGreen",                           nullptr }, // Blighted
+		{ "A5",  "$FontColorGoldYellow",                      nullptr }, // Juggernaut
+		{ "A6",  "$FontColorOrange",                          nullptr }, // Ravager
+		{ "A7",  "$FontColorLightPurple",                     nullptr }, // Hexweaver
+		{ "A8",  "{ \"r\": 232, \"g\": 80, \"b\": 138, \"a\": 255 }", nullptr }, // Blooddrinker
+		{ "A9",  "$FontColorLightTeal",                       nullptr }, // Spellbreaker
+		{ "A10", "$FontColorLightRed",                        nullptr }, // Berserker
+		{ "A11", "{ \"r\": 148, \"g\": 200, \"b\": 88, \"a\": 255 }", nullptr }, // Marksman
 	};
 	std::string j = R"json({
 	"type": "Panel", "name": "castalia/UniqueSublinePanel",
@@ -1969,9 +1980,15 @@ static std::string BuildUniqueSublinePanelJson() {
 		if (i > 0) j += ",\n";
 		j += "\t\t{\n\t\t\t\"type\": \"TextBoxWidget\", \"name\": \"";
 		j += kSlots[i].name;
-		j += "\",\n\t\t\t\"fields\": {\n\t\t\t\t\"rect\": { \"x\": 0, \"y\": 0, \"width\": 100, \"height\": 54 },\n\t\t\t\t\"text\": \"\",\n\t\t\t\t\"fitToText\": true,\n\t\t\t\t\"style\": {\n\t\t\t\t\t\"fontColor\": \"";
-		j += kSlots[i].color;
-		j += "\",\n\t\t\t\t\t\"pointSize\": \"$MediumFontSize\",\n";
+		j += "\",\n\t\t\t\"fields\": {\n\t\t\t\t\"rect\": { \"x\": 0, \"y\": 0, \"width\": 100, \"height\": 54 },\n\t\t\t\t\"text\": \"\",\n\t\t\t\t\"fitToText\": true,\n\t\t\t\t\"style\": {\n\t\t\t\t\t\"fontColor\": ";
+		if (kSlots[i].color[0] == '{') {
+			j += kSlots[i].color;
+		} else {
+			j += "\"";
+			j += kSlots[i].color;
+			j += "\"";
+		}
+		j += ",\n\t\t\t\t\t\"pointSize\": \"$MediumFontSize\",\n";
 		if (kSlots[i].fontFace) {
 			j += "\t\t\t\t\t\"fontFace\": \"";
 			j += kSlots[i].fontFace;
@@ -2044,7 +2061,8 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 	};
 	static const char* kAllSlots[] = {
 		"G0","G1","G2","G3","G4","S0","S1","S2","C0","C1","C2","C3","C4",
-		"E0","E1","E2","E3","E4","E5","R0"
+		"E0","E1","E2","E3","E4","E5","R0",
+		"A1","A2","A3","A4","A5","A6","A7","A8","A9","A10","A11"
 	};
 
 	if (gSublineCalibStage == 0) {
@@ -2169,7 +2187,8 @@ static void RenderUniqueSublineWidgets(
 
 	static const char* kAllSlots[] = {
 		"G0","G1","G2","G3","G4","S0","S1","S2","C0","C1","C2","C3","C4",
-		"E0","E1","E2","E3","E4","E5","R0"
+		"E0","E1","E2","E3","E4","E5","R0",
+		"A1","A2","A3","A4","A5","A6","A7","A8","A9","A10","A11"
 	};
 	static const char* kElemName[6] = { "Phys", "Mag", "Fire", "Ltng", "Cold", "Pois" };
 	static const char* kElemSlot[6] = { "E0", "E1", "E2", "E3", "E4", "E5" };
@@ -2192,7 +2211,13 @@ static void RenderUniqueSublineWidgets(
 
 	const bool hasArch = (st.archetype != CastaliaUnique::Archetype::None);
 	if (hasArch) {
-		addGold(CastaliaUnique::ArchetypeName(st.archetype), 0);
+		static const char* kArchSlot[12] = {
+			"G0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11"
+		};
+		const uint8_t aIdx = static_cast<uint8_t>(st.archetype);
+		const char* aSlot = (aIdx >= 1u && aIdx <= 11u) ? kArchSlot[aIdx] : "G0";
+		const std::string aName = CastaliaUnique::ArchetypeName(st.archetype);
+		segs.push_back({ aSlot, aName, LookupTokenWidth(aName), 0 });
 		if (st.isMinion != 0) {
 			addGold("Minion", 10);
 		}

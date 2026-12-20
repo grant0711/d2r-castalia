@@ -553,6 +553,13 @@ def build_misc(cfg: dict) -> str:
         mr["cost"] = "0"
         new_rows.append(mr)
 
+    # De-collide unused vanilla D2R 3.0 'um1' (Uber Ancient Upgrade Material Fire)
+    # so Castalia's weapons.txt 'um1' (Untempered Malus) owns code 'um1' exclusively.
+    for row in rows:
+        if (row.get("code") or "").strip() == "um1":
+            row["code"] = "uq1"
+            row["spawnable"] = "0"
+
     rows.extend(new_rows)
     return write_excel_tsv("misc.txt", headers, rows)
 

@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.1] - 2026-12-20
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Fixed vendor-purchased belts not expanding potion rows on hover (vendor belt clones now keep primary type='belt' + type2='vshp' and belt=5 for Plated/War/Colossus belts), fixed um1 blue Untempered Malus field drops (Charsi vendor-only + D2R 3.0 misc.txt de-collision), swapped Amethyst (Purple -> Magic) and Diamond (Silver-White -> Physical) for 1-to-1 6-color Gem/Archetype/HUD parity, and updated double-weakness HUD labels to Weak: X--.
+
 ## [v1.2.0] - 2026-12-20
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

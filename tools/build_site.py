@@ -686,7 +686,7 @@ def _build_monsters_tab_html() -> str:
         "Frostbound":   "#789cff",
         "Stormcaller":  "#ffff64",
         "Plaguebearer": "#44f044",
-        "Juggernaut":   "#c7b377",
+        "Juggernaut":   "#c8d8e8",
         "Ravager":      "#ffa800",
         "Hexweaver":    "#c080f2",
         "Blooddrinker": "#e8508a",
@@ -1152,7 +1152,7 @@ def _build_monsters_tab_html() -> str:
             <p style="margin-top:0;">Grounded in <b>Overview Pillar 2</b> (<i>Bounded Rationality</i> &amp; <i>System 1 / System 2</i> attention): per monster family, Castalia's diegetic pools narrow each zone even further to <b>4&ndash;7 valid archetypes</b> (<code>2.0&ndash;2.8 bits</code>). Every archetype owns a fixed color (<i>Red</i> Cinderborn, <i>Blue</i> Frostbound, <i>Purple</i> Hexweaver, <i>Green</i> Plaguebearer, etc.), enabling pre-attentive visual recognition before you finish reading the word.</p>
 
             <h3 class="d2-bright-gold">2. First Principles &amp; Transparent Resistance Math</h3>
-            <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 1</b> (<i>Combinatorial Grammar</i>): vanilla hides every resistance between <code>-100%</code> and <code>99%</code> and only surfaces opaque <code>Immune to X</code> walls. Castalia collapses all 6 damage types onto one strict 5-state grid (<code>Weak++</code>, <code>Weak</code>, neutral, <code>Res</code>, <code>Res++</code>) bounded strictly inside <code>[baseline - 70%, min(99%, baseline + 70%)]</code>. Because player debuffs snap to the exact same steps (<i>Amplify Damage</i> <code>-70%</code>, <i>Decrepify / Taunt / War Cry</i> <code>-35%</code>) and update the HUD live for both Host and Joiners, players can glance at any health bar and know immediately what tool breaks it.</p>
+            <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 1</b> (<i>Combinatorial Grammar</i>): vanilla hides every resistance between <code>-100%</code> and <code>99%</code> and only surfaces opaque <code>Immune to X</code> walls. Castalia collapses all 6 damage types onto one strict 5-state grid (<code>Weak--</code>, <code>Weak</code>, neutral, <code>Res</code>, <code>Res++</code>) bounded strictly inside <code>[baseline - 70%, min(99%, baseline + 70%)]</code>. Because player debuffs snap to the exact same steps (<i>Amplify Damage</i> <code>-70%</code>, <i>Decrepify / Taunt / War Cry</i> <code>-35%</code>) and update the HUD live for both Host and Joiners, players can glance at any health bar and know immediately what tool breaks it.</p>
           </td>
           <td width="50%" valign="top" bgcolor="#0e0b08">
             <h3 class="d2-bright-gold" style="margin-top:0;">3. Asymmetric Tradeoffs &amp; Bounded Lethality</h3>
@@ -1642,8 +1642,8 @@ def build_site() -> str:
         ("Sapphire", "Cold", 'class="d2-blue"', ["gcb", "gfb", "gsb", "glb", "gpb"]),
         ("Topaz", "Lightning", 'class="d2-yellow"', ["gcy", "gfy", "gsy", "gly", "gpy"]),
         ("Emerald", "Poison", 'class="d2-green"', ["gcg", "gfg", "gsg", "glg", "gpg"]),
-        ("Diamond", "Arcane", 'style="color:#ffffff;"', ["gcw", "gfw", "gsw", "glw", "gpw"]),
-        ("Amethyst", "Physical", 'style="color:#c878ff;"', ["gcv", "gfv", "gsv", "gzv", "gpv"]),
+        ("Amethyst", "Arcane", 'style="color:#c878ff;"', ["gcv", "gfv", "gsv", "gzv", "gpv"]),
+        ("Diamond", "Physical", 'style="color:#c8d8e8;"', ["gcw", "gfw", "gsw", "glw", "gpw"]),
         ("Skull", "Attrition", 'class="d2-gold"', ["skc", "skf", "sku", "skl", "skz"]),
     ]
     gem_tier_reqs = [misc_by_code.get(c, {}).get("levelreq", "1") or "1" for c in ["gcr", "gfr", "gsr", "glr", "gpr"]]
@@ -1652,8 +1652,8 @@ def build_site() -> str:
         "Sapphire": ("Crafting Bust (-IAS / -FCR / -FBR / -FRW / -FHR by slot)", ["-3% Spd", "-5% Spd", "-7% Spd", "-10% Spd", "-12% Spd"]),
         "Topaz": ("Crafting Bust (All Slots)", ["-6% Total Def", "-10% Total Def", "-15% Total Def", "-20% Total Def", "-25% Total Def"]),
         "Emerald": ("Crafting Bust (All Slots)", ["-2% Max Life", "-3% Max Life", "-5% Max Life", "-7% Max Life", "-9% Max Life"]),
-        "Diamond": ("Crafting Bust (All Slots)", ["-2% Max Mana", "-3% Max Mana", "-5% Max Mana", "-7% Max Mana", "-9% Max Mana"]),
-        "Amethyst": ("Crafting Bust (All Slots)", ["+2 Elem/Mag Dmg", "+4 Elem/Mag Dmg", "+7 Elem/Mag Dmg", "+11 Elem/Mag Dmg", "+15 Elem/Mag Dmg"]),
+        "Amethyst": ("Crafting Bust (All Slots)", ["-2% Max Mana", "-3% Max Mana", "-5% Max Mana", "-7% Max Mana", "-9% Max Mana"]),
+        "Diamond": ("Crafting Bust (All Slots)", ["+2 Elem/Mag Dmg", "+4 Elem/Mag Dmg", "+7 Elem/Mag Dmg", "+11 Elem/Mag Dmg", "+15 Elem/Mag Dmg"]),
         "Skull": ("Crafting Bust (All Slots)", ["Drain -2 / -1 Light", "Drain -4 / -1 Light", "Drain -6 / -2 Light", "Drain -8 / -2 Light", "Drain -10 / -3 Light"]),
     }
     gem_rows_html: List[str] = []
@@ -2444,8 +2444,8 @@ def build_site() -> str:
           <li><b style="color:#69b4ff;">Sapphire (Stilling Frost):</b> Ice numbs the bearer's sinew, slowing attack, cast, block, recovery, or stride (<code>-IAS / -FCR / -FBR / -FHR / -FRW</code>).</li>
           <li><b style="color:#ffe455;">Topaz (Exposed Guard):</b> Lightning demands an open grounding path, forcing an unguarded stance (<code>-Total Defense %</code> across all slots).</li>
           <li><b style="color:#44dd55;">Emerald (The Venom's Tithe):</b> Mastering venom means carrying a drop in your own veins, permanently taxing vitality (<code>-Max Life %</code>).</li>
-          <li><b style="color:#ffffff;">Diamond (The Refracting Prism):</b> Sustaining an arcane ward continuously reserves a share of your own magical pool (<code>-Max Mana %</code>).</li>
-          <li><b style="color:#c878ff;">Amethyst (Dense &amp; Conductive):</b> Condensing matter into brute weight turns heavy gear into a spell conduit (<code>+Elemental/Magic Damage Received</code>).</li>
+          <li><b style="color:#c878ff;">Amethyst (The Refracting Prism):</b> Sustaining an arcane ward continuously reserves a share of your own magical pool (<code>-Max Mana %</code>).</li>
+          <li><b style="color:#c8d8e8;">Diamond (Dense &amp; Conductive):</b> Condensing matter into brute weight turns heavy gear into a spell conduit (<code>+Elemental/Magic Damage Received</code>).</li>
           <li><b class="d2-gold">Skull (The Grave's Bargain):</b> Bone deadens mortal wounds while wrapping the bearer in darkness and draining living warmth (<code>Drain Life</code> &amp; <code>-Light Radius</code>).</li>
         </ul>
       </div>

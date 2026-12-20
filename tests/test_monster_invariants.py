@@ -282,10 +282,10 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
             self.assertEqual(samples["Craft tors gpy"][4:], ("total-ac%", "-25", "-25"))
             self.assertEqual(samples["Craft staf gpy"][4:], ("total-ac%", "-25", "-25"))
             self.assertEqual(samples["Craft amul gpy"][4:], ("total-ac%", "-12", "-12"))
-            # Emerald (-hp%), Diamond (-mana%), Amethyst (-red-mag), Skull (skull-curse)
+            # Emerald (-hp%), Amethyst (-mana%), Diamond (-red-mag), Skull (skull-curse)
             self.assertEqual(samples["Craft tors gpg"][4:], ("hp%", "-9", "-9"))
-            self.assertEqual(samples["Craft tors gpw"][4:], ("mana%", "-9", "-9"))
-            self.assertEqual(samples["Craft tors gpv"][4:], ("red-mag", "-15", "-15"))
+            self.assertEqual(samples["Craft tors gpv"][4:], ("mana%", "-9", "-9"))
+            self.assertEqual(samples["Craft tors gpw"][4:], ("red-mag", "-15", "-15"))
             self.assertEqual(samples["Craft tors skz"][4:], ("skull-curse", "-10", "-3"))
             self.assertEqual(samples["Craft ring skz"][4:], ("skull-curse", "-5", "-2"))
             distill_count = 0

@@ -367,12 +367,16 @@ class TestItemInvariants(unittest.TestCase):
         v_weap_clones = [r for r in weap_rows if r.get("type") in vtype_set]
         v_arm_clones = [
             r for r in arm_rows
-            if r.get("type") in vtype_set or (r.get("type") == "shie" and r.get("type2") in vsh_t2_set)
+            if r.get("type") in vtype_set
+            or (r.get("type") == "shie" and r.get("type2") in vsh_t2_set)
+            or (r.get("type") == "belt" and r.get("type2") == "vshp")
         ]
         # Every shield (including vendor clones) MUST keep primary type="shie" (or "ashd")
         # so D2R's Character Select screen orients the 3D shield model properly instead of flipping it.
         bad_shields = [r["code"] for r in arm_rows if r.get("type") == "vshi"]
         self.assertEqual(bad_shields, [], f"Vendor shields must keep primary type='shie', not 'vshi': {bad_shields}")
+        bad_belts = [r["code"] for r in arm_rows if r.get("type") == "vblt"]
+        self.assertEqual(bad_belts, [], f"Vendor belts must keep primary type='belt', not 'vblt': {bad_belts}")
         v_shields = [r for r in arm_rows if r.get("type") == "shie" and r.get("type2") in vsh_t2_set]
         self.assertGreaterEqual(len(v_shields), 24, "Expected all 24 vendor shield clones to use type='shie' + vendor type2")
         self.assertGreater(len(v_weap_clones), 200)

@@ -115,6 +115,12 @@ def _append_vendor_clones(
             # carry the 'vshp' vendor tag (plus weight subtype) via type2 instead.
             clone["type"] = "shie"
             clone["type2"] = VENDOR_SHIELD_TYPE2_MAP.get(orig.get("type2", ""), VENDOR_TAG_CODE)
+        elif orig["type"] == "belt":
+            # Keep primary type="belt" so D2R's HD Belt HUD expands potion rows on hover
+            # (D2R checks primary type == "belt" directly without walking Equiv1);
+            # carry the 'vshp' vendor tag via type2 instead.
+            clone["type"] = "belt"
+            clone["type2"] = VENDOR_TAG_CODE
         else:
             clone["type"] = VENDOR_TYPE_MAP[orig["type"]]
         # D2R vendors require spawnable=1 for non-PermStoreItem stock; monster auto-TCs
@@ -816,6 +822,8 @@ def build_weapons(cfg: dict) -> str:
     um1["ubercode"] = "xxx"
     um1["ultracode"] = "um1"
     um1["PermStoreItem"] = "1"
+    um1["spawnable"] = "0"  # Vendor-only (Charsi); prevents um1 (type=umal->weap) from entering weap3 field drops
+    um1["rarity"] = "0"
     um1["NightmareUpgrade"] = "xxx"
     um1["HellUpgrade"] = "xxx"
     _clear_vendors(um1)
@@ -1078,9 +1086,11 @@ def build_armor(cfg: dict) -> str:
             "tbl": ("1", "50", "3", 18, 24),
             "ztb": ("1", "88", "3", 70, 86),
             "utc": ("1", "145", "3", 135, 165),
-            "hbl": ("0", "100", "5", 28, 36),
-            "zhb": ("0", "140", "5", 100, 125),
-            "uhc": ("0", "185", "5", 190, 235),
+            # Use belt=5 (heavy belt, 12 boxes / 3 rows) instead of belt=0 so D2R's HD belt HUD
+            # does not treat Plated Belt / War Belt / Colossus Girdle as non-belt (belt==0) on hover.
+            "hbl": ("5", "100", "5", 28, 36),
+            "zhb": ("5", "140", "5", 100, 125),
+            "uhc": ("5", "185", "5", 190, 235),
         }
         if code in belt_progression_specs:
             b_idx, b_str, b_spd, b_minac, b_maxac = belt_progression_specs[code]

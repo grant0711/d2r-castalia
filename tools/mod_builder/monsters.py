@@ -23,6 +23,7 @@ from mod_builder.common import (
     read_strings_json,
     upsert_string_entries,
     write_excel_tsv as write_tsv,
+    update_mod_strings_json,
     write_strings_json,
 )
 
@@ -2204,6 +2205,9 @@ def build_monstats(cfg: dict) -> str:
 
     m_entries = upsert_string_entries(read_strings_json("monsters.json"), m_updates)
     write_strings_json("monsters.json", m_entries)
+    # Blank "Immune to Physical" (id=10085, strScaryMonDesc5) so Wraiths render "Immune: Phys"
+    # cleanly on our unified single-line subline without overlapping vanilla text.
+    update_mod_strings_json("ui.json", [(10085, "strScaryMonDesc5", "")])
     if b_updates:
         b_entries = upsert_string_entries(read_strings_json("bnet.json"), b_updates)
         write_strings_json("bnet.json", b_entries)

@@ -1801,6 +1801,11 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	dec->auras[1].skillId = -1;
 	dec->auras[1].level   = 0;
 	const UniqueArchetypeState st{ arch, diff, mlvl, req->classId, 0u };
+	int32_t pmhVal = 0;
+	if (gStatSvc && gStatSvc->readUnitStat) {
+		gStatSvc->readUnitStat(gCtx, player, 117, 0, D2RL::Stats::ValueKind::Effective, &pmhVal);
+	}
+	const bool playerHasPmh = (pmhVal > 0);
 	const ArchetypeBalanceConfig bal = SnapshotArchBal();
 
 	{
@@ -2006,6 +2011,7 @@ static std::string BuildUniqueSublinePanelJson() {
 		{ "S0", "$FontColorWhite",      "Formal" },
 		{ "S1", "$FontColorWhite",      "Formal" },
 		{ "S2", "$FontColorWhite",      "Formal" },
+		{ "S3", "$FontColorWhite",      "Formal" },
 		{ "C0", "$FontColorWhite",      nullptr },
 		{ "C1", "$FontColorWhite",      nullptr },
 		{ "C2", "$FontColorWhite",      nullptr },
@@ -2123,10 +2129,10 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 		{ "G0", "Phys" },   { "G1", "Phys++" }, { "G2", "Mag" },    { "G3", "Mag++" },
 		{ "C0", "Fire" },   { "C1", "Fire++" }, { "C2", "Ltng" },   { "C3", "Ltng++" },
 		{ "C4", "Cold" },   { "E0", "Cold++" }, { "E1", "Pois" },   { "E2", "Pois++" },
-		{ "E3", "Marksman" }, { "E4", "minion" },
+		{ "E3", "Marksman" }, { "E4", "minion" }, { "E5", "Immune:" },
 	};
 	static const char* kAllSlots[] = {
-		"G0","G1","G2","G3","G4","S0","S1","S2","C0","C1","C2","C3","C4",
+		"G0","G1","G2","G3","G4","S0","S1","S2","S3","C0","C1","C2","C3","C4",
 		"E0","E1","E2","E3","E4","E5","R0",
 		"A1","A2","A3","A4","A5","A6","A7","A8","A9","A10","A11"
 	};
@@ -2252,7 +2258,7 @@ static void RenderUniqueSublineWidgets(
 		!gWidgetSvc->setWidgetRect || !gWidgetSvc->setWidgetVisible) return;
 
 	static const char* kAllSlots[] = {
-		"G0","G1","G2","G3","G4","S0","S1","S2","C0","C1","C2","C3","C4",
+		"G0","G1","G2","G3","G4","S0","S1","S2","S3","C0","C1","C2","C3","C4",
 		"E0","E1","E2","E3","E4","E5","R0",
 		"A1","A2","A3","A4","A5","A6","A7","A8","A9","A10","A11"
 	};
@@ -2267,8 +2273,8 @@ static void RenderUniqueSublineWidgets(
 		if (gIdx < 5) segs.push_back({ kG[gIdx++], t, LookupTokenWidth(t), padBefore });
 	};
 	auto addSep = [&]() {
-		static const char* kS[3] = { "S0", "S1", "S2" };
-		if (sIdx < 3) segs.push_back({ kS[sIdx++], "|", LookupTokenWidth("|"), 12 });
+		static const char* kS[4] = { "S0", "S1", "S2", "S3" };
+		if (sIdx < 4) segs.push_back({ kS[sIdx++], "|", LookupTokenWidth("|"), 12 });
 	};
 	auto addComma = [&]() {
 		static const char* kC[5] = { "C0", "C1", "C2", "C3", "C4" };
@@ -2329,7 +2335,10 @@ static void RenderUniqueSublineWidgets(
 		}
 	}
 	if ((meta.flags & 4u) != 0) {
-		steps[0] = 0; // Incorporeal Wraiths already display native "Immune to Physical"
+		steps[0] = 0; // Rendered explicitly as "Immune: Phys" below
+		if (!segs.empty()) addSep();
+		addGold("Immune:", segs.empty() ? 0 : 12);
+		segs.push_back({ kElemSlot[0], "Phys", LookupTokenWidth("Phys"), 10 });
 	}
 
 	std::vector<int> weakIdx, resIdx;
@@ -4043,6 +4052,11 @@ static void ApplyUniqueArchetypeStatRule(
 		return;
 	}
 
+	int32_t pmhVal = 0;
+	if (gStatSvc && gStatSvc->readUnitStat) {
+		gStatSvc->readUnitStat(gCtx, player, 117, 0, D2RL::Stats::ValueKind::Effective, &pmhVal);
+	}
+	const bool playerHasPmh = (pmhVal > 0);
 	const ArchetypeBalanceConfig bal = SnapshotArchBal();
 	const uint8_t d = std::min<uint8_t>(st.diff, 2u);
 	const int32_t mlvl = std::clamp<int32_t>(st.mlvl, 1, 110);
@@ -5245,6 +5259,7 @@ static bool SafeReadUnitSubtilePos(const Unit* u, int32_t& outX, int32_t& outY) 
 }
 
 static std::unordered_map<uint32_t, uint64_t> gBlooddrinkerHealTick;
+static std::unordered_map<uint32_t, uint8_t> gBlooddrinkerPmhBlocked;
 static std::atomic<int> gBlooddrinkerHealLogCount{ 0 };
 
 struct BlooddrinkerHealTask {
@@ -5252,6 +5267,7 @@ struct BlooddrinkerHealTask {
 	uint32_t monUnitId;
 	int32_t  pct;
 	uint8_t  isMinion;
+	bool     playerHasPmh;
 };
 
 static void __cdecl ApplyBlooddrinkerHealCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
@@ -5260,10 +5276,26 @@ static void __cdecl ApplyBlooddrinkerHealCb(const D2RL::PluginContext* ctx, void
 	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
 	Unit* mon = findUnit(task->game, 1u, task->monUnitId);
 	if (!mon) return;
+
+	// Poison & Open Wounds set negative hpregen (stat 74) on the monster -> halt Blooddrinker heal.
+	int32_t hpRegen = 0;
+	if (gStatSvc->readUnitStat(ctx, mon, 74, 0, D2RL::Stats::ValueKind::Effective, &hpRegen) == D2RL::Stats::Result::Success &&
+		hpRegen < 0) {
+		return;
+	}
+
 	int32_t curHp = 0, maxHp = 0;
 	if (gStatSvc->readUnitStat(ctx, mon, 6, 0, D2RL::Stats::ValueKind::Base, &curHp) == D2RL::Stats::Result::Success &&
 		gStatSvc->readUnitStat(ctx, mon, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp) == D2RL::Stats::Result::Success &&
 		curHp > 0 && maxHp > 256 && curHp < maxHp) {
+		// Prevent Monster Heal (stat 117 on player): once damaged by a PMH player, permanently block Blooddrinker heals.
+		if (task->playerHasPmh) {
+			gBlooddrinkerPmhBlocked[task->monUnitId] = 1u;
+			return;
+		}
+		if (gBlooddrinkerPmhBlocked.find(task->monUnitId) != gBlooddrinkerPmhBlocked.end()) {
+			return;
+		}
 		const int32_t add = std::max<int32_t>(256, static_cast<int32_t>((static_cast<int64_t>(maxHp) * task->pct) / 100));
 		const int32_t nextHp = std::min<int32_t>(maxHp, curHp + add);
 		const auto rc = gStatSvc->setUnitStat(ctx, mon, 6, 0, nextHp);
@@ -5304,6 +5336,11 @@ static void TriggerNearbyBlooddrinkerHeals(Game* game, Unit* player) noexcept {
 		}
 	}
 
+	int32_t pmhVal = 0;
+	if (gStatSvc && gStatSvc->readUnitStat) {
+		gStatSvc->readUnitStat(gCtx, player, 117, 0, D2RL::Stats::ValueKind::Effective, &pmhVal);
+	}
+	const bool playerHasPmh = (pmhVal > 0);
 	const ArchetypeBalanceConfig bal = SnapshotArchBal();
 	for (Room* r : rooms) {
 		uintptr_t cur = 0;
@@ -5339,7 +5376,7 @@ static void TriggerNearbyBlooddrinkerHeals(Game* game, Unit* player) noexcept {
 								pct = std::max(1, (pct * bal.minionScalePct) / 100);
 							}
 							lastTick = gTickCount;
-							auto* task = new BlooddrinkerHealTask{ game, uId, pct, ast.isMinion };
+							auto* task = new BlooddrinkerHealTask{ game, uId, pct, ast.isMinion, playerHasPmh };
 							if (gThreadSvc->runOnGameThread(gCtx, &ApplyBlooddrinkerHealCb, task) != D2RL::Threads::Result::Success) {
 								delete task;
 							}

@@ -446,8 +446,7 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         ("MonConviction", "Conviction"),
     ] + MONSTER_SKILL_CLONES + [
         ("MonLowerResist", "Lower Resist"),
-        ("MonBloodSiphon", "Fade"),
-        ("MonOnHitTrigger", "Might"),
+        ("MonHexweaverAura", "Conviction"),
     ]
     _van_to_mon_missile = {van_m: new_m for new_m, van_m, _ in MONSTER_MISSILE_CLONES}
     _existing_skills = {r.get("skill", "") for r in s_rows}
@@ -493,45 +492,22 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
             mr["Param2"] = "0"
             mr["Param3"] = "200"
             mr["Param4"] = "0"
-        elif mon_name == "MonBloodSiphon":
-            # Castalia Blooddrinker monster-only on-hit self-buff (zero player access):
-            # Grants a 2.0s (50-frame) Blood Siphon hpregen burst scaling with monster Max HP
-            # (~4% / 5% / 6% Max HP over 2s at lvl 1/2/3 across N/NM/H) with subtle crimson tint.
-            mr["srvstfunc"] = ""
-            mr["srvdofunc"] = "18"
-            mr["cltstfunc"] = ""
-            mr["cltdofunc"] = ""
-            mr["aurastate"] = "red"
-            mr["auratargetstate"] = ""
-            mr["auralencalc"] = "50"
-            mr["aurarangecalc"] = ""
-            mr["aurastat1"] = "hpregen"
-            mr["aurastatcalc1"] = "max(10, (stat('maxhp'.accr) / 500) * (3 + lvl) / 10)"
-            for _ai in range(2, 7):
-                mr[f"aurastat{_ai}"] = ""
-                mr[f"aurastatcalc{_ai}"] = ""
-            mr["stsound"] = ""
-            mr["stsoundclass"] = ""
-            mr["dosound"] = ""
-            mr["dosound a"] = ""
-            mr["dosound b"] = ""
-            mr["castoverlay"] = ""
-        elif mon_name == "MonOnHitTrigger":
-            # Invisible passive aura for Ravager / Hexweaver / Blooddrinker packs.
-            # Registers EventFunc20 (item_skillonhit) on domeleedamage & domissiledamage
-            # so stat 198 procs (Amp Damage, MonLowerResist, MonBloodSiphon) fire natively on hit.
+        elif mon_name == "MonHexweaverAura":
+            # Castalia Hexweaver compact 10-subtile debuff aura (cloned from Conviction, zero player access):
+            # Invisible caster ring (mon_onhit_trigger), applies native Lower Resist curse visual on players
+            # (-20% @ lvl1 N, -25% @ lvl2 NM, -35% @ lvl4 H across all 5 elem+magic resists).
             mr["aurastate"] = "mon_onhit_trigger"
-            mr["auratargetstate"] = "mon_onhit_trigger"
-            mr["aurarangecalc"] = "30"
-            mr["aurastat1"] = "create_season"
-            mr["aurastatcalc1"] = "1"
-            for _ai in range(2, 7):
-                mr[f"aurastat{_ai}"] = ""
-                mr[f"aurastatcalc{_ai}"] = ""
-            mr["auraevent1"] = "domeleedamage"
-            mr["auraeventfunc1"] = "20"
-            mr["auraevent2"] = "domissiledamage"
-            mr["auraeventfunc2"] = "20"
+            mr["auratargetstate"] = "lowerresist"
+            mr["aurarangecalc"] = "10"
+            mr["aurastat1"] = "fireresist"
+            mr["aurastat2"] = "lightresist"
+            mr["aurastat3"] = "coldresist"
+            mr["aurastat4"] = "poisonresist"
+            mr["aurastat5"] = "magicresist"
+            for _ai in range(1, 6):
+                mr[f"aurastatcalc{_ai}"] = "0 - (15 + lvl * 5)"
+            mr["aurastat6"] = ""
+            mr["aurastatcalc6"] = ""
             mr["stsound"] = ""
             mr["stsoundclass"] = ""
             mr["dosound"] = ""

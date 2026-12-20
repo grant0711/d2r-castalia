@@ -1405,7 +1405,7 @@ struct ArchetypeBalanceConfig {
 	int32_t hexMagRes = 35, hexPhysRes = -35;
 	int32_t hexFcr[3] = { 25, 35, 50 }, hexManaDrain[3] = { 3, 5, 8 }, hexProc[3] = { 25, 35, 45 };
 	// Blooddrinker
-	int32_t bldProc[3] = { 100, 100, 100 }, bldEd[3] = { 40, 65, 95 }, bldOw[3] = { 25, 35, 50 }, bldAr[3] = { 35, 50, 65 };
+	int32_t bldHealPct[3] = { 6, 8, 10 }, bldEd[3] = { 40, 65, 95 }, bldOw[3] = { 25, 35, 50 }, bldAr[3] = { 35, 50, 65 };
 	// Spellbreaker
 	int32_t spbAllRes = 35, spbPhysRes = -35;
 	int32_t spbEd[3] = { 15, 25, 35 };
@@ -1552,7 +1552,7 @@ static bool LoadArchetypeBalanceConfig() noexcept {
 	ParseJsonInt3InBlock(bHex, "proc_chance", c.hexProc);
 
 	auto bBld = ExtractJsonBlock(raw, "blooddrinker");
-	ParseJsonInt3InBlock(bBld, "proc_chance", c.bldProc);
+	ParseJsonInt3InBlock(bBld, "heal_pct", c.bldHealPct);
 	ParseJsonInt3InBlock(bBld, "ed", c.bldEd);
 	ParseJsonInt3InBlock(bBld, "ow", c.bldOw);
 	ParseJsonInt3InBlock(bBld, "ar", c.bldAr);
@@ -1693,19 +1693,19 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideBoss(
 
 static void BroadcastUniqueArchetypeToPeers(const D2RL::PluginContext* ctx, uint32_t unitId, const UniqueArchetypeState& st) noexcept;
 
-static int SafeInjectMultishotEnchant(void* unit) noexcept {
-	if (!unit) return -1;
+static int SafeInjectMonsterEnchant(void* unit, uint8_t modId) noexcept {
+	if (!unit || modId == 0u) return -1;
 	__try {
 		auto* monData = *reinterpret_cast<uint8_t**>(reinterpret_cast<uint8_t*>(unit) + 0x10);
 		if (!monData) return -1;
 		// Locate Aura Enchanted (30 = 0x1E) inside MonsterData::anEnchants[9] (normally +0x1C),
-		// then append Multishot (29 = 0x1D) into the next empty slot (skipping if already present).
+		// then append modId (e.g. 7=Cursed, 29=Multishot) into the next empty slot.
 		for (int off = 0x1B; off <= 0x26; ++off) {
 			if (monData[off] == 30u) {
 				for (int slot = off; slot < off + 9 && slot <= 0x29; ++slot) {
-					if (monData[slot] == 29u) return slot;
+					if (monData[slot] == modId) return slot;
 					if (monData[slot] == 0u) {
-						monData[slot] = 29u;
+						monData[slot] = modId;
 						return slot;
 					}
 				}
@@ -1758,7 +1758,7 @@ static void RefreshUniqueArchetypeStats(
 		refreshList({ 37, 39, 41, 43, 45, 35, 25, 36 });
 		break;
 	case CastaliaUnique::Archetype::Berserker:
-		refreshList({ 25, 67, 68, 119, 36 });
+		refreshList({ 25, 67, 68, 69, 119, 36 });
 		break;
 	case CastaliaUnique::Archetype::Marksman:
 		refreshList({ 25, 68, 69, 119, 36, 16 });
@@ -1788,13 +1788,12 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	const int16_t mlvl = static_cast<int16_t>(std::clamp(req->monsterLevel, 1, 110));
 	const CastaliaUnique::Archetype arch = CastaliaUnique::RollArchetypeFromSeed(req->classId, req->seed);
 
-	// Suppress visible auras cleanly; for on-hit proc archetypes (Ravager, Hexweaver, Blooddrinker),
-	// attach our invisible MonOnHitTrigger aura so D2R registers EventFunc20 (domeleedamage/domissiledamage).
-	if (arch == CastaliaUnique::Archetype::Ravager ||
-		arch == CastaliaUnique::Archetype::Hexweaver ||
-		arch == CastaliaUnique::Archetype::Blooddrinker) {
-		dec->auras[0].skillId = static_cast<int32_t>(CastaliaUnique::kMonOnHitTriggerSkillId);
-		dec->auras[0].level   = 1;
+	// Suppress visible auras cleanly; for Hexweaver, attach compact 10-subtile MonHexweaverAura
+	// (invisible caster ring, applies native Lower Resist curse to players inside hex range).
+	if (arch == CastaliaUnique::Archetype::Hexweaver) {
+		static constexpr int32_t kLrLevel[3] = { 1, 2, 4 };
+		dec->auras[0].skillId = static_cast<int32_t>(CastaliaUnique::kMonHexweaverAuraSkillId);
+		dec->auras[0].level   = kLrLevel[diff];
 	} else {
 		dec->auras[0].skillId = -1;
 		dec->auras[0].level   = 0;
@@ -1827,21 +1826,10 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 				}
 			}
 		} else if (arch == CastaliaUnique::Archetype::Ravager) {
-			const int32_t chance = std::min(60, bal.ravProc[diff] + 2 * (players - 1));
-			const uint32_t layer = (CastaliaUnique::kAmplifyDamageSkillId << 6) | 1u;
-			gStatSvc->setUnitStat(ctx, req->unit, 198, layer, chance);
-		} else if (arch == CastaliaUnique::Archetype::Hexweaver) {
-			static constexpr uint32_t kLrLevel[3] = { 1u, 2u, 4u };
-			const int32_t chance = std::min(60, bal.hexProc[diff] + 2 * (players - 1));
-			const uint32_t layer = (CastaliaUnique::kMonLowerResistSkillId << 6) | kLrLevel[diff];
-			gStatSvc->setUnitStat(ctx, req->unit, 198, layer, chance);
-		} else if (arch == CastaliaUnique::Archetype::Blooddrinker) {
-			const uint32_t bsLvl = static_cast<uint32_t>(diff) + 1u; // 1=N (~4%), 2=NM (~5%), 3=H (~6% Max HP over 2s)
-			const int32_t chance = std::clamp(bal.bldProc[diff], 1, 100);
-			const uint32_t layer = (CastaliaUnique::kMonBloodSiphonSkillId << 6) | bsLvl;
-			gStatSvc->setUnitStat(ctx, req->unit, 198, layer, chance);
+			const int slotOff = SafeInjectMonsterEnchant(req->unit, 7u); // monumod 7 = Cursed (Amp Damage on hit)
+			LogLine("[CastaliaUnique] Ravager unit=%u cursed inject slotOff=0x%x", req->unitId, slotOff);
 		} else if (arch == CastaliaUnique::Archetype::Marksman) {
-			const int slotOff = SafeInjectMultishotEnchant(req->unit);
+			const int slotOff = SafeInjectMonsterEnchant(req->unit, 29u); // monumod 29 = Multishot
 			LogLine("[CastaliaUnique] Marksman unit=%u multishot inject slotOff=0x%x", req->unitId, slotOff);
 		}
 	}
@@ -1995,14 +1983,6 @@ static void LinkPendingUniqueMinions(Game* game) noexcept {
 						}
 					}
 					if (inserted) {
-						if (mst.archetype == CastaliaUnique::Archetype::Blooddrinker && gStatSvc && gStatSvc->setUnitStat) {
-							const ArchetypeBalanceConfig mbal = SnapshotArchBal();
-							const uint8_t md = std::min<uint8_t>(mst.diff, 2u);
-							const uint32_t bsLvl = static_cast<uint32_t>(md) + 1u;
-							const int32_t mChance = std::clamp((mbal.bldProc[md] * mbal.minionScalePct) / 100, 1, 100);
-							const uint32_t layer = (CastaliaUnique::kMonBloodSiphonSkillId << 6) | bsLvl;
-							gStatSvc->setUnitStat(gCtx, u, 198, layer, mChance);
-						}
 						RefreshUniqueArchetypeStats(gCtx, u, mst.archetype);
 						BroadcastUniqueArchetypeToPeers(gCtx, mid, mst);
 					}
@@ -4199,6 +4179,7 @@ static void ApplyUniqueArchetypeStatRule(
 			case 25:  ev->value += std::min(bal.edCap[d], scaleVal(bal.berRageEd[d])); break;
 			case 67:  ev->value += std::min(bal.speedCap[d], scaleVal(bal.berRageFrw[d])); break;
 			case 68:  ev->value += std::min(bal.speedCap[d], scaleVal(bal.berRageIas[d])); break;
+			case 69:  ev->value += std::min(bal.speedCap[d], scaleVal(bal.berRageIas[d])); break;
 			case 119: ev->value += scalePlain(bal.berRageAr[d]); break;
 			case 36:  addResCapped(bal.berRagePhysRes); break;
 			default: break;
@@ -5209,6 +5190,113 @@ static void __cdecl ApplyRecoupHealCb(const D2RL::PluginContext* ctx, void* user
 	}
 }
 
+static bool SafeReadUnitSubtilePos(const Unit* u, int32_t& outX, int32_t& outY) noexcept {
+	if (!u) return false;
+	__try {
+		const uintptr_t pathPtr = *reinterpret_cast<const uintptr_t*>(reinterpret_cast<const uint8_t*>(u) + 0x38);
+		if (pathPtr <= 0x10000) return false;
+		const auto* p = reinterpret_cast<const uint16_t*>(pathPtr);
+		const uint16_t x = p[1]; // D2DynamicPathStrc::wPosX (+0x02)
+		const uint16_t y = p[3]; // D2DynamicPathStrc::wPosY (+0x06)
+		if (x == 0 || y == 0 || x > 32768 || y > 32768) return false;
+		outX = static_cast<int32_t>(x);
+		outY = static_cast<int32_t>(y);
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static std::unordered_map<uint32_t, uint64_t> gBlooddrinkerHealTick;
+static std::atomic<int> gBlooddrinkerHealLogCount{ 0 };
+
+static void TriggerNearbyBlooddrinkerHeals(Game* /*game*/, Unit* player) noexcept {
+	if (!player || !gBase || !gCtx || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+	Room* centerRoom = unitRoom(player);
+	if (!centerRoom) return;
+	DiscoverRoomsNearLayout(centerRoom, roomLevel);
+
+	int32_t px = 0, py = 0;
+	const bool havePlayerPos = SafeReadUnitSubtilePos(player, px, py);
+
+	std::vector<Room*> rooms;
+	rooms.push_back(centerRoom);
+	if (gNearPtrOff >= 0 && gNearCntOff >= 0) {
+		uintptr_t arr = 0;
+		uint32_t cnt = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(centerRoom) + gNearPtrOff, &arr) &&
+			SafeReadU32(reinterpret_cast<const uint8_t*>(centerRoom) + gNearCntOff, &cnt) &&
+			arr > 0x10000 && cnt > 0 && cnt <= 32) {
+			for (uint32_t ri = 0; ri < cnt; ++ri) {
+				uintptr_t rp = 0;
+				if (SafeReadPtr(reinterpret_cast<const uint8_t*>(arr) + ri * sizeof(uintptr_t), &rp) && rp > 0x10000) {
+					Room* r = reinterpret_cast<Room*>(rp);
+					if (std::find(rooms.begin(), rooms.end(), r) == rooms.end()) rooms.push_back(r);
+				}
+			}
+		}
+	}
+
+	const ArchetypeBalanceConfig bal = SnapshotArchBal();
+	for (Room* r : rooms) {
+		uintptr_t cur = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(r) + kRoomUnitFirstOff, &cur)) continue;
+		int guard = 0;
+		while (cur > 0x10000 && ++guard < 256) {
+			Unit* u = reinterpret_cast<Unit*>(cur);
+			uint32_t uType = 0, uId = 0, uMode = 0;
+			if (SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x00, &uType) && uType == 1u &&
+				SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x08, &uId) && uId != 0 &&
+				SafeReadU32(reinterpret_cast<const uint8_t*>(u) + 0x0C, &uMode) &&
+				(uMode >= 4u && uMode <= 10u)) {
+				UniqueArchetypeState ast{};
+				if (LookupUniqueArchetype(uId, ast) && ast.archetype == CastaliaUnique::Archetype::Blooddrinker) {
+					bool inRange = (r == centerRoom);
+					if (havePlayerPos) {
+						int32_t mx = 0, my = 0;
+						if (SafeReadUnitSubtilePos(u, mx, my)) {
+							const int32_t dx = mx - px;
+							const int32_t dy = my - py;
+							const bool isRanged = (ast.classId < CastaliaUnique::kClassArchetypePoolCount) &&
+								((CastaliaUnique::kClassArchetypePool[ast.classId] & (1u << 10)) != 0);
+							const int32_t maxDist = isRanged ? 16 : 5;
+							inRange = (dx * dx + dy * dy <= maxDist * maxDist);
+						}
+					}
+					if (inRange) {
+						auto& lastTick = gBlooddrinkerHealTick[uId];
+						if (gTickCount >= lastTick + 10u) {
+							int32_t curHp = 0, maxHp = 0;
+							if (gStatSvc->readUnitStat(gCtx, u, 6, 0, D2RL::Stats::ValueKind::Base, &curHp) == D2RL::Stats::Result::Success &&
+								gStatSvc->readUnitStat(gCtx, u, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp) == D2RL::Stats::Result::Success &&
+								curHp > 0 && maxHp > 256 && curHp < maxHp) {
+								const uint8_t d = std::min<uint8_t>(ast.diff, 2u);
+								int32_t pct = std::clamp(bal.bldHealPct[d], 1, 50);
+								if (ast.isMinion != 0) {
+									pct = std::max(1, (pct * bal.minionScalePct) / 100);
+								}
+								const int32_t add = std::max<int32_t>(256, static_cast<int32_t>((static_cast<int64_t>(maxHp) * pct) / 100));
+								const int32_t nextHp = std::min<int32_t>(maxHp, curHp + add);
+								gStatSvc->setUnitStat(gCtx, u, 6, 0, nextHp);
+								lastTick = gTickCount;
+								if (gBlooddrinkerHealLogCount.fetch_add(1, std::memory_order_relaxed) < 15) {
+									LogLine("[CastaliaUnique] Blooddrinker heal unit=%u (minion=%u) hp %d -> %d / %d (+%d%%)",
+										uId, static_cast<unsigned>(ast.isMinion), curHp / 256, nextHp / 256, maxHp / 256, pct);
+								}
+							}
+						}
+					}
+				}
+			}
+			uintptr_t nxt = 0;
+			if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(cur) + kUnitRoomNextOff, &nxt) || nxt == cur) break;
+			cur = nxt;
+		}
+	}
+}
+
 static void __fastcall ProcessPlayerRecoupCb(Game* game, Unit* player, void* /*ctx*/) {
 	if (!player || !gCtx || !gBase || !gStatSvc || !gStatSvc->readUnitStat) return;
 
@@ -5309,6 +5397,7 @@ static void __fastcall ProcessPlayerRecoupCb(Game* game, Unit* player, void* /*c
 
 	// 2b. First-Hit Guard (4s untouched tracker -> flat PDR + MDR on stat 34/35)
 	if (tookDamage) {
+		TriggerNearbyBlooddrinkerHeals(game, player);
 		st.lastDamageMs = nowMs;
 		if (st.firstHitGuarded) {
 			st.firstHitGuarded = false;
@@ -5813,7 +5902,7 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				mRule.statId     = sid;
 				mRule.unitMask   = D2RL::Stats::RuleMonsters;
 				// Berserker <40% HP execute enrage dynamically depends on hitpoints (6) & maxhp (7)
-				if (sid == 25 || sid == 67 || sid == 68 || sid == 119) {
+				if (sid == 25 || sid == 67 || sid == 68 || sid == 69 || sid == 119) {
 					mRule.dependencyCount = 2;
 					mRule.dependencies[0] = 6;
 					mRule.dependencies[1] = 7;

@@ -344,6 +344,7 @@ class TestEngineContracts(unittest.TestCase):
 
         # 2. Vanilla monsters.json keys must never be overwritten (except explicitly intentional overrides)
         allowed_mon_overrides = {
+            "uniquecursed": "",        # Blanked "Cursed" — rendered via Ravager archetype on unified subline
             "monsteruniqueprop7": "",  # Blanked "Multiple Shots" — rendered via Marksman archetype on unified subline
             "monsteruniqueprop9": "",  # Blanked "Aura Enchanted" for Castalia v1.2 Unique Archetype Director
             "minion": "",              # Blanked "Minion" — rendered as "<Archetype> Minion" on unified subline

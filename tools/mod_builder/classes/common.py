@@ -154,6 +154,21 @@ ASSASSIN_STATES = [
     ("ass_trap_consume", {"group": "12", "aura": "1", "active": "1", "srvactivefunc": "18", "stat": "item_kickdamage", "overlay1": "innersight"}),
     ("ass_whirl_shred", {"curable": "1"}),
     ("mon_onhit_trigger", {"aura": "1"}),
+    (
+        "mon_hexweaver_debuff",
+        {
+            "curable": "1",
+            "curse": "1",
+            "rfred": "1",
+            "rlred": "1",
+            "rcred": "1",
+            "rpred": "1",
+            "overlay1": "curselowerresist",
+            "castoverlay": "curse_hit",
+            "onsound": "necromancer_curse_cast",
+            "stat": "lightresist",
+        },
+    ),
     ("ass_fof_passive", {}),
     ("ass_flow_passive", {}),
     (

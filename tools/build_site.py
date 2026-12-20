@@ -1091,6 +1091,80 @@ def _build_monsters_tab_html() -> str:
       {"".join(boss_cards_html)}
     </div>
 
+    <!-- APPENDIX: INFORMATIONAL COMPLEXITY & CORE PRINCIPLES -->
+    <a name="monsters-appendix"></a>
+    <div class="section-block">
+      <div class="section-title-bar">
+        <h2>APPENDIX &mdash; INFORMATIONAL COMPLEXITY &amp; CORE DESIGN PRINCIPLES</h2>
+        <div class="section-sub">Why 11 canonical archetypes (1&times; Unique, 2&times; SuperUnique) replace vanilla's 13-affix combinatorial explosion</div>
+      </div>
+      <div style="border:1px solid #4a3c28;background:#14100b;padding:12px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.65;color:#d8cbb8;">
+        <p style="margin-top:0;">
+          In vanilla <i>Diablo II</i>, difficulty scales from Normal to Hell by stacking <b>1, 2, or 3 random affixes</b> drawn from <b>13 <code>monumod</code> modifiers</b> (with <i>Aura Enchanted</i> hiding 7 further distinct aura sub-rolls). By Hell, a player kiting through a dungeon must parse <b>hundreds of opaque combinations</b> &mdash; plus hidden multiplicative interactions like <i>Extra Strong + Cursed + Fanaticism</i> &mdash; in under a second. Castalia applies the exact same first-principles philosophy from our <a href="#overview" style="color:#ffd87a;">Overview Core Pillars</a> to Sanctuary's enemies: keep the <b>cognitive alphabet small, legible, and diegetic</b>, and scale <b>tactical execution</b> rather than combinatorial noise.
+        </p>
+      </div>
+
+      <table width="100%" border="1" cellpadding="5" cellspacing="0" bordercolor="#5c4b32" class="arreat-table" style="margin-bottom:12px;">
+        <tr bgcolor="#261e14">
+          <th colspan="5" align="left" class="table-banner">COMBINATORIAL STATE SPACE &amp; SHANNON ENTROPY &mdash; VANILLA D2R VS. CASTALIA</th>
+        </tr>
+        <tr bgcolor="#1a140e" class="table-subhdr">
+          <th width="20%" align="left">Encounter Tier</th>
+          <th width="20%">Vanilla <code>C(13, k)</code></th>
+          <th width="22%">Vanilla w/ 7 Aura Rolls</th>
+          <th width="20%">Castalia (<code>11</code> Archetypes)</th>
+          <th width="18%">Noise Reduction</th>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b class="d2-bright-gold">Normal Unique</b> (<code>k=1</code>)</td>
+          <td align="center">13 <span style="color:#9b8d7a;font-size:11px;">(3.70 bits)</span></td>
+          <td align="center">19 <span style="color:#9b8d7a;font-size:11px;">(4.25 bits)</span></td>
+          <td align="center"><b style="color:#66e07a;">11</b> <span style="color:#9b8d7a;font-size:11px;">(3.46 bits)</span></td>
+          <td align="center">1.2&times; &ndash; 1.7&times;</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b class="d2-bright-gold">Nightmare Unique</b> (<code>k=2</code>)</td>
+          <td align="center">78 <span style="color:#9b8d7a;font-size:11px;">(6.29 bits)</span></td>
+          <td align="center">150 <span style="color:#9b8d7a;font-size:11px;">(7.23 bits)</span></td>
+          <td align="center"><b style="color:#66e07a;">11</b> <span style="color:#9b8d7a;font-size:11px;">(3.46 bits)</span></td>
+          <td align="center"><b style="color:#ffd87a;">7&times; &ndash; 14&times;</b></td>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b class="d2-bright-gold">Hell Unique</b> (<code>k=3</code>)</td>
+          <td align="center">286 <span style="color:#9b8d7a;font-size:11px;">(8.16 bits)</span></td>
+          <td align="center">682 <span style="color:#9b8d7a;font-size:11px;">(9.41 bits)</span></td>
+          <td align="center"><b style="color:#66e07a;">11</b> <span style="color:#9b8d7a;font-size:11px;">(3.46 bits)</span></td>
+          <td align="center"><b style="color:#ffd87a;">26&times; &ndash; 62&times;</b></td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b class="d2-bright-gold">SuperUnique</b> (Named)</td>
+          <td align="center">286&ndash;715 <span style="color:#9b8d7a;font-size:11px;">(re-rolled)</span></td>
+          <td align="center">682&ndash;1,700+ <span style="color:#9b8d7a;font-size:11px;">(re-rolled)</span></td>
+          <td align="center"><b style="color:#66e07a;">Curated Pair</b> <span style="color:#9b8d7a;font-size:11px;">(of C(11,2)=55)</span></td>
+          <td align="center"><b style="color:#ffd87a;">Fixed / 0 surprise</b></td>
+        </tr>
+      </table>
+
+      <table width="100%" border="1" cellpadding="10" cellspacing="0" bordercolor="#4a3c28" class="arreat-table">
+        <tr>
+          <td width="50%" valign="top" bgcolor="#0e0b08">
+            <h3 class="d2-bright-gold" style="margin-top:0;">1. High Signal-to-Noise &amp; Bounded Rationality</h3>
+            <p style="margin-top:0;">Grounded in <b>Overview Pillar 2</b> (<i>Bounded Rationality</i> &amp; <i>System 1 / System 2</i> attention): per monster family, Castalia's diegetic pools narrow each zone even further to <b>4&ndash;7 valid archetypes</b> (<code>2.0&ndash;2.8 bits</code>). Every archetype owns a fixed color (<i>Red</i> Cinderborn, <i>Blue</i> Frostbound, <i>Purple</i> Hexweaver, <i>Green</i> Plaguebearer, etc.), enabling pre-attentive visual recognition before you finish reading the word.</p>
+
+            <h3 class="d2-bright-gold">2. First Principles &amp; Transparent Resistance Math</h3>
+            <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 1</b> (<i>Combinatorial Grammar</i>): vanilla hides every resistance between <code>-100%</code> and <code>99%</code> and only surfaces opaque <code>Immune to X</code> walls. Castalia collapses all 6 damage types onto one strict 5-state grid (<code>Weak++</code>, <code>Weak</code>, neutral, <code>Res</code>, <code>Res++</code>) bounded strictly inside <code>[baseline - 70%, min(99%, baseline + 70%)]</code>. Because player debuffs snap to the exact same steps (<i>Amplify Damage</i> <code>-70%</code>, <i>Decrepify / Taunt / War Cry</i> <code>-35%</code>) and update the HUD live for both Host and Joiners, players can glance at any health bar and know immediately what tool breaks it.</p>
+          </td>
+          <td width="50%" valign="top" bgcolor="#0e0b08">
+            <h3 class="d2-bright-gold" style="margin-top:0;">3. Asymmetric Tradeoffs &amp; Bounded Lethality</h3>
+            <p style="margin-top:0;">Grounded in <b>Overview Pillar 4</b> (<i>Non-Dominated Choices &amp; Kiss-Curse Tradeoffs</i>): vanilla's 3-mod stacking creates unintended multiplicative one-shot spikes (<code>~6&times;</code> physical damage) that punish melee builds disproportionately while giving no counterplay handle. Every Castalia archetype pairs a signature <b>Boon</b> with an explicit <b>Bust</b> (<i>Cinderborn / Hexweaver / Spellbreaker / Marksman</i> open <code>-35%</code> Physical DR; <i>Berserker</i> drops <code>-35%</code> Physical DR when Enraged; <i>Plaguebearer</i> spawns at <code>80%</code> Max HP; <i>Blooddrinker</i> is halted by Poison, Open Wounds, or Prevent Monster Heal), and SuperUnique pairs enforce hard <code>ed_cap</code>, <code>speed_cap</code>, and <code>99%</code> resist guardrails.</p>
+
+            <h3 class="d2-bright-gold">4. Learnable Mastery Across the Pilgrimage</h3>
+            <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 3</b> (<i>The Magic Circle &amp; Playthrough-First Design</i>): because all 66 SuperUniques carry <b>fixed, hand-curated Dual-Archetypes</b> across Normal, Nightmare, and Hell &mdash; and zone rosters never devolve into chaotic Act 5 guest-monster soup &mdash; players build real, transferable Sanctuary knowledge from Act 1 Normal all the way to Hell Baal.</p>
+          </td>
+        </tr>
+      </table>
+    </div>
+
     </div>
 """
 
@@ -3891,6 +3965,7 @@ var D2_CALC_DATA = {calc_payload_json};
     "#monsters-uniques": "tab-monsters",
     "#monsters-superuniques": "tab-monsters",
     "#monsters-bosses": "tab-monsters",
+    "#monsters-appendix": "tab-monsters",
     "#coop": "tab-coop",
     "#coop-conduction": "tab-coop",
     "#coop-trinity": "tab-coop",

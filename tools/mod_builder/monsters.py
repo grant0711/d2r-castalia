@@ -183,7 +183,7 @@ ACT1_NORMAL_LEVEL_MATRIX = {
     "23": (0.90, ["fallen3", "goatman3", "wraith1"], (1, 1)),               # Tower Cellar 3 (1 Elite)
     "24": (0.90, ["fallen3", "goatman3", "wraith1"], (1, 1)),               # Tower Cellar 4 (1 Elite)
     "25": (0.90, ["fallen3", "goatman3", "wraith1"], (0, 0)),               # Tower Cellar 5 (Countess)
-    "7":  (0.75, ["fallen3", "corruptrogue4", "cr_archer1"], (1, 1)),       # Tamoe Highland (1 Elite; 0.75x balances fallen3 swarmers)
+    "7":  (0.80, ["corruptrogue4", "cr_archer1", "skmage_fire1"], (1, 1)),  # Tamoe Highland (1 Elite; restores iconic vanilla Skeleton Mages)
     "12": (0.90, ["fallen6", "corruptrogue3", "cr_archer8"], (1, 1)),       # Pit 1 (Opt, 1 Elite)
     "16": (0.95, ["fallen6", "corruptrogue3", "cr_archer8"], (1, 1)),       # Pit 2 (Opt Vault, 1 roaming + 1 .ds1 chest)
     "26": (0.75, ["goatman5", "sk_archer3", "corruptrogue4"], (0, 0)),      # Monastery Gate (Natural Breather)

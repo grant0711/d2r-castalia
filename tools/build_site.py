@@ -764,7 +764,7 @@ def _build_monsters_tab_html() -> str:
         ),
         (
             "Hexweaver", "Arcane / Curse",
-            f"+{hxw['mag_res_delta']}% Magic Res; {fmt3(hxw['fcr'])} FCR; Magic damage + {m_str} Magic Mastery; {fmt3(hxw['mana_drain'], '%', False)} Mana Drain; <b>16-yard Lower Resist Hex</b> (-20%/-25%/-35% all 5 resists)",
+            f"+{hxw['mag_res_delta']}% Magic Res; {fmt3(hxw['fcr'])} FCR; Magic damage + {m_str} Magic Mastery; {fmt3(hxw['mana_drain'], '%', False)} Mana Drain; <b>16-yard Lower Resist Hex</b> (-30%/-40%/-50% all 5 resists)",
             f"<b>Fragile Caster:</b> {hxw['phys_res_delta']}% Physical DR",
             "Priority target — rush and eliminate with Physical damage before its elemental allies shred you.",
         ),

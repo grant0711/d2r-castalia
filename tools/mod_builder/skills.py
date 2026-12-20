@@ -495,7 +495,7 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         elif mon_name == "MonHexweaverAura":
             # Castalia Hexweaver debuff aura (cloned from Conviction, zero player access):
             # Invisible caster ring (mon_onhit_trigger), applies Lower Resist curse visual + audio on players
-            # within ~16 yards (aurarangecalc=24): -20% @ lvl1 N, -25% @ lvl2 NM, -35% @ lvl4 H across all 5 resists.
+            # within ~16 yards (aurarangecalc=24): -30% @ lvl1 N, -40% @ lvl2 NM, -50% @ lvl4 H across all 5 resists.
             mr["aurastate"] = "mon_onhit_trigger"
             mr["auratargetstate"] = "mon_hexweaver_debuff"
             mr["aurarangecalc"] = "24"
@@ -505,7 +505,7 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
             mr["aurastat4"] = "poisonresist"
             mr["aurastat5"] = "magicresist"
             for _ai in range(1, 6):
-                mr[f"aurastatcalc{_ai}"] = "0 - (15 + lvl * 5)"
+                mr[f"aurastatcalc{_ai}"] = "0 - (20 + min(3, lvl) * 10)"
             mr["aurastat6"] = ""
             mr["aurastatcalc6"] = ""
             mr["stsound"] = ""

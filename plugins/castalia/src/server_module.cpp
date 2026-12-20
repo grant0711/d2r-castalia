@@ -2726,6 +2726,12 @@ static void __cdecl OnCastaliaOverlayFrame(
 					st.classId   = cid;
 				}
 			}
+			// Never display monster HUD on Town/Quest NPCs, Hirelings, Summons, or non-killable props
+			if (st.classId < CastaliaUnique::kClassArchetypePoolCount &&
+				(CastaliaUnique::kMonsterHudMeta[st.classId].flags & 8u) != 0) {
+				CloseUniqueSublinePanel(ctx);
+				return;
+			}
 			const uint8_t d = (found && st.archetype != CastaliaUnique::Archetype::None)
 				? std::min<uint8_t>(st.diff, 2u)
 				: ResolveMonsterDiff(ctx, u);
@@ -3614,7 +3620,8 @@ static void SyncNearbyMonsterResistsToPeers(Game* game) noexcept {
 			SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x00, &uType);
 			SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x04, &uClass);
 			SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x08, &uGuid);
-			if (uType == 1u && uGuid != 0 && uClass < CastaliaUnique::kClassArchetypePoolCount) {
+			if (uType == 1u && uGuid != 0 && uClass < CastaliaUnique::kClassArchetypePoolCount &&
+				(CastaliaUnique::kMonsterHudMeta[uClass].flags & 8u) == 0) {
 				void* monPtr = reinterpret_cast<void*>(cur);
 				const uint8_t d = ResolveMonsterDiff(gCtx, monPtr);
 				int lSteps[6] = { 0, 0, 0, 0, 0, 0 };
@@ -4779,14 +4786,20 @@ static void __cdecl OnCastaliaStatRule(
 		// (-60% Normal / -50% Nightmare / -40% Hell), even with stacked curses & archetypes.
 		if (ev->statId == 36 || ev->statId == 37 || ev->statId == 39 ||
 			ev->statId == 41 || ev->statId == 43 || ev->statId == 45) {
-			const uint8_t d = ResolveMonsterDiff(ctx, ev->ownerUnit);
-			const int32_t diffBase = 10 + 10 * static_cast<int32_t>(d);
-			const int32_t floorVal = diffBase - 70;
-			if (ev->value < floorVal) {
-				ev->value = floorVal;
-			}
-			if (ev->value >= 100 && ev->statId != 36) {
-				ev->value = 99;
+			uint32_t cid = 0xFFFFFFFFu;
+			const bool isNonCombatant = SafeReadUnitClassId(reinterpret_cast<Unit*>(ev->ownerUnit), cid) &&
+				cid < CastaliaUnique::kClassArchetypePoolCount &&
+				(CastaliaUnique::kMonsterHudMeta[cid].flags & 8u) != 0;
+			if (!isNonCombatant) {
+				const uint8_t d = ResolveMonsterDiff(ctx, ev->ownerUnit);
+				const int32_t diffBase = 10 + 10 * static_cast<int32_t>(d);
+				const int32_t floorVal = diffBase - 70;
+				if (ev->value < floorVal) {
+					ev->value = floorVal;
+				}
+				if (ev->value >= 100 && ev->statId != 36) {
+					ev->value = 99;
+				}
 			}
 		}
 	}

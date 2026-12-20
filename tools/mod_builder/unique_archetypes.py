@@ -253,6 +253,13 @@ def generate_unique_archetype_header() -> str:
                 flags |= 1
             if (row.get("lUndead") or "").strip() == "1" or (row.get("hUndead") or "").strip() == "1":
                 flags |= 2
+            if (
+                (row.get("npc") or "").strip() == "1"
+                or (row.get("interact") or "").strip() == "1"
+                or (row.get("killable") or "").strip() != "1"
+                or (row.get("Align") or "").strip() == "1"
+            ):
+                flags |= 8  # Non-combatant (Town/Quest NPC, Hireling, Player Summon, Prop)
 
             steps: list[int] = []
             for col in ("ResDm", "ResMa", "ResFi", "ResLi", "ResCo", "ResPo"):

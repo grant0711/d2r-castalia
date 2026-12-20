@@ -275,7 +275,7 @@ ACT3_NORMAL_LEVEL_MATRIX = {
     "91": (0.60, ["fetish3", "fetishshaman3", "wraith5"], (1, 1), 24),                        # Flayer Dungeon Level 3 (Endugu)
     # Kurast City & Sewers
     "79": (0.55, ["zealot1", "baboon4", "vulture3"], (1, 1), 23),                             # Lower Kurast
-    "80": (0.55, ["zealot2", "thornhulk3", "swarm4"], (1, 1), 23),                            # Kurast Bazaar
+    "80": (0.55, ["zealot2", "thornhulk4", "swarm4"], (1, 1), 23),                            # Kurast Bazaar (uses thornhulk4 so Stormtree's thornhulk3 keeps vanilla minions)
     "92": (0.60, ["mummy4", "mosquito2", "batdemon3"], (1, 1), 24),                           # Kurast Sewers Level 1
     "93": (0.60, ["mummy4", "unraveler4", "mosquito4"], (1, 2), 25),                          # Kurast Sewers Level 2
     # Kurast Temples (94 Required Sarina; 95-99 Optional 2U Vaults)
@@ -2155,9 +2155,9 @@ def build_monstats(cfg: dict) -> str:
         "blunderbore2": "scarab4",        # 66-73 Tal Rasha's Tombs & Duriel's Lair
         "blunderbore3": "vampire3",       # 100-102 Durance of Hate 1-3
         "blunderbore4": "doomknight2",    # 107 River of Flame
-        # Act 3 Thorn Hulks
+        # Act 3 Thorn Hulks (thornhulk3 kept vanilla for SuperUnique Stormtree)
         "thornhulk2": "frogdemon1",       # 77 Great Marsh
-        "thornhulk3": "zealot2",          # 80 Kurast Bazaar
+        "thornhulk4": "zealot2",          # 80 Kurast Bazaar
         # Act 4 Corpse Spitters
         "regurgitator1": "doomknight1",   # 105 Plains of Despair
         # Act 5 Snow Yetis / Abominables

@@ -1718,6 +1718,56 @@ static int SafeInjectMultishotEnchant(void* unit) noexcept {
 	return -1;
 }
 
+static void RefreshUniqueArchetypeStats(
+	const D2RL::PluginContext* ctx,
+	void* unit,
+	CastaliaUnique::Archetype arch
+) noexcept {
+	if (!ctx || !unit || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto refreshList = [&](std::initializer_list<uint32_t> sids) {
+		for (uint32_t sid : sids) {
+			gStatSvc->refreshUnitStat(ctx, unit, sid);
+		}
+	};
+	switch (arch) {
+	case CastaliaUnique::Archetype::Cinderborn:
+		refreshList({ 39, 48, 49, 329, 36 });
+		break;
+	case CastaliaUnique::Archetype::Frostbound:
+		refreshList({ 43, 36, 54, 55, 56, 331, 67, 68 });
+		break;
+	case CastaliaUnique::Archetype::Stormcaller:
+		refreshList({ 41, 67, 68, 50, 51, 330, 16 });
+		break;
+	case CastaliaUnique::Archetype::Blighted:
+		refreshList({ 45, 57, 58, 59, 332 });
+		break;
+	case CastaliaUnique::Archetype::Juggernaut:
+		refreshList({ 36, 16, 25, 136, 99, 67 });
+		break;
+	case CastaliaUnique::Archetype::Ravager:
+		refreshList({ 67, 68, 69, 25, 119, 135, 16, 99 });
+		break;
+	case CastaliaUnique::Archetype::Hexweaver:
+		refreshList({ 37, 357, 52, 53, 105, 62, 36 });
+		break;
+	case CastaliaUnique::Archetype::Blooddrinker:
+		refreshList({ 60, 25, 135, 119 });
+		break;
+	case CastaliaUnique::Archetype::Spellbreaker:
+		refreshList({ 37, 39, 41, 43, 45, 35, 25, 36 });
+		break;
+	case CastaliaUnique::Archetype::Berserker:
+		refreshList({ 25, 67, 68, 119, 36 });
+		break;
+	case CastaliaUnique::Archetype::Marksman:
+		refreshList({ 25, 68, 69, 119, 36, 16 });
+		break;
+	default:
+		break;
+	}
+}
+
 static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Encounters::AuraRequest* req,
@@ -1783,6 +1833,8 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 		}
 	}
 
+	RefreshUniqueArchetypeStats(ctx, req->unit, arch);
+
 	BroadcastUniqueArchetypeToPeers(ctx, req->unitId, st);
 
 	if (gUniqueLogCount.fetch_add(1, std::memory_order_relaxed) < 80) {
@@ -1846,6 +1898,18 @@ static void LinkPendingUniqueMinions(Game* game) noexcept {
 	for (const auto& item : ready) {
 		Unit* leader = findUnit(game, 1u, item.leaderUnitId);
 		if (!leader) continue;
+		// Re-materialize leader archetype stats after spawn finalization
+		RefreshUniqueArchetypeStats(gCtx, leader, item.leaderState.archetype);
+		if (gStatSvc && gStatSvc->readUnitStat && item.leaderState.archetype == CastaliaUnique::Archetype::Frostbound) {
+			int32_t cMin = 0, cMax = 0, cLen = 0, cRes = 0, pRes = 0;
+			gStatSvc->readUnitStat(gCtx, leader, 54, 0, D2RL::Stats::ValueKind::Full, &cMin);
+			gStatSvc->readUnitStat(gCtx, leader, 55, 0, D2RL::Stats::ValueKind::Full, &cMax);
+			gStatSvc->readUnitStat(gCtx, leader, 56, 0, D2RL::Stats::ValueKind::Full, &cLen);
+			gStatSvc->readUnitStat(gCtx, leader, 43, 0, D2RL::Stats::ValueKind::Full, &cRes);
+			gStatSvc->readUnitStat(gCtx, leader, 36, 0, D2RL::Stats::ValueKind::Full, &pRes);
+			LogLine("[CastaliaUnique] Frostbound verify unit=%u coldDmg=%d-%d coldLen=%d coldRes=%d physRes=%d",
+				item.leaderUnitId, cMin, cMax, cLen, cRes, pRes);
+		}
 		Room* centerRoom = unitRoom(leader);
 		if (!centerRoom) continue;
 		DiscoverRoomsNearLayout(centerRoom, roomLevel);
@@ -1918,6 +1982,7 @@ static void LinkPendingUniqueMinions(Game* game) noexcept {
 						}
 					}
 					if (inserted) {
+						RefreshUniqueArchetypeStats(gCtx, u, mst.archetype);
 						BroadcastUniqueArchetypeToPeers(gCtx, mid, mst);
 					}
 				}
@@ -3346,11 +3411,34 @@ static void __cdecl OnUniquesCommand(const D2RL::PluginContext* ctx, const char*
 	gChatCommands->reply(ctx, msg.c_str());
 }
 
+static void __cdecl RefreshAllActiveArchetypeUnitsCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!ctx || !gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	std::vector<std::pair<uint32_t, CastaliaUnique::Archetype>> snap;
+	{
+		std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+		snap.reserve(gUniqueArchMap.size());
+		for (const auto& kv : gUniqueArchMap) {
+			if (kv.second.archetype != CastaliaUnique::Archetype::None) {
+				snap.emplace_back(kv.first, kv.second.archetype);
+			}
+		}
+	}
+	for (const auto& it : snap) {
+		if (Unit* mon = findUnit(gLastGame, 1u, it.first)) {
+			RefreshUniqueArchetypeStats(ctx, mon, it.second);
+		}
+	}
+}
+
 static void __cdecl OnReloadArchetypesCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
 	const bool ok = LoadArchetypeBalanceConfig();
+	if (gThreadSvc && gThreadSvc->runOnGameThread) {
+		gThreadSvc->runOnGameThread(ctx, &RefreshAllActiveArchetypeUnitsCb, nullptr);
+	}
 	if (gChatCommands && gChatCommands->reply) {
 		gChatCommands->reply(ctx, ok
-			? "[Castalia] Reloaded castalia-archetypes.json live!"
+			? "[Castalia] Reloaded castalia-archetypes.json & refreshed active monsters!"
 			: "[Castalia] castalia-archetypes.json not found; using defaults.");
 	}
 }

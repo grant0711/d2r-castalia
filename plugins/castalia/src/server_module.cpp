@@ -2571,7 +2571,8 @@ static void __cdecl OnCastaliaOverlayFrame(
 		if (it != gUniqueArchMap.end() && it->second.archetype != CastaliaUnique::Archetype::None) {
 			st = it->second;
 			found = true;
-			if (st.archetype == CastaliaUnique::Archetype::Berserker) {
+			if (st.archetype == CastaliaUnique::Archetype::Berserker ||
+				st.archetype2 == CastaliaUnique::Archetype::Berserker) {
 				auto eit = gEnragedBerserkers.find(hd.unitId);
 				enraged = (eit != gEnragedBerserkers.end() && eit->second != 0);
 			}

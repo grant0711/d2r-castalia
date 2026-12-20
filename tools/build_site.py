@@ -784,7 +784,7 @@ def _build_monsters_tab_html() -> str:
             "Berserker", "Execute / Enrage",
             f"Calm: {fmt3(ber['calm_ed'])} ED. Below <b>{ber['enrage_hp_pct']}% HP</b>: {fmt3(ber['rage_ed'])} ED, {fmt3(ber['rage_frw'])} FRW, {fmt3(ber['rage_ias'])} IAS/Animrate, +{ber['rage_ar'][0]}% AR",
             f"<b>Blood-Blind:</b> {ber['rage_phys_res_delta']}% Physical DR while [Enraged]",
-            "Save burst skills or crowd control to finish it cleanly once it crosses 40% HP.",
+            "Save burst skills or crowd control to finish it cleanly once it crosses 50% HP.",
         ),
         (
             "Marksman", "Ranged Volley",
@@ -917,35 +917,35 @@ def _build_monsters_tab_html() -> str:
             "Catacombs Level 4",
             ("Plaguebearer", "Ravager"),
             "High-tempo poison &amp; melee hunter with sweeping Venom Spray volleys and punishing physical claws. Fire vulnerability rewards Fire casters and Ruby-socketed weapons.",
-            "Venomous Frenzy (&lt;40% HP, P1&ndash;P8): accelerates pursuit and attack cadence while leaving lingering poison ground hazards that force constant repositioning.",
+            "Venomous Frenzy (&lt;50% HP, P1&ndash;P8): accelerates pursuit and attack cadence while leaving lingering poison ground hazards that force constant repositioning.",
         ),
         (
             "Act II &mdash; Duriel, Lord of Pain",
             "Tal Rasha's Chamber",
             ("Frostbound", "Juggernaut"),
             "Crushing armored juggernaut inside a claustrophobic arena &mdash; Holy Freeze aura, heavy Smite/Charge slams, and high Physical + Cold durability.",
-            "Permafrost Rampage (&lt;40% HP, P1&ndash;P8): widens Holy Freeze pressure and triggers radial Frost Novas on Charge/Smite impacts.",
+            "Permafrost Rampage (&lt;50% HP, P1&ndash;P8): widens Holy Freeze pressure and triggers radial Frost Novas on Charge/Smite impacts.",
         ),
         (
             "Act III &mdash; Mephisto, Lord of Hatred",
             "Durance of Hate Level 3",
             ("Stormcaller", "Frostbound"),
             "Arcane storm caster combining high-variance Lightning bolts, piercing Skull Missiles, Blizzard zones, and Frost Nova bursts.",
-            "Hatred's Tempest (&lt;40% HP, P1&ndash;P8): expands PrimeBolt fans, adds splitting skull sparks, and widens Frost Nova coverage.",
+            "Hatred's Tempest (&lt;50% HP, P1&ndash;P8): expands PrimeBolt fans, adds splitting skull sparks, and widens Frost Nova coverage.",
         ),
         (
             "Act IV &mdash; Diablo, Lord of Terror",
             "The Chaos Sanctuary",
             ("Cinderborn", "Stormcaller"),
             "The classic Sanctuary apex duel &mdash; Red Lightning Hose, expanding Fire Nova rings, Firestorm lanes, Cold Touch, and Bone Prisons.",
-            "Cataclysm of Terror (&lt;40% HP, P1&ndash;P8): faster pursuit, lingering ember bursts along Firestorm trails, and extended Firewall lanes.",
+            "Cataclysm of Terror (&lt;50% HP, P1&ndash;P8): faster pursuit, lingering ember bursts along Firestorm trails, and extended Firewall lanes.",
         ),
         (
             "Act V &mdash; Baal, Lord of Destruction",
             "The Worldstone Chamber",
             ("Hexweaver", "Spellbreaker"),
             "Endgame reality-warper wielding Hoarfrost Wedge knockback waves, Mana Rift drain, Festering Appendages, teleportation, and Decrepify/Blood Mana pressure.",
-            "Destruction Unbound (&lt;40% HP, P1&ndash;P8): unleashes secondary radial Nova sparks, wider Hoarfrost Wedges, and heavier Mana Rift / tentacle pressure.",
+            "Destruction Unbound (&lt;50% HP, P1&ndash;P8): unleashes secondary radial Nova sparks, wider Hoarfrost Wedges, and heavier Mana Rift / tentacle pressure.",
         ),
     ]
 
@@ -1069,10 +1069,10 @@ def _build_monsters_tab_html() -> str:
     <div class="section-block">
       <div class="section-title-bar">
         <h2>4. THE 5 ACT BOSSES &mdash; APEX ENCOUNTERS</h2>
-        <div class="section-sub">Dual-Archetype apex kits with &lt;40% HP Phase 2 Enrages scaling smoothly from Solo P1 to Co-Op P8</div>
+        <div class="section-sub">Dual-Archetype apex kits with &lt;50% HP Phase 2 Enrages scaling smoothly from Solo P1 to Co-Op P8</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
-        Act Bosses sit at the summit of Castalia's encounter ladder: each combines a signature <b>Dual-Archetype</b> identity with a bespoke multi-skill kit and a <b>Phase 2 Enrage below 40% HP</b> that is active from <b>Solo P1 through Co-Op P8</b>, starting at a fair, readable solo baseline and escalating smoothly with every teammate in the chamber.
+        Act Bosses sit at the summit of Castalia's encounter ladder: each combines a signature <b>Dual-Archetype</b> identity with a bespoke multi-skill kit and a <b>Phase 2 Enrage below 50% HP</b> that is active from <b>Solo P1 through Co-Op P8</b>, starting at a fair, readable solo baseline and escalating smoothly with every teammate in the chamber.
       </div>
       {"".join(boss_cards_html)}
     </div>
@@ -2587,7 +2587,7 @@ def build_site() -> str:
             <td><span style="display:inline-block;background:#3a2b14;border:1px solid #d4af37;color:#f5e1a4;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">NEXT UP</span></td>
             <td style="line-height:1.55;">
               <ul style="margin:0;padding-left:18px;">
-                <li style="margin-bottom:4px;"><b class="d2-gold">Player-Count-Aware Act Bosses &amp; Super Uniques:</b> All 5 Act Bosses scale tempo, extra sub-missiles, AoE, and elemental spells with party size (P2&ndash;P8) and unlock bespoke <b>&lt;40% HP Co-Op Enrage Phases</b>; Super Uniques scale linearly with party size.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Player-Count-Aware Act Bosses &amp; Super Uniques:</b> All 5 Act Bosses scale tempo, extra sub-missiles, AoE, and elemental spells with party size (P2&ndash;P8) and unlock bespoke <b>&lt;50% HP Co-Op Enrage Phases</b>; Super Uniques scale linearly with party size.</li>
                 <li style="margin-bottom:4px;"><b class="d2-gold">Unique Archetype Director:</b> Replaces vanilla's 5-keyword affix wall on random Uniques with clean, aura-free tactical archetypes (<i>Juggernaut</i>, <i>Spellbreaker</i>, <i>Berserker</i>, <i>Blood-Drinker</i>, etc.) and a single readable HUD cue.</li>
                 <li style="margin-bottom:4px;"><b class="d2-gold">Proximity Co-Op Combat Bounty:</b> Teammates actively fighting together earn a scaling proximity <b>Magic Find (+15%/player) &amp; Gold Find (+20%/player)</b> bounty, rewarding combat gear over pure MF and preventing town leeching.</li>
                 <li style="margin-bottom:0;"><b class="d2-gold">Calibrated Co-Op Gem &amp; Rune Drops:</b> Tuned Boss/Champion pick &amp; NoDrop curves so 2&ndash;5 player parties scale Gems, Runes, and crafting bases cleanly without altering solo P1 averages.</li>

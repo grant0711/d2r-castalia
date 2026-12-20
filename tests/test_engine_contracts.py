@@ -342,7 +342,15 @@ class TestEngineContracts(unittest.TestCase):
         for req_key in ("wm2", "bml", "um1", "opl", "vk1", "ky2", "ky3", "z00"):
             self.assertIn(req_key, mod_item_names, f"item-names.json: missing {req_key!r}")
 
-        # 2. Vanilla monsters.json keys must never be overwritten
+        # 2. Vanilla monsters.json keys must never be overwritten (except explicitly intentional overrides)
+        allowed_mon_overrides = {
+            "uniquecursed": "",        # Blanked "Cursed" — rendered via Ravager archetype on unified subline
+            "monsteruniqueprop7": "",  # Blanked "Multiple Shots" — rendered via Marksman archetype on unified subline
+            "monsteruniqueprop9": "",  # Blanked "Aura Enchanted" for Castalia v1.2 Unique Archetype Director
+            "minion": "",              # Blanked "Minion" — rendered as "<Archetype> Minion" on unified subline
+            "UndeadDescriptX": "",     # Blanked "Undead" — rendered on unified Castalia native subline
+            "DemonID": "",             # Blanked "Demon" — rendered on unified Castalia native subline
+        }
         van_mon_strings = {
             e["Key"]: e["enUS"]
             for e in read_strings_json("monsters.json")
@@ -352,7 +360,13 @@ class TestEngineContracts(unittest.TestCase):
             for e in json.load(f):
                 if isinstance(e, dict) and "Key" in e:
                     mk = e["Key"]
-                    if mk in van_mon_strings:
+                    if mk in allowed_mon_overrides:
+                        self.assertEqual(
+                            e.get("enUS"),
+                            allowed_mon_overrides[mk],
+                            f"monsters.json: intentional override {mk!r} had unexpected value",
+                        )
+                    elif mk in van_mon_strings:
                         self.assertEqual(
                             e.get("enUS"),
                             van_mon_strings[mk],

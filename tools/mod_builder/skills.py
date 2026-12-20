@@ -422,14 +422,14 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
     # leaving Castalia Core charms (cc1..cc4), Merc Core slots (mc1..mc3), and Summon sumskill slots
     # 100% free for parallel srvdofunc auras (e.g. Pal Corpse Reap on cc1) and combat itemevents.
 
-    # Physical resistance strip guardrails (mutually exclusive curse=1 slot with Barb War Cry -25%):
-    # Cap Amplify Damage at -33% PDR and Decrepify at -17% PDR (max -43% with Sorc Fire Burn -10%).
+    # Physical resistance strip alignment with Castalia's ±35%/±70% resistance grid:
+    # Amplify Damage = -70% PDR (2 tiers), Decrepify = -35% PDR/Slow/Dmg (1 tier).
     for _r in s_rows:
         sk_name = (_r.get("skill") or "").strip()
         if sk_name == "Amplify Damage":
-            _r["Param5"] = "33"
+            _r["Param5"] = "70"
         elif sk_name == "Decrepify":
-            _r["Param5"] = "-17"
+            _r["Param5"] = "-35"
 
     # Append 8 dedicated monster-only aura clones (decoupled from Paladin Aura Mana Devotion clc6
     # and Resist Fire/Cold/Lightning synergies) for Curated Captains via monprop.txt `aura`.
@@ -444,7 +444,10 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         ("MonHolyFreeze", "Holy Freeze"),
         ("MonFanaticism", "Fanaticism"),
         ("MonConviction", "Conviction"),
-    ] + MONSTER_SKILL_CLONES
+    ] + MONSTER_SKILL_CLONES + [
+        ("MonLowerResist", "Lower Resist"),
+        ("MonHexweaverAura", "Conviction"),
+    ]
     _van_to_mon_missile = {van_m: new_m for new_m, van_m, _ in MONSTER_MISSILE_CLONES}
     _existing_skills = {r.get("skill", "") for r in s_rows}
     for mon_name, van_name in _mon_aura_clones:
@@ -474,6 +477,41 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
             mr["aurastatcalc1"] = "0 - min(50, 20 + lvl * 2)"
             mr["aurastatcalc2"] = "0 - min(50, 20 + lvl * 2)"
             mr["aurastatcalc3"] = "0 - min(50, 20 + lvl * 2)"
+        elif mon_name == "MonLowerResist":
+            # Castalia Hexweaver monster-only Lower Resist curse (zero player access):
+            # Debuffs all 5 elemental/magic resistances (-20% @ lvl1 N, -25% @ lvl2 NM, -35% @ lvl4 H)
+            # for exact 8.0s (200 frames) in a compact 4-subtile radius.
+            mr["aurastat1"] = "fireresist"
+            mr["aurastat2"] = "lightresist"
+            mr["aurastat3"] = "coldresist"
+            mr["aurastat4"] = "poisonresist"
+            mr["aurastat5"] = "magicresist"
+            for _ai in range(1, 6):
+                mr[f"aurastatcalc{_ai}"] = "0 - (15 + lvl * 5)"
+            mr["Param1"] = "4"
+            mr["Param2"] = "0"
+            mr["Param3"] = "200"
+            mr["Param4"] = "0"
+        elif mon_name == "MonHexweaverAura":
+            # Castalia Hexweaver debuff aura (cloned from Conviction, zero player access):
+            # Invisible caster ring (mon_onhit_trigger), applies Lower Resist curse visual + audio on players
+            # within ~16 yards (aurarangecalc=24): -30% @ lvl1 N, -40% @ lvl2 NM, -50% @ lvl4 H across all 5 resists.
+            mr["aurastate"] = "mon_onhit_trigger"
+            mr["auratargetstate"] = "mon_hexweaver_debuff"
+            mr["aurarangecalc"] = "24"
+            mr["aurastat1"] = "fireresist"
+            mr["aurastat2"] = "lightresist"
+            mr["aurastat3"] = "coldresist"
+            mr["aurastat4"] = "poisonresist"
+            mr["aurastat5"] = "magicresist"
+            for _ai in range(1, 6):
+                mr[f"aurastatcalc{_ai}"] = "0 - (20 + min(3, lvl) * 10)"
+            mr["aurastat6"] = ""
+            mr["aurastatcalc6"] = ""
+            mr["stsound"] = ""
+            mr["stsoundclass"] = ""
+            mr["dosound"] = ""
+            mr["castoverlay"] = ""
         mr["*eol"] = "0"
         s_rows.append(mr)
         _existing_skills.add(mon_name)

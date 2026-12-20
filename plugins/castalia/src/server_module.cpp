@@ -1776,12 +1776,6 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 ) noexcept {
 	if (!req || !dec) return D2RL::Encounters::Result::InvalidArgument;
 
-	// Suppress both visible aura slots cleanly (zero aura clutter on Random Uniques).
-	dec->auras[0].skillId = -1;
-	dec->auras[0].level   = 0;
-	dec->auras[1].skillId = -1;
-	dec->auras[1].level   = 0;
-
 	int32_t levelId = -1;
 	if (gBase && req->unit) {
 		auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
@@ -1793,6 +1787,20 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	const uint8_t diff = CastaliaUnique::ResolveDifficulty(levelId, req->monsterLevel);
 	const int16_t mlvl = static_cast<int16_t>(std::clamp(req->monsterLevel, 1, 110));
 	const CastaliaUnique::Archetype arch = CastaliaUnique::RollArchetypeFromSeed(req->classId, req->seed);
+
+	// Suppress visible auras cleanly; for on-hit proc archetypes (Ravager, Hexweaver, Blooddrinker),
+	// attach our invisible MonOnHitTrigger aura so D2R registers EventFunc20 (domeleedamage/domissiledamage).
+	if (arch == CastaliaUnique::Archetype::Ravager ||
+		arch == CastaliaUnique::Archetype::Hexweaver ||
+		arch == CastaliaUnique::Archetype::Blooddrinker) {
+		dec->auras[0].skillId = static_cast<int32_t>(CastaliaUnique::kMonOnHitTriggerSkillId);
+		dec->auras[0].level   = 1;
+	} else {
+		dec->auras[0].skillId = -1;
+		dec->auras[0].level   = 0;
+	}
+	dec->auras[1].skillId = -1;
+	dec->auras[1].level   = 0;
 	const UniqueArchetypeState st{ arch, diff, mlvl, req->classId, 0u };
 	const ArchetypeBalanceConfig bal = SnapshotArchBal();
 

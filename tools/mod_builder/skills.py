@@ -447,6 +447,7 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
     ] + MONSTER_SKILL_CLONES + [
         ("MonLowerResist", "Lower Resist"),
         ("MonBloodSiphon", "Fade"),
+        ("MonOnHitTrigger", "Might"),
     ]
     _van_to_mon_missile = {van_m: new_m for new_m, van_m, _ in MONSTER_MISSILE_CLONES}
     _existing_skills = {r.get("skill", "") for r in s_rows}
@@ -514,6 +515,26 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
             mr["dosound"] = ""
             mr["dosound a"] = ""
             mr["dosound b"] = ""
+            mr["castoverlay"] = ""
+        elif mon_name == "MonOnHitTrigger":
+            # Invisible passive aura for Ravager / Hexweaver / Blooddrinker packs.
+            # Registers EventFunc20 (item_skillonhit) on domeleedamage & domissiledamage
+            # so stat 198 procs (Amp Damage, MonLowerResist, MonBloodSiphon) fire natively on hit.
+            mr["aurastate"] = "mon_onhit_trigger"
+            mr["auratargetstate"] = "mon_onhit_trigger"
+            mr["aurarangecalc"] = "30"
+            mr["aurastat1"] = "create_season"
+            mr["aurastatcalc1"] = "1"
+            for _ai in range(2, 7):
+                mr[f"aurastat{_ai}"] = ""
+                mr[f"aurastatcalc{_ai}"] = ""
+            mr["auraevent1"] = "domeleedamage"
+            mr["auraeventfunc1"] = "20"
+            mr["auraevent2"] = "domissiledamage"
+            mr["auraeventfunc2"] = "20"
+            mr["stsound"] = ""
+            mr["stsoundclass"] = ""
+            mr["dosound"] = ""
             mr["castoverlay"] = ""
         mr["*eol"] = "0"
         s_rows.append(mr)

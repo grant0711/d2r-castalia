@@ -153,6 +153,7 @@ BARBARIAN_STATES = [
 ASSASSIN_STATES = [
     ("ass_trap_consume", {"group": "12", "aura": "1", "active": "1", "srvactivefunc": "18", "stat": "item_kickdamage", "overlay1": "innersight"}),
     ("ass_whirl_shred", {"curable": "1"}),
+    ("mon_onhit_trigger", {"aura": "1"}),
     ("ass_fof_passive", {}),
     ("ass_flow_passive", {}),
     (

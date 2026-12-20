@@ -5210,8 +5210,36 @@ static bool SafeReadUnitSubtilePos(const Unit* u, int32_t& outX, int32_t& outY) 
 static std::unordered_map<uint32_t, uint64_t> gBlooddrinkerHealTick;
 static std::atomic<int> gBlooddrinkerHealLogCount{ 0 };
 
-static void TriggerNearbyBlooddrinkerHeals(Game* /*game*/, Unit* player) noexcept {
-	if (!player || !gBase || !gCtx || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+struct BlooddrinkerHealTask {
+	Game*    game;
+	uint32_t monUnitId;
+	int32_t  pct;
+	uint8_t  isMinion;
+};
+
+static void __cdecl ApplyBlooddrinkerHealCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<BlooddrinkerHealTask> task(static_cast<BlooddrinkerHealTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->readUnitStat || !gStatSvc->setUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* mon = findUnit(task->game, 1u, task->monUnitId);
+	if (!mon) return;
+	int32_t curHp = 0, maxHp = 0;
+	if (gStatSvc->readUnitStat(ctx, mon, 6, 0, D2RL::Stats::ValueKind::Base, &curHp) == D2RL::Stats::Result::Success &&
+		gStatSvc->readUnitStat(ctx, mon, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp) == D2RL::Stats::Result::Success &&
+		curHp > 0 && maxHp > 256 && curHp < maxHp) {
+		const int32_t add = std::max<int32_t>(256, static_cast<int32_t>((static_cast<int64_t>(maxHp) * task->pct) / 100));
+		const int32_t nextHp = std::min<int32_t>(maxHp, curHp + add);
+		const auto rc = gStatSvc->setUnitStat(ctx, mon, 6, 0, nextHp);
+		if (gBlooddrinkerHealLogCount.fetch_add(1, std::memory_order_relaxed) < 15) {
+			LogLine("[CastaliaUnique] Blooddrinker heal unit=%u (minion=%u) hp %d -> %d / %d (+%d%%) rc=%u",
+				task->monUnitId, static_cast<unsigned>(task->isMinion),
+				curHp / 256, nextHp / 256, maxHp / 256, task->pct, static_cast<unsigned>(rc));
+		}
+	}
+}
+
+static void TriggerNearbyBlooddrinkerHeals(Game* game, Unit* player) noexcept {
+	if (!game || !player || !gBase || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
 	auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
 	auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
 	Room* centerRoom = unitRoom(player);
@@ -5268,23 +5296,15 @@ static void TriggerNearbyBlooddrinkerHeals(Game* /*game*/, Unit* player) noexcep
 					if (inRange) {
 						auto& lastTick = gBlooddrinkerHealTick[uId];
 						if (gTickCount >= lastTick + 10u) {
-							int32_t curHp = 0, maxHp = 0;
-							if (gStatSvc->readUnitStat(gCtx, u, 6, 0, D2RL::Stats::ValueKind::Base, &curHp) == D2RL::Stats::Result::Success &&
-								gStatSvc->readUnitStat(gCtx, u, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp) == D2RL::Stats::Result::Success &&
-								curHp > 0 && maxHp > 256 && curHp < maxHp) {
-								const uint8_t d = std::min<uint8_t>(ast.diff, 2u);
-								int32_t pct = std::clamp(bal.bldHealPct[d], 1, 50);
-								if (ast.isMinion != 0) {
-									pct = std::max(1, (pct * bal.minionScalePct) / 100);
-								}
-								const int32_t add = std::max<int32_t>(256, static_cast<int32_t>((static_cast<int64_t>(maxHp) * pct) / 100));
-								const int32_t nextHp = std::min<int32_t>(maxHp, curHp + add);
-								gStatSvc->setUnitStat(gCtx, u, 6, 0, nextHp);
-								lastTick = gTickCount;
-								if (gBlooddrinkerHealLogCount.fetch_add(1, std::memory_order_relaxed) < 15) {
-									LogLine("[CastaliaUnique] Blooddrinker heal unit=%u (minion=%u) hp %d -> %d / %d (+%d%%)",
-										uId, static_cast<unsigned>(ast.isMinion), curHp / 256, nextHp / 256, maxHp / 256, pct);
-								}
+							const uint8_t d = std::min<uint8_t>(ast.diff, 2u);
+							int32_t pct = std::clamp(bal.bldHealPct[d], 1, 50);
+							if (ast.isMinion != 0) {
+								pct = std::max(1, (pct * bal.minionScalePct) / 100);
+							}
+							lastTick = gTickCount;
+							auto* task = new BlooddrinkerHealTask{ game, uId, pct, ast.isMinion };
+							if (gThreadSvc->runOnGameThread(gCtx, &ApplyBlooddrinkerHealCb, task) != D2RL::Threads::Result::Success) {
+								delete task;
 							}
 						}
 					}

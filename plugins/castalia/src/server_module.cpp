@@ -1761,7 +1761,7 @@ static void RefreshUniqueArchetypeStats(
 		refreshList({ 25, 67, 68, 69, 119, 36 });
 		break;
 	case CastaliaUnique::Archetype::Marksman:
-		refreshList({ 25, 68, 69, 119, 36, 16 });
+		refreshList({ 25, 68, 105, 119, 36, 16 });
 		break;
 	default:
 		break;
@@ -4009,6 +4009,31 @@ static void QueueRefreshOnBlockStats(Game* game, uint32_t guid) {
 	}
 }
 
+struct RefreshBerserkerTask {
+	Game*    game;
+	uint32_t monUnitId;
+	bool     enraged;
+};
+
+static void __cdecl RefreshBerserkerCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RefreshBerserkerTask> task(static_cast<RefreshBerserkerTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* mon = findUnit(task->game, 1u, task->monUnitId);
+	if (!mon) return;
+	RefreshUniqueArchetypeStats(ctx, mon, CastaliaUnique::Archetype::Berserker);
+	if (gStatSvc->readUnitStat) {
+		int32_t frw = 0, ias = 0, anim = 0, ed = 0, dr = 0;
+		gStatSvc->readUnitStat(ctx, mon, 67, 0, D2RL::Stats::ValueKind::Effective, &frw);
+		gStatSvc->readUnitStat(ctx, mon, 68, 0, D2RL::Stats::ValueKind::Effective, &ias);
+		gStatSvc->readUnitStat(ctx, mon, 69, 0, D2RL::Stats::ValueKind::Effective, &anim);
+		gStatSvc->readUnitStat(ctx, mon, 25, 0, D2RL::Stats::ValueKind::Effective, &ed);
+		gStatSvc->readUnitStat(ctx, mon, 36, 0, D2RL::Stats::ValueKind::Effective, &dr);
+		LogLine("[CastaliaUnique] Berserker ENRAGE=%d unit=%u frw=%d ias=%d anim=%d ed=%d physRes=%d",
+			task->enraged ? 1 : 0, task->monUnitId, frw, ias, anim, ed, dr);
+	}
+}
+
 static void ApplyUniqueArchetypeStatRule(
 	const D2RL::PluginContext* ctx,
 	D2RL::Stats::StatRuleEvent* ev
@@ -4166,9 +4191,21 @@ static void ApplyUniqueArchetypeStatRule(
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 6, 0, D2RL::Stats::ValueKind::Effective, &hp);
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp);
 		const bool enraged = (maxHp > 0 && hp * 100 < maxHp * bal.berEnrageHpPct);
+		bool transitioned = false;
 		{
 			std::lock_guard<std::mutex> lk(gUniqueArchMutex);
-			gEnragedBerserkers[ev->owner.id] = enraged ? 1u : 0u;
+			uint8_t& prev = gEnragedBerserkers[ev->owner.id];
+			const uint8_t next = enraged ? 1u : 0u;
+			if (prev != next) {
+				prev = next;
+				transitioned = true;
+			}
+		}
+		if (transitioned && gLastGame && gThreadSvc && gThreadSvc->runOnGameThread) {
+			auto* task = new RefreshBerserkerTask{ gLastGame, ev->owner.id, enraged };
+			if (gThreadSvc->runOnGameThread(ctx, &RefreshBerserkerCb, task) != D2RL::Threads::Result::Success) {
+				delete task;
+			}
 		}
 		if (!enraged) {
 			if (ev->statId == 25) {

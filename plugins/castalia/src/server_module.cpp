@@ -1801,11 +1801,6 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	dec->auras[1].skillId = -1;
 	dec->auras[1].level   = 0;
 	const UniqueArchetypeState st{ arch, diff, mlvl, req->classId, 0u };
-	int32_t pmhVal = 0;
-	if (gStatSvc && gStatSvc->readUnitStat) {
-		gStatSvc->readUnitStat(gCtx, player, 117, 0, D2RL::Stats::ValueKind::Effective, &pmhVal);
-	}
-	const bool playerHasPmh = (pmhVal > 0);
 	const ArchetypeBalanceConfig bal = SnapshotArchBal();
 
 	{
@@ -4052,11 +4047,6 @@ static void ApplyUniqueArchetypeStatRule(
 		return;
 	}
 
-	int32_t pmhVal = 0;
-	if (gStatSvc && gStatSvc->readUnitStat) {
-		gStatSvc->readUnitStat(gCtx, player, 117, 0, D2RL::Stats::ValueKind::Effective, &pmhVal);
-	}
-	const bool playerHasPmh = (pmhVal > 0);
 	const ArchetypeBalanceConfig bal = SnapshotArchBal();
 	const uint8_t d = std::min<uint8_t>(st.diff, 2u);
 	const int32_t mlvl = std::clamp<int32_t>(st.mlvl, 1, 110);

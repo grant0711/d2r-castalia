@@ -40,12 +40,12 @@ While player skills cannot read a target monster's HP in `skills.txt`, **monster
 - Setting **`ulvl`-bucketed Co-Op Unique thresholds** at **`>= 2.6×`** (Duo Unique) and **`>= 4.5×`** (Full Party Unique) cleanly escalates **Co-Op Unique packs** (`Lightning Enchanted` Charged Bolts, `Cold`/`Fire Enchanted` death novas, `Aura Enchanted` Paladin auras gated on `maxmana == 0`) **without over-buffing Solo P1 Uniques**.
 - For regular monster families (`Gloams`, `Oblivion Knights`, `Fallen Shamans`, `Succubi`), setting `minHP = maxHP` + `ulvl`-bucketed `maxhp` tiers escalates both Champions/Uniques in Solo and packs in Co-Op.
 
-### D. Co-Op-Only `<40%` HP Boss Enrage Phases (`clc4 = 0..7`, P2+ Only)
-- Act Boss low-HP enrages trigger **strictly at `P2+` (`clc6 >= 2`) when HP drops below `40%`**, ramping smoothly with every additional player (`1` at P2 → `3` at P4 → `7` at P8; always `0` in Solo P1):
+### D. `<40%` HP Act Boss Phase 2 Enrages (`clc4 = 1..8`, Active in Solo P1 & Scaling to P8)
+- Act Boss low-HP enrages trigger at **all player counts (`P1 → P8`)** when HP drops below `40%`, starting at a fair, readable Solo `P1` baseline (`1`) and ramping smoothly with every additional player (`2` at P2 → `4` at P4 → `8` at P8):
   ```text
-  calc4 = (clc6 >= 2) ? ((((stat('hitpoints'.accr) * 100) / max(256, stat('maxhp'.accr))) < 40) ? (clc6 - 1) : 0) : 0
+  calc4 = (((stat('hitpoints'.accr) * 100) / max(256, stat('maxhp'.accr))) < 40) ? clc6 : 0
   ```
-- **Automatic Visual Telegraph:** Because `srvdofunc = 65` / `18` only activates `aurastate` when an `aurastatcalc` is non-zero, the boss looks completely normal above `40%` HP (and in Solo P1), then **immediately flares its Phase 2 overlay** the instant HP crosses `<40%` in `P2+`:
+- **Automatic Visual Telegraph:** Because `srvdofunc = 65` / `18` only activates `aurastate` when an `aurastatcalc` is non-zero, the boss looks completely normal above `40%` HP, then **immediately flares its Phase 2 overlay** the instant HP crosses `<40%`:
   - **Andariel (*Venomous Frenzy*, `bloodlust_state`):** `+velocitypercent` / `+attackrate` (`clc4`-ramped) + lingering poison ground pools on `AndrialSpray`.
   - **Duriel (*Permafrost Rampage*, `holyfreeze` / `shiverarmor`):** Wider/faster `MonHolyFreeze` + radial Frost Nova bursts on `Charge`/`Smite` impacts (no raw movespeed inflation).
   - **Mephisto (*Hatred's Tempest*, `holyshockfront` / `convictionfront`):** Extra `PrimeBolt` bolts (`clc4`-ramped), splitting frost/lightning sparks on `MephistoMissile`, and wider `MephFrostNova`.
@@ -92,7 +92,7 @@ Clone any shared player skill rows into dedicated monster-only rows first, then 
 ### Phase 3 — Expedition Progression Curve: Deterministic Zone Curation, Density & Monster Families
 Align encounter complexity (**Resistance Diversity × Behavioral Archetype Diversity**) with the player's growing active toolkit across Normal → Nightmare → Hell:
 - **Curated Deterministic `levels.txt` (`mon1..10` Normal vs. `nmon1..10` NM/Hell):**
-  - Full zone-by-zone roster, archetype, damage EType, resist, and vulnerability specification: [`docs/plans/EXPEDITION_LEVELS_MATRIX.md`](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md).
+  - Full zone-by-zone roster, archetype, damage EType, resist, and vulnerability specification: [`docs/engine/MONSTERS_AND_BIOMES.md`](file:///home/grant/games/d2r/docs/engine/MONSTERS_AND_BIOMES.md).
   - Replace high-variance `6/3` and `7/3` random pools (`Black Marsh`, `Claw Viper Temple`, `Flayer Jungle`, `Outer Steppes`, `River of Flame`) with curated archetype-slot recipes (`NumMon` matched to pool size) so every zone reliably spawns its intended tactical puzzle (`Swarmer + Brute + Ranged/Caster`).
   - Leverage `mon1..10` (Normal) vs. `nmon1..10` (NM/Hell) so archetype diversity ramps progressively across difficulties, and fill Hell flat spots (`Dry Hills`, `Lower Kurast`, `Bloody Foothills`).
   - *(Optional Stage 2: Campaign-Seeded roster swapper in `castalia_hub` picking 1 monster per archetype pool from a campaign `world_seed` — deterministic within a campaign, varied across campaigns.)*
@@ -215,7 +215,15 @@ Because Castalia targets **D2RLoader**, we are no longer bound by vanilla D2R's 
 3. **26 Signature Dungeon Mini-Bosses (`monstats.txt`):** Custom-paletted, `minHP = maxHP` mini-bosses with bespoke skill loadouts and `coop_bounty` profiles to anchor Castalia's optional dungeons as D&D-style micro-adventure climaxes.
 4. **Two-Role "Combo Packs" for Voice-Chat Callouts:** Pairing slow, high-HP bruisers with fragile aura/hex casters using dedicated buff states so co-op parties naturally coordinate target priority (*"Focus the Hex-Weaver while frontline holds the Juggernaut!"*).
 
-*(Note: Curated zone rosters, vanilla Uniques/Champions with curated `MonUMin`/`MonUMax` elite budgets, the hard `<= 1.10×` Effective Bodies crowd guardrail, Physical/Magic resistance strip guardrails, Incorporeal `wraith1..9` Physical Immunity, and the compact `Weak:` / `Res:` nameplate format live in [`EXPEDITION_LEVELS_MATRIX.md` §7](file:///home/grant/games/d2r/docs/plans/EXPEDITION_LEVELS_MATRIX.md) as part of **`v1.1.0`**. In **`v1.2.0`**, this pass adds `clc6` Act Boss / Super Unique scaling and `coop_bounty` rewards.)*
+*(Note: Curated zone rosters, vanilla Uniques/Champions with curated `MonUMin`/`MonUMax` elite budgets, the hard `<= 1.10×` Effective Bodies crowd guardrail, Physical/Magic resistance strip guardrails, Incorporeal `wraith1..9` Physical Immunity, and the compact `Weak:` / `Res:` nameplate format shipped in **`v1.1.0`** — see [`docs/engine/MONSTERS_AND_BIOMES.md`](file:///home/grant/games/d2r/docs/engine/MONSTERS_AND_BIOMES.md). In **`v1.2.0`**, this pass adds `clc6` Act Boss / Super Unique scaling and `coop_bounty` rewards.)*
+
+### Future Todo (Post-Act Bosses): Expedition `world_seed` Locking
+- **Sequencing:** Defer until Random Unique Single-Archetypes, SuperUnique Dual-Archetypes, and Act Boss Apex kits are all implemented and verified.
+- **Concept:** Generate and persist a human-readable `world_seed` (e.g., `CAST-7F3A9C`) per Expedition / Co-Op Campaign in the Castalia Launcher to lock:
+  1. **Level layouts & exits** (`dwMapSeed` in `.d2s` for Solo; targeted server map-seed override in `castalia.dll` for Co-Op — **never** vanilla `-seed`, which freezes global item/chest loot RNG).
+  2. **Zone monster rosters** (automatically locked by the level's map seed).
+  3. **Optional Unique Archetype seeding** (`(world_seed, diff, levelId, classId, spawnIndex)` vs. fresh per-run `(spawnSeed, classId)`).
+- **Always Keep Pseudo-Random:** Loot drops, chest/rack rolls, shrine types, pack patrol positions, and combat rolls.
 
 
 

@@ -23,6 +23,7 @@ from mod_builder.common import (
     read_strings_json,
     upsert_string_entries,
     write_excel_tsv as write_tsv,
+    update_mod_strings_json,
     write_strings_json,
 )
 
@@ -183,7 +184,7 @@ ACT1_NORMAL_LEVEL_MATRIX = {
     "23": (0.90, ["fallen3", "goatman3", "wraith1"], (1, 1)),               # Tower Cellar 3 (1 Elite)
     "24": (0.90, ["fallen3", "goatman3", "wraith1"], (1, 1)),               # Tower Cellar 4 (1 Elite)
     "25": (0.90, ["fallen3", "goatman3", "wraith1"], (0, 0)),               # Tower Cellar 5 (Countess)
-    "7":  (0.75, ["fallen3", "corruptrogue4", "cr_archer1"], (1, 1)),       # Tamoe Highland (1 Elite; 0.75x balances fallen3 swarmers)
+    "7":  (0.80, ["corruptrogue4", "cr_archer1", "skmage_fire1"], (1, 1)),  # Tamoe Highland (1 Elite; restores iconic vanilla Skeleton Mages)
     "12": (0.90, ["fallen6", "corruptrogue3", "cr_archer8"], (1, 1)),       # Pit 1 (Opt, 1 Elite)
     "16": (0.95, ["fallen6", "corruptrogue3", "cr_archer8"], (1, 1)),       # Pit 2 (Opt Vault, 1 roaming + 1 .ds1 chest)
     "26": (0.75, ["goatman5", "sk_archer3", "corruptrogue4"], (0, 0)),      # Monastery Gate (Natural Breather)
@@ -274,7 +275,7 @@ ACT3_NORMAL_LEVEL_MATRIX = {
     "91": (0.60, ["fetish3", "fetishshaman3", "wraith5"], (1, 1), 24),                        # Flayer Dungeon Level 3 (Endugu)
     # Kurast City & Sewers
     "79": (0.55, ["zealot1", "baboon4", "vulture3"], (1, 1), 23),                             # Lower Kurast
-    "80": (0.55, ["zealot2", "thornhulk3", "swarm4"], (1, 1), 23),                            # Kurast Bazaar
+    "80": (0.55, ["zealot2", "thornhulk4", "swarm4"], (1, 1), 23),                            # Kurast Bazaar (uses thornhulk4 so Stormtree's thornhulk3 keeps vanilla minions)
     "92": (0.60, ["mummy4", "mosquito2", "batdemon3"], (1, 1), 24),                           # Kurast Sewers Level 1
     "93": (0.60, ["mummy4", "unraveler4", "mosquito4"], (1, 2), 25),                          # Kurast Sewers Level 2
     # Kurast Temples (94 Required Sarina; 95-99 Optional 2U Vaults)
@@ -1282,6 +1283,18 @@ def _configure_quest_superuniques(row: dict, mon_id: str) -> bool:
     row["aidist"], row["aidist(N)"], row["aidist(H)"] = "42", "46", "50"
     row["Crit"] = "15"
 
+    # Normalize The Ancients onto the strict 10/20/30% baseline + +35% base Physical
+    # across all three, plus +35% signature element on Talic (Fire) and Korlic (Cold):
+    #   Talic  (Juggernaut + Cinderborn):   base +35% Phys/Fire -> 45/55/65% Phys, 80/90/99% Fire
+    #   Madawc (Spellbreaker + Stormcaller): base +35% Phys     -> 10/20/30% Phys, 80/90/99% Ltng, +35% other elem
+    #   Korlic (Berserker + Frostbound):    base +35% Phys/Cold -> 80/90/99% Phys (45/55/65% Enraged), 80/90/99% Cold
+    if mon_id in ("ancientbarb1", "ancientbarb2", "ancientbarb3"):
+        elem_shift = {"ancientbarb1": "Fi", "ancientbarb3": "Co"}.get(mon_id)
+        for sfx, base_val in (("", 10), ("(N)", 20), ("(H)", 30)):
+            for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
+                shift = (35 if rtype == "Dm" else 0) + (35 if rtype == elem_shift else 0)
+                row[f"Res{rtype}{sfx}"] = str(min(99, base_val + shift))
+
     # Cap any >= 100% resistance at 99% so no quest boss triggers native "Immune to X"
     for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
         for sfx in ("", "(N)", "(H)"):
@@ -2154,9 +2167,9 @@ def build_monstats(cfg: dict) -> str:
         "blunderbore2": "scarab4",        # 66-73 Tal Rasha's Tombs & Duriel's Lair
         "blunderbore3": "vampire3",       # 100-102 Durance of Hate 1-3
         "blunderbore4": "doomknight2",    # 107 River of Flame
-        # Act 3 Thorn Hulks
+        # Act 3 Thorn Hulks (thornhulk3 kept vanilla for SuperUnique Stormtree)
         "thornhulk2": "frogdemon1",       # 77 Great Marsh
-        "thornhulk3": "zealot2",          # 80 Kurast Bazaar
+        "thornhulk4": "zealot2",          # 80 Kurast Bazaar
         # Act 4 Corpse Spitters
         "regurgitator1": "doomknight1",   # 105 Plains of Despair
         # Act 5 Snow Yetis / Abominables
@@ -2190,8 +2203,23 @@ def build_monstats(cfg: dict) -> str:
         if src == "bnet.json":
             b_updates.append((eid, k_name, desc_text))
 
+    # Blank "Aura Enchanted" (id=3218, monsteruniqueprop9), "Undead" (id=10077, UndeadDescriptX),
+    # and "Demon" (id=10078, DemonID), and clear monstats DescStr so Castalia's native
+    # UniqueSublinePanel renders ONE unified single line below every monster's health bar.
+    for _r in rows:
+        _r["DescStr"] = ""
+    m_updates.append((3207, "uniquecursed", ""))
+    m_updates.append((3216, "monsteruniqueprop7", ""))
+    m_updates.append((3218, "monsteruniqueprop9", ""))
+    m_updates.append((3221, "minion", ""))
+    m_updates.append((10077, "UndeadDescriptX", ""))
+    m_updates.append((10078, "DemonID", ""))
+
     m_entries = upsert_string_entries(read_strings_json("monsters.json"), m_updates)
     write_strings_json("monsters.json", m_entries)
+    # Blank "Immune to Physical" (id=10085, strScaryMonDesc5) so Wraiths render "Immune: Phys"
+    # cleanly on our unified single-line subline without overlapping vanilla text.
+    update_mod_strings_json("ui.json", [(10085, "strScaryMonDesc5", "")])
     if b_updates:
         b_entries = upsert_string_entries(read_strings_json("bnet.json"), b_updates)
         write_strings_json("bnet.json", b_entries)
@@ -2339,6 +2367,21 @@ def build_monumod(cfg: dict) -> str:
         uid = row.get("id", "").strip()
         if uid in progressive_constants:
             row["constants"] = progressive_constants[uid]
+        # Castalia v1.2.0 Unique Archetype Director:
+        # Restrict random Unique affix rolls strictly to Aura Enchanted (id=30, blanked HUD string)
+        # so 100% of random Uniques invoke EncounterService::decideAura (which suppresses the visible
+        # aura and assigns 1 of 10 canonical Castalia archetypes). Champion weights remain vanilla.
+        if uid == "30":
+            row["upick"] = "6"
+            row["upick (N)"] = "6"
+            row["upick (H)"] = "6"
+        else:
+            if row.get("upick", "").strip():
+                row["upick"] = ""
+            if row.get("upick (N)", "").strip():
+                row["upick (N)"] = ""
+            if row.get("upick (H)", "").strip():
+                row["upick (H)"] = ""
     return write_tsv("monumod.txt", headers, rows)
 
 
@@ -2417,6 +2460,14 @@ def build_superuniques(cfg: dict) -> str:
                     tval = row.get(tc_col, "").strip()
                     if tval and not tval.endswith(" Opt"):
                         row[tc_col] = f"{tval} Opt"
+
+        if row.get("Class", "").strip():
+            # Castalia v1.2 SuperUnique Dual-Archetype Director:
+            # Route 100% of SuperUniques through EncounterService::decideAura (monumod 30)
+            # and strip vanilla Mod1..3 so zero vanilla affix strings overlap the unified HUD.
+            row["Mod1"] = "30"
+            row["Mod2"] = "0"
+            row["Mod3"] = "0"
 
     return write_tsv("superuniques.txt", headers, rows)
 
@@ -2906,6 +2957,7 @@ def build_hd_monsters_json() -> str:
 
 
 def build_monsters_all(cfg: dict) -> list[str]:
+    from .unique_archetypes import generate_unique_archetype_header
     return [
         build_monstats(cfg),
         build_levels(cfg),
@@ -2919,4 +2971,5 @@ def build_monsters_all(cfg: dict) -> list[str]:
         build_charstats(cfg),
         build_desecratedzones(cfg),
         build_hd_monsters_json(),
+        generate_unique_archetype_header(),
     ]

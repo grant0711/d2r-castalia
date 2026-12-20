@@ -81,16 +81,9 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                 continue
             bid = r.get("BaseId", "").strip()
             if eff_mid not in ("cowking", "darkelder"):
-                t_idx = _parse_monster_tier(eff_mid, bid)
-                v_el, _, r_el, _ = _get_monster_affinity(eff_mid, bid, t_idx)
-                has_tactical = vr.get("DescStr", "").strip() in TACTICAL_DESCSTR_MAP
                 dstr_key = r.get("DescStr", "").strip()
-                if v_el or r_el or has_tactical:
-                    self.assertTrue(
-                        bool(dstr_key and dstr_key in mod_mon_strings and int(mod_mon_strings[dstr_key].get("id", 99999)) < 23000)
-                    )
-                else:
-                    self.assertEqual(dstr_key, "")
+                # Castalia v1.2.0 renders unified Archetype | Demon/Undead | Weak | Res via native PanelService HUD
+                self.assertEqual(dstr_key, "")
                 for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
                     for sfx, base_res in (("", 10), ("(N)", 20), ("(H)", 30)):
                         rval = int(r.get(f"Res{rtype}{sfx}") or "0")

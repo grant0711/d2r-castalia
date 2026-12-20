@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.0] - 2026-12-20
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Unique Archetype Director (11 canonical archetypes + 50% minion inheritance), 66 Curated SuperUnique Dual-Archetypes, unified live Host/Joiner resistance HUD with strict ±35%/±70% grid & global -70% floor, /players N convergence with Co-Op scaling, snapped Physical debuffs (Amp -70%, Decrep/Taunt/War Cry -35%), and new Monsters strategy guide tab with in-game HUD screenshots.
+
 ## [v1.1.2] - 2026-12-19
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

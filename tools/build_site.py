@@ -782,7 +782,7 @@ def _build_monsters_tab_html() -> str:
         ),
         (
             "Berserker", "Execute / Enrage",
-            f"Calm: {fmt3(ber['calm_ed'])} ED. Below <b>{ber['enrage_hp_pct']}% HP</b> (latches permanently): {fmt3(ber['rage_ed'])} ED, {fmt3(ber['rage_frw'])} FRW, {fmt3(ber['rage_ias'])} IAS/Animrate, +{ber['rage_ar'][0]}% AR",
+            f"Calm: {fmt3(ber['calm_ed'])} ED. Below <b>{ber['enrage_hp_pct']}% HP</b>: {fmt3(ber['rage_ed'])} ED, {fmt3(ber['rage_frw'])} FRW, {fmt3(ber['rage_ias'])} IAS/Animrate, +{ber['rage_ar'][0]}% AR",
             f"<b>Blood-Blind:</b> {ber['rage_phys_res_delta']}% Physical DR while [Enraged]",
             "Save burst skills or crowd control to finish it cleanly once it crosses 40% HP.",
         ),

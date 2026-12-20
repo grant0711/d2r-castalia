@@ -4344,14 +4344,14 @@ static void ApplyUniqueArchetypeStatRule(
 			{
 				std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 				uint8_t& prev = gEnragedBerserkers[ev->owner.id];
-				// Latch Enrage permanently once the Berserker crosses <40% HP in combat
-				// (wait 10 ticks after spawn so D2R finishes initializing hp = maxhp on SuperUniques).
-				if (prev != 0u) {
-					enraged = true;
-				} else if (gTickCount >= st.spawnTick + 10u && hp > 0 && maxHp > 0 &&
+				// Dynamic <40% HP Enrage (clears if healed >=40%; waits 10 ticks after spawn for hp=maxhp init).
+				if (gTickCount >= st.spawnTick + 10u && hp > 0 && maxHp > 0 &&
 					hp * 100 < maxHp * bal.berEnrageHpPct) {
-					prev = 1u;
 					enraged = true;
+				}
+				const uint8_t next = enraged ? 1u : 0u;
+				if (prev != next) {
+					prev = next;
 					transitioned = true;
 				}
 			}

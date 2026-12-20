@@ -1817,6 +1817,21 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 			levelId = static_cast<int32_t>(roomLevel(r));
 		}
 	}
+	UniqueArchetypeState existing{};
+	if (LookupUniqueArchetype(req->unitId, existing) && existing.archetype != CastaliaUnique::Archetype::None) {
+		if (existing.archetype == CastaliaUnique::Archetype::Hexweaver) {
+			static constexpr int32_t kLrLevel[3] = { 1, 2, 4 };
+			dec->auras[0].skillId = static_cast<int32_t>(CastaliaUnique::kMonHexweaverAuraSkillId);
+			dec->auras[0].level   = kLrLevel[std::min<uint8_t>(existing.diff, 2u)];
+		} else {
+			dec->auras[0].skillId = -1;
+			dec->auras[0].level   = 0;
+		}
+		dec->auras[1].skillId = -1;
+		dec->auras[1].level   = 0;
+		return D2RL::Encounters::Result::Success;
+	}
+
 	const uint8_t diff = CastaliaUnique::ResolveDifficulty(levelId, req->monsterLevel);
 	const int16_t mlvl = static_cast<int16_t>(std::clamp(req->monsterLevel, 1, 110));
 	const CastaliaUnique::Archetype arch = RollArchetypeAntiRepeat(req->classId, req->seed);

@@ -1372,6 +1372,7 @@ struct UniqueArchetypeState {
 	int16_t                   mlvl;
 	uint32_t                  classId;
 	uint8_t                   isMinion;   // 0=Unique/SuperUnique leader, 1=Minion inheriting 50% echo
+	uint32_t                  spawnTick;  // Server tick when registered (guards Berserker spawn HP race)
 };
 
 struct ArchetypeBalanceConfig {
@@ -1896,7 +1897,7 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	}
 	dec->auras[1].skillId = -1;
 	dec->auras[1].level   = 0;
-	const UniqueArchetypeState st{ arch, arch2, diff, mlvl, req->classId, 0u };
+	const UniqueArchetypeState st{ arch, arch2, diff, mlvl, req->classId, 0u, gTickCount };
 	const ArchetypeBalanceConfig bal = SnapshotArchBal();
 
 	{
@@ -2088,7 +2089,8 @@ static void LinkPendingUniqueMinions(Game* game) noexcept {
 						best->link.leaderState.diff,
 						best->link.leaderState.mlvl,
 						mcid,
-						1u // isMinion
+						1u, // isMinion
+						gTickCount
 					};
 					{
 						std::lock_guard<std::mutex> lk(gUniqueArchMutex);
@@ -3746,7 +3748,8 @@ static void __cdecl OnCoreNetClientMessage(
 				std::min<uint8_t>(pkt.diff, 2u),
 				pkt.mlvl,
 				pkt.classId,
-				pkt.pad[0]
+				pkt.pad[0],
+				gTickCount
 			};
 			if (pkt.activePlayers >= 1 && pkt.activePlayers <= 8) {
 				gActivePlayerCount.store(pkt.activePlayers, std::memory_order_relaxed);
@@ -4341,10 +4344,12 @@ static void ApplyUniqueArchetypeStatRule(
 			{
 				std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 				uint8_t& prev = gEnragedBerserkers[ev->owner.id];
-				// Latch Enrage permanently once the Berserker crosses <40% HP (prevents passive regen flicker)
+				// Latch Enrage permanently once the Berserker crosses <40% HP in combat
+				// (wait 10 ticks after spawn so D2R finishes initializing hp = maxhp on SuperUniques).
 				if (prev != 0u) {
 					enraged = true;
-				} else if (maxHp > 0 && hp * 100 < maxHp * bal.berEnrageHpPct) {
+				} else if (gTickCount >= st.spawnTick + 10u && hp > 0 && maxHp > 0 &&
+					hp * 100 < maxHp * bal.berEnrageHpPct) {
 					prev = 1u;
 					enraged = true;
 					transitioned = true;

@@ -2477,7 +2477,7 @@ static bool ComputeLiveStepsFromUnit(
 ) noexcept {
 	if (!ctx || !monUnit || !gStatSvc || !gStatSvc->readUnitStat) return false;
 	static constexpr uint16_t kResStatIds[6] = { 36, 37, 39, 41, 43, 45 };
-	const int32_t diffBase = 10 + 10 * static_cast<int32_t>(std::min<uint8_t>(diff, 2u));
+	const int32_t diffBase = 5 + 10 * static_cast<int32_t>(std::min<uint8_t>(diff, 2u));
 	const bool isPhysImmune = (classId < CastaliaUnique::kClassArchetypePoolCount) &&
 		((CastaliaUnique::kMonsterHudMeta[classId].flags & 4u) != 0);
 	for (int i = 0; i < 6; ++i) {
@@ -4569,11 +4569,11 @@ static void ApplyUniqueArchetypeStatRule(
 		return isMinion ? ((v * mPct) / 100) : v;
 	};
 
-	// Helper for 99%-capped resistance additions (leaders only; preserves native >=100% immunities like Wraith 150% Phys).
+	// Helper for 95%-capped resistance additions (leaders only; matches player +Max Res cap; preserves native >=100% immunities like Wraith 150% Phys).
 	auto addResCapped = [&](int32_t add) {
 		if (isMinion) return;
 		if (add > 0) {
-			if (ev->value < 100) ev->value = std::min(99, ev->value + add);
+			if (ev->value < 100) ev->value = std::min(95, ev->value + add);
 		} else if (add < 0) {
 			if (ev->value < 100) ev->value += add;
 		}
@@ -4794,13 +4794,13 @@ static void __cdecl OnCastaliaStatRule(
 				(CastaliaUnique::kMonsterHudMeta[cid].flags & 8u) != 0;
 			if (!isNonCombatant) {
 				const uint8_t d = ResolveMonsterDiff(ctx, ev->ownerUnit);
-				const int32_t diffBase = 10 + 10 * static_cast<int32_t>(d);
+				const int32_t diffBase = 5 + 10 * static_cast<int32_t>(d);
 				const int32_t floorVal = diffBase - 70;
 				if (ev->value < floorVal) {
 					ev->value = floorVal;
 				}
-				if (ev->value >= 100 && ev->statId != 36) {
-					ev->value = 99;
+				if (ev->value > 95 && ev->statId != 36) {
+					ev->value = 95;
 				}
 			}
 		}

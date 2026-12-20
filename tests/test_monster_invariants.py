@@ -85,18 +85,17 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                 # Castalia v1.2.0 renders unified Archetype | Demon/Undead | Weak | Res via native PanelService HUD
                 self.assertEqual(dstr_key, "")
                 for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
-                    for sfx, base_res in (("", 10), ("(N)", 20), ("(H)", 30)):
+                    for sfx, base_res in (("", 5), ("(N)", 15), ("(H)", 25)):
                         rval = int(r.get(f"Res{rtype}{sfx}") or "0")
                         if bid in {"wraith1", "swarm1"} and rtype == "Dm":
                             self.assertEqual(rval, 150, f"Incorporeal/swarm {mid} must have ResDm=150 across N/NM/H")
                         else:
-                            self.assertLess(rval, 100, f"{mid} Res{rtype}{sfx}={rval} >= 100")
-                            if not (rval == 99 and base_res + 70 >= 99):
-                                self.assertIn(
-                                    rval - base_res,
-                                    (-70, -35, 0, 35, 70),
-                                    f"{mid} Res{rtype}{sfx}={rval} violates strict ±35%/±70% resistance grid (base {base_res})",
-                                )
+                            self.assertLessEqual(rval, 95, f"{mid} Res{rtype}{sfx}={rval} > 95")
+                            self.assertIn(
+                                rval - base_res,
+                                (-70, -35, 0, 35, 70),
+                                f"{mid} Res{rtype}{sfx}={rval} violates strict ±35%/±70% resistance grid (base {base_res})",
+                            )
 
             ad_n, ad_nm, ad_h = int(r.get("aidist") or "0"), int(r.get("aidist(N)") or "0"), int(r.get("aidist(H)") or "0")
             self.assertTrue(38 <= ad_n < ad_nm < ad_h)

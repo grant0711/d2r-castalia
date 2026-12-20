@@ -2135,7 +2135,7 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 		{ "G0", "Phys" },   { "G1", "Phys++" }, { "G2", "Mag" },    { "G3", "Mag++" },
 		{ "C0", "Fire" },   { "C1", "Fire++" }, { "C2", "Ltng" },   { "C3", "Ltng++" },
 		{ "C4", "Cold" },   { "E0", "Cold++" }, { "E1", "Pois" },   { "E2", "Pois++" },
-		{ "E3", "Marksman" }, { "E4", "Minion" },
+		{ "E3", "Marksman" }, { "E4", "minion" },
 	};
 	static const char* kAllSlots[] = {
 		"G0","G1","G2","G3","G4","S0","S1","S2","C0","C1","C2","C3","C4",
@@ -2297,7 +2297,7 @@ static void RenderUniqueSublineWidgets(
 		const std::string aName = CastaliaUnique::ArchetypeName(st.archetype);
 		segs.push_back({ aSlot, aName, LookupTokenWidth(aName), 0 });
 		if (st.isMinion != 0) {
-			addGold("Minion", 10);
+			addGold("minion", 10);
 		}
 		if (enraged && st.archetype == CastaliaUnique::Archetype::Berserker) {
 			segs.push_back({ "R0", "[Enraged]", LookupTokenWidth("[Enraged]"), 10 });

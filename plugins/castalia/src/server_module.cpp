@@ -2500,11 +2500,16 @@ static void RenderUniqueSublineWidgets(
 		}
 	}
 
-	// Hide all slots first, then place every active segment at its exact pre-measured coordinates in 1 frame (zero snap!)
+	while (!segs.empty() && segs.back().text == "|") {
+		segs.pop_back();
+	}
+
+	// Clear & hide all slots first, then place every active segment at its exact pre-measured coordinates in 1 frame (zero snap!)
 	for (const char* sname : kAllSlots) {
 		D2RL::Widgets::WidgetHandle wh = D2RL::Widgets::InvalidHandle;
 		if (gWidgetSvc->findWidget(ctx, panelH, sname, &wh) == D2RL::Widgets::Result::Success &&
 			wh != D2RL::Widgets::InvalidHandle) {
+			gWidgetSvc->setText(ctx, wh, "");
 			gWidgetSvc->setWidgetVisible(ctx, wh, false);
 			if (gWidgetSvc->releaseHandle) gWidgetSvc->releaseHandle(ctx, wh);
 		}

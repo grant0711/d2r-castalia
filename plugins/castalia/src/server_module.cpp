@@ -1359,6 +1359,7 @@ static D2RL::Panels::RegistrationHandle    gSublinePanel = 0;
 static std::string                         gSublinePanelJson;
 static bool                                gSublinePanelOpen = false;
 static uint32_t                            gSublineLastUnitId = 0;
+static std::atomic<void*> gLastClientPlayerUnit{ nullptr };
 static bool                                gSublineLastEnraged = false;
 static int                                 gSublineLastSteps[6] = { 99, 99, 99, 99, 99, 99 };
 static int                                 gSublineCalibStage = 0; // 0=not started, 1=batch0 set, 2=batch1 set, 3=done
@@ -3587,11 +3588,11 @@ static void SyncNearbyMonsterResistsToPeers(Game* game) noexcept {
 		};
 		pushRoom(r);
 		DiscoverRoomsNearLayout(r, roomLevel);
-		if (gRoomsNearOff >= 0 && gNumRoomsNearOff >= 0) {
+		if (gNearPtrOff >= 0 && gNearCntOff >= 0) {
 			uintptr_t arrPtr = 0;
 			uint32_t cnt = 0;
-			if (SafeReadPtr(reinterpret_cast<const uint8_t*>(r) + gRoomsNearOff, &arrPtr) &&
-				SafeReadU32(reinterpret_cast<const uint8_t*>(r) + gNumRoomsNearOff, &cnt) &&
+			if (SafeReadPtr(reinterpret_cast<const uint8_t*>(r) + gNearPtrOff, &arrPtr) &&
+				SafeReadU32(reinterpret_cast<const uint8_t*>(r) + gNearCntOff, &cnt) &&
 				arrPtr > 0x10000 && cnt > 0 && cnt <= 32) {
 				for (uint32_t i = 0; i < cnt; ++i) {
 					uintptr_t nr = 0;
@@ -4271,7 +4272,7 @@ struct OnBlockBuffState {
 static std::mutex gOnBlockBuffMutex;
 static std::unordered_map<uint32_t, OnBlockBuffState> gOnBlockBuffs;
 static std::atomic<void*> gLastServerPlayerUnit{ nullptr };
-static std::atomic<void*> gLastClientPlayerUnit{ nullptr };
+// gLastClientPlayerUnit declared earlier above OnCastaliaOverlayFrame
 
 static void RefreshUnitStatsBothSides(
 	const D2RL::PluginContext* ctx,

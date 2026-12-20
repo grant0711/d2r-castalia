@@ -8,7 +8,7 @@
     "mastery": [25, 40, 60],
     "elem_scale_pct": [100, 140, 180],
     "ltng_scale_pct": [100, 140, 190],
-    "pois_scale_pct": [100, 140, 180]
+    "pois_scale_pct": [60, 90, 120]
   },
   "cinderborn": {
     "phys_res_delta": -35,
@@ -29,7 +29,7 @@
   },
   "plaguebearer": {
     "pois_res_delta": 35,
-    "pois_length_frames": 375,
+    "pois_length_frames": 175,
     "spawn_hp_pct": 80
   },
   "juggernaut": {

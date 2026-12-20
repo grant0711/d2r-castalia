@@ -22,8 +22,8 @@ from mod_builder.gems_runes import GEM_SPECS, RUNE_SPECS
 #   Sapphire (Cold) -> Slot Speed: -IAS (weap/glov/ring), -FCR (staf/orb/wand), -FBR (shld), -FRW (boot), -FHR (helm/tors/belt/amul)
 #   Topaz (Ltng)    -> -Total Defense % (total-ac% -> skill_armor_percent, all slots)
 #   Emerald (Pois)  -> -Max Life % (hp%, all slots)
-#   Diamond (Mag)   -> -Max Mana % (mana%, all slots)
-#   Amethyst (Phys) -> -Magic Damage Reduced (red-mag, all slots)
+#   Amethyst (Mag)  -> -Max Mana % (mana%, all slots)
+#   Diamond (Phys)  -> -Magic Damage Reduced (red-mag, all slots)
 #   Skull (Death)   -> skull-curse (Drain Life hpregen + -Light Radius, all slots)
 SAPPHIRE_GEMS = frozenset({"gcb", "gfb", "gsb", "glb", "gpb"})
 
@@ -43,8 +43,8 @@ _BUST_TIERS = {
     "sapphire_spd":  (3, 5, 7, 10, 12),       # -3% .. -12% IAS / FCR / FBR / FRW / FHR
     "topaz_def":     (6, 10, 15, 20, 25),     # -6% .. -25% Total Defense (total-ac% -> skill_armor_percent)
     "emerald_hp":    (2, 3, 5, 7, 9),         # -2% .. -9% Max Life (hp%)
-    "diamond_mana":  (2, 3, 5, 7, 9),         # -2% .. -9% Max Mana (mana%)
-    "amethyst_mdr":  (2, 4, 7, 11, 15),       # -2 .. -15 Magic Damage Reduced (red-mag; +8.3% Hell equiv)
+    "amethyst_mana": (2, 3, 5, 7, 9),         # -2% .. -9% Max Mana (mana%)
+    "diamond_mdr":   (2, 4, 7, 11, 15),       # -2 .. -15 Magic Damage Reduced (red-mag; +8.3% Hell equiv)
     "skull_drain":   (2, 4, 6, 8, 10),        # -2 .. -10 Drain Life (hpregen)
     "skull_light":   (1, 1, 2, 2, 3),         # -1 .. -3 Light Radius (item_lightradius)
 }
@@ -81,10 +81,10 @@ def _get_gem_bust(slot_code: str, g_code: str, slot_scale: float) -> Tuple[str, 
         prop, base = "total-ac%", _BUST_TIERS["topaz_def"][t_idx]
     elif fam == "emerald":
         prop, base = "hp%", _BUST_TIERS["emerald_hp"][t_idx]
-    elif fam == "diamond":
-        prop, base = "mana%", _BUST_TIERS["diamond_mana"][t_idx]
     elif fam == "amethyst":
-        prop, base = "red-mag", _BUST_TIERS["amethyst_mdr"][t_idx]
+        prop, base = "mana%", _BUST_TIERS["amethyst_mana"][t_idx]
+    elif fam == "diamond":
+        prop, base = "red-mag", _BUST_TIERS["diamond_mdr"][t_idx]
     else:
         raise ValueError(f"Unknown gem family for {g_code}")
 

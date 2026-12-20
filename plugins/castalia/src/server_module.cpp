@@ -2165,8 +2165,8 @@ static std::string BuildUniqueSublinePanelJson() {
 		{ "C2", "$FontColorWhite",      nullptr },
 		{ "C3", "$FontColorWhite",      nullptr },
 		{ "C4", "$FontColorWhite",      nullptr },
-		{ "E0", "$FontColorGoldYellow", nullptr }, // Phys
-		{ "E1", "$FontColorOrange",     nullptr }, // Mag
+		{ "E0", "{ \"r\": 200, \"g\": 216, \"b\": 232, \"a\": 255 }", nullptr }, // Phys (Diamond Silver-White)
+		{ "E1", "$FontColorLightPurple", nullptr }, // Mag (Amethyst Purple)
 		{ "E2", "$FontColorRed",        nullptr }, // Fire
 		{ "E3", "$FontColorYellow",     nullptr }, // Ltng
 		{ "E4", "$FontColorBlue",       nullptr }, // Cold
@@ -2177,7 +2177,7 @@ static std::string BuildUniqueSublinePanelJson() {
 		{ "A2",  "$FontColorBlue",                            nullptr }, // Frostbound
 		{ "A3",  "$FontColorYellow",                          nullptr }, // Stormcaller
 		{ "A4",  "$FontColorGreen",                           nullptr }, // Plaguebearer
-		{ "A5",  "$FontColorGoldYellow",                      nullptr }, // Juggernaut
+		{ "A5",  "{ \"r\": 200, \"g\": 216, \"b\": 232, \"a\": 255 }", nullptr }, // Juggernaut (Diamond Silver-White)
 		{ "A6",  "$FontColorOrange",                          nullptr }, // Ravager
 		{ "A7",  "$FontColorLightPurple",                     nullptr }, // Hexweaver
 		{ "A8",  "{ \"r\": 232, \"g\": 80, \"b\": 138, \"a\": 255 }", nullptr }, // Blooddrinker
@@ -2273,12 +2273,14 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 		{ "E3", "Undead" },       { "E4", "Weak:" },       { "E5", "Res:" },        { "R0", "," },
 		{ "S0", "|" },
 	};
-	// Batch 1 (all 12 element labels + Marksman + Minion)
+	// Batch 1 (all 18 element labels [base, ++, --] + Marksman + minion + Immune: + '+')
 	static constexpr CalibItem kBatch1[] = {
 		{ "G0", "Phys" },   { "G1", "Phys++" }, { "G2", "Mag" },    { "G3", "Mag++" },
 		{ "C0", "Fire" },   { "C1", "Fire++" }, { "C2", "Ltng" },   { "C3", "Ltng++" },
 		{ "C4", "Cold" },   { "E0", "Cold++" }, { "E1", "Pois" },   { "E2", "Pois++" },
 		{ "E3", "Marksman" }, { "E4", "minion" }, { "E5", "Immune:" }, { "R0", "+" },
+		{ "A1", "Phys--" }, { "A2", "Mag--" },  { "A3", "Fire--" }, { "A4", "Ltng--" },
+		{ "A5", "Cold--" }, { "A6", "Pois--" },
 	};
 	static const char* kAllSlots[] = {
 		"G0","G1","G2","G3","G4","S0","S1","S2","S3","C0","C1","C2","C3","C4",
@@ -2592,7 +2594,7 @@ static void RenderUniqueSublineWidgets(
 			if (k > 0) addComma();
 			const int ei = weakIdx[k];
 			std::string lbl = kElemName[ei];
-			if (steps[ei] <= -2) lbl += "++";
+			if (steps[ei] <= -2) lbl += "--";
 			segs.push_back({ kElemSlot[ei], lbl, LookupTokenWidth(lbl), 10 });
 		}
 	}

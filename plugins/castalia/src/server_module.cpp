@@ -2451,8 +2451,7 @@ static void RenderUniqueSublineWidgets(
 				steps[0] -= 1;
 				break;
 			case CastaliaUnique::Archetype::Berserker:
-				if (enraged) steps[0] -= 1;
-				break;
+				break; // Handled below for both leaders & enraged minions
 			case CastaliaUnique::Archetype::Marksman:
 				steps[0] -= 1;
 				break;
@@ -2463,6 +2462,11 @@ static void RenderUniqueSublineWidgets(
 		if (st.archetype2 != CastaliaUnique::Archetype::None && st.archetype2 != st.archetype) {
 			applyResSteps(st.archetype2);
 		}
+	}
+	// Enraged Berserkers (both leaders and minions) drop -35% Physical DR when <50% HP
+	if (enraged && (st.archetype == CastaliaUnique::Archetype::Berserker ||
+		st.archetype2 == CastaliaUnique::Archetype::Berserker)) {
+		steps[0] -= 1;
 	}
 	if ((meta.flags & 4u) != 0) {
 		steps[0] = 0; // Rendered explicitly as "Immune: Phys" below
@@ -4228,6 +4232,7 @@ static void ApplyUniqueArchetypeStatRule(
 
 	int32_t addDelta = 0;
 	int32_t resDelta = 0;
+	int32_t berMinionPhysDrDelta = 0;
 	auto applyOne = [&](CastaliaUnique::Archetype arch) {
 		switch (arch) {
 		case CastaliaUnique::Archetype::Cinderborn:
@@ -4375,7 +4380,10 @@ static void ApplyUniqueArchetypeStatRule(
 				case 68:  addDelta += scaleVal(bal.berRageIas[d]); break;
 				case 69:  addDelta += scaleVal(bal.berRageIas[d]); break;
 				case 119: addDelta += scalePlain(bal.berRageAr[d]); break;
-				case 36:  resDelta += bal.berRagePhysRes; break;
+				case 36:
+					if (isMinion) berMinionPhysDrDelta += bal.berRagePhysRes;
+					else resDelta += bal.berRagePhysRes;
+					break;
 				default: break;
 				}
 			}
@@ -4411,6 +4419,7 @@ static void ApplyUniqueArchetypeStatRule(
 		addDelta = bal.speedCap[d];
 	}
 	if (resDelta != 0) addResCapped(resDelta);
+	if (berMinionPhysDrDelta != 0 && ev->value < 100) ev->value += berMinionPhysDrDelta;
 	if (addDelta != 0) ev->value += addDelta;
 }
 

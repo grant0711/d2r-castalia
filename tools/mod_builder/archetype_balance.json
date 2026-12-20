@@ -8,7 +8,7 @@
     "mastery": [25, 40, 60],
     "elem_scale_pct": [100, 140, 180],
     "ltng_scale_pct": [100, 140, 190],
-    "pois_scale_pct": [250, 375, 500]
+    "pois_scale_pct": [100, 140, 180]
   },
   "cinderborn": {
     "phys_res_delta": -35,

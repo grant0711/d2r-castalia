@@ -1056,6 +1056,39 @@ def build_magicprefix(cfg: dict) -> str:
                         r[f"etype{i}"] = VENDOR_TAG_CODE
                         break
 
+    # Elemental Conduit Staff prefix alignment & +SkillTab affinity boost:
+    # - Lock +% Elemental Damage (grp 147) and +1..4 Sorc Skill Tab (grp 125) prefixes to their
+    #   matching conduit staff line (sfir=Fire, scld=Cold, sltn=Lightning) via etype exclusions
+    #   (leaving Short Staff & War Staff lines open to all 3 elements).
+    # - Boost +1/+2/+3 matching Skill Tab prefixes on their matching conduit staff (+2 extra freq -> 3x vendor / 4-5x field).
+    conduit_excludes = {
+        "fire": ("sfir", ["scld", "sltn"]),
+        "cold": ("scld", ["sfir", "sltn"]),
+        "ltng": ("sltn", ["sfir", "scld"]),
+    }
+    conduit_boost_clones: List[Dict[str, str]] = []
+    for r in rows:
+        if r.get("spawnable") != "1":
+            continue
+        m1 = r.get("mod1code", "")
+        p1 = r.get("mod1param", "")
+        elem = None
+        if m1 == "extra-fire" or (m1 == "skilltab" and p1 == "3"):
+            elem = "fire"
+        elif m1 == "extra-cold" or (m1 == "skilltab" and p1 == "5"):
+            elem = "cold"
+        elif m1 == "extra-ltng" or (m1 == "skilltab" and p1 == "4"):
+            elem = "ltng"
+        if elem is None:
+            continue
+        conduit_tag, excl_tags = conduit_excludes[elem]
+        _add_etypes(r, excl_tags)
+        # Clone base +1/+2/+3 Skill Tab rows (non-vshp-excluded originals) for matching conduit boost
+        etypes_cur = {r.get(f"etype{i}", "").strip() for i in range(1, 6)}
+        if m1 == "skilltab" and r.get("mod1max") in ("1", "2", "3") and VENDOR_TAG_CODE not in etypes_cur:
+            conduit_boost_clones.append(_clone_affix_for_types(r, [conduit_tag], freq="2", etypes=[]))
+    rows.extend(conduit_boost_clones)
+
     return write_excel_tsv("magicprefix.txt", headers, rows)
 
 

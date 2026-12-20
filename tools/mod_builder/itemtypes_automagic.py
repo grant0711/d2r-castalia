@@ -208,6 +208,25 @@ def build_itemtypes(cfg: dict) -> str:
         thml["BodyLoc1"] = ""
         thml["BodyLoc2"] = ""
         rows.append(thml)
+        by_code["2hml"] = thml
+
+    # 5b2. Elemental Conduit Staff secondary tags ('sfir' Fire, 'scld' Cold, 'sltn' Lightning),
+    #      assigned via weapons.txt type2 while keeping primary type='staf' (and inheriting '2hml').
+    for c_code, c_name in (
+        ("sfir", "Fire Conduit Staff"),
+        ("scld", "Cold Conduit Staff"),
+        ("sltn", "Lightning Conduit Staff"),
+    ):
+        if c_code not in by_code and "2hml" in by_code:
+            cr = dict(by_code["2hml"])
+            cr["ItemType"] = c_name
+            cr["Code"] = c_code
+            cr["Equiv1"] = "2hml"
+            cr["Equiv2"] = ""
+            cr["TreasureClass"] = "0"
+            cr["Rarity"] = "0"
+            rows.append(cr)
+            by_code[c_code] = cr
 
     # 5c. Add 'bcas' (Bone Caster Armor umbrella), 'bhlm' (Bone Helm & Mask secondary type tag inheriting from 'bcas'),
     # and 'bshd' (Bone Shield secondary type tag inheriting from 'bcas') assigned via armor.txt 'type2' (keeping primary
@@ -657,6 +676,11 @@ def build_automagic(cfg: dict) -> str:
         for tree in _skill_order.SORC_TREE_ORDER:
             _emit_sorc_tree_bundle("303", k, min_lvl, max_lvl, lreq, tree, itype1="orb", itype2="")
             _emit_sorc_tree_bundle("310", k, min_lvl, max_lvl, lreq, tree, itype1="staf", itype2="")
+        # Dedicated Elemental Conduit Staff groups (Fire -> Cold -> Lightning):
+        # 324 = Fire (Long/Quarterstaff/Stalagmite), 325 = Cold (Gnarled/Cedar/Elder), 326 = Lightning (Battle/Gothic/Shillelagh)
+        _emit_sorc_tree_bundle("324", k, min_lvl, max_lvl, lreq, "fire", itype1="sfir", itype2="")
+        _emit_sorc_tree_bundle("325", k, min_lvl, max_lvl, lreq, "cold", itype1="scld", itype2="")
+        _emit_sorc_tree_bundle("326", k, min_lvl, max_lvl, lreq, "lightning", itype1="sltn", itype2="")
 
     # 4. Rebuild group 305 (Necromancer Shrunken Heads: innate dmg-pois in mod1 + 1-2 Necromancer skill-rand in mod2/mod3)
     nec_tiers = CLASS_SKILL_TIERS["nec"]
@@ -801,7 +825,7 @@ def build_automagic(cfg: dict) -> str:
         ("322", "bar", ("light", "", "-4", "-4"), "weap", "armo"),
         ("315", "ass", None, "weap", "armo"),
     ]
-    ensemble_grp_ids = {g for g, _, _, _, _ in ensemble_group_specs}
+    ensemble_grp_ids = {g for g, _, _, _, _ in ensemble_group_specs} | {"324", "325", "326"}
     # Double Bracket 6 organic frequencies in these groups so curated ensembles stay a subtle ~12-17.5%
     for r in rows[head_count:]:
         if r.get("group") in ensemble_grp_ids and r.get("level") == "37" and r.get("maxlevel", "") == "":
@@ -815,6 +839,16 @@ def build_automagic(cfg: dict) -> str:
             else:
                 mods = [extra_mod, ("skill", s1, "1", "3"), ("skill", s2, "1", "3")]
             rows.append(_make_auto_row(headers, grp_id, "37", "", "30", "1", mods, itype1=it1, itype2=it2))
+    # Pure-tree curated ensembles for Elemental Conduit Staves (324=Fire, 325=Cold, 326=Lightning; freq=2 -> 15.4% combined)
+    conduit_ensembles = [
+        ("324", "sfir", curated_ensembles["sor"][0:2]),  # Fire: Pyre Summoner, Cataclysm Fire
+        ("325", "scld", curated_ensembles["sor"][2:4]),  # Cold: Singularity Cold, Whiteout Cold
+        ("326", "sltn", curated_ensembles["sor"][4:6]),  # Lightning: Tempest Ltng, Stormcall Nova
+    ]
+    for grp_id, it1, ens_list in conduit_ensembles:
+        for s1, s2, s3 in ens_list:
+            mods = [("skill", s1, "1", "3"), ("skill", s2, "1", "3"), ("skill", s3, "1", "3")]
+            rows.append(_make_auto_row(headers, grp_id, "37", "", "30", "2", mods, itype1=it1, itype2=""))
 
     # 6. Add Shield Block Rate & Helm Light Radius implicit automagic groups (316, 317, 320, 321):
     # - 316: Light Standard Shields (+15% Faster Block Rate)

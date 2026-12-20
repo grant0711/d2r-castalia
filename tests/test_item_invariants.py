@@ -106,7 +106,15 @@ class TestItemInvariants(unittest.TestCase):
                 if dval:
                     self.assertLessEqual(int(dval), 255, f"weapons.txt ({code}): {dcol}={dval} overflows uint8_t (255)")
             if wtype in expected_weap_ap:
-                self.assertEqual(r.get("auto prefix"), expected_weap_ap[wtype])
+                if wtype == "staf":
+                    conduit_ap = {
+                        "lst": "324", "8ls": "324", "6ls": "324",
+                        "cst": "325", "8cs": "325", "6cs": "325",
+                        "bst": "326", "8bs": "326", "6bs": "326",
+                    }
+                    self.assertEqual(r.get("auto prefix"), conduit_ap.get(code, "310"))
+                else:
+                    self.assertEqual(r.get("auto prefix"), expected_weap_ap[wtype])
 
         expected_arm_ap = {
             "phlm": {"313", "322"},

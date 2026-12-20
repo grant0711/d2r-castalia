@@ -1283,6 +1283,18 @@ def _configure_quest_superuniques(row: dict, mon_id: str) -> bool:
     row["aidist"], row["aidist(N)"], row["aidist(H)"] = "42", "46", "50"
     row["Crit"] = "15"
 
+    # Normalize The Ancients onto the strict 10/20/30% baseline + +35% base Physical
+    # across all three, plus +35% signature element on Talic (Fire) and Korlic (Cold):
+    #   Talic  (Juggernaut + Cinderborn):   base +35% Phys/Fire -> 45/55/65% Phys, 80/90/99% Fire
+    #   Madawc (Spellbreaker + Stormcaller): base +35% Phys     -> 10/20/30% Phys, 80/90/99% Ltng, +35% other elem
+    #   Korlic (Berserker + Frostbound):    base +35% Phys/Cold -> 80/90/99% Phys (45/55/65% Enraged), 80/90/99% Cold
+    if mon_id in ("ancientbarb1", "ancientbarb2", "ancientbarb3"):
+        elem_shift = {"ancientbarb1": "Fi", "ancientbarb3": "Co"}.get(mon_id)
+        for sfx, base_val in (("", 10), ("(N)", 20), ("(H)", 30)):
+            for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
+                shift = (35 if rtype == "Dm" else 0) + (35 if rtype == elem_shift else 0)
+                row[f"Res{rtype}{sfx}"] = str(min(99, base_val + shift))
+
     # Cap any >= 100% resistance at 99% so no quest boss triggers native "Immune to X"
     for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
         for sfx in ("", "(N)", "(H)"):

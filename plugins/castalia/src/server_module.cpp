@@ -3598,6 +3598,126 @@ static void __cdecl OnReloadArchetypesCommand(const D2RL::PluginContext* ctx, co
 	}
 }
 
+static std::vector<uint32_t> gPlayersProbeDataRvas;
+static std::vector<uint32_t> gPlayersProbeGameOffs;
+static bool gPlayersProbeInit = false;
+
+static bool SafeReadU32At(uintptr_t addr, uint32_t& out) noexcept {
+	__try {
+		out = *reinterpret_cast<const uint32_t*>(addr);
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+static void __cdecl OnProbePlayersCommand(const D2RL::PluginContext* ctx, const char* arguments, void* /*userData*/) noexcept {
+	if (!arguments || !*arguments) {
+		if (gChatCommands && gChatCommands->reply) {
+			gChatCommands->reply(ctx, "[Castalia] Usage: /pp <1..8> (after /players N) or /pp reset");
+		}
+		return;
+	}
+	while (*arguments == ' ' || *arguments == '\t') ++arguments;
+	if (std::strncmp(arguments, "reset", 5) == 0) {
+		gPlayersProbeDataRvas.clear();
+		gPlayersProbeGameOffs.clear();
+		gPlayersProbeInit = false;
+		if (gChatCommands && gChatCommands->reply) {
+			gChatCommands->reply(ctx, "[Castalia] /pp probe reset.");
+		}
+		return;
+	}
+	const uint32_t target = static_cast<uint32_t>(std::atoi(arguments));
+	if (target < 1 || target > 8 || gBase == 0) {
+		if (gChatCommands && gChatCommands->reply) {
+			gChatCommands->reply(ctx, "[Castalia] /pp expects 1..8.");
+		}
+		return;
+	}
+
+	constexpr uint32_t kDataStartRva = 0x198b000;
+	constexpr uint32_t kDataEndRva   = 0x2623000;
+	constexpr uint32_t kGameScanMax  = 0x2000;
+
+	if (!gPlayersProbeInit) {
+		gPlayersProbeDataRvas.clear();
+		gPlayersProbeGameOffs.clear();
+		// Scan committed readable pages in D2R.exe .data
+		uintptr_t cur = gBase + kDataStartRva;
+		const uintptr_t end = gBase + kDataEndRva;
+		while (cur < end) {
+			MEMORY_BASIC_INFORMATION mbi{};
+			if (VirtualQuery(reinterpret_cast<const void*>(cur), &mbi, sizeof(mbi)) == 0 || mbi.RegionSize == 0) {
+				break;
+			}
+			const uintptr_t regEnd = std::min(end, reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize);
+			const bool readable = (mbi.State == MEM_COMMIT) &&
+				((mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE)) != 0) &&
+				((mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0);
+			if (readable) {
+				for (uintptr_t p = (cur + 3u) & ~uintptr_t(3u); p + 4 <= regEnd; p += 4) {
+					uint32_t v = 0;
+					if (SafeReadU32At(p, v) && v == target) {
+						gPlayersProbeDataRvas.push_back(static_cast<uint32_t>(p - gBase));
+					}
+				}
+			}
+			cur = regEnd;
+		}
+		if (gLastGame) {
+			const uintptr_t gAddr = reinterpret_cast<uintptr_t>(gLastGame);
+			for (uint32_t off = 0; off + 4 <= kGameScanMax; off += 4) {
+				uint32_t v = 0;
+				if (SafeReadU32At(gAddr + off, v) && v == target) {
+					gPlayersProbeGameOffs.push_back(off);
+				}
+			}
+		}
+		gPlayersProbeInit = true;
+	} else {
+		std::vector<uint32_t> nextData;
+		for (uint32_t rva : gPlayersProbeDataRvas) {
+			uint32_t v = 0;
+			if (SafeReadU32At(gBase + rva, v) && v == target) {
+				nextData.push_back(rva);
+			}
+		}
+		gPlayersProbeDataRvas.swap(nextData);
+
+		std::vector<uint32_t> nextGame;
+		if (gLastGame) {
+			const uintptr_t gAddr = reinterpret_cast<uintptr_t>(gLastGame);
+			for (uint32_t off : gPlayersProbeGameOffs) {
+				uint32_t v = 0;
+				if (SafeReadU32At(gAddr + off, v) && v == target) {
+					nextGame.push_back(off);
+				}
+			}
+		}
+		gPlayersProbeGameOffs.swap(nextGame);
+	}
+
+	LogLine("[CastaliaPlayersProbe] target=%u -> dataCands=%zu gameCands=%zu",
+		target, gPlayersProbeDataRvas.size(), gPlayersProbeGameOffs.size());
+	if (gPlayersProbeDataRvas.size() <= 40) {
+		for (uint32_t rva : gPlayersProbeDataRvas) {
+			LogLine("[CastaliaPlayersProbe]   .data RVA = 0x%x", rva);
+		}
+	}
+	if (gPlayersProbeGameOffs.size() <= 40) {
+		for (uint32_t off : gPlayersProbeGameOffs) {
+			LogLine("[CastaliaPlayersProbe]   Game+0x%x", off);
+		}
+	}
+	if (gChatCommands && gChatCommands->reply) {
+		char buf[160]{};
+		std::snprintf(buf, sizeof(buf), "[Castalia] /pp %u -> .data=%zu, Game=%zu (logged)",
+			target, gPlayersProbeDataRvas.size(), gPlayersProbeGameOffs.size());
+		gChatCommands->reply(ctx, buf);
+	}
+}
+
 static D2RL::Input::ActionResult __cdecl OnSortHotkeyAction(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Input::ActionEvent* ev,
@@ -6253,8 +6373,9 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r3 = gChatCommands->registerCommand(gCtx, "sort", &OnSortCommand, nullptr);
 		const auto r4 = gChatCommands->registerCommand(gCtx, "uniques", &OnUniquesCommand, nullptr);
 		const auto r5 = gChatCommands->registerCommand(gCtx, "reloadarchetypes", &OnReloadArchetypesCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5));
+		const auto r6 = gChatCommands->registerCommand(gCtx, "pp", &OnProbePlayersCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /pp=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -6351,6 +6472,7 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "sort");
 			gChatCommands->unregisterCommand(gCtx, "uniques");
 			gChatCommands->unregisterCommand(gCtx, "reloadarchetypes");
+			gChatCommands->unregisterCommand(gCtx, "pp");
 		}
 		gChatCommands = nullptr;
 	}

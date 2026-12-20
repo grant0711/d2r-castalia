@@ -1902,11 +1902,11 @@ static void LinkPendingUniqueMinions(Game* game) noexcept {
 		RefreshUniqueArchetypeStats(gCtx, leader, item.leaderState.archetype);
 		if (gStatSvc && gStatSvc->readUnitStat && item.leaderState.archetype == CastaliaUnique::Archetype::Frostbound) {
 			int32_t cMin = 0, cMax = 0, cLen = 0, cRes = 0, pRes = 0;
-			gStatSvc->readUnitStat(gCtx, leader, 54, 0, D2RL::Stats::ValueKind::Full, &cMin);
-			gStatSvc->readUnitStat(gCtx, leader, 55, 0, D2RL::Stats::ValueKind::Full, &cMax);
-			gStatSvc->readUnitStat(gCtx, leader, 56, 0, D2RL::Stats::ValueKind::Full, &cLen);
-			gStatSvc->readUnitStat(gCtx, leader, 43, 0, D2RL::Stats::ValueKind::Full, &cRes);
-			gStatSvc->readUnitStat(gCtx, leader, 36, 0, D2RL::Stats::ValueKind::Full, &pRes);
+			gStatSvc->readUnitStat(gCtx, leader, 54, 0, D2RL::Stats::ValueKind::Effective, &cMin);
+			gStatSvc->readUnitStat(gCtx, leader, 55, 0, D2RL::Stats::ValueKind::Effective, &cMax);
+			gStatSvc->readUnitStat(gCtx, leader, 56, 0, D2RL::Stats::ValueKind::Effective, &cLen);
+			gStatSvc->readUnitStat(gCtx, leader, 43, 0, D2RL::Stats::ValueKind::Effective, &cRes);
+			gStatSvc->readUnitStat(gCtx, leader, 36, 0, D2RL::Stats::ValueKind::Effective, &pRes);
 			LogLine("[CastaliaUnique] Frostbound verify unit=%u coldDmg=%d-%d coldLen=%d coldRes=%d physRes=%d",
 				item.leaderUnitId, cMin, cMax, cLen, cRes, pRes);
 		}

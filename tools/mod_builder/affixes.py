@@ -1045,6 +1045,17 @@ def build_magicprefix(cfg: dict) -> str:
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
     _apply_field_affix_boost(rows, boost_pct)
 
+    # Cap vendor-shopped weapons at 300% ED (lvl 56 Cruel 201-300%): reserve Magic-only
+    # Cruel (>300% ED, 267-399%) exclusively for field drops by excluding 'vshp' on all rows.
+    for r in rows:
+        if r.get("mod1code") == "dmg%" and int(r.get("mod1max") or "0") > 300:
+            etypes = [r.get(f"etype{i}", "").strip() for i in range(1, 6)]
+            if VENDOR_TAG_CODE not in etypes:
+                for i in range(1, 6):
+                    if not r.get(f"etype{i}", "").strip():
+                        r[f"etype{i}"] = VENDOR_TAG_CODE
+                        break
+
     return write_excel_tsv("magicprefix.txt", headers, rows)
 
 

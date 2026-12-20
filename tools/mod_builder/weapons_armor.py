@@ -115,6 +115,12 @@ def _append_vendor_clones(
             # carry the 'vshp' vendor tag (plus weight subtype) via type2 instead.
             clone["type"] = "shie"
             clone["type2"] = VENDOR_SHIELD_TYPE2_MAP.get(orig.get("type2", ""), VENDOR_TAG_CODE)
+        elif orig["type"] == "belt":
+            # Keep primary type="belt" so D2R's HD Belt HUD expands potion rows on hover
+            # (D2R checks primary type == "belt" directly without walking Equiv1);
+            # carry the 'vshp' vendor tag via type2 instead.
+            clone["type"] = "belt"
+            clone["type2"] = VENDOR_TAG_CODE
         else:
             clone["type"] = VENDOR_TYPE_MAP[orig["type"]]
         # D2R vendors require spawnable=1 for non-PermStoreItem stock; monster auto-TCs

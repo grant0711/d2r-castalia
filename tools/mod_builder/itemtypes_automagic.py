@@ -723,6 +723,99 @@ def build_automagic(cfg: dict) -> str:
     for grp_id, cls_code, extra_mod in staffmod_groups:
         rows.extend(_build_class_staffmod_rows(headers, grp_id, cls_code, extra_mod=extra_mod))
 
+    # 5b. Curated Synergy & Cross-Tree Hybrid Ensembles (Bracket 6: ilvl 37+, Act 5 Normal -> Hell):
+    #     Double Bracket 6 organic skill-rand frequencies on the 4 reworked classes, then append
+    #     curated 3-skill (or 2-skill when mod1 holds FBR/Light implicit) ensembles at freq=1 each
+    #     (~12-17.5% combined weight = ~1.1-1.25% per specific build, rolling +1..3 per skill).
+    curated_ensembles: Dict[str, List[Tuple[str, str, str]]] = {
+        "sor": [
+            # Pure-Tree Focus (6)
+            ("Hydra", "Inferno", "Enchant"),                       # Pyre Summoner (Hydra + Brimstone Lance + Conflagration)
+            ("Meteor", "Fire Wall", "Fire Ball"),                  # Cataclysm Fire (Meteor + Backdraft + Pyroclasm)
+            ("Frozen Orb", "Glacial Spike", "Frozen Armor"),       # Singularity Cold (Frozen Orb + Icicle Spear + Cryostasis)
+            ("Blizzard", "Ice Blast", "Frozen Armor"),             # Whiteout Cold (Blizzard + Permafrost + Cryostasis)
+            ("Charged Bolt", "Chain Lightning", "Energy Shield"),  # Tempest Ltng (Thunder Storm + Spearbolt + Overcharge)
+            ("Thunder Storm", "Static Field", "Nova"),             # Stormcall Nova (Stormcall + Sunderbolt + Nova)
+            # Cross-Tree Dual-Element & Conduction Ensembles (8)
+            ("Enchant", "Frozen Armor", "Meteor"),                 # Dual-Stance Fire/Cold (Conflagration + Cryostasis + Meteor)
+            ("Enchant", "Frozen Armor", "Blizzard"),               # Dual-Stance Cold/Fire (Conflagration + Cryostasis + Blizzard)
+            ("Frozen Armor", "Energy Shield", "Frozen Orb"),       # Dual-Stance Cold/Ltng (Cryostasis + Overcharge + Frozen Orb)
+            ("Enchant", "Energy Shield", "Hydra"),                 # Dual-Stance Fire/Ltng (Conflagration + Overcharge + Hydra)
+            ("Lightning Mastery", "Enchant", "Frozen Armor"),      # Conduction Fire/Cold Stance Weaver
+            ("Lightning Mastery", "Frozen Armor", "Energy Shield"),# Conduction Cold/Ltng Stance Weaver
+            ("Hydra", "Frozen Orb", "Lightning Mastery"),          # Dual-Capstone Pyre/Orb Conduction
+            ("Blizzard", "Thunder Storm", "Lightning Mastery"),    # Dual-Capstone Blizzard/Stormcall Conduction
+        ],
+        "pal": [
+            # Offensive & Multi-Damage Hybrids (9)
+            ("Blessed Hammer", "Sanctuary", "Smite"),              # Castalia Hammerdin
+            ("Fist of the Heavens", "Holy Bolt", "Holy Shock"),    # Cleric / FoH
+            ("Blessed Hammer", "Fist of the Heavens", "Sanctuary"),# Magic/Lightning Hybrid
+            ("Vengeance", "Conviction", "Holy Shield"),            # Elemental Cleaver
+            ("Zeal", "Sacrifice", "Fanaticism"),                   # Zealot
+            ("Zeal", "Vengeance", "Fanaticism"),                   # Phys/Elem Hybrid Zealot
+            ("Charge", "Smite", "Vigor"),                          # Charger / Smiter
+            ("Holy Fire", "Holy Shock", "Zeal"),                   # Dual-Aura Elemental Zealot
+            ("Holy Freeze", "Resist Cold", "Charge"),              # Frost Charger
+            # Defensive & Party Anchor Paladins (4)
+            ("Holy Shield", "Defiance", "Salvation"),              # Iron Bastion Tank
+            ("Prayer", "Cleansing", "Meditation"),                 # Sanctuary Healer / Support
+            ("Redemption", "Thorns", "Holy Shield"),               # Retribution / Sustain Tank
+            ("Conversion", "Holy Shield", "Conviction"),           # Co-Op Frontline Controller
+        ],
+        "bar": [
+            ("Whirlwind", "Leap Attack", "Battle Orders"),         # Whirlwind Leaper
+            ("Whirlwind", "Berserk", "Battle Orders"),             # Phys/Magic Whirlwind Hybrid
+            ("Frenzy", "Berserk", "Grim Ward"),                    # Frenzy/Berserk + Bloodlust
+            ("Frenzy", "Grim Ward", "Mace Mastery"),               # Pure Frenzy + Bloodlust + Battle Fervor
+            ("Berserk", "Grim Ward", "War Cry"),                   # Heavy Berserker + Bloodlust + War Cry
+            ("Stun", "Concentrate", "Iron Skin"),                  # Shield Wall Tank (Shield Slam + Concentrate + Iron Skin)
+            ("Double Throw", "Double Swing", "Throwing Mastery"),  # Barrage Thrower (Barrage + Flurry + Throwing Mastery)
+            ("Double Throw", "Berserk", "Increased Speed"),        # Throw/Magic Skirmisher
+            ("Leap Attack", "War Cry", "Battle Orders"),           # Leap/Warcry Bruiser
+            ("War Cry", "Battle Orders", "Battle Command"),        # Warcry Commander
+            ("Taunt", "Find Item", "Find Potion"),                 # Reckless Vanguard (Taunt + Enduring Cry + Second Wind)
+        ],
+        "ass": [
+            ("Lightning Sentry", "Death Sentry", "Wake of Fire Sentry"), # Tri-Sentry Trapper
+            ("Lightning Sentry", "Death Sentry", "Fade"),                # Dual-Sentry Survivor
+            ("Fists of Fire", "Wake of Fire Sentry", "Dragon Claw"),     # Pyro Martial-Trap
+            ("Blades of Ice", "Death Sentry", "Dragon Claw"),            # Frost Martial-Trap
+            ("Claws of Thunder", "Lightning Sentry", "Dragon Talon"),    # Storm Martial-Trap
+            ("Fists of Fire", "Blades of Ice", "Dragon Claw"),           # Dual-Element Martial
+            ("Inferno Sentry", "Blade Fury", "Blade Shield"),            # Blade / Shuriken
+            ("Inferno Sentry", "Venom", "Shadow Master"),                # Shadow Blade Hybrid
+            ("Royal Strike", "Dragon Claw", "Fade"),                     # Omnislash Finisher
+            ("Royal Strike", "Claws of Thunder", "Quickness"),           # Storm Omnislash
+            ("Charged Bolt Sentry", "Cobra Strike", "Psychic Hammer"),   # Soul Siphon Sustain (Soul Siphon + Cobra + Flow)
+        ],
+    }
+    ensemble_group_specs = [
+        ("303", "sor", None, "weap", "armo"),
+        ("310", "sor", None, "weap", "armo"),
+        ("304", "pal", None, "weap", "armo"),
+        ("312", "pal", None, "weap", "armo"),
+        ("318", "pal", ("block2", "", "15", "15"), "weap", "armo"),
+        ("319", "pal", ("block2", "", "-15", "-15"), "weap", "armo"),
+        ("313", "bar", None, "weap", "armo"),
+        ("322", "bar", ("light", "", "-4", "-4"), "weap", "armo"),
+        ("315", "ass", None, "weap", "armo"),
+    ]
+    ensemble_grp_ids = {g for g, _, _, _, _ in ensemble_group_specs}
+    # Double Bracket 6 organic frequencies in these groups so curated ensembles stay a subtle ~12-17.5%
+    for r in rows[head_count:]:
+        if r.get("group") in ensemble_grp_ids and r.get("level") == "37" and r.get("maxlevel", "") == "":
+            f_val = int(r.get("frequency") or "0")
+            if f_val > 0:
+                r["frequency"] = str(f_val * 2)
+    for grp_id, cls_code, extra_mod, it1, it2 in ensemble_group_specs:
+        for s1, s2, s3 in curated_ensembles[cls_code]:
+            if extra_mod is None:
+                mods = [("skill", s1, "1", "3"), ("skill", s2, "1", "3"), ("skill", s3, "1", "3")]
+            else:
+                mods = [extra_mod, ("skill", s1, "1", "3"), ("skill", s2, "1", "3")]
+            rows.append(_make_auto_row(headers, grp_id, "37", "", "30", "1", mods, itype1=it1, itype2=it2))
+
     # 6. Add Shield Block Rate & Helm Light Radius implicit automagic groups (316, 317, 320, 321):
     # - 316: Light Standard Shields (+15% Faster Block Rate)
     # - 317: Heavy Standard Shields (-15% Faster Block Rate)

@@ -137,6 +137,8 @@ class TestSkillIds(unittest.TestCase):
 
 
     def test_sorc_staff_and_orb_automagic_coherence_and_affix_exclusions(self):
+        _, sk_rows = read_mod_tsv("skills.txt")
+        sor_skill_names = {r.get("skill", "") for r in sk_rows if r.get("charclass") == "sor"}
         _, auto_rows = read_mod_tsv("automagic.txt")
         for r in auto_rows:
             grp = r.get("group", "")
@@ -144,18 +146,23 @@ class TestSkillIds(unittest.TestCase):
                 continue
             mods = [r.get(f"mod{i}code", "") for i in (1, 2, 3) if r.get(f"mod{i}code", "")]
             self.assertTrue(mods, f"group {grp} row has no mods")
-            # Staves (310) and Orbs (303) automagic must be pure 'skill-rand' ONLY (no hp/mana/cast1/extra-* noise)
+            # Staves (310) and Orbs (303) automagic must be pure skill mods ONLY ('skill-rand' or curated 'skill' ensembles)
             self.assertTrue(
-                all(m == "skill-rand" for m in mods),
-                f"group {grp} must only contain skill-rand automagic, got {mods}",
+                all(m in ("skill-rand", "skill") for m in mods),
+                f"group {grp} must only contain skill-rand/skill automagic, got {mods}",
             )
             ranges = [(int(r[f"mod{i}min"]), int(r[f"mod{i}max"])) for i in (1, 2, 3) if r.get(f"mod{i}code") == "skill-rand"]
-            # All skill-rand ranges on a Staff (310) or Orb (303) row must lie inside ONE Sorc tree block
-            trees_hit = set()
-            for lo, hi in ranges:
-                for sid in range(lo, hi + 1):
-                    trees_hit.add((sid - 36) // 10)
-            self.assertEqual(len(trees_hit), 1, f"group {grp} spans multiple Sorc trees: {ranges}")
+            if ranges:
+                # All organic skill-rand ranges on a Staff (310) or Orb (303) row must lie inside ONE Sorc tree block
+                trees_hit = set()
+                for lo, hi in ranges:
+                    for sid in range(lo, hi + 1):
+                        trees_hit.add((sid - 36) // 10)
+                self.assertEqual(len(trees_hit), 1, f"group {grp} spans multiple Sorc trees: {ranges}")
+            for i in (1, 2, 3):
+                if r.get(f"mod{i}code") == "skill":
+                    sp = r.get(f"mod{i}param", "")
+                    self.assertIn(sp, sor_skill_names, f"group {grp} curated ensemble skill '{sp}' is not a valid Sorc skill")
 
         # Verify blocked melee affixes cannot spawn on staf, orb, or wand
         staf_a, orb_a, wand_a = get_type_ancestors("staf"), get_type_ancestors("orb"), get_type_ancestors("wand")

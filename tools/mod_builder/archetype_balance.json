@@ -17,7 +17,7 @@
   "frostbound": {
     "phys_res_delta": 35,
     "cold_res_delta": 35,
-    "cold_length_frames": 75,
+    "cold_length_frames": 250,
     "frw": [-15, -15, -15],
     "ias": [-15, -15, -15]
   },
@@ -59,7 +59,7 @@
     "proc_chance": [25, 35, 45]
   },
   "blooddrinker": {
-    "ls": [12, 15, 20],
+    "proc_chance": [100, 100, 100],
     "ed": [40, 65, 95],
     "ow": [25, 35, 50],
     "ar": [35, 50, 65]

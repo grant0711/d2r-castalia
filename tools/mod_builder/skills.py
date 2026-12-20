@@ -446,6 +446,7 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         ("MonConviction", "Conviction"),
     ] + MONSTER_SKILL_CLONES + [
         ("MonLowerResist", "Lower Resist"),
+        ("MonBloodSiphon", "Fade"),
     ]
     _van_to_mon_missile = {van_m: new_m for new_m, van_m, _ in MONSTER_MISSILE_CLONES}
     _existing_skills = {r.get("skill", "") for r in s_rows}
@@ -491,6 +492,29 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
             mr["Param2"] = "0"
             mr["Param3"] = "200"
             mr["Param4"] = "0"
+        elif mon_name == "MonBloodSiphon":
+            # Castalia Blooddrinker monster-only on-hit self-buff (zero player access):
+            # Grants a 2.0s (50-frame) Blood Siphon hpregen burst scaling with monster Max HP
+            # (~4% / 5% / 6% Max HP over 2s at lvl 1/2/3 across N/NM/H) with subtle crimson tint.
+            mr["srvstfunc"] = ""
+            mr["srvdofunc"] = "18"
+            mr["cltstfunc"] = ""
+            mr["cltdofunc"] = ""
+            mr["aurastate"] = "red"
+            mr["auratargetstate"] = ""
+            mr["auralencalc"] = "50"
+            mr["aurarangecalc"] = ""
+            mr["aurastat1"] = "hpregen"
+            mr["aurastatcalc1"] = "max(10, (stat('maxhp'.accr) / 500) * (3 + lvl) / 10)"
+            for _ai in range(2, 7):
+                mr[f"aurastat{_ai}"] = ""
+                mr[f"aurastatcalc{_ai}"] = ""
+            mr["stsound"] = ""
+            mr["stsoundclass"] = ""
+            mr["dosound"] = ""
+            mr["dosound a"] = ""
+            mr["dosound b"] = ""
+            mr["castoverlay"] = ""
         mr["*eol"] = "0"
         s_rows.append(mr)
         _existing_skills.add(mon_name)

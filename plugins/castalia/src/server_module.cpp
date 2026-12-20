@@ -1386,7 +1386,7 @@ struct ArchetypeBalanceConfig {
 	// Cinderborn
 	int32_t cinPhysRes = -35, cinFireRes = 35;
 	// Frostbound
-	int32_t froPhysRes = 35, froColdRes = 35, froColdLen = 75;
+	int32_t froPhysRes = 35, froColdRes = 35, froColdLen = 250;
 	int32_t froFrw[3] = { -15, -15, -15 }, froIas[3] = { -15, -15, -15 };
 	// Stormcaller
 	int32_t stoLtngRes = 35;
@@ -1405,7 +1405,7 @@ struct ArchetypeBalanceConfig {
 	int32_t hexMagRes = 35, hexPhysRes = -35;
 	int32_t hexFcr[3] = { 25, 35, 50 }, hexManaDrain[3] = { 3, 5, 8 }, hexProc[3] = { 25, 35, 45 };
 	// Blooddrinker
-	int32_t bldLs[3] = { 12, 15, 20 }, bldEd[3] = { 40, 65, 95 }, bldOw[3] = { 25, 35, 50 }, bldAr[3] = { 35, 50, 65 };
+	int32_t bldProc[3] = { 100, 100, 100 }, bldEd[3] = { 40, 65, 95 }, bldOw[3] = { 25, 35, 50 }, bldAr[3] = { 35, 50, 65 };
 	// Spellbreaker
 	int32_t spbAllRes = 35, spbPhysRes = -35;
 	int32_t spbEd[3] = { 15, 25, 35 };
@@ -1552,7 +1552,7 @@ static bool LoadArchetypeBalanceConfig() noexcept {
 	ParseJsonInt3InBlock(bHex, "proc_chance", c.hexProc);
 
 	auto bBld = ExtractJsonBlock(raw, "blooddrinker");
-	ParseJsonInt3InBlock(bBld, "ls", c.bldLs);
+	ParseJsonInt3InBlock(bBld, "proc_chance", c.bldProc);
 	ParseJsonInt3InBlock(bBld, "ed", c.bldEd);
 	ParseJsonInt3InBlock(bBld, "ow", c.bldOw);
 	ParseJsonInt3InBlock(bBld, "ar", c.bldAr);
@@ -1752,7 +1752,7 @@ static void RefreshUniqueArchetypeStats(
 		refreshList({ 37, 357, 52, 53, 105, 62, 36 });
 		break;
 	case CastaliaUnique::Archetype::Blooddrinker:
-		refreshList({ 60, 25, 135, 119 });
+		refreshList({ 25, 135, 119 });
 		break;
 	case CastaliaUnique::Archetype::Spellbreaker:
 		refreshList({ 37, 39, 41, 43, 45, 35, 25, 36 });
@@ -1826,6 +1826,11 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 			static constexpr uint32_t kLrLevel[3] = { 1u, 2u, 4u };
 			const int32_t chance = std::min(60, bal.hexProc[diff] + 2 * (players - 1));
 			const uint32_t layer = (CastaliaUnique::kMonLowerResistSkillId << 6) | kLrLevel[diff];
+			gStatSvc->setUnitStat(ctx, req->unit, 198, layer, chance);
+		} else if (arch == CastaliaUnique::Archetype::Blooddrinker) {
+			const uint32_t bsLvl = static_cast<uint32_t>(diff) + 1u; // 1=N (~4%), 2=NM (~5%), 3=H (~6% Max HP over 2s)
+			const int32_t chance = std::clamp(bal.bldProc[diff], 1, 100);
+			const uint32_t layer = (CastaliaUnique::kMonBloodSiphonSkillId << 6) | bsLvl;
 			gStatSvc->setUnitStat(ctx, req->unit, 198, layer, chance);
 		} else if (arch == CastaliaUnique::Archetype::Marksman) {
 			const int slotOff = SafeInjectMultishotEnchant(req->unit);
@@ -1982,6 +1987,14 @@ static void LinkPendingUniqueMinions(Game* game) noexcept {
 						}
 					}
 					if (inserted) {
+						if (mst.archetype == CastaliaUnique::Archetype::Blooddrinker && gStatSvc && gStatSvc->setUnitStat) {
+							const ArchetypeBalanceConfig mbal = SnapshotArchBal();
+							const uint8_t md = std::min<uint8_t>(mst.diff, 2u);
+							const uint32_t bsLvl = static_cast<uint32_t>(md) + 1u;
+							const int32_t mChance = std::clamp((mbal.bldProc[md] * mbal.minionScalePct) / 100, 1, 100);
+							const uint32_t layer = (CastaliaUnique::kMonBloodSiphonSkillId << 6) | bsLvl;
+							gStatSvc->setUnitStat(gCtx, u, 198, layer, mChance);
+						}
 						RefreshUniqueArchetypeStats(gCtx, u, mst.archetype);
 						BroadcastUniqueArchetypeToPeers(gCtx, mid, mst);
 					}
@@ -4142,7 +4155,6 @@ static void ApplyUniqueArchetypeStatRule(
 
 	case CastaliaUnique::Archetype::Blooddrinker:
 		switch (ev->statId) {
-		case 60:  ev->value += scalePlain(bal.bldLs[d]); break;
 		case 25:  ev->value += std::min(bal.edCap[d], scaleVal(bal.bldEd[d])); break;
 		case 135: if (!isMinion) ev->value += bal.bldOw[d]; break;
 		case 119: ev->value += scaleVal(bal.bldAr[d]); break;

@@ -1027,8 +1027,22 @@ def _build_monsters_tab_html() -> str:
         <div class="section-sub">One clean, color-coded tactical archetype per Random Unique (P1&ndash;P8) &mdash; zero 5-keyword affix walls</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
-        Every Random Unique rolls <b>1 of 11 semantic archetypes</b> from its monster family's diegetic pool (e.g., Skeletons never roll <i>Blooddrinker</i>; only missile-firing families roll <i>Marksman</i>), rendered on a single unified HUD line below the health bar with its exact resistances and weaknesses. Values below scale across <b>Normal / Nightmare / Hell</b> (plus <b>+{p_scale}% per extra Co-Op player</b>).<br>
+        Every Random Unique rolls <b>1 of 11 semantic archetypes</b> from its monster family's diegetic pool (e.g., Skeletons never roll <i>Blooddrinker</i>; only missile-firing families roll <i>Marksman</i>), rendered on a single unified HUD line below the health bar with its exact live resistances and weaknesses. Values below scale across <b>Normal / Nightmare / Hell</b> (plus <b>+{p_scale}% per extra player</b> in both Co-Op and offline <code>/players N</code>), and the HUD updates <b>live in real time</b> for Host &amp; Joiners whenever curses, shouts (<i>Amplify Damage</i> <code>-70%</code>, <i>Decrepify / Taunt / War Cry</i> <code>-35%</code>), or Enrage shift a monster's tier (floored at <code>baseline - 70%</code>).<br>
         <b class="d2-gold">Minion Inheritance:</b> A Unique's pack minions inherit a <b>{min_scale}% echo</b> of their leader's archetype identity (displayed as <code>&lt;Archetype&gt; minion</code>) and <b>retain it even after their leader falls</b>, while keeping their base monster resistances and skipping leader-only curses, Crushing Blow, and Multishot.
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:10px 0 14px 0;">
+        <div style="border:1px solid #5a4628;background:#0e0b08;padding:6px;border-radius:3px;">
+          <img src="img/hud_unique_hexweaver.jpg" alt="Random Unique HUD — Pulse Maggot the Axe (Hexweaver)" style="width:100%;height:auto;display:block;border-radius:2px;">
+          <div style="font-size:11.5px;color:#b8aa96;padding:6px 4px 2px 4px;text-align:center;">
+            <b style="color:#a882ff;">Random Unique HUD</b> &mdash; <i>Pulse Maggot the Axe</i> (<code>Hexweaver | Demon | Weak: Phys | Res: Mag, Fire++</code>)
+          </div>
+        </div>
+        <div style="border:1px solid #5a4628;background:#0e0b08;padding:6px;border-radius:3px;">
+          <img src="img/hud_superunique_boneash.jpg" alt="SuperUnique Dual-Archetype HUD — Bone Ash (Plaguebearer + Frostbound)" style="width:100%;height:auto;display:block;border-radius:2px;">
+          <div style="font-size:11.5px;color:#b8aa96;padding:6px 4px 2px 4px;text-align:center;">
+            <b style="color:#50dc50;">SuperUnique Dual-Archetype HUD</b> &mdash; <i>Bone Ash</i> (<code>Plaguebearer + Frostbound | Undead | Weak: Phys | Res: Cold, Pois++</code>)
+          </div>
+        </div>
       </div>
       <table width="100%" border="1" cellpadding="5" cellspacing="0" bordercolor="#5c4b32" class="arreat-table">
         <tr bgcolor="#261e14">
@@ -1068,7 +1082,7 @@ def _build_monsters_tab_html() -> str:
     <a name="monsters-bosses"></a>
     <div class="section-block">
       <div class="section-title-bar">
-        <h2>4. THE 5 ACT BOSSES &mdash; APEX ENCOUNTERS</h2>
+        <h2>4. THE 5 ACT BOSSES &mdash; APEX ENCOUNTERS <span style="font-size:11px;color:#c8a868;font-weight:normal;margin-left:6px;">(v1.2.1 Preview)</span></h2>
         <div class="section-sub">Dual-Archetype apex kits with &lt;50% HP Phase 2 Enrages scaling smoothly from Solo P1 to Co-Op P8</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">

@@ -10,7 +10,7 @@ enum class Archetype : uint8_t {
     Cinderborn   = 1,
     Frostbound   = 2,
     Stormcaller  = 3,
-    Blighted     = 4,
+    Plaguebearer     = 4,
     Juggernaut   = 5,
     Ravager      = 6,
     Hexweaver    = 7,
@@ -31,7 +31,7 @@ inline const char* ArchetypeName(Archetype a) noexcept {
         case Archetype::Cinderborn:   return "Cinderborn";
         case Archetype::Frostbound:   return "Frostbound";
         case Archetype::Stormcaller:  return "Stormcaller";
-        case Archetype::Blighted:     return "Blighted";
+        case Archetype::Plaguebearer:     return "Plaguebearer";
         case Archetype::Juggernaut:   return "Juggernaut";
         case Archetype::Ravager:      return "Ravager";
         case Archetype::Hexweaver:    return "Hexweaver";

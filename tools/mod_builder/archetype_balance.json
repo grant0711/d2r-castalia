@@ -4,7 +4,7 @@
     "player_scale_pct_per_extra": 8,
     "minion_scale_pct": 50,
     "ed_cap": [130, 180, 235],
-    "speed_cap": [45, 55, 60],
+    "speed_cap": [80, 95, 110],
     "mastery": [25, 40, 60],
     "elem_scale_pct": [100, 140, 180],
     "ltng_scale_pct": [100, 140, 190],
@@ -27,7 +27,7 @@
     "ias": [15, 20, 25],
     "def": [-35, -35, -35]
   },
-  "blighted": {
+  "plaguebearer": {
     "pois_res_delta": 35,
     "pois_length_frames": 125,
     "spawn_hp_pct": 80
@@ -73,8 +73,8 @@
     "enrage_hp_pct": 40,
     "calm_ed": [20, 25, 30],
     "rage_ed": [90, 130, 180],
-    "rage_frw": [30, 40, 45],
-    "rage_ias": [35, 45, 55],
+    "rage_frw": [50, 65, 80],
+    "rage_ias": [60, 75, 90],
     "rage_ar": [50, 50, 50],
     "rage_phys_res_delta": -35
   },

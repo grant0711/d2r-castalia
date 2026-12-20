@@ -1377,7 +1377,7 @@ struct ArchetypeBalanceConfig {
 	int32_t playerScalePctPerExtra = 8;
 	int32_t minionScalePct         = 50;
 	int32_t edCap[3]               = { 130, 180, 235 };
-	int32_t speedCap[3]            = { 45, 55, 60 };
+	int32_t speedCap[3]            = { 80, 95, 110 };
 	int32_t mastery[3]             = { 25, 40, 60 };
 	int32_t elemScalePct[3]        = { 100, 140, 180 };
 	int32_t ltngScalePct[3]        = { 100, 140, 190 };
@@ -1391,7 +1391,7 @@ struct ArchetypeBalanceConfig {
 	// Stormcaller
 	int32_t stoLtngRes = 35;
 	int32_t stoFrw[3] = { 15, 20, 25 }, stoIas[3] = { 15, 20, 25 }, stoDef[3] = { -35, -35, -35 };
-	// Blighted
+	// Plaguebearer
 	int32_t bliPoisRes = 35, bliPoisLen = 125, bliSpawnHpPct = 80;
 	// Juggernaut
 	int32_t jugPhysRes = 35;
@@ -1412,7 +1412,7 @@ struct ArchetypeBalanceConfig {
 	// Berserker
 	int32_t berEnrageHpPct = 40, berRagePhysRes = -35;
 	int32_t berCalmEd[3] = { 20, 25, 30 }, berRageEd[3] = { 90, 130, 180 };
-	int32_t berRageFrw[3] = { 30, 40, 45 }, berRageIas[3] = { 35, 45, 55 }, berRageAr[3] = { 50, 50, 50 };
+	int32_t berRageFrw[3] = { 50, 65, 80 }, berRageIas[3] = { 60, 75, 90 }, berRageAr[3] = { 50, 50, 50 };
 	// Marksman
 	int32_t mrkPhysRes = -35;
 	int32_t mrkEd[3] = { 15, 25, 35 }, mrkIas[3] = { 15, 20, 25 }, mrkFcr[3] = { 15, 20, 25 };
@@ -1520,7 +1520,7 @@ static bool LoadArchetypeBalanceConfig() noexcept {
 	ParseJsonInt3InBlock(bSto, "ias", c.stoIas);
 	ParseJsonInt3InBlock(bSto, "def", c.stoDef);
 
-	auto bBli = ExtractJsonBlock(raw, "blighted");
+	auto bBli = ExtractJsonBlock(raw, "plaguebearer");
 	ParseJsonIntInBlock(bBli, "pois_res_delta", c.bliPoisRes);
 	ParseJsonIntInBlock(bBli, "pois_length_frames", c.bliPoisLen);
 	ParseJsonIntInBlock(bBli, "spawn_hp_pct", c.bliSpawnHpPct);
@@ -1739,7 +1739,7 @@ static void RefreshUniqueArchetypeStats(
 	case CastaliaUnique::Archetype::Stormcaller:
 		refreshList({ 41, 67, 68, 50, 51, 330, 16 });
 		break;
-	case CastaliaUnique::Archetype::Blighted:
+	case CastaliaUnique::Archetype::Plaguebearer:
 		refreshList({ 45, 57, 58, 59, 332 });
 		break;
 	case CastaliaUnique::Archetype::Juggernaut:
@@ -1768,6 +1768,39 @@ static void RefreshUniqueArchetypeStats(
 	}
 }
 
+static CastaliaUnique::Archetype gRecentArchetypes[2] = {
+	CastaliaUnique::Archetype::None, CastaliaUnique::Archetype::None
+};
+
+static CastaliaUnique::Archetype RollArchetypeAntiRepeat(uint32_t classId, uint32_t seed) noexcept {
+	CastaliaUnique::Archetype arch = CastaliaUnique::RollArchetypeFromSeed(classId, seed);
+	const uint16_t mask = (classId < CastaliaUnique::kClassArchetypePoolCount)
+		? CastaliaUnique::kClassArchetypePool[classId]
+		: CastaliaUnique::kDefaultArchetypeMask;
+	// Count permitted archetypes; only apply anti-repeat when pool has >= 3 choices.
+	int poolCount = 0;
+	for (uint8_t bit = 0; bit < CastaliaUnique::kArchetypeCount; ++bit) {
+		if ((mask & (1u << bit)) != 0u) ++poolCount;
+	}
+	std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+	if (poolCount >= 3 && (arch == gRecentArchetypes[0] || arch == gRecentArchetypes[1])) {
+		const uint8_t startBit = static_cast<uint8_t>(arch) - 1u;
+		for (uint8_t step = 1u; step < CastaliaUnique::kArchetypeCount; ++step) {
+			const uint8_t b = (startBit + step) % CastaliaUnique::kArchetypeCount;
+			if ((mask & (1u << b)) != 0u) {
+				const auto cand = static_cast<CastaliaUnique::Archetype>(b + 1u);
+				if (cand != gRecentArchetypes[0] && cand != gRecentArchetypes[1]) {
+					arch = cand;
+					break;
+				}
+			}
+		}
+	}
+	gRecentArchetypes[1] = gRecentArchetypes[0];
+	gRecentArchetypes[0] = arch;
+	return arch;
+}
+
 static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Encounters::AuraRequest* req,
@@ -1786,7 +1819,7 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 	}
 	const uint8_t diff = CastaliaUnique::ResolveDifficulty(levelId, req->monsterLevel);
 	const int16_t mlvl = static_cast<int16_t>(std::clamp(req->monsterLevel, 1, 110));
-	const CastaliaUnique::Archetype arch = CastaliaUnique::RollArchetypeFromSeed(req->classId, req->seed);
+	const CastaliaUnique::Archetype arch = RollArchetypeAntiRepeat(req->classId, req->seed);
 
 	// Suppress visible auras cleanly; for Hexweaver, attach compact 10-subtile MonHexweaverAura
 	// (invisible caster ring, applies native Lower Resist curse to players inside hex range).
@@ -1813,7 +1846,7 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 
 	// Apply spawn-time / layered stats directly to the Unique unit.
 	if (ctx && req->unit && gStatSvc && gStatSvc->setUnitStat && gStatSvc->readUnitStat) {
-		if (arch == CastaliaUnique::Archetype::Blighted) {
+		if (arch == CastaliaUnique::Archetype::Plaguebearer) {
 			// Poison Law (Venom's Tithe): reduced Max Life on spawn so HP bar starts cleanly full.
 			const int32_t hpPct = std::clamp(bal.bliSpawnHpPct, 40, 100);
 			int32_t baseMaxHp = 0, baseHp = 0;
@@ -2022,7 +2055,7 @@ static std::string BuildUniqueSublinePanelJson() {
 		{ "A1",  "$FontColorRed",                             nullptr }, // Cinderborn
 		{ "A2",  "$FontColorBlue",                            nullptr }, // Frostbound
 		{ "A3",  "$FontColorYellow",                          nullptr }, // Stormcaller
-		{ "A4",  "$FontColorGreen",                           nullptr }, // Blighted
+		{ "A4",  "$FontColorGreen",                           nullptr }, // Plaguebearer
 		{ "A5",  "$FontColorGoldYellow",                      nullptr }, // Juggernaut
 		{ "A6",  "$FontColorOrange",                          nullptr }, // Ravager
 		{ "A7",  "$FontColorLightPurple",                     nullptr }, // Hexweaver
@@ -2113,7 +2146,7 @@ static bool StepSublineTokenCalibration(const D2RL::PluginContext* ctx) noexcept
 	// Batch 0 (17 Exocet + 1 Formal '|'): fits in our 19 widget slots in one hidden frame
 	struct CalibItem { const char* slot; const char* text; };
 	static constexpr CalibItem kBatch0[] = {
-		{ "G0", "Cinderborn" },   { "G1", "Frostbound" },  { "G2", "Stormcaller" }, { "G3", "Blighted" },
+		{ "G0", "Cinderborn" },   { "G1", "Frostbound" },  { "G2", "Stormcaller" }, { "G3", "Plaguebearer" },
 		{ "C0", "Juggernaut" },   { "C1", "Ravager" },     { "C2", "Hexweaver" },   { "C3", "Blooddrinker" },
 		{ "C4", "Spellbreaker" }, { "E0", "Berserker" },   { "E1", "[Enraged]" },   { "E2", "Demon" },
 		{ "E3", "Undead" },       { "E4", "Weak:" },       { "E5", "Res:" },        { "R0", "," },
@@ -2313,7 +2346,7 @@ static void RenderUniqueSublineWidgets(
 		case CastaliaUnique::Archetype::Cinderborn:   steps[2] += 1; steps[0] -= 1; break;
 		case CastaliaUnique::Archetype::Frostbound:   steps[4] += 1; steps[0] += 1; break;
 		case CastaliaUnique::Archetype::Stormcaller:  steps[3] += 1; break;
-		case CastaliaUnique::Archetype::Blighted:     steps[5] += 1; break;
+		case CastaliaUnique::Archetype::Plaguebearer:     steps[5] += 1; break;
 		case CastaliaUnique::Archetype::Juggernaut:   steps[0] += 1; break;
 		case CastaliaUnique::Archetype::Hexweaver:    steps[1] += 1; steps[0] -= 1; break;
 		case CastaliaUnique::Archetype::Spellbreaker:
@@ -4118,7 +4151,7 @@ static void ApplyUniqueArchetypeStatRule(
 		break;
 	}
 
-	case CastaliaUnique::Archetype::Blighted: {
+	case CastaliaUnique::Archetype::Plaguebearer: {
 		const int32_t poisRate = std::max(8, scaleVal(((12 + mlvl * 3) * bal.poisScalePct[d]) / 100));
 		switch (ev->statId) {
 		case 45:  addResCapped(bal.bliPoisRes); break;
@@ -4194,14 +4227,17 @@ static void ApplyUniqueArchetypeStatRule(
 		int32_t hp = 0, maxHp = 0;
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 6, 0, D2RL::Stats::ValueKind::Effective, &hp);
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 7, 0, D2RL::Stats::ValueKind::Effective, &maxHp);
-		const bool enraged = (maxHp > 0 && hp * 100 < maxHp * bal.berEnrageHpPct);
+		bool enraged = false;
 		bool transitioned = false;
 		{
 			std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 			uint8_t& prev = gEnragedBerserkers[ev->owner.id];
-			const uint8_t next = enraged ? 1u : 0u;
-			if (prev != next) {
-				prev = next;
+			// Latch Enrage permanently once the Berserker crosses <40% HP (prevents passive regen flicker)
+			if (prev != 0u) {
+				enraged = true;
+			} else if (maxHp > 0 && hp * 100 < maxHp * bal.berEnrageHpPct) {
+				prev = 1u;
+				enraged = true;
 				transitioned = true;
 			}
 		}

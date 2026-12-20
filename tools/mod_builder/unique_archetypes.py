@@ -100,6 +100,82 @@ FAMILY_POOLS: dict[str, list[str]] = {
 
 DEFAULT_FALLBACK_POOL = ["Juggernaut", "Ravager", "Berserker", "Spellbreaker"]
 
+# Curated Dual-Archetype assignments for all 66 superuniques.txt entries (keyed by Superunique name).
+# Matches docs/plans/UNIQUE_ARCHETYPES.md (with Blighted -> Plaguebearer & Marksman on iconic ranged SuperUniques).
+SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
+    # Act 1
+    "Bishibosh":               ("Cinderborn",   "Hexweaver"),
+    "Bonebreak":               ("Juggernaut",   "Plaguebearer"),
+    "Coldcrow":                ("Frostbound",   "Marksman"),
+    "Rakanishu":               ("Stormcaller",  "Berserker"),
+    "Treehead WoodFist":       ("Juggernaut",   "Berserker"),
+    "Griswold":                ("Juggernaut",   "Blooddrinker"),
+    "The Countess":            ("Cinderborn",   "Blooddrinker"),
+    "Pitspawn Fouldog":        ("Frostbound",   "Ravager"),
+    "Flamespike the Crawler":  ("Cinderborn",   "Marksman"),
+    "Boneash":                 ("Plaguebearer", "Frostbound"),
+    "Corpsefire":              ("Plaguebearer", "Juggernaut"),
+    "The Smith":               ("Juggernaut",   "Cinderborn"),
+    # Act 2
+    "Radament":                ("Plaguebearer", "Hexweaver"),
+    "Bloodwitch the Wild":     ("Ravager",      "Blooddrinker"),
+    "Fangskin":                ("Stormcaller",  "Ravager"),
+    "Beetleburst":             ("Stormcaller",  "Spellbreaker"),
+    "Leatherarm":              ("Frostbound",   "Juggernaut"),   # Creeping Feature
+    "Coldworm the Burrower":   ("Plaguebearer", "Frostbound"),
+    "Fire Eye":                ("Cinderborn",   "Ravager"),
+    "Dark Elder":              ("Ravager",      "Plaguebearer"),
+    "The Summoner":            ("Hexweaver",    "Frostbound"),
+    "Ancient Kaa the Soulless":("Stormcaller",  "Hexweaver"),
+    # Act 3
+    "Web Mage the Burning":    ("Berserker",    "Plaguebearer"), # Sszark the Burning
+    "Witch Doctor Endugu":     ("Cinderborn",   "Hexweaver"),
+    "Stormtree":               ("Stormcaller",  "Berserker"),
+    "Sarina the Battlemaid":   ("Ravager",      "Blooddrinker"),
+    "Icehawk Riftwing":        ("Frostbound",   "Blooddrinker"),
+    "Ismail Vilehand":         ("Hexweaver",    "Ravager"),
+    "Geleb Flamefinger":       ("Cinderborn",   "Juggernaut"),
+    "Bremm Sparkfist":         ("Stormcaller",  "Hexweaver"),
+    "Toorc Icefist":           ("Frostbound",   "Spellbreaker"),
+    "Wyand Voidfinger":        ("Spellbreaker", "Blooddrinker"),
+    "Maffer Dragonhand":       ("Ravager",      "Berserker"),
+    # Act 4
+    "Winged Death":            ("Cinderborn",   "Ravager"),
+    "The Tormentor":           ("Stormcaller",  "Hexweaver"),
+    "Taintbreeder":            ("Plaguebearer", "Blooddrinker"),
+    "Riftwraith the Cannibal": ("Frostbound",   "Blooddrinker"),
+    "Infector of Souls":       ("Cinderborn",   "Ravager"),
+    "Lord De Seis":            ("Hexweaver",    "Spellbreaker"),
+    "Grand Vizier of Chaos":   ("Cinderborn",   "Hexweaver"),
+    "The Cow King":            ("Stormcaller",  "Juggernaut"),
+    "The Feature Creep":       ("Juggernaut",   "Cinderborn"),   # Hephasto the Armorer
+    # Act 5
+    "Siege Boss":              ("Juggernaut",   "Berserker"),    # Shenk the Overseer
+    "Ancient Barbarian 1":     ("Juggernaut",   "Cinderborn"),   # Talic
+    "Ancient Barbarian 2":     ("Spellbreaker", "Stormcaller"),  # Madawc
+    "Ancient Barbarian 3":     ("Berserker",    "Frostbound"),   # Korlic
+    "Axe Dweller":             ("Cinderborn",   "Berserker"),
+    "Bonesaw Breaker":         ("Ravager",      "Berserker"),
+    "Dac Farren":              ("Frostbound",   "Cinderborn"),
+    "Megaflow Rectifier":      ("Ravager",      "Cinderborn"),   # Eldritch the Rectifier
+    "Eyeback Unleashed":       ("Berserker",    "Ravager"),
+    "Threash Socket":          ("Juggernaut",   "Spellbreaker"),
+    "Pindleskin":              ("Ravager",      "Cinderborn"),
+    "Snapchip Shatter":        ("Frostbound",   "Berserker"),
+    "Anodized Elite":          ("Cinderborn",   "Marksman"),
+    "Vinvear Molech":          ("Frostbound",   "Hexweaver"),
+    "Sharp Tooth Sayer":       ("Blooddrinker", "Juggernaut"),
+    "Magma Torquer":           ("Cinderborn",   "Ravager"),
+    "Blaze Ripper":            ("Stormcaller",  "Ravager"),
+    "Frozenstein":             ("Frostbound",   "Juggernaut"),
+    "Nihlathak Boss":          ("Hexweaver",    "Spellbreaker"),
+    "Baal Subject 1":          ("Cinderborn",   "Hexweaver"),    # Colenzo
+    "Baal Subject 2":          ("Plaguebearer", "Hexweaver"),    # Achmel
+    "Baal Subject 3":          ("Stormcaller",  "Spellbreaker"), # Bartuc
+    "Baal Subject 4":          ("Cinderborn",   "Ravager"),      # Ventar
+    "Baal Subject 5":          ("Juggernaut",   "Berserker"),    # Lister
+}
+
 
 def _names_to_mask(names: list[str]) -> int:
     mask = 0
@@ -150,9 +226,10 @@ def generate_unique_archetype_header() -> str:
                         cut_nm = (nm_lvl + h_lvl) // 2
                         level_cutoffs[lid] = (cut_n, cut_nm, (row.get("Name") or "").strip())
 
-    # Map every hcIdx (classId) -> 10-bit permitted archetype mask + base HUD metadata (Demon/Undead + ±35% res steps)
+    # Map every hcIdx (classId) -> 11-bit permitted archetype mask + base HUD metadata (Demon/Undead + ±35% res steps)
     class_masks: dict[int, tuple[int, str]] = {}
     class_meta: dict[int, tuple[int, list[int], str]] = {}
+    id_to_hcidx: dict[str, int] = {}
     max_hcidx = 0
     with open(monstats_path, "r", encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f, delimiter="\t"):
@@ -160,6 +237,9 @@ def generate_unique_archetype_header() -> str:
             if not hc_s.isdigit():
                 continue
             hc = int(hc_s)
+            mon_id_key = (row.get("Id") or "").strip()
+            if mon_id_key:
+                id_to_hcidx[mon_id_key] = hc
             if hc > max_hcidx:
                 max_hcidx = hc
             base_id = (row.get("BaseId") or "").strip()
@@ -190,6 +270,27 @@ def generate_unique_archetype_header() -> str:
                     st = max(-2, min(2, st))
                     steps.append(st)
             class_meta[hc] = (flags, steps, mon_id)
+
+    # Build SuperUnique Dual-Archetype table indexed by superuniques.txt hcIdx (0..65)
+    superuniques_path = os.path.join(MOD_EXCEL, "superuniques.txt")
+    su_specs: dict[int, tuple[int, int, int, str]] = {}
+    max_su_idx = 0
+    if os.path.isfile(superuniques_path):
+        with open(superuniques_path, "r", encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f, delimiter="\t"):
+                hcs = (row.get("hcIdx") or "").strip()
+                su_name = (row.get("Superunique") or "").strip()
+                su_cls = (row.get("Class") or "").strip()
+                if not hcs.isdigit() or not su_cls:
+                    continue
+                idx = int(hcs)
+                if idx > max_su_idx:
+                    max_su_idx = idx
+                a1_name, a2_name = SUPERUNIQUE_ARCHETYPES.get(su_name, ("Juggernaut", "Ravager"))
+                a1 = ARCHETYPE_IDS[a1_name]
+                a2 = ARCHETYPE_IDS[a2_name]
+                cid = id_to_hcidx.get(su_cls, 0xFFFF)
+                su_specs[idx] = (a1, a2, cid, su_name)
 
     fallback_mask = _names_to_mask(DEFAULT_FALLBACK_POOL)
 
@@ -327,6 +428,26 @@ def generate_unique_archetype_header() -> str:
         "    h ^= h >> 16;",
         "    return static_cast<Archetype>(choices[h % count]);",
         "}",
+        "",
+        "struct SuperUniqueSpec {",
+        "    Archetype a1;",
+        "    Archetype a2;",
+        "    uint16_t  classId;",
+        "};",
+        "",
+        f"inline constexpr size_t kSuperUniqueTableCount = {max_su_idx + 1}u;",
+        f"inline constexpr SuperUniqueSpec kSuperUniqueTable[{max_su_idx + 1}] = {{",
+    ])
+    for idx in range(max_su_idx + 1):
+        if idx in su_specs:
+            a1, a2, cid, su_name = su_specs[idx]
+            lines.append(
+                f"    {{ static_cast<Archetype>({a1}u), static_cast<Archetype>({a2}u), {cid}u }}, // [{idx}] {su_name}"
+            )
+        else:
+            lines.append(f"    {{ Archetype::None, Archetype::None, 0xFFFFu }}, // [{idx}]")
+    lines.extend([
+        "};",
         "",
         "} // namespace CastaliaUnique",
         "",

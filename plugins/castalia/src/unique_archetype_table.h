@@ -1746,4 +1746,80 @@ inline Archetype RollArchetypeFromSeed(uint32_t classId, uint32_t seed) noexcept
     return static_cast<Archetype>(choices[h % count]);
 }
 
+struct SuperUniqueSpec {
+    Archetype a1;
+    Archetype a2;
+    uint16_t  classId;
+};
+
+inline constexpr size_t kSuperUniqueTableCount = 66u;
+inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
+    { static_cast<Archetype>(1u), static_cast<Archetype>(7u), 58u }, // [0] Bishibosh
+    { static_cast<Archetype>(5u), static_cast<Archetype>(4u), 648u }, // [1] Bonebreak
+    { static_cast<Archetype>(2u), static_cast<Archetype>(11u), 613u }, // [2] Coldcrow
+    { static_cast<Archetype>(3u), static_cast<Archetype>(10u), 20u }, // [3] Rakanishu
+    { static_cast<Archetype>(5u), static_cast<Archetype>(10u), 25u }, // [4] Treehead WoodFist
+    { static_cast<Archetype>(5u), static_cast<Archetype>(8u), 365u }, // [5] Griswold
+    { static_cast<Archetype>(1u), static_cast<Archetype>(8u), 46u }, // [6] The Countess
+    { static_cast<Archetype>(2u), static_cast<Archetype>(6u), 11u }, // [7] Pitspawn Fouldog
+    { static_cast<Archetype>(1u), static_cast<Archetype>(11u), 66u }, // [8] Flamespike the Crawler
+    { static_cast<Archetype>(4u), static_cast<Archetype>(2u), 276u }, // [9] Boneash
+    { static_cast<Archetype>(4u), static_cast<Archetype>(7u), 229u }, // [10] Radament
+    { static_cast<Archetype>(6u), static_cast<Archetype>(8u), 83u }, // [11] Bloodwitch the Wild
+    { static_cast<Archetype>(3u), static_cast<Archetype>(6u), 75u }, // [12] Fangskin
+    { static_cast<Archetype>(3u), static_cast<Archetype>(9u), 92u }, // [13] Beetleburst
+    { static_cast<Archetype>(2u), static_cast<Archetype>(5u), 97u }, // [14] Leatherarm
+    { static_cast<Archetype>(4u), static_cast<Archetype>(2u), 284u }, // [15] Coldworm the Burrower
+    { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 31u }, // [16] Fire Eye
+    { static_cast<Archetype>(6u), static_cast<Archetype>(4u), 736u }, // [17] Dark Elder
+    { static_cast<Archetype>(7u), static_cast<Archetype>(2u), 250u }, // [18] The Summoner
+    { static_cast<Archetype>(3u), static_cast<Archetype>(7u), 103u }, // [19] Ancient Kaa the Soulless
+    { static_cast<Archetype>(5u), static_cast<Archetype>(1u), 402u }, // [20] The Smith
+    { static_cast<Archetype>(10u), static_cast<Archetype>(4u), 125u }, // [21] Web Mage the Burning
+    { static_cast<Archetype>(1u), static_cast<Archetype>(7u), 281u }, // [22] Witch Doctor Endugu
+    { static_cast<Archetype>(3u), static_cast<Archetype>(10u), 129u }, // [23] Stormtree
+    { static_cast<Archetype>(6u), static_cast<Archetype>(8u), 47u }, // [24] Sarina the Battlemaid
+    { static_cast<Archetype>(2u), static_cast<Archetype>(8u), 138u }, // [25] Icehawk Riftwing
+    { static_cast<Archetype>(7u), static_cast<Archetype>(6u), 345u }, // [26] Ismail Vilehand
+    { static_cast<Archetype>(1u), static_cast<Archetype>(5u), 346u }, // [27] Geleb Flamefinger
+    { static_cast<Archetype>(3u), static_cast<Archetype>(7u), 347u }, // [28] Bremm Sparkfist
+    { static_cast<Archetype>(2u), static_cast<Archetype>(9u), 345u }, // [29] Toorc Icefist
+    { static_cast<Archetype>(9u), static_cast<Archetype>(8u), 346u }, // [30] Wyand Voidfinger
+    { static_cast<Archetype>(6u), static_cast<Archetype>(10u), 347u }, // [31] Maffer Dragonhand
+    { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 362u }, // [32] Winged Death
+    { static_cast<Archetype>(3u), static_cast<Archetype>(7u), 120u }, // [33] The Tormentor
+    { static_cast<Archetype>(4u), static_cast<Archetype>(8u), 299u }, // [34] Taintbreeder
+    { static_cast<Archetype>(2u), static_cast<Archetype>(8u), 308u }, // [35] Riftwraith the Cannibal
+    { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 362u }, // [36] Infector of Souls
+    { static_cast<Archetype>(7u), static_cast<Archetype>(9u), 312u }, // [37] Lord De Seis
+    { static_cast<Archetype>(1u), static_cast<Archetype>(7u), 306u }, // [38] Grand Vizier of Chaos
+    { static_cast<Archetype>(3u), static_cast<Archetype>(5u), 735u }, // [39] The Cow King
+    { static_cast<Archetype>(4u), static_cast<Archetype>(5u), 5u }, // [40] Corpsefire
+    { static_cast<Archetype>(5u), static_cast<Archetype>(1u), 409u }, // [41] The Feature Creep
+    { static_cast<Archetype>(5u), static_cast<Archetype>(10u), 479u }, // [42] Siege Boss
+    { static_cast<Archetype>(5u), static_cast<Archetype>(1u), 540u }, // [43] Ancient Barbarian 1
+    { static_cast<Archetype>(9u), static_cast<Archetype>(3u), 541u }, // [44] Ancient Barbarian 2
+    { static_cast<Archetype>(10u), static_cast<Archetype>(2u), 542u }, // [45] Ancient Barbarian 3
+    { static_cast<Archetype>(1u), static_cast<Archetype>(10u), 508u }, // [46] Axe Dweller
+    { static_cast<Archetype>(6u), static_cast<Archetype>(10u), 437u }, // [47] Bonesaw Breaker
+    { static_cast<Archetype>(2u), static_cast<Archetype>(1u), 494u }, // [48] Dac Farren
+    { static_cast<Archetype>(6u), static_cast<Archetype>(1u), 453u }, // [49] Megaflow Rectifier
+    { static_cast<Archetype>(10u), static_cast<Archetype>(6u), 529u }, // [50] Eyeback Unleashed
+    { static_cast<Archetype>(5u), static_cast<Archetype>(9u), 443u }, // [51] Threash Socket
+    { static_cast<Archetype>(6u), static_cast<Archetype>(1u), 440u }, // [52] Pindleskin
+    { static_cast<Archetype>(2u), static_cast<Archetype>(10u), 505u }, // [53] Snapchip Shatter
+    { static_cast<Archetype>(1u), static_cast<Archetype>(11u), 472u }, // [54] Anodized Elite
+    { static_cast<Archetype>(2u), static_cast<Archetype>(7u), 475u }, // [55] Vinvear Molech
+    { static_cast<Archetype>(8u), static_cast<Archetype>(5u), 481u }, // [56] Sharp Tooth Sayer
+    { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 496u }, // [57] Magma Torquer
+    { static_cast<Archetype>(3u), static_cast<Archetype>(6u), 533u }, // [58] Blaze Ripper
+    { static_cast<Archetype>(2u), static_cast<Archetype>(5u), 449u }, // [59] Frozenstein
+    { static_cast<Archetype>(7u), static_cast<Archetype>(9u), 526u }, // [60] Nihlathak Boss
+    { static_cast<Archetype>(1u), static_cast<Archetype>(7u), 62u }, // [61] Baal Subject 1
+    { static_cast<Archetype>(4u), static_cast<Archetype>(7u), 105u }, // [62] Baal Subject 2
+    { static_cast<Archetype>(3u), static_cast<Archetype>(9u), 557u }, // [63] Baal Subject 3
+    { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 558u }, // [64] Baal Subject 4
+    { static_cast<Archetype>(5u), static_cast<Archetype>(10u), 571u }, // [65] Baal Subject 5
+};
+
 } // namespace CastaliaUnique

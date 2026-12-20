@@ -2449,6 +2449,14 @@ def build_superuniques(cfg: dict) -> str:
                     if tval and not tval.endswith(" Opt"):
                         row[tc_col] = f"{tval} Opt"
 
+        if row.get("Class", "").strip():
+            # Castalia v1.2 SuperUnique Dual-Archetype Director:
+            # Route 100% of SuperUniques through EncounterService::decideAura (monumod 30)
+            # and strip vanilla Mod1..3 so zero vanilla affix strings overlap the unified HUD.
+            row["Mod1"] = "30"
+            row["Mod2"] = "0"
+            row["Mod3"] = "0"
+
     return write_tsv("superuniques.txt", headers, rows)
 
 

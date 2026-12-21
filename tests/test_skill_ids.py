@@ -69,8 +69,8 @@ class TestSkillIds(unittest.TestCase):
         _, sk_rows = read_mod_tsv("skills.txt")
         by_id = {int(r["*Id"]): r for r in sk_rows}
         bracket_cap = {
-            ("1", "7"): 1, ("8", "13"): 8, ("14", "20"): 16,
-            ("21", "28"): 24, ("29", "36"): 32, ("32", "36"): 32, ("37", ""): 40,
+            ("1", "7"): 1, ("8", "15"): 8, ("16", "23"): 16,
+            ("24", "31"): 24, ("32", "39"): 32, ("40", ""): 40,
         }
         for r in auto_rows:
             ranges = [(int(r[f"mod{i}min"]), int(r[f"mod{i}max"])) for i in (1, 2, 3) if r.get(f"mod{i}code") == "skill-rand"]

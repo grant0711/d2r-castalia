@@ -397,13 +397,14 @@ def _to_intervals(skill_ids: List[int]) -> List[tuple]:
     return out
 
 # Progression brackets (K = 1..6): (bracket_idx_1based, min_alvl, max_alvl, levelreq)
+# Aligned with Castalia's 6 reworked skill reqlevel tiers: [1, 8, 16, 24, 32, 40].
 STAFFMOD_BRACKETS = [
-    (1, "1", "7", "1"),     # Act 1 Early Normal -> Tier 1
-    (2, "8", "13", "6"),    # Act 1 Late Normal  -> Tiers 1..2
-    (3, "14", "20", "12"),  # Act 2 Normal       -> Tiers 1..3
-    (4, "21", "28", "18"),  # Act 3 Normal       -> Tiers 1..4
-    (5, "29", "36", "24"),  # Act 4 Normal       -> Tiers 1..5
-    (6, "37", "", "30"),    # Act 5 Normal + NM + Hell -> Tiers 1..6 (all 30 class skills eligible!)
+    (1, "1", "7", "1"),     # Act 1 Early Normal -> Tier 1 (req 1)
+    (2, "8", "15", "8"),    # Act 1 Late / Act 2 -> Tiers 1..2 (req 8)
+    (3, "16", "23", "16"),  # Act 2 / Act 3 Normal -> Tiers 1..3 (req 16)
+    (4, "24", "31", "24"),  # Act 3 / Act 4 Normal -> Tiers 1..4 (req 24)
+    (5, "32", "39", "32"),  # Act 5 Normal -> Tiers 1..5 (req 32)
+    (6, "40", "", "40"),    # Nightmare Act 1 -> Hell Act 5 -> Tiers 1..6 (all 30 class skills, req 40!)
 ]
 
 
@@ -523,12 +524,8 @@ def _build_class_staffmod_rows(
         elif k == 2:
             t2_ids = union_ids(2, 2)
             t1_ids = union_ids(1, 1)
-            mid_idx = max(1, len(t1_ids) // 2)
-            t1a, t1b = t1_ids[:mid_idx], t1_ids[mid_idx:]
             for s1, s2, freq in (("1", "1", "3"), ("2", "1", "2"), ("2", "2", "2"), ("3", "2", "1"), ("3", "3", "1")):
                 emit_2skill(min_lvl, max_lvl, lreq, freq, s1, s2, t2_ids, t1_ids)
-            for s1, s2, s3, freq in (("2", "1", "1", "2"), ("2", "2", "1", "1"), ("3", "2", "1", "1"), ("3", "2", "2", "1")):
-                emit_3skill(min_lvl, max_lvl, lreq, freq, s1, s2, s3, t2_ids, t1a, t1b)
         else:
             tk_ids = union_ids(k, k)
             low_a_ids = union_ids(1, k - 1)
@@ -537,19 +534,6 @@ def _build_class_staffmod_rows(
             for s1, s2, freq in (("1", "1", "2"), ("2", "1", "2"), ("2", "2", "2"), ("3", "2", "1"), ("3", "3", "1")):
                 emit_2skill(min_lvl, max_lvl, lreq, freq, s1, s2, tk_ids, low_a_ids)
                 emit_2skill(min_lvl, max_lvl, lreq, freq, s1, s2, hi_b_ids, low_b_ids)
-            mid_tier = max(2, (k + 1) // 2)
-            p1_ids = union_ids(k, k)
-            p2_ids = union_ids(mid_tier, k - 1)
-            p3_ids = union_ids(1, mid_tier - 1)
-            for s1, s2, s3, freq in (
-                ("1", "1", "1", "2"),
-                ("2", "2", "1", "2"),
-                ("3", "2", "1", "2"),
-                ("3", "2", "2", "1"),
-                ("3", "3", "2", "1"),
-                ("3", "3", "3", "1"),
-            ):
-                emit_3skill(min_lvl, max_lvl, lreq, freq, s1, s2, s3, p1_ids, p2_ids, p3_ids)
     return out
 
 
@@ -632,65 +616,72 @@ def build_automagic(cfg: dict) -> str:
         tree: str,
         itype1: str,
         itype2: str,
+        badge_mod: tuple = None,
     ) -> None:
         trs = sor_tree_tiers[tree]
         tree_lo = trs[0][0]
         tk_lo, tk_hi = trs[k - 1]
         for slvl, freq in (("1", "3"), ("2", "2"), ("3", "1")):
+            mods = [("skill-rand", slvl, tree_lo, tk_hi)]
+            if badge_mod is not None:
+                mods.append(badge_mod)
             rows.append(
                 _make_auto_row(
-                    headers, grp, min_lvl, max_lvl, lreq, freq,
-                    [("skill-rand", slvl, tree_lo, tk_hi)],
+                    headers, grp, min_lvl, max_lvl, lreq, freq, mods,
                     itype1=itype1, itype2=itype2,
                 )
             )
         if k >= 2:
             prev_hi = trs[k - 2][1]
             for s1, s2, freq in (("2", "1", "2"), ("2", "2", "1"), ("3", "2", "1"), ("3", "3", "1")):
+                mods = [("skill-rand", s1, tk_lo, tk_hi), ("skill-rand", s2, tree_lo, prev_hi)]
+                if badge_mod is not None:
+                    mods.append(badge_mod)
                 rows.append(
                     _make_auto_row(
-                        headers, grp, min_lvl, max_lvl, lreq, freq,
-                        [("skill-rand", s1, tk_lo, tk_hi), ("skill-rand", s2, tree_lo, prev_hi)],
+                        headers, grp, min_lvl, max_lvl, lreq, freq, mods,
                         itype1=itype1, itype2=itype2,
                     )
                 )
         elif tk_hi > tk_lo:
+            mods = [("skill-rand", "2", tk_lo, tk_lo), ("skill-rand", "1", tk_hi, tk_hi)]
+            if badge_mod is not None:
+                mods.append(badge_mod)
             rows.append(
                 _make_auto_row(
-                    headers, grp, min_lvl, max_lvl, lreq, "2",
-                    [("skill-rand", "2", tk_lo, tk_lo), ("skill-rand", "1", tk_hi, tk_hi)],
+                    headers, grp, min_lvl, max_lvl, lreq, "2", mods,
                     itype1=itype1, itype2=itype2,
                 )
             )
 
     sorc_auto_tiers = [
-        # (k, min_lvl, max_lvl, lreq)
+        # (k, min_lvl, max_lvl, lreq) — aligned with Castalia skill tiers [1, 8, 16, 24, 32, 40]
         (1, "1", "7", "1"),
-        (2, "8", "13", "6"),
-        (3, "14", "20", "12"),
-        (4, "21", "28", "18"),
-        (5, "29", "36", "24"),
-        (6, "37", "", "30"),
+        (2, "8", "15", "8"),
+        (3, "16", "23", "16"),
+        (4, "24", "31", "24"),
+        (5, "32", "39", "32"),
+        (6, "40", "", "40"),
     ]
     for k, min_lvl, max_lvl, lreq in sorc_auto_tiers:
         for tree in _skill_order.SORC_TREE_ORDER:
             _emit_sorc_tree_bundle("303", k, min_lvl, max_lvl, lreq, tree, itype1="orb", itype2="")
             _emit_sorc_tree_bundle("310", k, min_lvl, max_lvl, lreq, tree, itype1="staf", itype2="")
-        # Dedicated Elemental Conduit Staff groups (Fire -> Cold -> Lightning):
+        # Dedicated Elemental Conduit Staff groups (Fire -> Cold -> Lightning), each carrying its colored tooltip badge:
         # 324 = Fire (Long/Quarterstaff/Stalagmite), 325 = Cold (Gnarled/Cedar/Elder), 326 = Lightning (Battle/Gothic/Shillelagh)
-        _emit_sorc_tree_bundle("324", k, min_lvl, max_lvl, lreq, "fire", itype1="sfir", itype2="")
-        _emit_sorc_tree_bundle("325", k, min_lvl, max_lvl, lreq, "cold", itype1="scld", itype2="")
-        _emit_sorc_tree_bundle("326", k, min_lvl, max_lvl, lreq, "lightning", itype1="sltn", itype2="")
+        _emit_sorc_tree_bundle("324", k, min_lvl, max_lvl, lreq, "fire", itype1="sfir", itype2="", badge_mod=("conduit-fire", "", "1", "1"))
+        _emit_sorc_tree_bundle("325", k, min_lvl, max_lvl, lreq, "cold", itype1="scld", itype2="", badge_mod=("conduit-cold", "", "1", "1"))
+        _emit_sorc_tree_bundle("326", k, min_lvl, max_lvl, lreq, "lightning", itype1="sltn", itype2="", badge_mod=("conduit-ltng", "", "1", "1"))
 
     # 4. Rebuild group 305 (Necromancer Shrunken Heads: innate dmg-pois in mod1 + 1-2 Necromancer skill-rand in mod2/mod3)
     nec_tiers = CLASS_SKILL_TIERS["nec"]
     head_stat_tiers = [
         (1, "1", "7", "1", "75", "8", "24"),
-        (2, "8", "13", "6", "75", "16", "48"),
-        (3, "14", "20", "12", "100", "24", "60"),
-        (4, "21", "28", "18", "100", "32", "72"),
-        (5, "29", "36", "24", "100", "48", "96"),
-        (6, "37", "", "30", "100", "64", "128"),
+        (2, "8", "15", "8", "75", "16", "48"),
+        (3, "16", "23", "16", "100", "24", "60"),
+        (4, "24", "31", "24", "100", "32", "72"),
+        (5, "32", "39", "32", "100", "48", "96"),
+        (6, "40", "", "40", "100", "64", "128"),
     ]
     for k, min_lvl, max_lvl, lreq, plen, p_lo, p_hi in head_stat_tiers:
         full_lo, full_hi = nec_tiers[0][0], nec_tiers[k - 1][1]
@@ -747,108 +738,178 @@ def build_automagic(cfg: dict) -> str:
     for grp_id, cls_code, extra_mod in staffmod_groups:
         rows.extend(_build_class_staffmod_rows(headers, grp_id, cls_code, extra_mod=extra_mod))
 
-    # 5b. Curated Synergy & Cross-Tree Hybrid Ensembles (Bracket 6: ilvl 37+, Act 5 Normal -> Hell):
-    #     Double Bracket 6 organic skill-rand frequencies on the 4 reworked classes, then append
-    #     curated 3-skill (or 2-skill when mod1 holds FBR/Light implicit) ensembles at freq=1 each
-    #     (~12-17.5% combined weight = ~1.1-1.25% per specific build, rolling +1..3 per skill).
-    curated_ensembles: Dict[str, List[Tuple[str, str, str]]] = {
+    # 5b. Curated 2-Skill Synergy Pairs across the Full Campaign (Early ilvl 8-23, Mid ilvl 24-39, Endgame ilvl 40+):
+    #     Universal 2-skill cap keeps tooltips crisp & leaves mod3 free for Conduit badges / FBR / Light Radius.
+    #     Pal/Bar/Ass endgame pairs use freq=3 (~50% curated / ~4.2-4.6% per exact pair);
+    #     Sorc Orbs/Omni Staves use freq=2 (~46% curated / ~3.3% per exact pair);
+    #     Conduit Staves use freq=2 (~27% curated / ~13.3% per pure pair) + colored Conduit badge in mod3.
+    early_pairs: Dict[str, List[Tuple[str, str]]] = {
+        # ilvl 8-23, lvlreq 8 (Tier 1-2 skills: Act 1 Late -> Act 3 Normal)
         "sor": [
-            # Pure-Tree Focus (6)
-            ("Hydra", "Inferno", "Enchant"),                       # Pyre Summoner (Hydra + Brimstone Lance + Conflagration)
-            ("Meteor", "Fire Wall", "Fire Ball"),                  # Cataclysm Fire (Meteor + Backdraft + Pyroclasm)
-            ("Frozen Orb", "Glacial Spike", "Frozen Armor"),       # Singularity Cold (Frozen Orb + Icicle Spear + Cryostasis)
-            ("Blizzard", "Ice Blast", "Frozen Armor"),             # Whiteout Cold (Blizzard + Permafrost + Cryostasis)
-            ("Charged Bolt", "Chain Lightning", "Energy Shield"),  # Tempest Ltng (Thunder Storm + Spearbolt + Overcharge)
-            ("Thunder Storm", "Static Field", "Nova"),             # Stormcall Nova (Stormcall + Sunderbolt + Nova)
-            # Cross-Tree Dual-Element & Conduction Ensembles (8)
-            ("Enchant", "Frozen Armor", "Meteor"),                 # Dual-Stance Fire/Cold (Conflagration + Cryostasis + Meteor)
-            ("Enchant", "Frozen Armor", "Blizzard"),               # Dual-Stance Cold/Fire (Conflagration + Cryostasis + Blizzard)
-            ("Frozen Armor", "Energy Shield", "Frozen Orb"),       # Dual-Stance Cold/Ltng (Cryostasis + Overcharge + Frozen Orb)
-            ("Enchant", "Energy Shield", "Hydra"),                 # Dual-Stance Fire/Ltng (Conflagration + Overcharge + Hydra)
-            ("Lightning Mastery", "Enchant", "Frozen Armor"),      # Conduction Fire/Cold Stance Weaver
-            ("Lightning Mastery", "Frozen Armor", "Energy Shield"),# Conduction Cold/Ltng Stance Weaver
-            ("Hydra", "Frozen Orb", "Lightning Mastery"),          # Dual-Capstone Pyre/Orb Conduction
-            ("Blizzard", "Thunder Storm", "Lightning Mastery"),    # Dual-Capstone Blizzard/Stormcall Conduction
+            ("Fire Ball", "Fire Bolt"),
+            ("Fire Wall", "Fire Ball"),
+            ("Frost Nova", "Ice Bolt"),
+            ("Nova", "Lightning"),
+            ("Telekinesis", "Lightning"),
         ],
         "pal": [
-            # Offensive & Multi-Damage Hybrids (9)
-            ("Blessed Hammer", "Sanctuary", "Smite"),              # Castalia Hammerdin
-            ("Fist of the Heavens", "Holy Bolt", "Holy Shock"),    # Cleric / FoH
-            ("Blessed Hammer", "Fist of the Heavens", "Sanctuary"),# Magic/Lightning Hybrid
-            ("Vengeance", "Conviction", "Holy Shield"),            # Elemental Cleaver
-            ("Zeal", "Sacrifice", "Fanaticism"),                   # Zealot
-            ("Zeal", "Vengeance", "Fanaticism"),                   # Phys/Elem Hybrid Zealot
-            ("Charge", "Smite", "Vigor"),                          # Charger / Smiter
-            ("Holy Fire", "Holy Shock", "Zeal"),                   # Dual-Aura Elemental Zealot
-            ("Holy Freeze", "Resist Cold", "Charge"),              # Frost Charger
-            # Defensive & Party Anchor Paladins (4)
-            ("Holy Shield", "Defiance", "Salvation"),              # Iron Bastion Tank
-            ("Prayer", "Cleansing", "Meditation"),                 # Sanctuary Healer / Support
-            ("Redemption", "Thorns", "Holy Shield"),               # Retribution / Sustain Tank
-            ("Conversion", "Holy Shield", "Conviction"),           # Co-Op Frontline Controller
+            ("Sacrifice", "Might"),
+            ("Smite", "Defiance"),
+            ("Holy Bolt", "Prayer"),
+            ("Holy Fire", "Might"),
+            ("Thorns", "Defiance"),
         ],
         "bar": [
-            ("Whirlwind", "Leap Attack", "Battle Orders"),         # Whirlwind Leaper
-            ("Whirlwind", "Berserk", "Battle Orders"),             # Phys/Magic Whirlwind Hybrid
-            ("Frenzy", "Berserk", "Grim Ward"),                    # Frenzy/Berserk + Bloodlust
-            ("Frenzy", "Grim Ward", "Mace Mastery"),               # Pure Frenzy + Bloodlust + Battle Fervor
-            ("Berserk", "Grim Ward", "War Cry"),                   # Heavy Berserker + Bloodlust + War Cry
-            ("Stun", "Concentrate", "Iron Skin"),                  # Shield Wall Tank (Shield Slam + Concentrate + Iron Skin)
-            ("Double Throw", "Double Swing", "Throwing Mastery"),  # Barrage Thrower (Barrage + Flurry + Throwing Mastery)
-            ("Double Throw", "Berserk", "Increased Speed"),        # Throw/Magic Skirmisher
-            ("Leap Attack", "War Cry", "Battle Orders"),           # Leap/Warcry Bruiser
-            ("War Cry", "Battle Orders", "Battle Command"),        # Warcry Commander
-            ("Taunt", "Find Item", "Find Potion"),                 # Reckless Vanguard (Taunt + Enduring Cry + Second Wind)
+            ("Double Swing", "Taunt"),
+            ("Bash", "Shout"),
+            ("Leap", "Shout"),
+            ("Double Swing", "Throwing Mastery"),
+            ("Taunt", "Find Item"),
         ],
         "ass": [
-            ("Lightning Sentry", "Death Sentry", "Wake of Fire Sentry"), # Tri-Sentry Trapper
-            ("Lightning Sentry", "Death Sentry", "Fade"),                # Dual-Sentry Survivor
-            ("Fists of Fire", "Wake of Fire Sentry", "Dragon Claw"),     # Pyro Martial-Trap
-            ("Blades of Ice", "Death Sentry", "Dragon Claw"),            # Frost Martial-Trap
-            ("Claws of Thunder", "Lightning Sentry", "Dragon Talon"),    # Storm Martial-Trap
-            ("Fists of Fire", "Blades of Ice", "Dragon Claw"),           # Dual-Element Martial
-            ("Inferno Sentry", "Blade Fury", "Blade Shield"),            # Blade / Shuriken
-            ("Inferno Sentry", "Venom", "Shadow Master"),                # Shadow Blade Hybrid
-            ("Royal Strike", "Dragon Claw", "Fade"),                     # Omnislash Finisher
-            ("Royal Strike", "Claws of Thunder", "Quickness"),           # Storm Omnislash
-            ("Charged Bolt Sentry", "Cobra Strike", "Psychic Hammer"),   # Soul Siphon Sustain (Soul Siphon + Cobra + Flow)
+            ("Tiger Strike", "Dragon Talon"),
+            ("Fists of Fire", "Dragon Talon"),
+            ("Fire Trauma", "Shock Field"),
+            ("Blade Sentinel", "Claw Mastery"),
+            ("Cloak of Shadows", "Weapon Block"),
+        ],
+    }
+    mid_pairs: Dict[str, List[Tuple[str, str]]] = {
+        # ilvl 24-39, lvlreq 24 (Tier 1-4 skills: Act 3 Late -> Act 5 Normal)
+        "sor": [
+            ("Meteor", "Fire Ball"),
+            ("Enchant", "Fire Wall"),
+            ("Frozen Armor", "Ice Blast"),
+            ("Chilling Armor", "Ice Blast"),
+            ("Chain Lightning", "Static Field"),
+            ("Thunder Storm", "Nova"),
+            ("Enchant", "Frozen Armor"),
+            ("Meteor", "Ice Blast"),
+        ],
+        "pal": [
+            ("Blessed Hammer", "Concentration"),
+            ("Zeal", "Holy Fire"),
+            ("Zeal", "Holy Freeze"),
+            ("Charge", "Vigor"),
+            ("Vengeance", "Holy Freeze"),
+            ("Holy Bolt", "Cleansing"),
+            ("Smite", "Vigor"),
+        ],
+        "bar": [
+            ("Leap Attack", "Battle Cry"),
+            ("Concentrate", "Iron Skin"),
+            ("Double Throw", "Double Swing"),
+            ("Double Throw", "Increased Speed"),
+            ("Bash", "Battle Cry"),
+            ("Taunt", "Find Potion"),
+        ],
+        "ass": [
+            ("Wake of Fire Sentry", "Death Sentry"),
+            ("Fists of Fire", "Dragon Claw"),
+            ("Blades of Ice", "Dragon Claw"),
+            ("Claws of Thunder", "Dragon Talon"),
+            ("Blade Fury", "Claw Mastery"),
+            ("Shadow Warrior", "Mind Blast"),
+        ],
+    }
+    endgame_pairs: Dict[str, List[Tuple[str, str]]] = {
+        # ilvl 40+, lvlreq 40 (All Tiers 1-6 incl. lvl-40 capstones: Nightmare Act 1 -> Hell Baal)
+        "sor": [
+            # Pure-Tree Focus (6)
+            ("Hydra", "Inferno"),               # Pyre Summoner (Hydra + Brimstone Lance)
+            ("Meteor", "Fire Ball"),            # Cataclysm Fire (Meteor + Pyroclasm)
+            ("Frozen Orb", "Glacial Spike"),    # Singularity Cold (Frozen Orb + Icicle Spear)
+            ("Blizzard", "Ice Blast"),          # Whiteout Cold (Blizzard + Permafrost)
+            ("Charged Bolt", "Chain Lightning"),# Tempest Ltng (Thunder Storm + Spearbolt)
+            ("Thunder Storm", "Nova"),          # Stormcall Nova (Stormcall + Nova)
+            # Cross-Tree Dual-Stance & Conduction (8)
+            ("Enchant", "Frozen Armor"),        # Universal Fire/Cold Dual-Stance
+            ("Frozen Armor", "Energy Shield"),  # Universal Cold/Ltng Dual-Stance
+            ("Enchant", "Energy Shield"),       # Universal Fire/Ltng Dual-Stance
+            ("Enchant", "Blizzard"),            # Fire/Cold Stance + Capstone
+            ("Frozen Armor", "Meteor"),         # Cold/Fire Stance + Capstone
+            ("Hydra", "Frozen Orb"),            # Dual-Capstone Fire/Cold
+            ("Blizzard", "Thunder Storm"),      # Dual-Capstone Cold/Ltng
+            ("Lightning Mastery", "Energy Shield"), # Conduction + Overcharge Anchor
+        ],
+        "pal": [
+            # Offensive & Hybrids (9)
+            ("Blessed Hammer", "Sanctuary"),
+            ("Fist of the Heavens", "Holy Bolt"),
+            ("Blessed Hammer", "Fist of the Heavens"),
+            ("Vengeance", "Conviction"),
+            ("Zeal", "Fanaticism"),
+            ("Zeal", "Vengeance"),
+            ("Charge", "Vigor"),
+            ("Holy Fire", "Holy Shock"),
+            ("Holy Freeze", "Charge"),
+            # Defensive & Party Support (4)
+            ("Holy Shield", "Defiance"),
+            ("Holy Shield", "Salvation"),
+            ("Prayer", "Meditation"),
+            ("Redemption", "Thorns"),
+        ],
+        "bar": [
+            ("Whirlwind", "Battle Orders"),
+            ("Whirlwind", "Berserk"),
+            ("Frenzy", "Grim Ward"),            # Frenzy + Bloodlust
+            ("Frenzy", "Berserk"),
+            ("Berserk", "War Cry"),
+            ("Stun", "Iron Skin"),              # Shield Slam + Iron Skin
+            ("Double Throw", "Double Swing"),   # Barrage + Flurry
+            ("Double Throw", "Throwing Mastery"),
+            ("Leap Attack", "War Cry"),
+            ("War Cry", "Battle Orders"),
+            ("Taunt", "Find Item"),             # Taunt + Enduring Cry
+        ],
+        "ass": [
+            ("Lightning Sentry", "Death Sentry"),
+            ("Lightning Sentry", "Wake of Fire Sentry"),
+            ("Fists of Fire", "Dragon Claw"),
+            ("Blades of Ice", "Dragon Claw"),
+            ("Claws of Thunder", "Dragon Talon"),
+            ("Fists of Fire", "Blades of Ice"),
+            ("Inferno Sentry", "Blade Fury"),   # Blade Sentinel + Blade Fury
+            ("Venom", "Shadow Master"),
+            ("Royal Strike", "Dragon Claw"),    # Omnislash + Dragon Claw
+            ("Royal Strike", "Fade"),           # Omnislash + Fade
+            ("Charged Bolt Sentry", "Cobra Strike"), # Soul Siphon + Cobra Strike
         ],
     }
     ensemble_group_specs = [
-        ("303", "sor", None, "weap", "armo"),
-        ("310", "sor", None, "weap", "armo"),
-        ("304", "pal", None, "weap", "armo"),
-        ("312", "pal", None, "weap", "armo"),
-        ("318", "pal", ("block2", "", "15", "15"), "weap", "armo"),
-        ("319", "pal", ("block2", "", "-15", "-15"), "weap", "armo"),
-        ("313", "bar", None, "weap", "armo"),
-        ("322", "bar", ("light", "", "-4", "-4"), "weap", "armo"),
-        ("315", "ass", None, "weap", "armo"),
+        ("303", "sor", None, "orb", "", "2"),
+        ("310", "sor", None, "staf", "", "2"),
+        ("304", "pal", None, "weap", "armo", "3"),
+        ("312", "pal", None, "weap", "armo", "3"),
+        ("318", "pal", ("block2", "", "15", "15"), "weap", "armo", "3"),
+        ("319", "pal", ("block2", "", "-15", "-15"), "weap", "armo", "3"),
+        ("313", "bar", None, "weap", "armo", "3"),
+        ("322", "bar", ("light", "", "-4", "-4"), "weap", "armo", "3"),
+        ("315", "ass", None, "weap", "armo", "3"),
     ]
-    ensemble_grp_ids = {g for g, _, _, _, _ in ensemble_group_specs} | {"324", "325", "326"}
-    # Double Bracket 6 organic frequencies in these groups so curated ensembles stay a subtle ~12-17.5%
-    for r in rows[head_count:]:
-        if r.get("group") in ensemble_grp_ids and r.get("level") == "37" and r.get("maxlevel", "") == "":
-            f_val = int(r.get("frequency") or "0")
-            if f_val > 0:
-                r["frequency"] = str(f_val * 2)
-    for grp_id, cls_code, extra_mod, it1, it2 in ensemble_group_specs:
-        for s1, s2, s3 in curated_ensembles[cls_code]:
-            if extra_mod is None:
-                mods = [("skill", s1, "1", "3"), ("skill", s2, "1", "3"), ("skill", s3, "1", "3")]
-            else:
-                mods = [extra_mod, ("skill", s1, "1", "3"), ("skill", s2, "1", "3")]
-            rows.append(_make_auto_row(headers, grp_id, "37", "", "30", "1", mods, itype1=it1, itype2=it2))
-    # Pure-tree curated ensembles for Elemental Conduit Staves (324=Fire, 325=Cold, 326=Lightning; freq=2 -> 15.4% combined)
-    conduit_ensembles = [
-        ("324", "sfir", curated_ensembles["sor"][0:2]),  # Fire: Pyre Summoner, Cataclysm Fire
-        ("325", "scld", curated_ensembles["sor"][2:4]),  # Cold: Singularity Cold, Whiteout Cold
-        ("326", "sltn", curated_ensembles["sor"][4:6]),  # Lightning: Tempest Ltng, Stormcall Nova
+    for grp_id, cls_code, extra_mod, it1, it2, end_freq in ensemble_group_specs:
+        for min_l, max_l, lreq, pair_dict, freq_str in (
+            ("8", "23", "8", early_pairs, "3" if cls_code != "sor" else "2"),
+            ("24", "39", "24", mid_pairs, "3" if cls_code != "sor" else "2"),
+            ("40", "", "40", endgame_pairs, end_freq),
+        ):
+            for s1, s2 in pair_dict[cls_code]:
+                mods = [("skill", s1, "1", "3"), ("skill", s2, "1", "3")]
+                if extra_mod is not None:
+                    mods.insert(0, extra_mod)
+                rows.append(_make_auto_row(headers, grp_id, min_l, max_l, lreq, freq_str, mods, itype1=it1, itype2=it2))
+
+    # Pure-tree curated 2-skill pairs for Elemental Conduit Staves (Early, Mid, Endgame) + colored Conduit badge in mod3
+    conduit_specs = [
+        ("324", "sfir", ("conduit-fire", "", "1", "1"), early_pairs["sor"][0:2], mid_pairs["sor"][0:2], endgame_pairs["sor"][0:2]),
+        ("325", "scld", ("conduit-cold", "", "1", "1"), early_pairs["sor"][2:3], mid_pairs["sor"][2:4], endgame_pairs["sor"][2:4]),
+        ("326", "sltn", ("conduit-ltng", "", "1", "1"), early_pairs["sor"][3:5], mid_pairs["sor"][4:6], endgame_pairs["sor"][4:6]),
     ]
-    for grp_id, it1, ens_list in conduit_ensembles:
-        for s1, s2, s3 in ens_list:
-            mods = [("skill", s1, "1", "3"), ("skill", s2, "1", "3"), ("skill", s3, "1", "3")]
-            rows.append(_make_auto_row(headers, grp_id, "37", "", "30", "2", mods, itype1=it1, itype2=""))
+    for grp_id, it1, badge_mod, e_list, m_list, g_list in conduit_specs:
+        for min_l, max_l, lreq, p_list in (("8", "23", "8", e_list), ("24", "39", "24", m_list), ("40", "", "40", g_list)):
+            for s1, s2 in p_list:
+                mods = [("skill", s1, "1", "3"), ("skill", s2, "1", "3"), badge_mod]
+                rows.append(_make_auto_row(headers, grp_id, min_l, max_l, lreq, "2", mods, itype1=it1, itype2=""))
 
     # 6. Add Shield Block Rate & Helm Light Radius implicit automagic groups (316, 317, 320, 321):
     # - 316: Light Standard Shields (+15% Faster Block Rate)

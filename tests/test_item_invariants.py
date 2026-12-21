@@ -149,8 +149,11 @@ class TestItemInvariants(unittest.TestCase):
             "318": "pal", "319": "pal", "322": "bar", "323": "dru",
         }
         bracket_to_reqcap = {
-            ("1", "7"): 1, ("8", "13"): 8, ("14", "20"): 16,
-            ("21", "28"): 24, ("29", "36"): 32, ("37", ""): 40,
+            ("1", "7"): 1, ("8", "15"): 8, ("16", "23"): 16,
+            ("24", "31"): 24, ("32", "39"): 32, ("40", ""): 40,
+        }
+        curated_band_reqcap = {
+            ("8", "23"): 8, ("24", "39"): 24, ("40", ""): 40,
         }
         seen_by_grp_bracket = {
             (g, b): set()
@@ -164,6 +167,10 @@ class TestItemInvariants(unittest.TestCase):
                 continue
             cls_code = grp_to_cls[grp]
             bkey = (r.get("level", ""), r.get("maxlevel", ""))
+            has_sr = any(r.get(f"mod{idx}code") == "skill-rand" for idx in (1, 2, 3))
+            if not has_sr:
+                self.assertIn(bkey, curated_band_reqcap, f"Unexpected curated band {bkey} in group {grp}")
+                continue
             self.assertIn(bkey, bracket_to_reqcap)
             req_cap = bracket_to_reqcap[bkey]
             row_ranges = []

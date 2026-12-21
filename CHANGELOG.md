@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.3] - 2026-12-21
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Aligned all Fiend (batdemon) variants to Res: Ltng / Weak: Phys to match their lightning attack identity and Gloombats; updated Compendium Monsters HUD screenshots (Diamond Silver-White Phys), Act 2/3 biome percentages, Cruel obsidian-black color note, and cleaned up player-facing HUD copy.
+
 ## [v1.2.2] - 2026-12-20
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

@@ -79,6 +79,10 @@
             "dsc2textb2": "StrSkillCastingDelayPlural",
             "dsc2calca2": "50",
             "dsc2calcb2": "25",
+            "dsc3line1": "",
+            "dsc3texta1": "",
+            "dsc3textb1": "",
+            "dsc3calca1": "",
             "dsc3line2": "",
             "dsc3texta2": "",
             "dsc3textb2": "",
@@ -125,7 +129,7 @@
         [
           61051,
           "ModBarWarCryPhysMagBreak",
-          "Armor Break: Strips %d Tier of Physical Resistance"
+          "Armor Break: %d Tier"
         ],
         [
           61055,
@@ -135,7 +139,7 @@
         [
           0,
           "skillld154",
-          "stuns nearby enemies and breaks\n1 tier of their physical resistance"
+          "stuns nearby enemies and breaks their armor"
         ]
       ]
     }

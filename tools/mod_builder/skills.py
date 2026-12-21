@@ -543,9 +543,9 @@ def build_skill_strings(cfg: dict) -> str:
         (5008, "skillan219", "Summon Ally"),
         (5007, "skillld219", "Opens a 15-second one-way portal from Town for fallen allies"),
         # Castalia Armor Break tooltips (Amplify Damage = 2 tiers, Decrepify = 1 tier)
-        (61190, "ModArmorBreakTiers", "Armor Break: Strips %d Tiers of Physical Resistance"),
-        (0, "skillld66", "curses enemies, breaking up to 2 tiers\nof their physical resistance"),
-        (0, "skillld87", "curses enemies, slowing and weakening them\nand breaking 1 tier of physical resistance"),
+        (61190, "ModArmorBreakTiers", "Armor Break: %d Tiers"),
+        (0, "skillld66", "curses enemies, breaking up to 2 tiers of armor"),
+        (0, "skillld87", "curses enemies, slowing, weakening, and breaking armor"),
     ]
     for eng in CLASS_ENGINES:
         updates.extend(eng.string_updates())

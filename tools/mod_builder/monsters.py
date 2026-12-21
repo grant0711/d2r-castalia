@@ -920,10 +920,8 @@ def _get_monster_affinity(
     # B) Only Vulnerable ("Vulnerable: <Element>")
     if base_id == "vampire1":
         return ("Ma", 2, None, 0)
-    if base_id == "batdemon1":
-        if mon_id in {"batdemon3", "batdemon6"}:  # Gloombats (El1=ltng)
-            return ("Dm", 1, "Li", 1)
-        return ("Li", 1, None, 0)
+    if base_id == "batdemon1":  # All batdemons (Fiends/Gloombats/Blood Divers) deal Lightning (El1=ltng)
+        return ("Dm", 1, "Li", 1)
     if base_id == "mosquito1":
         return ("Li", t_weak, None, 0)
     if base_id == "deathmauler1":

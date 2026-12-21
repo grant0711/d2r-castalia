@@ -1291,7 +1291,6 @@ def _apply_diegetic_affix_colors(rows: List[Dict[str, str]]) -> None:
       - Regal Gold (lgld): +Class Skills & non-Sorc +Skill Tabs
     """
     for r in rows:
-        r["transform"] = ""
         r["transformcolor"] = ""
         if r.get("spawnable") != "1":
             continue
@@ -1308,7 +1307,7 @@ def _apply_diegetic_affix_colors(rows: List[Dict[str, str]]) -> None:
             col = "dred"
         elif m1 == "lifesteal":
             col = "cred"
-        # Cold (Sapphire Blue) + Mana Steal + FCR
+        # Cold (Sapphire Blue) + Mana Steal
         elif m1 == "extra-cold" or (m1 == "skilltab" and p1 == "4"):
             col = "cblu"
         elif m1 == "res-cold" and mmax >= 20:
@@ -1317,16 +1316,12 @@ def _apply_diegetic_affix_colors(rows: List[Dict[str, str]]) -> None:
             col = "dblu"
         elif m1 == "manasteal":
             col = "cblu"
-        elif m1 in ("cast2", "cast3"):
-            col = "lblu"
-        # Lightning (Topaz Yellow) + IAS
+        # Lightning (Topaz Yellow)
         elif m1 == "extra-ltng" or (m1 == "skilltab" and p1 == "3"):
             col = "lyel"
         elif m1 == "res-ltng" and mmax >= 20:
             col = "lyel"
         elif m1 in ("ltng-min", "dmg-ltng"):
-            col = "dyel"
-        elif m1 in ("swing2", "swing3"):
             col = "dyel"
         # Poison (Emerald Green)
         elif m1 == "res-pois" and mmax >= 20:
@@ -1344,7 +1339,6 @@ def _apply_diegetic_affix_colors(rows: List[Dict[str, str]]) -> None:
         elif m1 in ("ama", "sor", "nec", "pal", "bar", "dru", "ass", "war") or m1 == "skilltab":
             col = "lgld"
         if col:
-            r["transform"] = "1"
             r["transformcolor"] = col
 
 

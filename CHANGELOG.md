@@ -8,11 +8,20 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.3] - 2026-12-21
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Aligned all Fiend (batdemon) variants to Res: Ltng / Weak: Phys to match their lightning attack identity and Gloombats; updated Compendium Monsters HUD screenshots (Diamond Silver-White Phys), Act 2/3 biome percentages, Cruel obsidian-black color note, and cleaned up player-facing HUD copy.
+
 ## [v1.2.2] - 2026-12-20
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
 
-Shifted monster resistance baseline to 5%/15%/25% (N/NM/Hell) with an exact 95% Hell cap matching player +Max Res parity (zero clamping distortion, 5x more damage against Res++ foes vs 99%), allowed Hexweaver aura to stack cleanly with Ravager Amplify Damage (no curse overwriting), and capped vendor-shopped Cruel weapons at 300% ED while reserving 267-399% Magic Cruel exclusively for field drops.
+- **95% Monster Resistance Parity & Zero-Spreadsheet Combat:** Shifted monster resistance baselines to `5% / 15% / 25%` (N/NM/Hell) with an exact `95%` Hell cap matching player `+Max Res` parity; added the **Armor Break Floor** (`Taunt`, `War Cry`, `Decrepify`, and `Amplify Damage` strip bonus Physical Resistance down to Neutral without pushing Neutral/Weak monsters lower) and concise Armor Break tooltips.
+- **Elemental Conduit Staves & Curated 2-Skill Pairs:** Turned Long (`Fire Conduit`), Gnarled (`Cold Conduit`), and Battle (`Lightning Conduit`) staff lines into dedicated elemental conduits with colored badges, matching `+% Elemental Skill Damage` (including Early Normal tier), weighted `+Skill Tab` & `75%` single-resist affinity, and `rareprefix` alignment; fixed Sorceress `skilltab` prefix IDs (`3=Ltng, 4=Cold, 5=Fire`); capped automagic skill rolls at 2 with Early/Mid/Endgame curated pairs across Sorc/Pal/Bar/Ass.
+- **Item Readability & Diegetic Colors:** Applied a 7-band `descpriority` tooltip hierarchy, enforced the 6-color diegetic affix tinting palette (preserving obsidian-black Cruel weapons), removed `+50% Damage to Undead` noise from Staves/Wands, excluded Staves from Knockback, capped vendor-shopped Cruel weapons at `300% ED` (reserving `267–399%` Magic Cruel for field drops), and allowed Hexweaver aura to stack cleanly with Ravager Amplify Damage.
+- **Compendium Monsters Overhaul:** Added the "Read the Badge, Pick Your Tool" quick-start hero box, Tactical Encounter Pacing / Difficulty Index / 5-Act Biome Rework table, and Unified 6-Color Grammar appendix.
 
 ## [v1.2.1] - 2026-12-20
 

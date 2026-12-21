@@ -943,11 +943,11 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 2u, { 0, -2, 0, 0, 0, 0 } }, // [133] vampire3
     { 2u, { 0, -2, 0, 0, 0, 0 } }, // [134] vampire4
     { 2u, { 0, -2, 0, 0, 0, 0 } }, // [135] vampire5
-    { 0u, { 0, 0, 0, -1, 0, 0 } }, // [136] batdemon1
-    { 0u, { 0, 0, 0, -1, 0, 0 } }, // [137] batdemon2
+    { 0u, { -1, 0, 0, 1, 0, 0 } }, // [136] batdemon1
+    { 0u, { -1, 0, 0, 1, 0, 0 } }, // [137] batdemon2
     { 0u, { -1, 0, 0, 1, 0, 0 } }, // [138] batdemon3
-    { 0u, { 0, 0, 0, -1, 0, 0 } }, // [139] batdemon4
-    { 0u, { 0, 0, 0, -1, 0, 0 } }, // [140] batdemon5
+    { 0u, { -1, 0, 0, 1, 0, 0 } }, // [139] batdemon4
+    { 0u, { -1, 0, 0, 1, 0, 0 } }, // [140] batdemon5
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [141] fetish1
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [142] fetish2
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [143] fetish3
@@ -1457,8 +1457,8 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 1u, { 0, 0, 2, 0, 0, 0 } }, // [647] fallenshaman8
     { 2u, { -1, 0, 0, 0, 0, 2 } }, // [648] skeleton6
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [649] skeleton7
-    { 0u, { 0, 0, 0, -1, 0, 0 } }, // [650] batdemon6
-    { 0u, { 0, 0, 0, -1, 0, 0 } }, // [651] batdemon7
+    { 0u, { -1, 0, 0, 1, 0, 0 } }, // [650] batdemon6
+    { 0u, { -1, 0, 0, 1, 0, 0 } }, // [651] batdemon7
     { 0u, { 2, -2, 0, 0, 0, 0 } }, // [652] bloodlord6
     { 0u, { 2, -2, 0, 0, 0, 0 } }, // [653] bloodlord7
     { 0u, { 0, 0, 0, 2, -2, 0 } }, // [654] scarab6

@@ -697,6 +697,11 @@ def build_magicprefix(cfg: dict) -> str:
         if r.get("spawnable") != "1" or r.get("version") == "0":
             continue
         # Fix vanilla D2R typo: 'staff' -> 'staf' so Sorceress +1/+2/+3 Skill Tab prefixes spawn on Staves!
+        # Also remap vanilla Sorceress skilltab IDs to match Castalia's reordered charstats.txt tabs:
+        #   Vanilla:  3=Fire, 4=Lightning, 5=Cold
+        #   Castalia: 3=Lightning (Page 1), 4=Cold (Page 2), 5=Fire (Page 3)
+        if r.get("mod1code") == "skilltab" and r.get("mod1param") in ("3", "4", "5"):
+            r["mod1param"] = {"3": "5", "4": "3", "5": "4"}[r["mod1param"]]
         for _idx in range(1, 8):
             if r.get(f"itype{_idx}", "").strip() == "staff":
                 r[f"itype{_idx}"] = "staf"
@@ -864,9 +869,9 @@ def build_magicprefix(cfg: dict) -> str:
     staff_extra_prefixes = [
         # (Name, rare, level, levelreq, freq, grp, mcode, mparam, mmin, mmax)
         ("Seraph's",    "",  "72", "65", "1", "125", "sor",        "",  "3",   "3"),
-        ("Hellfire",    "",  "76", "68", "1", "125", "skilltab",   "3", "4",   "4"),
-        ("Tempest",     "",  "76", "68", "1", "125", "skilltab",   "4", "4",   "4"),
-        ("Frostbound",  "",  "76", "68", "1", "125", "skilltab",   "5", "4",   "4"),
+        ("Hellfire",    "",  "76", "68", "1", "125", "skilltab",   "5", "4",   "4"),
+        ("Tempest",     "",  "76", "68", "1", "125", "skilltab",   "3", "4",   "4"),
+        ("Frostbound",  "",  "76", "68", "1", "125", "skilltab",   "4", "4",   "4"),
         ("Leviathan's", "1", "65", "55", "2", "115", "mana",       "",  "121", "180"),
         # Staff-only +% Elemental Skill Damage (grp 147, unlocks lvl 32; Rare 8-15%, Magic-only apex 16-25%)
         ("Burning",     "1", "32", "32", "2", "147", "extra-fire", "",  "8",   "15"),
@@ -1073,11 +1078,12 @@ def build_magicprefix(cfg: dict) -> str:
         m1 = r.get("mod1code", "")
         p1 = r.get("mod1param", "")
         elem = None
-        if m1 == "extra-fire" or (m1 == "skilltab" and p1 == "3"):
+        # Castalia Sorceress skilltab IDs: 3=Lightning (Page 1), 4=Cold (Page 2), 5=Fire (Page 3)
+        if m1 == "extra-fire" or (m1 == "skilltab" and p1 == "5"):
             elem = "fire"
-        elif m1 == "extra-cold" or (m1 == "skilltab" and p1 == "5"):
+        elif m1 == "extra-cold" or (m1 == "skilltab" and p1 == "4"):
             elem = "cold"
-        elif m1 == "extra-ltng" or (m1 == "skilltab" and p1 == "4"):
+        elif m1 == "extra-ltng" or (m1 == "skilltab" and p1 == "3"):
             elem = "ltng"
         if elem is None:
             continue

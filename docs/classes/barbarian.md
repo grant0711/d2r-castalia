@@ -174,14 +174,14 @@ calc1 = clc5 + ((EXHAUST_PCT) * clc6) / 100
 | :---: | :---: | :--- | :--- | :--- | :--- |
 | 1.1 | 1 | **Shout** (`shout`) | `done` / `final` | `func -/68` `CD 2s` `state:shout` `Conduction` | reduces damage taken by you and your party |
 | 1.3 | 1 | **Enduring Cry** (`find_item`) | `done` / `final` | `func -/68` `CD 2s` `state:bar_battle_trance` `Conduction` | increases maximum stamina for you and your party |
-| 2.2 | 8 | **Taunt** (`taunt`) | `done` / `final` | `func -/71` `CD 2s` `state:taunt` | enrages a monster into relentlessly attacking |
+| 2.2 | 8 | **Taunt** (`taunt`) | `done` / `final` | `func -/71` `CD 2s` `state:taunt` | enrages a monster into relentlessly attacking / and breaks 1 tier of its physical resistance |
 | 3.2 | 16 | **Howl** (`howl`) | `done` / `final` | `func -/22` `CD 2s` `state:terror` `Conduction` | sends nearby monsters / scrambling away in fear |
 | 3.3 | 16 | **Second Wind** (`find_potion`) | `done` / `final` | `func -/68` `CD 2s` `state:bar_second_wind` | restores stamina to you and your party |
 | 4.1 | 24 | **Battle Command** (`battle_command`) | `done` / `final` | `func -/68` `CD 2s` `state:battlecommand` | restores life to you and your party |
 | 4.2 | 24 | **Battle Cry** (`battle_cry`) | `done` / `final` | `func -/68` `CD 2s` `state:battlecry` `Conduction` | fearsome cry that decreases / enemies' defense and damage |
 | 5.1 | 32 | **Battle Orders** (`battle_orders`) | `done` / `final` | `func -/68` `CD 2s` `state:battleorders` `Conduction` | increases maximum life for you and your party |
 | 5.3 | 32 | **Bloodlust** (`grim_ward`) | `done` / `final` | `func -/18` `CD 2s` `state:bar_totem_debuff` `Conduction` | boosts exhausted attacks for you, but drains life |
-| 6.2 | 40 | **War Cry** (`war_cry`) | `done` / `final` | `func -/68` `CD 2s` `state:bar_warcry_debuff` `Conduction` | stuns nearby enemies and lowers their / physical resistance |
+| 6.2 | 40 | **War Cry** (`war_cry`) | `done` / `final` | `func -/68` `CD 2s` `state:bar_warcry_debuff` `Conduction` | stuns nearby enemies and breaks / 1 tier of their physical resistance |
 
 ### Shared Helpers (`specs/_shared.json` — variant `final`)
 

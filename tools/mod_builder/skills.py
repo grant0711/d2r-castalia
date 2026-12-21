@@ -423,13 +423,27 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
     # 100% free for parallel srvdofunc auras (e.g. Pal Corpse Reap on cc1) and combat itemevents.
 
     # Physical resistance strip alignment with Castalia's ±35%/±70% resistance grid:
-    # Amplify Damage = -70% PDR (2 tiers), Decrepify = -35% PDR/Slow/Dmg (1 tier).
+    # Amplify Damage = 2-tier Armor Break (-70% PDR), Decrepify = 1-tier Armor Break (-35% PDR/Slow/Dmg).
     for _r in s_rows:
         sk_name = (_r.get("skill") or "").strip()
         if sk_name == "Amplify Damage":
             _r["Param5"] = "70"
         elif sk_name == "Decrepify":
             _r["Param5"] = "-35"
+    for _dr in d_rows:
+        sd_name = (_dr.get("skilldesc") or "").strip()
+        if sd_name == "amplify damage":
+            _dr["descline3"] = "74"
+            _dr["desctexta3"] = "ModArmorBreakTiers"
+            _dr["desctextb3"] = ""
+            _dr["desccalca3"] = "2"
+            _dr["desccalcb3"] = ""
+        elif sd_name == "decrepify":
+            _dr["descline3"] = "74"
+            _dr["desctexta3"] = "ModBarWarCryPhysMagBreak"
+            _dr["desctextb3"] = ""
+            _dr["desccalca3"] = "1"
+            _dr["desccalcb3"] = ""
 
     # Append 8 dedicated monster-only aura clones (decoupled from Paladin Aura Mana Devotion clc6
     # and Resist Fire/Cold/Lightning synergies) for Curated Captains via monprop.txt `aura`.
@@ -528,6 +542,10 @@ def build_skill_strings(cfg: dict) -> str:
         # the Expedition Summoning Stone's `Summon Ally` skill, so bake its name & tooltip statically.
         (5008, "skillan219", "Summon Ally"),
         (5007, "skillld219", "Opens a 15-second one-way portal from Town for fallen allies"),
+        # Castalia Armor Break tooltips (Amplify Damage = 2 tiers, Decrepify = 1 tier)
+        (61190, "ModArmorBreakTiers", "Armor Break: Strips %d Tiers of Physical Resistance"),
+        (0, "skillld66", "curses enemies, breaking up to 2 tiers\nof their physical resistance"),
+        (0, "skillld87", "curses enemies, slowing and weakening them\nand breaking 1 tier of physical resistance"),
     ]
     for eng in CLASS_ENGINES:
         updates.extend(eng.string_updates())

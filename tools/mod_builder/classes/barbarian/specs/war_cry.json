@@ -63,7 +63,7 @@
             "descline2": "74",
             "desctexta2": "ModBarWarCryPhysMagBreak",
             "desctextb2": "",
-            "desccalca2": "-clc1",
+            "desccalca2": "1",
             "desccalcb2": "",
             "descline3": "36",
             "desctexta3": "StrSkillDurationSingular",
@@ -125,7 +125,7 @@
         [
           61051,
           "ModBarWarCryPhysMagBreak",
-          "Enemy Physical Resistance: %+d%%"
+          "Armor Break: Strips %d Tier of Physical Resistance"
         ],
         [
           61055,
@@ -135,7 +135,7 @@
         [
           0,
           "skillld154",
-          "stuns nearby enemies and lowers their\nphysical resistance"
+          "stuns nearby enemies and breaks\n1 tier of their physical resistance"
         ]
       ]
     }

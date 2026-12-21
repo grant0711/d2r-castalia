@@ -52,7 +52,7 @@
             "descline1": "74",
             "desctexta1": "ModBarWarCryPhysMagBreak",
             "desctextb1": "",
-            "desccalca1": "-clc1",
+            "desccalca1": "1",
             "desccalcb1": "",
             "descline2": "74",
             "desctexta2": "ModBarTauntEnemyAR",
@@ -92,6 +92,11 @@
           61121,
           "ModBarTauntEnemyAR",
           "Enemy Attack Rating: %+d%%"
+        ],
+        [
+          0,
+          "skillld137",
+          "enrages a monster into relentlessly attacking\nand breaks 1 tier of its physical resistance"
         ]
       ]
     }

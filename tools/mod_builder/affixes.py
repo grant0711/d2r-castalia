@@ -1244,7 +1244,78 @@ def build_magicprefix(cfg: dict) -> str:
             conduit_boost_clones.append(_clone_affix_for_types(r, [conduit_tag], freq="2", etypes=[]))
     rows.extend(conduit_boost_clones)
 
+    _apply_diegetic_affix_colors(rows)
     return write_excel_tsv("magicprefix.txt", headers, rows)
+
+
+def _apply_diegetic_affix_colors(rows: List[Dict[str, str]]) -> None:
+    """Strip noisy vanilla transformcolor tints from non-defining filler affixes (AR, Light,
+    Stats, Thorns, Procs, etc.) and enforce Castalia's unified 6-Color Palette on defining affixes:
+      - Ruby Red (cred/lred/dred): Fire Mastery/Tab/Res/Dmg & Life Steal
+      - Sapphire Blue (cblu/lblu/dblu): Cold Mastery/Tab/Res/Dmg, Mana Steal & FCR
+      - Topaz Yellow (lyel/dyel): Lightning Mastery/Tab/Res/Dmg & IAS
+      - Emerald Green (cgrn/dgrn): Poison Res/Dmg
+      - Amethyst Purple (lpur): Magic Damage & All Resistances (Prismatic)
+      - Diamond White (whit): High %ED Defense (Godly/Saintly/Holy)
+      - Obsidian Black (blac): High %ED Weapons (Merciless/Ferocious/Cruel)
+      - Regal Gold (lgld): +Class Skills & non-Sorc +Skill Tabs
+    """
+    for r in rows:
+        r["transform"] = ""
+        r["transformcolor"] = ""
+        if r.get("spawnable") != "1":
+            continue
+        m1 = r.get("mod1code", "")
+        p1 = r.get("mod1param", "")
+        mmax = int(r.get("mod1max") or "0") if (r.get("mod1max") or "").lstrip("-").isdigit() else 0
+        col = ""
+        # Fire (Ruby Red)
+        if m1 == "extra-fire" or (m1 == "skilltab" and p1 == "5"):
+            col = "cred"
+        elif m1 == "res-fire" and mmax >= 20:
+            col = "lred"
+        elif m1 in ("fire-min", "dmg-fire"):
+            col = "dred"
+        elif m1 == "lifesteal":
+            col = "cred"
+        # Cold (Sapphire Blue) + Mana Steal + FCR
+        elif m1 == "extra-cold" or (m1 == "skilltab" and p1 == "4"):
+            col = "cblu"
+        elif m1 == "res-cold" and mmax >= 20:
+            col = "lblu"
+        elif m1 in ("cold-len", "cold-min", "dmg-cold"):
+            col = "dblu"
+        elif m1 == "manasteal":
+            col = "cblu"
+        elif m1 in ("cast2", "cast3"):
+            col = "lblu"
+        # Lightning (Topaz Yellow) + IAS
+        elif m1 == "extra-ltng" or (m1 == "skilltab" and p1 == "3"):
+            col = "lyel"
+        elif m1 == "res-ltng" and mmax >= 20:
+            col = "lyel"
+        elif m1 in ("ltng-min", "dmg-ltng"):
+            col = "dyel"
+        elif m1 in ("swing2", "swing3"):
+            col = "dyel"
+        # Poison (Emerald Green)
+        elif m1 == "res-pois" and mmax >= 20:
+            col = "cgrn"
+        elif m1 == "dmg-pois":
+            col = "dgrn"
+        # Magic & Prismatic (Amethyst Purple)
+        elif m1 in ("dmg-mag", "res-all"):
+            col = "lpur"
+        # Physical Power & Masterwork (Obsidian Black / Diamond White / Regal Gold)
+        elif m1 == "dmg%" and mmax >= 150:
+            col = "blac"
+        elif m1 == "ac%" and mmax >= 100:
+            col = "whit"
+        elif m1 in ("ama", "sor", "nec", "pal", "bar", "dru", "ass", "war") or m1 == "skilltab":
+            col = "lgld"
+        if col:
+            r["transform"] = "1"
+            r["transformcolor"] = col
 
 
 def _clone_affix_for_types(
@@ -1721,6 +1792,7 @@ def build_magicsuffix(cfg: dict) -> str:
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
     _apply_field_affix_boost(rows, boost_pct)
 
+    _apply_diegetic_affix_colors(rows)
     return write_excel_tsv("magicsuffix.txt", headers, rows)
 
 

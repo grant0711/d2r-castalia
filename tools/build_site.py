@@ -1169,15 +1169,15 @@ def _build_monsters_tab_html() -> str:
         </tr>
         <tr bgcolor="#17120c">
           <td><b class="d2-bright-gold">Act II</b><br><span style="font-size:11px;color:#9b8d7a;">Desert &amp; Tombs</span></td>
-          <td><b style="color:#6998ff;">Cold</b> <span style="color:#9b8d7a;">(20% Weak)</span> &amp; <b style="color:#c8d8e8;">Phys</b> <span style="color:#9b8d7a;">(16%)</span><br><span style="font-size:11px;color:#9b8d7a;">Scarabs, Huntresses, Slingers</span></td>
+          <td><b style="color:#6998ff;">Cold</b> <span style="color:#9b8d7a;">(20% Weak)</span> &amp; <b style="color:#c8d8e8;">Phys</b> <span style="color:#9b8d7a;">(17%)</span><br><span style="font-size:11px;color:#9b8d7a;">Scarabs, Huntresses, Slingers</span></td>
           <td align="center"><b>16%</b></td>
-          <td>Claw Vipers (<code>Res: Cold++</code>), Blunderbores (<code>Phys</code>), Scarabs (<code>Res: Ltng++</code>, 19%), Unravelers (<code>Res: Mag++</code>, 15%).</td>
+          <td>Claw Vipers (<code>Res: Cold++</code>), Blunderbores (<code>Phys</code>), Scarabs (<code>Res: Ltng++</code>, 20%), Unravelers (<code>Res: Mag++</code>, 15%).</td>
         </tr>
         <tr bgcolor="#120e0a">
           <td><b class="d2-bright-gold">Act III</b><br><span style="font-size:11px;color:#9b8d7a;">Jungle &amp; Kurast</span></td>
-          <td><b style="color:#ffd84d;">Lightning</b> <span style="color:#9b8d7a;">(23% Weak)</span><br><span style="font-size:11px;color:#9b8d7a;">Zakarum, Hulks, Swamp Dwellers</span></td>
+          <td><b style="color:#ffd84d;">Lightning</b> <span style="color:#9b8d7a;">(19%)</span> &amp; <b style="color:#c8d8e8;">Phys</b> <span style="color:#9b8d7a;">(18%)</span><br><span style="font-size:11px;color:#9b8d7a;">Zakarum, Hulks, Fiends, Swamp Dwellers</span></td>
           <td align="center"><b>16%</b></td>
-          <td>Gloams &amp; Scarabs (<code>Res: Ltng++</code>), Gloombats (<code>Res: Ltng</code>), Zakarum &amp; Unravelers (<code>Res/Res++ Mag</code>, 12%).</td>
+          <td>Gloams &amp; Scarabs (<code>Res: Ltng++</code>), Gloombats &amp; Fiends (<code>Res: Ltng</code>, 14%), Zakarum &amp; Unravelers (<code>Res/Res++ Mag</code>, 12%).</td>
         </tr>
         <tr bgcolor="#17120c">
           <td><b class="d2-bright-gold">Act IV</b><br><span style="font-size:11px;color:#9b8d7a;">Hell &amp; Chaos</span></td>

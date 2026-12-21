@@ -12,12 +12,12 @@ Single source of truth for **every monster, zone, and difficulty modification** 
    - **Cold Chill Rule:** Cold-Resistant monsters have `coldeffect = 0`.
 2. **Diegetic Biology First:**
    - Never break a monster's visual/attack identity to pad an Act total (e.g., *Gloombats* deal Lightning and resist Lightning; *Spear Cats* throw chilled javelins and stay Neutral; *Snow Yetis / Frozen Horrors* stay strictly inside ice caves; *Ghosts* stay strictly indoors; *Burial Grounds* stays pure undead).
-3. **5-Act Elemental Meta & Honest Checks (Normal Baseline):**
-   - **Act 1 (Moor & Monastery — 45% Neutral):** Welcoming onboarding Act; **Physical** (Skeletons) & **Fire** (Zombies) shine. *Checks:* Ghosts (`150%` Phys, indoor), Brutes (`Phys`), Fallen Shamans (`Fire`), Undead (`Pois`).
-   - **Act 2 (Desert & Tombs — 12% Neutral):** **Cold** reigns (`23%` Weak: Scarabs, Desert Huntresses, Night/Hell Slingers). *Checks:* Claw Vipers (`Very Res Cold`), Blunderbores (`Phys`), Scarabs (`Ltng`), Unravelers (`Very Res Mag`).
-   - **Act 3 (Jungle & Kurast — 16% Neutral):** **Lightning** reigns (`25%` Weak: Zakarum Zealots/Hierophants, Thorn Hulks, Mosquitoes, Swamp Dwellers, Fiends). *Checks:* Gloams & Scarabs (`Very Res Ltng`), Gloombats (`Res Ltng`), Zakarum Zealots/Hierophants & Unravelers (`Res/Very Res Mag`, 11% of Act 3).
-   - **Act 4 (Hell & Chaos — 21% Neutral, 0% Fire Weak):** **Cold** (`28%`) and **Magic** (`28%`) reign. *Checks:* Oblivion Knights (`Very Res Cold`), Venom Lords & Doom Knights (`Fire`), Burning Souls & Abyss Knights (`Ltng`), Urdars & Finger Mages (`Phys`).
-   - **Act 5 (Mount Arreat — 5% Neutral):** **Fire** (`35%`), **Magic** (`22%`), and **Poison** (`11%`) reign into a **Cold Wall** (`35%` Cold Res). *Checks:* Overseers & Ancients (`Fire`), WSK Witches (`Res Mag`), Blood Lords & Siege Beasts (`Very Res Phys`).
+3. **5-Act Elemental Meta & Honest Checks (Normal Baseline, live `levels.txt` slot-weighted):**
+   - **Act 1 (Moor & Monastery — 43% Neutral):** Welcoming onboarding Act; **Physical** (`15%` Weak) & **Fire** (`12%` Weak) shine. *Checks:* Ghosts (`150%` Phys, indoor), Brutes (`Res: Phys`), Fallen Shamans (`Fire`), Undead (`Pois`, `27%`).
+   - **Act 2 (Desert & Tombs — 16% Neutral):** **Cold** (`20%` Weak) & **Physical** (`16%` Weak) lead. *Checks:* Claw Vipers (`Res: Cold++`), Blunderbores (`Phys`), Scarabs (`Res: Ltng++`, `19%`), Unravelers (`Res: Mag++`, `15%`).
+   - **Act 3 (Jungle & Kurast — 16% Neutral):** **Lightning** (`23%` Weak) reigns. *Checks:* Gloams & Scarabs (`Res: Ltng++`), Gloombats (`Res: Ltng`), Zakarum Zealots/Hierophants & Unravelers (`Res/Res++ Mag`, `12%`).
+   - **Act 4 (Hell & Chaos — 21% Neutral, 0% Fire Weak):** **Cold** (`29%` Weak) and **Magic** (`29%` Weak) reign. *Checks:* Oblivion Knights (`Res: Cold++`), Venom Lords & Doom Knights (`Fire`, `21%`), Burning Souls & Abyss Knights (`Ltng`, `29%`), Urdars & Finger Mages (`Phys`, `29%`).
+   - **Act 5 (Mount Arreat — 12% Neutral):** **Fire** (`29%` Weak), **Magic** (`21%` Weak), and **Physical** (`16%` Weak) lead into a **Cold Wall** (`28%` Cold Res / `24%` `Res: Cold++`). *Checks:* Overseers & Ancients (`Fire`), WSK Witches (`Res: Mag`), Blood Lords (`Res: Phys++`) & Siege Beasts (`Res: Phys`).
 
 ---
 

@@ -228,6 +228,13 @@ def build_itemtypes(cfg: dict) -> str:
             rows.append(cr)
             by_code[c_code] = cr
 
+    # 5b3. Remove hardcoded '+50% Damage to Undead' (blun ancestor) from Staves & Wands (pure caster noise),
+    #      while keeping it on Paladin Scepters (scep) and keeping all 'rod' caster affixes (Mana/Res/FCR) intact!
+    if "rod" in by_code:
+        by_code["rod"]["Equiv1"] = "mele"
+    if "scep" in by_code:
+        by_code["scep"]["Equiv2"] = "blun"
+
     # 5c. Add 'bcas' (Bone Caster Armor umbrella), 'bhlm' (Bone Helm & Mask secondary type tag inheriting from 'bcas'),
     # and 'bshd' (Bone Shield secondary type tag inheriting from 'bcas') assigned via armor.txt 'type2' (keeping primary
     # 'type' as 'helm' / 'shie' so hardcoded 3D shield/helm attachment orientations remain 100% intact)!

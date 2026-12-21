@@ -2560,13 +2560,39 @@ def build_properties_txt(cfg: dict) -> str:
     return write_excel_tsv("properties.txt", headers, rows)
 
 
+def build_rareprefix(cfg: dict) -> str:
+    """Prevent mismatched elemental rare/crafted names on Elemental Conduit Staves
+    (e.g., never roll 'Hailstone Spire' on a Fire Conduit Staff or 'Brimstone Branch' on a Cold Conduit Staff)."""
+    headers, rows = read_excel_tsv("rareprefix.txt")
+    excl_by_name = {
+        "Brimstone": ["scld", "sltn"],
+        "Hailstone": ["sfir", "sltn"],
+        "Storm":     ["sfir", "scld"],
+        "Gale":      ["sfir", "sltn"],
+        "Viper":     ["sfir", "scld", "sltn"],
+        "PlagueRI":  ["sfir", "scld", "sltn"],
+    }
+    for r in rows:
+        name = (r.get("name") or "").strip()
+        if name in excl_by_name:
+            for tag in excl_by_name[name]:
+                cur = [r.get(f"etype{i}", "").strip() for i in range(1, 5)]
+                if tag not in cur:
+                    for i in range(1, 5):
+                        if not r.get(f"etype{i}", "").strip():
+                            r[f"etype{i}"] = tag
+                            break
+    return write_excel_tsv("rareprefix.txt", headers, rows)
+
+
 def build_affixes_all(cfg: dict) -> str:
     p1 = build_itemstatcost(cfg)
     p1b = build_properties_txt(cfg)
     p2 = build_magicprefix(cfg)
     p3 = build_magicsuffix(cfg)
+    p3b = build_rareprefix(cfg)
     p4 = build_affix_strings(cfg)
-    return f"{p1}, {p1b}, {p2}, {p3}, {p4}"
+    return f"{p1}, {p1b}, {p2}, {p3}, {p3b}, {p4}"
 
 
 def print_affix_summary(cfg: dict) -> str:

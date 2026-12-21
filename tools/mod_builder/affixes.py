@@ -1188,6 +1188,7 @@ def build_magicprefix(cfg: dict) -> str:
             r["itype2"] = "xbow"
             for i in range(3, 8):
                 r[f"itype{i}"] = ""
+            _add_etypes(r, ["staf"])
             r["frequency"] = "1"
         elif r.get("Name") == "of Self-Repair" and r.get("mod1code") == "rep-dur":
             r["spawnable"] = "0"
@@ -1810,6 +1811,7 @@ def build_magicsuffix(cfg: dict) -> str:
             r["itype2"] = "xbow"
             for i in range(3, 8):
                 r[f"itype{i}"] = ""
+            _add_etypes(r, ["staf"])
             r["frequency"] = "1"
         elif r.get("Name") == "of Self-Repair" and r.get("mod1code") == "rep-dur":
             r["spawnable"] = "0"

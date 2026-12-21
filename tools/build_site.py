@@ -1119,6 +1119,38 @@ def _build_monsters_tab_html() -> str:
       {"".join(boss_cards_html)}
     </div>
 
+    <!-- 5. TACTICAL ENCOUNTER PACING, SAWTOOTH CURVE & DIEGETIC DROPS -->
+    <a name="monsters-pacing"></a>
+    <div class="section-block">
+      <div class="section-title-bar">
+        <h2>5. TACTICAL ENCOUNTER PACING, SAWTOOTH CURVE &amp; DIEGETIC DROPS</h2>
+        <div class="section-sub">Why difficulty scales through scenario structure &amp; player adaptation &mdash; not bloated HP sponges or screen-filling density</div>
+      </div>
+      <div style="border:1px solid #4a3c28;background:#14100b;padding:12px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.65;color:#d8cbb8;">
+        Most ARPG overhauls crank up difficulty by turning the same three knobs: <b>more monster density, bigger HP sponges, and higher raw damage</b>. That never asks the player to think differently &mdash; it only demands larger spreadsheet DPS. Castalia takes the opposite approach: difficulty increases by <b>changing the tactical structure of the room in front of you</b>, asking you to adapt your <i>actions</i> rather than mindlessly repeat one rotation.
+      </div>
+      <table width="100%" border="1" cellpadding="10" cellspacing="0" bordercolor="#4a3c28" class="arreat-table">
+        <tr>
+          <td width="50%" valign="top" bgcolor="#0e0b08">
+            <h3 class="d2-bright-gold" style="margin-top:0;">Scenario Variety Over Raw Density</h3>
+            <p style="margin-top:0;">Castalia keeps overall density at or below vanilla so every encounter has readable geometry, then intentionally contrasts <b>pack size, formation, and composition</b> across zones:</p>
+            <ul style="margin:0 0 8px 0;padding-left:18px;font-size:12.5px;line-height:1.6;color:#d8cbb8;">
+              <li><b>Swarm &amp; Skirmisher Zones</b> (larger, agile packs): reward <b>AoE clearing</b>, corridor kiting, and clean resource tempo.</li>
+              <li><b>Heavy Brute &amp; Escort Zones</b> (sparse 1&ndash;2 elite anchors backed by casters): reward <b>single-target burst</b>, <b>Crowd Control</b>, <b>Armor Break</b>, and careful target priority.</li>
+              <li><b>Deliberate 5-Act Resistance Checks</b>: each Act tests different elemental and physical resistances, rewarding players who pivot stances, lean on mercenaries, or coordinate party elements instead of one-button brute force.</li>
+            </ul>
+          </td>
+          <td width="50%" valign="top" bgcolor="#0e0b08">
+            <h3 class="d2-bright-gold" style="margin-top:0;">Sawtooth Pacing &amp; the 399-Zone Difficulty Index</h3>
+            <p style="margin-top:0;">Rather than a flat, exhausting treadmill, Castalia paces the journey on a deliberate <b>Sawtooth Curve</b>: each Act climbs steadily toward a tense Act Boss climax, then eases slightly at the start of the next Act or Difficulty so your hard-won gear upgrades and skill choices <i>visibly pay off</i> before the next ascent. Every release is quantitatively audited against our <b>399-zone Difficulty Index</b> across Normal, Nightmare, and Hell.</p>
+
+            <h3 class="d2-bright-gold">Diegetic Treasure Classes (Hunt the Silhouette)</h3>
+            <p style="margin-bottom:0;">Monster drop tables mirror what each archetype actually fights with (<b>50% archetype-matched slot bias</b>: Brutes drop Heavy 2H &amp; Plate, Casters drop Staves/Orbs/Wands/Circlets, Skirmishers drop Light Armor/Bows/Javelins) and unlock <b>field-exclusive apex affixes</b> (such as <code>267&ndash;399%</code> Cruel weapons). Choosing <i>which</i> dangerous zones to clear directly fuels the gear you need for the next check.</p>
+          </td>
+        </tr>
+      </table>
+    </div>
+
     <!-- APPENDIX: INFORMATIONAL COMPLEXITY & CORE PRINCIPLES -->
     <a name="monsters-appendix"></a>
     <div class="section-block">

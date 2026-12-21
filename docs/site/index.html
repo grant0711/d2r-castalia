@@ -770,6 +770,34 @@
     <a name="monsters"></a>
     <a name="monsters-core"></a>
 
+    <!-- HERO CALLOUT: READ THE BADGE, PICK YOUR TOOL -->
+    <div style="border:2px solid #8a6d3b;background:linear-gradient(180deg,#1c150c 0%,#120e09 100%);padding:14px 18px;margin:4px 0 16px 0;">
+      <div style="font-size:15px;font-weight:bold;color:#f5e1a4;letter-spacing:0.4px;margin-bottom:6px;">
+        READ THE BADGE, PICK YOUR TOOL &mdash; ZERO SPREADSHEET MATH
+      </div>
+      <p style="margin:0 0 10px 0;font-size:13px;line-height:1.6;color:#dfd4c3;">
+        Vanilla Diablo II turned monster resistances into a hidden spreadsheet of arbitrary numbers, stacking <code>-Enemy Res</code> gear, Sunder charms, and opaque <code>1/5th</code> immunity-breaking math. Castalia replaces all of it with a single, transparent <b>5-tier live HUD grammar</b> where <b>what you see over a monster's head is the whole tactical puzzle</b>:
+      </p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-bottom:10px;">
+        <div style="border:1px solid #4a3c28;background:#14100b;padding:9px 12px;font-size:12.5px;line-height:1.55;color:#d8cbb8;">
+          <b class="d2-bright-gold">1. Five Clean Tiers, Always Visible</b><br>
+          Every monster sits on a strict <b>&plusmn;35% / &plusmn;70%</b> ladder around the <code>5% N / 15% NM / 25% H</code> baseline:
+          <code>Weak: X--</code> &rarr; <code>Weak: X</code> &rarr; <i>Neutral</i> &rarr; <code>Res: X</code> &rarr; <code>Res: X++</code> (<b>95%</b> Hell cap &mdash; exact parity with the player max-res cap).
+        </div>
+        <div style="border:1px solid #4a3c28;background:#14100b;padding:9px 12px;font-size:12.5px;line-height:1.55;color:#d8cbb8;">
+          <b style="color:#fc4646;">2. Honest Elemental Badges (Zero Pierce)</b><br>
+          Players cannot shred elemental resistances. If a monster wears <code>Res: Fire++</code>, you don't try to out-math it &mdash; you pivot to your second element, rely on your mercenary, or coordinate with your party.
+        </div>
+        <div style="border:1px solid #4a3c28;background:#14100b;padding:9px 12px;font-size:12.5px;line-height:1.55;color:#d8cbb8;">
+          <b style="color:#c8d8e8;">3. Physical &ldquo;Armor Break&rdquo; (Stops at Neutral)</b><br>
+          <code>Taunt</code>, <code>War Cry</code> &amp; <code>Decrepify</code> (<b>1-Tier Break</b>) and <code>Amplify Damage</code> (<b>2-Tier Break</b>) pop <code>Res: Phys</code> / <code>Res: Phys++</code> right off the live HUD, stopping cleanly at Neutral &mdash; breaking armor walls without manufacturing artificial DPS multipliers on unarmored enemies.
+        </div>
+      </div>
+      <div style="font-size:12.5px;color:#b8aa96;border-top:1px solid #3a2e1f;padding-top:7px;">
+        <b class="d2-gold">At a glance in combat:</b> See <code>Weak:</code> &rarr; <i>exploit it</i>. &nbsp;&bull;&nbsp; See <code>Res: Elem++</code> &rarr; <i>pivot elements or party</i>. &nbsp;&bull;&nbsp; See <code>Res: Phys</code> / <code>Phys++</code> &rarr; <i>pop it with Armor Break</i>.
+      </div>
+    </div>
+
     <!-- 1. THE 4 CORE MONSTER ARCHETYPES & RESISTANCE GRID -->
     <div class="section-block">
       <div class="section-title-bar">

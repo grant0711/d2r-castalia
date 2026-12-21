@@ -1303,8 +1303,8 @@ def _apply_diegetic_affix_colors(rows: List[Dict[str, str]]) -> None:
             col = "cgrn"
         elif m1 == "dmg-pois":
             col = "dgrn"
-        # Magic & Prismatic (Amethyst Purple)
-        elif m1 in ("dmg-mag", "res-all"):
+        # Magic & High-Tier Prismatic (Amethyst Purple)
+        elif m1 == "dmg-mag" or (m1 == "res-all" and mmax >= 15):
             col = "lpur"
         # Physical Power & Masterwork (Obsidian Black / Diamond White / Regal Gold)
         elif m1 == "dmg%" and mmax >= 150:

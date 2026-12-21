@@ -1173,14 +1173,69 @@ def _build_monsters_tab_html() -> str:
         </tr>
       </table>
 
+      <table width="100%" border="1" cellpadding="5" cellspacing="0" bordercolor="#5c4b32" class="arreat-table" style="margin-bottom:12px;">
+        <tr bgcolor="#261e14">
+          <th colspan="5" align="left" class="table-banner">THE UNIFIED 6-COLOR VISUAL GRAMMAR &mdash; LEARN 6 COLORS ONCE, READ ALL OF SANCTUARY</th>
+        </tr>
+        <tr bgcolor="#1a140e" class="table-subhdr">
+          <th width="16%" align="left">Domain</th>
+          <th width="20%" align="left">Gem &amp; Crafting</th>
+          <th width="20%" align="left">Monster Archetype</th>
+          <th width="20%" align="left">Live Monster HUD</th>
+          <th width="24%" align="left">Gear &amp; Conduit Tints</th>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b style="color:#fc4646;">Fire (Red)</b></td>
+          <td>Ruby &bull; Fire Res / Dmg</td>
+          <td><b style="color:#fc4646;">Cinderborn</b></td>
+          <td><code>Res: Fire</code> / <code>Weak: Fire</code></td>
+          <td>Fire Conduit Staff &bull; Ruby Tint</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b style="color:#6998ff;">Cold (Blue)</b></td>
+          <td>Sapphire &bull; Cold Res / Dmg</td>
+          <td><b style="color:#6998ff;">Frostbound</b></td>
+          <td><code>Res: Cold</code> / <code>Weak: Cold</code></td>
+          <td>Cold Conduit Staff &bull; Sapphire Tint</td>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b style="color:#ffd84d;">Lightning (Yellow)</b></td>
+          <td>Topaz &bull; Ltng Res / Dmg</td>
+          <td><b style="color:#ffd84d;">Stormcaller</b></td>
+          <td><code>Res: Ltng</code> / <code>Weak: Ltng</code></td>
+          <td>Lightning Conduit Staff &bull; Topaz Tint</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b style="color:#52e066;">Poison (Green)</b></td>
+          <td>Emerald &bull; Pois Res / Dmg</td>
+          <td><b style="color:#52e066;">Plaguebearer</b></td>
+          <td><code>Res: Pois</code> / <code>Weak: Pois</code></td>
+          <td>Emerald / Venom Affix Tint</td>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b style="color:#c48aff;">Magic (Purple)</b></td>
+          <td>Amethyst &bull; Magic Res / Dmg</td>
+          <td><b style="color:#c48aff;">Hexweaver</b></td>
+          <td><code>Res: Mag</code> / <code>Weak: Mag</code></td>
+          <td>Magic Dmg &amp; Prismatic Tint</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b style="color:#c8d8e8;">Physical (Silver-White)</b></td>
+          <td>Diamond &bull; %ED / Flat Def</td>
+          <td><b style="color:#c8d8e8;">Juggernaut</b></td>
+          <td><code>Res: Phys</code> / <code>Weak: Phys</code></td>
+          <td>Godly Plate (White) &bull; Cruel (Black)</td>
+        </tr>
+      </table>
+
       <table width="100%" border="1" cellpadding="10" cellspacing="0" bordercolor="#4a3c28" class="arreat-table">
         <tr>
           <td width="50%" valign="top" bgcolor="#0e0b08">
-            <h3 class="d2-bright-gold" style="margin-top:0;">1. High Signal-to-Noise &amp; Bounded Rationality</h3>
-            <p style="margin-top:0;">Grounded in <b>Overview Pillar 2</b> (<i>Bounded Rationality</i> &amp; <i>System 1 / System 2</i> attention): per monster family, Castalia's diegetic pools narrow each zone even further to <b>4&ndash;7 valid archetypes</b> (<code>2.0&ndash;2.8 bits</code>). Every archetype owns a fixed color (<i>Red</i> Cinderborn, <i>Blue</i> Frostbound, <i>Purple</i> Hexweaver, <i>Green</i> Plaguebearer, etc.), enabling pre-attentive visual recognition before you finish reading the word.</p>
+            <h3 class="d2-bright-gold" style="margin-top:0;">1. High Signal-to-Noise &amp; One Shared Visual Language</h3>
+            <p style="margin-top:0;">Grounded in <b>Overview Pillar 2</b> (<i>Bounded Rationality</i> &amp; <i>System 1 / System 2</i> attention): per monster family, Castalia's diegetic pools narrow each zone to <b>4&ndash;7 valid archetypes</b> (<code>2.0&ndash;2.8 bits</code>). Crucially, we aligned our <b>6-color palette across every system in the game</b> &mdash; Gems, Horadric Crafting, Monster Archetypes, Live HUD badges, Elemental Conduit Staves, and item sprite tints all speak the exact same color language. You never re-learn a separate legend for crafting vs. combat vs. loot: Red always means Fire, Purple always means Magic, Silver-White always means Physical.</p>
 
-            <h3 class="d2-bright-gold">2. First Principles &amp; Transparent Resistance Math</h3>
-            <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 1</b> (<i>Combinatorial Grammar</i>): vanilla hides every resistance between <code>-100%</code> and <code>99%</code> and only surfaces opaque <code>Immune to X</code> walls. Castalia collapses all 6 damage types onto one strict 5-state grid (<code>Weak--</code>, <code>Weak</code>, neutral, <code>Res</code>, <code>Res++</code>) bounded strictly inside <code>[baseline - 70%, baseline + 70%]</code> (<code>[-65%, 75%]</code> Normal, <code>[-55%, 85%]</code> NM, <code>[-45%, 95%]</code> Hell &mdash; matching the player <code>95%</code> cap). Because player debuffs snap to the exact same steps (<i>Amplify Damage</i> <code>-70%</code>, <i>Decrepify / Taunt / War Cry</i> <code>-35%</code>) and update the HUD live for both Host and Joiners, players can glance at any health bar and know immediately what tool breaks it.</p>
+            <h3 class="d2-bright-gold">2. Eliminating Behind-the-Scenes Spreadsheet Math</h3>
+            <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 1</b> (<i>Combinatorial Grammar</i>): vanilla hides every resistance between <code>-100%</code> and <code>99%</code>, forces wiki lookups, and layers stacking <code>-Enemy Res</code> gear, Sunder charms, and opaque <code>1/5th</code> immunity-breaking penalties on top. Castalia deletes that hidden spreadsheet completely. Every monster sits on one visible 5-tier grid (<code>Weak--</code>, <code>Weak</code>, neutral, <code>Res</code>, <code>Res++</code>) capped at <b>95%</b> in Hell (exact parity with the player <code>95%</code> max-res cap). With <b>zero player elemental pierce</b>, elemental badges are always honest &mdash; and for pure Physical builds, <b>Armor Break</b> (<i>Taunt / War Cry / Decrepify</i> = 1 Tier; <i>Amplify Damage</i> = 2 Tiers) pops <code>Res: Phys</code> / <code>Res: Phys++</code> right off the live HUD for both Host and Joiners, stopping cleanly at Neutral. One glance at the health bar gives you everything you need to act.</p>
           </td>
           <td width="50%" valign="top" bgcolor="#0e0b08">
             <h3 class="d2-bright-gold" style="margin-top:0;">3. Asymmetric Tradeoffs &amp; Bounded Lethality</h3>

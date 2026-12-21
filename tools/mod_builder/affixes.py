@@ -1244,6 +1244,35 @@ def build_magicprefix(cfg: dict) -> str:
             conduit_boost_clones.append(_clone_affix_for_types(r, [conduit_tag], freq="2", etypes=[]))
     rows.extend(conduit_boost_clones)
 
+    # Elemental Conduit Staff single-resist affinity (exact 3/4 = 75% matching element, zero pool inflation):
+    # Base 'rod' single resists (Ruby/Sapphire/Amber/Emerald) have freq=3 each (sum=12).
+    # Exclude sfir/scld/sltn from the generic rod rows and replace with 9 matching + 1 each off-element (sum=12).
+    conduit_res_map = {
+        "res-fire": "sfir",
+        "res-cold": "scld",
+        "res-ltng": "sltn",
+    }
+    conduit_res_clones: List[Dict[str, str]] = []
+    for r in rows:
+        if r.get("spawnable") != "1":
+            continue
+        m1 = r.get("mod1code", "")
+        if m1 not in ("res-fire", "res-cold", "res-ltng", "res-pois"):
+            continue
+        itypes_cur = {r.get(f"itype{i}", "").strip() for i in range(1, 8)}
+        if "rod" not in itypes_cur:
+            continue
+        etypes_cur = {r.get(f"etype{i}", "").strip() for i in range(1, 6)}
+        if VENDOR_TAG_CODE in etypes_cur:
+            # Exclude conduit staves from field-boost clone too so 9:1:1:1 ratio stays exact
+            _add_etypes(r, ["sfir", "scld", "sltn"])
+            continue
+        _add_etypes(r, ["sfir", "scld", "sltn"])
+        for ctag in ("sfir", "scld", "sltn"):
+            f_out = "9" if conduit_res_map.get(m1) == ctag else "1"
+            conduit_res_clones.append(_clone_affix_for_types(r, [ctag], freq=f_out, etypes=[]))
+    rows.extend(conduit_res_clones)
+
     _apply_diegetic_affix_colors(rows)
     return write_excel_tsv("magicprefix.txt", headers, rows)
 

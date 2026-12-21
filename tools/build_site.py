@@ -1061,15 +1061,15 @@ def _build_monsters_tab_html() -> str:
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:10px 0 14px 0;">
         <div style="border:1px solid #5a4628;background:#0e0b08;padding:6px;border-radius:3px;">
-          <img src="img/hud_unique_hexweaver.jpg" alt="Random Unique HUD — Pulse Maggot the Axe (Hexweaver)" style="width:100%;height:auto;display:block;border-radius:2px;">
+          <img src="img/hud_unique_berserker.jpg" alt="Random Unique HUD — Sharp Brow the Impaler (Berserker)" style="width:100%;height:auto;display:block;border-radius:2px;">
           <div style="font-size:11.5px;color:#b8aa96;padding:6px 4px 2px 4px;text-align:center;">
-            <b style="color:#a882ff;">Random Unique HUD</b> &mdash; <i>Pulse Maggot the Axe</i> (<code>Hexweaver | Demon | Weak: Phys | Res: Mag, Fire++</code>)
+            <b style="color:#ff8c38;">Random Unique HUD</b> &mdash; <i>Sharp Brow the Impaler</i> (<code>Berserker | Weak: Cold | Res: Fire</code>)
           </div>
         </div>
         <div style="border:1px solid #5a4628;background:#0e0b08;padding:6px;border-radius:3px;">
-          <img src="img/hud_superunique_boneash.jpg" alt="SuperUnique Dual-Archetype HUD — Bone Ash (Plaguebearer + Frostbound)" style="width:100%;height:auto;display:block;border-radius:2px;">
+          <img src="img/hud_superunique_eldritch.jpg" alt="SuperUnique Dual-Archetype HUD — Eldritch the Rectifier (Ravager + Cinderborn)" style="width:100%;height:auto;display:block;border-radius:2px;">
           <div style="font-size:11.5px;color:#b8aa96;padding:6px 4px 2px 4px;text-align:center;">
-            <b style="color:#50dc50;">SuperUnique Dual-Archetype HUD</b> &mdash; <i>Bone Ash</i> (<code>Plaguebearer + Frostbound | Undead | Weak: Phys | Res: Cold, Pois++</code>)
+            <b style="color:#fc4646;">SuperUnique Dual-Archetype HUD</b> &mdash; <i>Eldritch the Rectifier</i> (<code>Ravager + Cinderborn | Weak: Phys, Pois | Res: Fire, Cold</code>)
           </div>
         </div>
       </div>

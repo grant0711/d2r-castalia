@@ -190,7 +190,7 @@ class TestSkillIds(unittest.TestCase):
         self.assertGreaterEqual(len(elem_staf_base), 6, "Expected >= 6 base Staff-only +% Elemental Skill Damage prefix rows (grp 147)")
         for r in elem_staf_all:
             self.assertEqual(r.get("itype1"), "staf")
-            self.assertGreaterEqual(int(r.get("level") or "0"), 32)
+            self.assertGreaterEqual(int(r.get("level") or "0"), 12)
             self.assertLessEqual(int(r.get("mod1max") or "0"), 25)
 
         # Verify no att-skill / hit-skill melee procs spawn on staf, orb, or wand

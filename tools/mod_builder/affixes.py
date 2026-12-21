@@ -879,13 +879,17 @@ def build_magicprefix(cfg: dict) -> str:
         ("Tempest",     "",  "76", "68", "1", "125", "skilltab",   "3", "4",   "4"),
         ("Frostbound",  "",  "76", "68", "1", "125", "skilltab",   "4", "4",   "4"),
         ("Leviathan's", "1", "65", "55", "2", "115", "mana",       "",  "121", "180"),
-        # Staff-only +% Elemental Skill Damage (grp 147, unlocks lvl 32; Rare 8-15%, Magic-only apex 16-25%)
-        ("Burning",     "1", "32", "32", "2", "147", "extra-fire", "",  "8",   "15"),
-        ("Volcanic",    "",  "55", "48", "1", "147", "extra-fire", "",  "16",  "25"),
-        ("Sparking",    "1", "32", "32", "2", "147", "extra-ltng", "",  "8",   "15"),
-        ("Powered",     "",  "55", "48", "1", "147", "extra-ltng", "",  "16",  "25"),
-        ("Chilling",    "1", "32", "32", "2", "147", "extra-cold", "",  "8",   "15"),
-        ("Glacial",     "",  "55", "48", "1", "147", "extra-cold", "",  "16",  "25"),
+        # Staff-only +% Elemental Skill Damage (grp 147, 3-tier progression:
+        # Early Normal alvl 12: 5-9% Rare/Magic; Late Normal alvl 32: 10-16% Rare/Magic; NM/Hell alvl 55: 17-25% Magic-only)
+        ("Ember",       "1", "12", "10", "2", "147", "extra-fire", "",  "5",   "9"),
+        ("Burning",     "1", "32", "28", "2", "147", "extra-fire", "",  "10",  "16"),
+        ("Volcanic",    "",  "55", "48", "1", "147", "extra-fire", "",  "17",  "25"),
+        ("Crackling",   "1", "12", "10", "2", "147", "extra-ltng", "",  "5",   "9"),
+        ("Sparking",    "1", "32", "28", "2", "147", "extra-ltng", "",  "10",  "16"),
+        ("Powered",     "",  "55", "48", "1", "147", "extra-ltng", "",  "17",  "25"),
+        ("Shivering",   "1", "12", "10", "2", "147", "extra-cold", "",  "5",   "9"),
+        ("Chilling",    "1", "32", "28", "2", "147", "extra-cold", "",  "10",  "16"),
+        ("Glacial",     "",  "55", "48", "1", "147", "extra-cold", "",  "17",  "25"),
     ]
     for pname, prare, plvl, plreq, pfreq, pgrp, pmcode, pmparam, pmin, pmax in staff_extra_prefixes:
         sp = {h: "" for h in headers}

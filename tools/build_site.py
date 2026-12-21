@@ -970,9 +970,9 @@ def _build_monsters_tab_html() -> str:
 
     <!-- HERO CALLOUT: READ THE BADGE, PICK YOUR TOOL -->
     <div style="border:2px solid #8a6d3b;background:linear-gradient(180deg,#1c150c 0%,#120e09 100%);padding:14px 18px;margin:4px 0 16px 0;">
-      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px;">
-        <span style="font-size:15px;font-weight:bold;color:#f5e1a4;letter-spacing:0.4px;">READ THE BADGE, PICK YOUR TOOL &mdash; ZERO SPREADSHEET MATH</span>
-        <span style="font-size:11.5px;color:#a8e6a1;font-weight:bold;letter-spacing:0.3px;">ALL YOU NEED TO PLAY &bull; EVERYTHING BELOW IS OPTIONAL REFERENCE</span>
+      <div style="margin-bottom:8px;">
+        <div style="font-size:15px;font-weight:bold;color:#f5e1a4;letter-spacing:0.4px;">READ THE BADGE, PICK YOUR TOOL &mdash; ZERO SPREADSHEET MATH</div>
+        <div style="font-size:11.5px;color:#a8e6a1;font-weight:bold;letter-spacing:0.3px;margin-top:2px;">ALL YOU NEED TO PLAY &bull; EVERYTHING BELOW IS OPTIONAL REFERENCE</div>
       </div>
       <p style="margin:0 0 10px 0;font-size:13px;line-height:1.6;color:#dfd4c3;">
         You do <b>not</b> need to memorize this page to play Castalia. Vanilla Diablo II hid monster resistances behind arbitrary numbers, stacking <code>-Enemy Res</code> gear, Sunder charms, and opaque <code>1/5th</code> immunity-breaking math. Castalia replaces all of that with a single <b>5-tier live HUD grammar</b> where <b>what you see over a monster's head is the whole tactical puzzle</b>:

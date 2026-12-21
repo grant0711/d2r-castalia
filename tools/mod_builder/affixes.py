@@ -656,6 +656,145 @@ def build_itemstatcost(cfg: dict) -> str:
     from mod_builder.classes.sorceress import engine as sorc_engine
 
     sorc_engine.apply_table_patches("itemstatcost.txt", headers, rows)
+
+    # Castalia 7-Band "At-a-Glance" Tooltip Hierarchy (descpriority 255 -> 1):
+    #   Band 1 (255-240): Identity (Conduit Badges, Indestructible, Equipped Aura)
+    #   Band 2 (220-200): Skills & Spell Power (+All/Class/Tab/Individual Skills, +% Elem/Mag Skill Dmg)
+    #   Band 3 (190-175): Tempo & Breakpoints (FCR, IAS, FRW, FHR, FBR, Chance to Block)
+    #   Band 4 (170-130): Weapon Offense, Hit Effects & Chance-to-Cast Procs
+    #   Band 5 (125-90):  Defense, Attributes & Resource Pools
+    #   Band 6 (85-55):   Resistances, Absorb & Damage Mitigation
+    #   Band 7 (50-1):    Sustain (Steal/Regen/Recoup/On-Kill), Castalia Perks, Utility & Charges
+    _castalia_desc_priority = {
+        # Band 1: Identity
+        "item_absorb_fire_bytime": "255",
+        "item_absorb_cold_bytime": "255",
+        "item_absorb_ltng_bytime": "255",
+        "item_indesctructible": "248",
+        "item_aura": "245",
+        # Band 2: Skills & Spell Power
+        "item_allskills": "220",
+        "item_addclassskills": "216",
+        "item_elemskill": "214",
+        "item_addskill_tab": "212",
+        "item_singleskill": "208",
+        "item_nonclassskill": "206",
+        "passive_fire_mastery": "202",
+        "passive_cold_mastery": "202",
+        "passive_ltng_mastery": "202",
+        "passive_pois_mastery": "202",
+        "passive_mag_mastery": "202",
+        # Band 3: Tempo & Breakpoints
+        "item_fastercastrate": "190",
+        "item_fasterattackrate": "188",
+        "item_fastermovevelocity": "186",
+        "item_fastergethitrate": "184",
+        "item_fasterblockrate": "182",
+        "toblock": "180",
+        # Band 4: Weapon Offense, Hit Effects & Procs
+        "item_mindamage_percent": "170",
+        "item_maxdamage_percent": "169",
+        "damagepercent": "168",
+        "item_maxdamage_percent_perlevel": "167",
+        "item_ac_vs_monster": "166",  # Missing-HP %ED
+        "mindamage": "164",
+        "maxdamage": "163",
+        "item_maxdamage_perlevel": "162",
+        "secondary_mindamage": "161",
+        "secondary_maxdamage": "160",
+        "item_normaldamage": "159",
+        "item_kickdamage": "158",
+        "item_kick_damage_perlevel": "157",
+        "item_ignoretargetac": "155",
+        "item_fractionaltargetac": "154",
+        "item_tohit_percent": "153",
+        "item_tohitpercent_perlevel": "152",
+        "tohit": "151",
+        "item_tohit_perlevel": "150",
+        "item_demondamage_percent": "149",
+        "item_damage_demon_perlevel": "148",
+        "item_demon_tohit": "148",
+        "item_undeaddamage_percent": "147",
+        "item_damage_undead_perlevel": "146",
+        "item_undead_tohit": "146",
+        "magicmindam": "145", "magicmaxdam": "145",
+        "firemindam": "144", "firemaxdam": "144", "item_fire_damagemax_perlevel": "144",
+        "coldmindam": "143", "coldmaxdam": "143", "item_cold_damagemax_perlevel": "143",
+        "lightmindam": "142", "lightmaxdam": "142", "item_ltng_damagemax_perlevel": "142",
+        "poisonmindam": "141", "poisonmaxdam": "141", "item_pois_damagemax_perlevel": "141",
+        "item_crushingblow": "139", "item_crushingblow_perlevel": "139",
+        "item_deadlystrike": "138", "item_deadlystrike_perlevel": "138",
+        "item_openwounds": "137", "item_openwounds_perlevel": "137",
+        "item_pierce": "136", "item_explosivearrow": "136", "item_magicarrow": "136",
+        "item_freeze": "135", "item_slow": "134", "item_knockback": "133",
+        "item_damagetargetac": "132", "item_preventheal": "132",
+        "item_stupidity": "131", "item_howl": "131", "item_restinpeace": "131",
+        "item_skillonhit": "130", "item_skillonattack": "130", "item_skillonkill": "130",
+        "item_skillongethit": "129", "item_skillondeath": "129", "item_skillonlevelup": "129",
+        # Band 5: Defense, Attributes & Pools
+        "item_armor_percent": "125", "skill_armor_percent": "125",
+        "item_armorpercent_perlevel": "124", "item_armor_perlevel": "123",
+        "armorclass": "122", "armorclass_vs_hth": "121", "armorclass_vs_missile": "120",
+        "strength": "116", "item_strength_perlevel": "115",
+        "dexterity": "114", "item_dexterity_perlevel": "113",
+        "vitality": "112", "item_vitality_perlevel": "111",
+        "energy": "110", "item_energy_perlevel": "109",
+        "maxhp": "106", "item_maxhp_percent": "105", "item_hp_perlevel": "104",
+        "maxmana": "102", "item_maxmana_percent": "101", "item_mana_perlevel": "100",
+        "maxstamina": "96", "item_stamina_perlevel": "95", "item_staminadrainpct": "94",
+        # Band 6: Resistances, Absorb & Mitigation
+        "maxfireresist": "85", "maxcoldresist": "84", "maxlightresist": "83", "maxpoisonresist": "82",
+        "magicresist": "80", "fireresist": "79", "item_resist_fire_perlevel": "79",
+        "coldresist": "78", "item_resist_cold_perlevel": "78",
+        "lightresist": "77", "item_resist_ltng_perlevel": "77",
+        "poisonresist": "76", "item_resist_pois_perlevel": "76",
+        "item_absorbmagic": "72", "item_absorbmagic_percent": "72",
+        "item_absorbfire": "71", "item_absorbfire_percent": "71", "item_absorb_fire_perlevel": "71",
+        "item_absorbcold": "70", "item_absorbcold_percent": "70", "item_absorb_cold_perlevel": "70",
+        "item_absorblight": "69", "item_absorblight_percent": "69", "item_absorb_ltng_perlevel": "69",
+        "damageresist": "65", "normal_damage_reduction": "64", "magic_damage_reduction": "63",
+        "item_cannotbefrozen": "60", "item_halffreezeduration": "59", "item_poisonlengthresist": "58",
+        # Band 7: Sustain, Castalia Perks, Utility & Charges
+        "lifedrainmindam": "50", "manadrainmindam": "49",
+        "hpregen": "47", "manarecoverybonus": "46",
+        "staminarecoverybonus": "45", "item_regenstamina_perlevel": "45",
+        "item_tohit_vs_monster": "43",          # Life Recoup % (4s)
+        "item_tohit_percent_vs_monster": "42",  # Mana Recoup % (4s)
+        "item_healafterkill": "39", "item_healafterdemonkill": "39",
+        "item_manaafterkill": "38",
+        "item_absorb_slash_percent": "37",      # Stamina on Kill
+        "item_absorb_crush_percent": "36",      # Stamina on Block
+        # Castalia On-Block, Stationary & First-Hit Perks (cleanly grouped!)
+        "item_ac_percent_vs_monster": "30",
+        "item_damage_demon_bytime": "30",
+        "item_damage_undead_bytime": "30",
+        "item_tohit_demon_bytime": "30",
+        "item_tohit_undead_bytime": "30",
+        "item_crushingblow_bytime": "30",
+        "item_openwounds_bytime": "30",
+        "item_kick_damage_bytime": "30",
+        "item_deadlystrike_bytime": "29",
+        "item_stamina_bytime": "29",
+        "item_regenstamina_bytime": "29",
+        "item_find_magic_bytime": "29",
+        "item_find_gold_bytime": "28",
+        # Thorns, Utility, MF/GF, Light, Charges & Replenish
+        "item_attackertakesdamage": "20", "item_thorns_perlevel": "20", "item_attackertakeslightdamage": "20",
+        "item_reanimate": "18", "item_addexperience": "16",
+        "item_magicbonus": "14", "item_find_magic_perlevel": "14",
+        "item_goldbonus": "12", "item_find_gold_perlevel": "12",
+        "item_reducedprices": "10",
+        "item_lightradius": "8",
+        "item_charged_skill": "4",
+        "item_maxdurability_percent": "3",
+        "item_replenish_durability": "2", "item_replenish_quantity": "2",
+        "item_extra_stack": "2", "item_noconsume": "2",
+    }
+    for r in rows:
+        st = r.get("Stat", "")
+        if st in _castalia_desc_priority and r.get("descfunc"):
+            r["descpriority"] = _castalia_desc_priority[st]
+
     return write_excel_tsv("itemstatcost.txt", headers, rows)
 
 

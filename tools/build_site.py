@@ -1149,6 +1149,48 @@ def _build_monsters_tab_html() -> str:
           </td>
         </tr>
       </table>
+
+      <table width="100%" border="1" cellpadding="5" cellspacing="0" bordercolor="#5c4b32" class="arreat-table" style="margin-top:12px;">
+        <tr bgcolor="#261e14">
+          <th colspan="4" align="left" class="table-banner">THE 5-ACT BIOME REWORK &mdash; ELEMENTAL METAS &amp; HONEST CHECKS</th>
+        </tr>
+        <tr bgcolor="#1a140e" class="table-subhdr">
+          <th width="20%" align="left">Act &amp; Biome</th>
+          <th width="24%" align="left">Dominant Elements (&ldquo;King&rdquo;)</th>
+          <th width="12%">Neutral %</th>
+          <th width="44%" align="left">Honest Checks (Tactical Counters)</th>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b class="d2-bright-gold">Act I</b><br><span style="font-size:11px;color:#9b8d7a;">Moor &amp; Monastery</span></td>
+          <td><b style="color:#c8d8e8;">Physical</b> &amp; <b style="color:#fc4646;">Fire</b><br><span style="font-size:11px;color:#9b8d7a;">Welcoming onboarding Act</span></td>
+          <td align="center"><b>45%</b></td>
+          <td>Ghosts (<code>Immune: Phys</code>, indoor), Brutes (<code>Phys</code>), Fallen Shamans (<code>Fire</code>), Undead (<code>Pois</code>).</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b class="d2-bright-gold">Act II</b><br><span style="font-size:11px;color:#9b8d7a;">Desert &amp; Tombs</span></td>
+          <td><b style="color:#6998ff;">Cold</b> <span style="color:#9b8d7a;">(23% Weak)</span><br><span style="font-size:11px;color:#9b8d7a;">Scarabs, Huntresses, Slingers</span></td>
+          <td align="center"><b>12%</b></td>
+          <td>Claw Vipers (<code>Res: Cold++</code>), Blunderbores (<code>Phys</code>), Scarabs (<code>Ltng</code>), Unravelers (<code>Res: Mag++</code>).</td>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b class="d2-bright-gold">Act III</b><br><span style="font-size:11px;color:#9b8d7a;">Jungle &amp; Kurast</span></td>
+          <td><b style="color:#ffd84d;">Lightning</b> <span style="color:#9b8d7a;">(25% Weak)</span><br><span style="font-size:11px;color:#9b8d7a;">Zakarum, Hulks, Swamp Dwellers</span></td>
+          <td align="center"><b>16%</b></td>
+          <td>Gloams &amp; Scarabs (<code>Res: Ltng++</code>), Gloombats (<code>Res: Ltng</code>), Zakarum &amp; Unravelers (<code>Res: Mag++</code>, 11%).</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b class="d2-bright-gold">Act IV</b><br><span style="font-size:11px;color:#9b8d7a;">Hell &amp; Chaos</span></td>
+          <td><b style="color:#6998ff;">Cold</b> <span style="color:#9b8d7a;">(28%)</span> &amp; <b style="color:#c48aff;">Magic</b> <span style="color:#9b8d7a;">(28%)</span><br><span style="font-size:11px;color:#9b8d7a;">0% Fire Weak</span></td>
+          <td align="center"><b>21%</b></td>
+          <td>Oblivion Knights (<code>Res: Cold++</code>), Venom Lords &amp; Doom Knights (<code>Fire</code>), Burning Souls (<code>Ltng</code>), Urdars (<code>Phys</code>).</td>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b class="d2-bright-gold">Act V</b><br><span style="font-size:11px;color:#9b8d7a;">Mount Arreat</span></td>
+          <td><b style="color:#fc4646;">Fire</b> <span style="color:#9b8d7a;">(35%)</span>, <b style="color:#c48aff;">Magic</b> <span style="color:#9b8d7a;">(22%)</span>, <b style="color:#52e066;">Poison</b> <span style="color:#9b8d7a;">(11%)</span><br><span style="font-size:11px;color:#9b8d7a;">Into a 35% Cold Wall</span></td>
+          <td align="center"><b>5%</b></td>
+          <td>Overseers &amp; Ancients (<code>Fire</code>), WSK Witches (<code>Res: Mag</code>), Blood Lords &amp; Siege Beasts (<code>Res: Phys++</code>).</td>
+        </tr>
+      </table>
     </div>
 
     <!-- APPENDIX: INFORMATIONAL COMPLEXITY & CORE PRINCIPLES -->

@@ -6,8 +6,8 @@ Single source of truth for **every monster, zone, and difficulty modification** 
 
 ## 1. Hard Resistance & Biome Rules (Never Violate)
 1. **Strict 2-Step Resistance Grid (`±35%` / `±70%`):**
-   - Difficulty baselines: **Normal `10%`**, **Nightmare `20%`**, **Hell `30%`**.
-   - Every progression monster may ONLY shift an element by **`-70%`** (*Very Weak*), **`-35%`** (*Weak*), **`0%`** (*Neutral*), **`+35%`** (*Res*), or **`+70%`** (*Very Res*), capped at **`99%`** in Hell (zero player elemental/sunder pierce; zero accidental elemental immunities).
+   - Difficulty baselines: **Normal `5%`**, **Nightmare `15%`**, **Hell `25%`**.
+   - Every progression monster may ONLY shift an element by **`-70%`** (*Very Weak*), **`-35%`** (*Weak*), **`0%`** (*Neutral*), **`+35%`** (*Res*), or **`+70%`** (*Very Res*), capped at **`95%`** in Hell (exact parity with player `+Max Res` cap; zero player elemental/sunder pierce; zero accidental elemental immunities).
    - **Sole Immunity Exception:** Incorporeal Ghosts (`wraith1..9`) and Insect Swarms (`swarm1..5`) have unbreakable **`ResDm = 150%`** (*Immune to Physical*) across Normal, Nightmare, and Hell.
    - **Cold Chill Rule:** Cold-Resistant monsters have `coldeffect = 0`.
 2. **Diegetic Biology First:**

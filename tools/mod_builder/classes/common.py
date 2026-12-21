@@ -158,7 +158,7 @@ ASSASSIN_STATES = [
         "mon_hexweaver_debuff",
         {
             "curable": "1",
-            "curse": "1",
+            # curse left empty (like vanilla conviction) so Hexweaver aura stacks cleanly with Ravager Amplify Damage
             "rfred": "1",
             "rlred": "1",
             "rcred": "1",

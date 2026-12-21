@@ -2477,7 +2477,7 @@ static bool ComputeLiveStepsFromUnit(
 ) noexcept {
 	if (!ctx || !monUnit || !gStatSvc || !gStatSvc->readUnitStat) return false;
 	static constexpr uint16_t kResStatIds[6] = { 36, 37, 39, 41, 43, 45 };
-	const int32_t diffBase = 10 + 10 * static_cast<int32_t>(std::min<uint8_t>(diff, 2u));
+	const int32_t diffBase = 5 + 10 * static_cast<int32_t>(std::min<uint8_t>(diff, 2u));
 	const bool isPhysImmune = (classId < CastaliaUnique::kClassArchetypePoolCount) &&
 		((CastaliaUnique::kMonsterHudMeta[classId].flags & 4u) != 0);
 	for (int i = 0; i < 6; ++i) {
@@ -4569,11 +4569,11 @@ static void ApplyUniqueArchetypeStatRule(
 		return isMinion ? ((v * mPct) / 100) : v;
 	};
 
-	// Helper for 99%-capped resistance additions (leaders only; preserves native >=100% immunities like Wraith 150% Phys).
+	// Helper for 95%-capped resistance additions (leaders only; matches player +Max Res cap; preserves native >=100% immunities like Wraith 150% Phys).
 	auto addResCapped = [&](int32_t add) {
 		if (isMinion) return;
 		if (add > 0) {
-			if (ev->value < 100) ev->value = std::min(99, ev->value + add);
+			if (ev->value < 100) ev->value = std::min(95, ev->value + add);
 		} else if (add < 0) {
 			if (ev->value < 100) ev->value += add;
 		}
@@ -4784,8 +4784,11 @@ static void __cdecl OnCastaliaStatRule(
 
 	if (ev->owner.type == D2RL::Lifecycle::UnitType::Monster) {
 		ApplyUniqueArchetypeStatRule(ctx, ev);
-		// Global Castalia resistance floor: no monster can ever drop below baseline - 70%
-		// (-60% Normal / -50% Nightmare / -40% Hell), even with stacked curses & archetypes.
+		// Global Castalia resistance floor:
+		// - Elemental/Magic/Poison: never below baseline - 70% (-65% N / -55% NM / -45% H).
+		// - Physical (stat 36): Armor Break floor — player debuffs (Taunt / War Cry / Decrepify /
+		//   Amplify Damage) strip bonus Physical Resistance down to Neutral (diffBase), never
+		//   below Neutral (nor below a monster's innate, archetype, or enraged Physical weakness).
 		if (ev->statId == 36 || ev->statId == 37 || ev->statId == 39 ||
 			ev->statId == 41 || ev->statId == 43 || ev->statId == 45) {
 			uint32_t cid = 0xFFFFFFFFu;
@@ -4794,13 +4797,31 @@ static void __cdecl OnCastaliaStatRule(
 				(CastaliaUnique::kMonsterHudMeta[cid].flags & 8u) != 0;
 			if (!isNonCombatant) {
 				const uint8_t d = ResolveMonsterDiff(ctx, ev->ownerUnit);
-				const int32_t diffBase = 10 + 10 * static_cast<int32_t>(d);
-				const int32_t floorVal = diffBase - 70;
+				const int32_t diffBase = 5 + 10 * static_cast<int32_t>(d);
+				int32_t floorVal = diffBase - 70;
+				if (ev->statId == 36) {
+					UniqueArchetypeState ast{};
+					const bool hasArch = LookupUniqueArchetype(ev->owner.id, ast);
+					if (!hasArch) {
+						ast.classId = cid;
+					}
+					bool enraged = false;
+					if (hasArch && (ast.archetype == CastaliaUnique::Archetype::Berserker ||
+						ast.archetype2 == CastaliaUnique::Archetype::Berserker)) {
+						std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+						auto eit = gEnragedBerserkers.find(ev->owner.id);
+						enraged = (eit != gEnragedBerserkers.end() && eit->second != 0u);
+					}
+					int expSteps[6] = { 0, 0, 0, 0, 0, 0 };
+					ComputeExpectedResSteps(ast, enraged, expSteps);
+					const int32_t physFloor = diffBase + 35 * std::min<int32_t>(0, expSteps[0]);
+					if (physFloor > floorVal) floorVal = physFloor;
+				}
 				if (ev->value < floorVal) {
 					ev->value = floorVal;
 				}
-				if (ev->value >= 100 && ev->statId != 36) {
-					ev->value = 99;
+				if (ev->value > 95 && ev->statId != 36) {
+					ev->value = 95;
 				}
 			}
 		}

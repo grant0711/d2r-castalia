@@ -749,6 +749,23 @@ def build_weapons(cfg: dict) -> str:
         elif not is_2h and not is_1or2h and wtype in ("swor", "axe", "mace", "club", "hamm", "scep", "knif", "wand", "orb", "h2h", "h2h2"):
             row["type2"] = "1hml"
 
+        # 3b2. Elemental Conduit Staff lines (Fire -> Cold -> Lightning; primary type stays 'staf', type2 inherits '2hml'):
+        # - Short Staff line (sst/8ss/6ss): General / Starter (310, all elements)
+        # - Long Staff line (lst/8ls/6ls): Fire Conduit (sfir, 324)
+        # - Gnarled Staff line (cst/8cs/6cs): Cold Conduit (scld, 325)
+        # - Battle Staff line (bst/8bs/6bs): Lightning Conduit (sltn, 326)
+        # - War Staff line (wst/8ws/6ws): Omni / Dual-Element Apex (310, all elements)
+        if wtype == "staf":
+            if code in ("lst", "8ls", "6ls"):
+                row["type2"] = "sfir"
+                row["auto prefix"] = "324"
+            elif code in ("cst", "8cs", "6cs"):
+                row["type2"] = "scld"
+                row["auto prefix"] = "325"
+            elif code in ("bst", "8bs", "6bs"):
+                row["type2"] = "sltn"
+                row["auto prefix"] = "326"
+
         # 3c. Scale weapon durability by 2x (clamped to 255 save-bit limit) so per-point weapon
         #     repair cost is half that of armor against npc.txt rep mult = 768
         w_dur = int(row.get("durability") or "0")

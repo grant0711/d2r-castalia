@@ -392,8 +392,11 @@ def build_itemstatcost(cfg: dict) -> str:
             "item_regenstamina_bytime",
             "item_find_magic_bytime",
             "item_find_gold_bytime",
+            "item_absorb_fire_bytime",
+            "item_absorb_cold_bytime",
+            "item_absorb_ltng_bytime",
         ):
-            # Castalia repurposed On-Block, Stand-Your-Ground & First-Hit perk stats (*ID 314, 292..303)
+            # Castalia repurposed On-Block, Stand-Your-Ground, First-Hit & Conduit Badge stats (*ID 314, 288..303)
             _onblock_cfg = {
                 "item_ac_percent_vs_monster": ("8", "ModCastaliaLifeBlock"),
                 "item_damage_demon_bytime":   ("8", "ModCastaliaManaBlock"),
@@ -408,11 +411,14 @@ def build_itemstatcost(cfg: dict) -> str:
                 "item_regenstamina_bytime":   ("8", "ModCastaliaStandIas"),
                 "item_find_magic_bytime":     ("8", "ModCastaliaStandAbs"),
                 "item_find_gold_bytime":      ("8", "ModCastaliaFirstHitDr"),
+                "item_absorb_fire_bytime":    ("2", "ModConduitFire"),
+                "item_absorb_cold_bytime":    ("2", "ModConduitCold"),
+                "item_absorb_ltng_bytime":    ("2", "ModConduitLtng"),
             }
             sbits, skey = _onblock_cfg[st]
             r["Signed"] = "0"
             r["Send Bits"] = sbits
-            r["Save Bits"] = "8"
+            r["Save Bits"] = "2" if st in ("item_absorb_fire_bytime", "item_absorb_cold_bytime", "item_absorb_ltng_bytime") else "8"
             r["Save Add"] = "0"
             r["1.09-Save Bits"] = ""
             r["1.09-Save Add"] = ""
@@ -420,7 +426,7 @@ def build_itemstatcost(cfg: dict) -> str:
             r["op"] = ""
             r["op stat1"] = ""
             r["damagerelated"] = ""
-            r["descpriority"] = "24"
+            r["descpriority"] = "255" if st in ("item_absorb_fire_bytime", "item_absorb_cold_bytime", "item_absorb_ltng_bytime") else "24"
             r["descfunc"] = "19"
             r["descstrpos"] = skey
             r["descstrneg"] = skey
@@ -650,6 +656,145 @@ def build_itemstatcost(cfg: dict) -> str:
     from mod_builder.classes.sorceress import engine as sorc_engine
 
     sorc_engine.apply_table_patches("itemstatcost.txt", headers, rows)
+
+    # Castalia 7-Band "At-a-Glance" Tooltip Hierarchy (descpriority 255 -> 1):
+    #   Band 1 (255-240): Identity (Conduit Badges, Indestructible, Equipped Aura)
+    #   Band 2 (220-200): Skills & Spell Power (+All/Class/Tab/Individual Skills, +% Elem/Mag Skill Dmg)
+    #   Band 3 (190-175): Tempo & Breakpoints (FCR, IAS, FRW, FHR, FBR, Chance to Block)
+    #   Band 4 (170-130): Weapon Offense, Hit Effects & Chance-to-Cast Procs
+    #   Band 5 (125-90):  Defense, Attributes & Resource Pools
+    #   Band 6 (85-55):   Resistances, Absorb & Damage Mitigation
+    #   Band 7 (50-1):    Sustain (Steal/Regen/Recoup/On-Kill), Castalia Perks, Utility & Charges
+    _castalia_desc_priority = {
+        # Band 1: Identity
+        "item_absorb_fire_bytime": "255",
+        "item_absorb_cold_bytime": "255",
+        "item_absorb_ltng_bytime": "255",
+        "item_indesctructible": "248",
+        "item_aura": "245",
+        # Band 2: Skills & Spell Power
+        "item_allskills": "220",
+        "item_addclassskills": "216",
+        "item_elemskill": "214",
+        "item_addskill_tab": "212",
+        "item_singleskill": "208",
+        "item_nonclassskill": "206",
+        "passive_fire_mastery": "202",
+        "passive_cold_mastery": "202",
+        "passive_ltng_mastery": "202",
+        "passive_pois_mastery": "202",
+        "passive_mag_mastery": "202",
+        # Band 3: Tempo & Breakpoints
+        "item_fastercastrate": "190",
+        "item_fasterattackrate": "188",
+        "item_fastermovevelocity": "186",
+        "item_fastergethitrate": "184",
+        "item_fasterblockrate": "182",
+        "toblock": "180",
+        # Band 4: Weapon Offense, Hit Effects & Procs
+        "item_mindamage_percent": "170",
+        "item_maxdamage_percent": "169",
+        "damagepercent": "168",
+        "item_maxdamage_percent_perlevel": "167",
+        "item_ac_vs_monster": "166",  # Missing-HP %ED
+        "mindamage": "164",
+        "maxdamage": "163",
+        "item_maxdamage_perlevel": "162",
+        "secondary_mindamage": "161",
+        "secondary_maxdamage": "160",
+        "item_normaldamage": "159",
+        "item_kickdamage": "158",
+        "item_kick_damage_perlevel": "157",
+        "item_ignoretargetac": "155",
+        "item_fractionaltargetac": "154",
+        "item_tohit_percent": "153",
+        "item_tohitpercent_perlevel": "152",
+        "tohit": "151",
+        "item_tohit_perlevel": "150",
+        "item_demondamage_percent": "149",
+        "item_damage_demon_perlevel": "148",
+        "item_demon_tohit": "148",
+        "item_undeaddamage_percent": "147",
+        "item_damage_undead_perlevel": "146",
+        "item_undead_tohit": "146",
+        "magicmindam": "145", "magicmaxdam": "145",
+        "firemindam": "144", "firemaxdam": "144", "item_fire_damagemax_perlevel": "144",
+        "coldmindam": "143", "coldmaxdam": "143", "item_cold_damagemax_perlevel": "143",
+        "lightmindam": "142", "lightmaxdam": "142", "item_ltng_damagemax_perlevel": "142",
+        "poisonmindam": "141", "poisonmaxdam": "141", "item_pois_damagemax_perlevel": "141",
+        "item_crushingblow": "139", "item_crushingblow_perlevel": "139",
+        "item_deadlystrike": "138", "item_deadlystrike_perlevel": "138",
+        "item_openwounds": "137", "item_openwounds_perlevel": "137",
+        "item_pierce": "136", "item_explosivearrow": "136", "item_magicarrow": "136",
+        "item_freeze": "135", "item_slow": "134", "item_knockback": "133",
+        "item_damagetargetac": "132", "item_preventheal": "132",
+        "item_stupidity": "131", "item_howl": "131", "item_restinpeace": "131",
+        "item_skillonhit": "130", "item_skillonattack": "130", "item_skillonkill": "130",
+        "item_skillongethit": "129", "item_skillondeath": "129", "item_skillonlevelup": "129",
+        # Band 5: Defense, Attributes & Pools
+        "item_armor_percent": "125", "skill_armor_percent": "125",
+        "item_armorpercent_perlevel": "124", "item_armor_perlevel": "123",
+        "armorclass": "122", "armorclass_vs_hth": "121", "armorclass_vs_missile": "120",
+        "strength": "116", "item_strength_perlevel": "115",
+        "dexterity": "114", "item_dexterity_perlevel": "113",
+        "vitality": "112", "item_vitality_perlevel": "111",
+        "energy": "110", "item_energy_perlevel": "109",
+        "maxhp": "106", "item_maxhp_percent": "105", "item_hp_perlevel": "104",
+        "maxmana": "102", "item_maxmana_percent": "101", "item_mana_perlevel": "100",
+        "maxstamina": "96", "item_stamina_perlevel": "95", "item_staminadrainpct": "94",
+        # Band 6: Resistances, Absorb & Mitigation
+        "maxfireresist": "85", "maxcoldresist": "84", "maxlightresist": "83", "maxpoisonresist": "82",
+        "magicresist": "80", "fireresist": "79", "item_resist_fire_perlevel": "79",
+        "coldresist": "78", "item_resist_cold_perlevel": "78",
+        "lightresist": "77", "item_resist_ltng_perlevel": "77",
+        "poisonresist": "76", "item_resist_pois_perlevel": "76",
+        "item_absorbmagic": "72", "item_absorbmagic_percent": "72",
+        "item_absorbfire": "71", "item_absorbfire_percent": "71", "item_absorb_fire_perlevel": "71",
+        "item_absorbcold": "70", "item_absorbcold_percent": "70", "item_absorb_cold_perlevel": "70",
+        "item_absorblight": "69", "item_absorblight_percent": "69", "item_absorb_ltng_perlevel": "69",
+        "damageresist": "65", "normal_damage_reduction": "64", "magic_damage_reduction": "63",
+        "item_cannotbefrozen": "60", "item_halffreezeduration": "59", "item_poisonlengthresist": "58",
+        # Band 7: Sustain, Castalia Perks, Utility & Charges
+        "lifedrainmindam": "50", "manadrainmindam": "49",
+        "hpregen": "47", "manarecoverybonus": "46",
+        "staminarecoverybonus": "45", "item_regenstamina_perlevel": "45",
+        "item_tohit_vs_monster": "43",          # Life Recoup % (4s)
+        "item_tohit_percent_vs_monster": "42",  # Mana Recoup % (4s)
+        "item_healafterkill": "39", "item_healafterdemonkill": "39",
+        "item_manaafterkill": "38",
+        "item_absorb_slash_percent": "37",      # Stamina on Kill
+        "item_absorb_crush_percent": "36",      # Stamina on Block
+        # Castalia On-Block, Stationary & First-Hit Perks (cleanly grouped!)
+        "item_ac_percent_vs_monster": "30",
+        "item_damage_demon_bytime": "30",
+        "item_damage_undead_bytime": "30",
+        "item_tohit_demon_bytime": "30",
+        "item_tohit_undead_bytime": "30",
+        "item_crushingblow_bytime": "30",
+        "item_openwounds_bytime": "30",
+        "item_kick_damage_bytime": "30",
+        "item_deadlystrike_bytime": "29",
+        "item_stamina_bytime": "29",
+        "item_regenstamina_bytime": "29",
+        "item_find_magic_bytime": "29",
+        "item_find_gold_bytime": "28",
+        # Thorns, Utility, MF/GF, Light, Charges & Replenish
+        "item_attackertakesdamage": "20", "item_thorns_perlevel": "20", "item_attackertakeslightdamage": "20",
+        "item_reanimate": "18", "item_addexperience": "16",
+        "item_magicbonus": "14", "item_find_magic_perlevel": "14",
+        "item_goldbonus": "12", "item_find_gold_perlevel": "12",
+        "item_reducedprices": "10",
+        "item_lightradius": "8",
+        "item_charged_skill": "4",
+        "item_maxdurability_percent": "3",
+        "item_replenish_durability": "2", "item_replenish_quantity": "2",
+        "item_extra_stack": "2", "item_noconsume": "2",
+    }
+    for r in rows:
+        st = r.get("Stat", "")
+        if st in _castalia_desc_priority and r.get("descfunc"):
+            r["descpriority"] = _castalia_desc_priority[st]
+
     return write_excel_tsv("itemstatcost.txt", headers, rows)
 
 
@@ -697,6 +842,11 @@ def build_magicprefix(cfg: dict) -> str:
         if r.get("spawnable") != "1" or r.get("version") == "0":
             continue
         # Fix vanilla D2R typo: 'staff' -> 'staf' so Sorceress +1/+2/+3 Skill Tab prefixes spawn on Staves!
+        # Also remap vanilla Sorceress skilltab IDs to match Castalia's reordered charstats.txt tabs:
+        #   Vanilla:  3=Fire, 4=Lightning, 5=Cold
+        #   Castalia: 3=Lightning (Page 1), 4=Cold (Page 2), 5=Fire (Page 3)
+        if r.get("mod1code") == "skilltab" and r.get("mod1param") in ("3", "4", "5"):
+            r["mod1param"] = {"3": "5", "4": "3", "5": "4"}[r["mod1param"]]
         for _idx in range(1, 8):
             if r.get(f"itype{_idx}", "").strip() == "staff":
                 r[f"itype{_idx}"] = "staf"
@@ -864,17 +1014,21 @@ def build_magicprefix(cfg: dict) -> str:
     staff_extra_prefixes = [
         # (Name, rare, level, levelreq, freq, grp, mcode, mparam, mmin, mmax)
         ("Seraph's",    "",  "72", "65", "1", "125", "sor",        "",  "3",   "3"),
-        ("Hellfire",    "",  "76", "68", "1", "125", "skilltab",   "3", "4",   "4"),
-        ("Tempest",     "",  "76", "68", "1", "125", "skilltab",   "4", "4",   "4"),
-        ("Frostbound",  "",  "76", "68", "1", "125", "skilltab",   "5", "4",   "4"),
+        ("Hellfire",    "",  "76", "68", "1", "125", "skilltab",   "5", "4",   "4"),
+        ("Tempest",     "",  "76", "68", "1", "125", "skilltab",   "3", "4",   "4"),
+        ("Frostbound",  "",  "76", "68", "1", "125", "skilltab",   "4", "4",   "4"),
         ("Leviathan's", "1", "65", "55", "2", "115", "mana",       "",  "121", "180"),
-        # Staff-only +% Elemental Skill Damage (grp 147, unlocks lvl 32; Rare 8-15%, Magic-only apex 16-25%)
-        ("Burning",     "1", "32", "32", "2", "147", "extra-fire", "",  "8",   "15"),
-        ("Volcanic",    "",  "55", "48", "1", "147", "extra-fire", "",  "16",  "25"),
-        ("Sparking",    "1", "32", "32", "2", "147", "extra-ltng", "",  "8",   "15"),
-        ("Powered",     "",  "55", "48", "1", "147", "extra-ltng", "",  "16",  "25"),
-        ("Chilling",    "1", "32", "32", "2", "147", "extra-cold", "",  "8",   "15"),
-        ("Glacial",     "",  "55", "48", "1", "147", "extra-cold", "",  "16",  "25"),
+        # Staff-only +% Elemental Skill Damage (grp 147, 3-tier progression:
+        # Early Normal alvl 12: 5-9% Rare/Magic; Late Normal alvl 32: 10-16% Rare/Magic; NM/Hell alvl 55: 17-25% Magic-only)
+        ("Ember",       "1", "12", "10", "2", "147", "extra-fire", "",  "5",   "9"),
+        ("Burning",     "1", "32", "28", "2", "147", "extra-fire", "",  "10",  "16"),
+        ("Volcanic",    "",  "55", "48", "1", "147", "extra-fire", "",  "17",  "25"),
+        ("Crackling",   "1", "12", "10", "2", "147", "extra-ltng", "",  "5",   "9"),
+        ("Sparking",    "1", "32", "28", "2", "147", "extra-ltng", "",  "10",  "16"),
+        ("Powered",     "",  "55", "48", "1", "147", "extra-ltng", "",  "17",  "25"),
+        ("Shivering",   "1", "12", "10", "2", "147", "extra-cold", "",  "5",   "9"),
+        ("Chilling",    "1", "32", "28", "2", "147", "extra-cold", "",  "10",  "16"),
+        ("Glacial",     "",  "55", "48", "1", "147", "extra-cold", "",  "17",  "25"),
     ]
     for pname, prare, plvl, plreq, pfreq, pgrp, pmcode, pmparam, pmin, pmax in staff_extra_prefixes:
         sp = {h: "" for h in headers}
@@ -1034,6 +1188,7 @@ def build_magicprefix(cfg: dict) -> str:
             r["itype2"] = "xbow"
             for i in range(3, 8):
                 r[f"itype{i}"] = ""
+            _add_etypes(r, ["staf"])
             r["frequency"] = "1"
         elif r.get("Name") == "of Self-Repair" and r.get("mod1code") == "rep-dur":
             r["spawnable"] = "0"
@@ -1045,7 +1200,146 @@ def build_magicprefix(cfg: dict) -> str:
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
     _apply_field_affix_boost(rows, boost_pct)
 
+    # Cap vendor-shopped weapons at 300% ED (lvl 56 Cruel 201-300%): reserve Magic-only
+    # Cruel (>300% ED, 267-399%) exclusively for field drops by excluding 'vshp' on all rows.
+    for r in rows:
+        if r.get("mod1code") == "dmg%" and int(r.get("mod1max") or "0") > 300:
+            etypes = [r.get(f"etype{i}", "").strip() for i in range(1, 6)]
+            if VENDOR_TAG_CODE not in etypes:
+                for i in range(1, 6):
+                    if not r.get(f"etype{i}", "").strip():
+                        r[f"etype{i}"] = VENDOR_TAG_CODE
+                        break
+
+    # Elemental Conduit Staff prefix alignment & +SkillTab affinity boost:
+    # - Lock +% Elemental Damage (grp 147) and +1..4 Sorc Skill Tab (grp 125) prefixes to their
+    #   matching conduit staff line (sfir=Fire, scld=Cold, sltn=Lightning) via etype exclusions
+    #   (leaving Short Staff & War Staff lines open to all 3 elements).
+    # - Boost +1/+2/+3 matching Skill Tab prefixes on their matching conduit staff (+2 extra freq -> 3x vendor / 4-5x field).
+    conduit_excludes = {
+        "fire": ("sfir", ["scld", "sltn"]),
+        "cold": ("scld", ["sfir", "sltn"]),
+        "ltng": ("sltn", ["sfir", "scld"]),
+    }
+    conduit_boost_clones: List[Dict[str, str]] = []
+    for r in rows:
+        if r.get("spawnable") != "1":
+            continue
+        m1 = r.get("mod1code", "")
+        p1 = r.get("mod1param", "")
+        elem = None
+        # Castalia Sorceress skilltab IDs: 3=Lightning (Page 1), 4=Cold (Page 2), 5=Fire (Page 3)
+        if m1 == "extra-fire" or (m1 == "skilltab" and p1 == "5"):
+            elem = "fire"
+        elif m1 == "extra-cold" or (m1 == "skilltab" and p1 == "4"):
+            elem = "cold"
+        elif m1 == "extra-ltng" or (m1 == "skilltab" and p1 == "3"):
+            elem = "ltng"
+        if elem is None:
+            continue
+        conduit_tag, excl_tags = conduit_excludes[elem]
+        _add_etypes(r, excl_tags)
+        # Clone base +1/+2/+3 Skill Tab rows (non-vshp-excluded originals) for matching conduit boost
+        etypes_cur = {r.get(f"etype{i}", "").strip() for i in range(1, 6)}
+        if m1 == "skilltab" and r.get("mod1max") in ("1", "2", "3") and VENDOR_TAG_CODE not in etypes_cur:
+            conduit_boost_clones.append(_clone_affix_for_types(r, [conduit_tag], freq="2", etypes=[]))
+    rows.extend(conduit_boost_clones)
+
+    # Elemental Conduit Staff single-resist affinity (exact 3/4 = 75% matching element, zero pool inflation):
+    # Base 'rod' single resists (Ruby/Sapphire/Amber/Emerald) have freq=3 each (sum=12).
+    # Exclude sfir/scld/sltn from the generic rod rows and replace with 9 matching + 1 each off-element (sum=12).
+    conduit_res_map = {
+        "res-fire": "sfir",
+        "res-cold": "scld",
+        "res-ltng": "sltn",
+    }
+    conduit_res_clones: List[Dict[str, str]] = []
+    for r in rows:
+        if r.get("spawnable") != "1":
+            continue
+        m1 = r.get("mod1code", "")
+        if m1 not in ("res-fire", "res-cold", "res-ltng", "res-pois"):
+            continue
+        itypes_cur = {r.get(f"itype{i}", "").strip() for i in range(1, 8)}
+        if "rod" not in itypes_cur:
+            continue
+        etypes_cur = {r.get(f"etype{i}", "").strip() for i in range(1, 6)}
+        if VENDOR_TAG_CODE in etypes_cur:
+            # Exclude conduit staves from field-boost clone too so 9:1:1:1 ratio stays exact
+            _add_etypes(r, ["sfir", "scld", "sltn"])
+            continue
+        _add_etypes(r, ["sfir", "scld", "sltn"])
+        for ctag in ("sfir", "scld", "sltn"):
+            f_out = "9" if conduit_res_map.get(m1) == ctag else "1"
+            conduit_res_clones.append(_clone_affix_for_types(r, [ctag], freq=f_out, etypes=[]))
+    rows.extend(conduit_res_clones)
+
+    _apply_diegetic_affix_colors(rows)
     return write_excel_tsv("magicprefix.txt", headers, rows)
+
+
+def _apply_diegetic_affix_colors(rows: List[Dict[str, str]]) -> None:
+    """Strip noisy vanilla transformcolor tints from non-defining filler affixes (AR, Light,
+    Stats, Thorns, Procs, etc.) and enforce Castalia's unified 6-Color Palette on defining affixes:
+      - Ruby Red (cred/lred/dred): Fire Mastery/Tab/Res/Dmg & Life Steal
+      - Sapphire Blue (cblu/lblu/dblu): Cold Mastery/Tab/Res/Dmg, Mana Steal & FCR
+      - Topaz Yellow (lyel/dyel): Lightning Mastery/Tab/Res/Dmg & IAS
+      - Emerald Green (cgrn/dgrn): Poison Res/Dmg
+      - Amethyst Purple (lpur): Magic Damage & All Resistances (Prismatic)
+      - Diamond White (whit): High %ED Defense (Godly/Saintly/Holy)
+      - Obsidian Black (blac): High %ED Weapons (Merciless/Ferocious/Cruel)
+      - Regal Gold (lgld): +Class Skills & non-Sorc +Skill Tabs
+    """
+    for r in rows:
+        r["transformcolor"] = ""
+        if r.get("spawnable") != "1":
+            continue
+        m1 = r.get("mod1code", "")
+        p1 = r.get("mod1param", "")
+        mmax = int(r.get("mod1max") or "0") if (r.get("mod1max") or "").lstrip("-").isdigit() else 0
+        col = ""
+        # Fire (Ruby Red)
+        if m1 == "extra-fire" or (m1 == "skilltab" and p1 == "5"):
+            col = "cred"
+        elif m1 == "res-fire" and mmax >= 20:
+            col = "lred"
+        elif m1 in ("fire-min", "dmg-fire"):
+            col = "dred"
+        elif m1 == "lifesteal":
+            col = "cred"
+        # Cold (Sapphire Blue) + Mana Steal
+        elif m1 == "extra-cold" or (m1 == "skilltab" and p1 == "4"):
+            col = "cblu"
+        elif m1 == "res-cold" and mmax >= 20:
+            col = "lblu"
+        elif m1 in ("cold-len", "cold-min", "dmg-cold"):
+            col = "dblu"
+        elif m1 == "manasteal":
+            col = "cblu"
+        # Lightning (Topaz Yellow)
+        elif m1 == "extra-ltng" or (m1 == "skilltab" and p1 == "3"):
+            col = "lyel"
+        elif m1 == "res-ltng" and mmax >= 20:
+            col = "lyel"
+        elif m1 in ("ltng-min", "dmg-ltng"):
+            col = "dyel"
+        # Poison (Emerald Green)
+        elif m1 == "res-pois" and mmax >= 20:
+            col = "cgrn"
+        elif m1 == "dmg-pois":
+            col = "dgrn"
+        # Magic & Apex All Res (Prismatic / Chromatic -> Amethyst Purple)
+        elif m1 == "dmg-mag" or (m1 == "res-all" and r.get("Name") in ("Prismatic", "Chromatic")):
+            col = "lpur"
+        # Physical Power & Masterwork (Obsidian Black / Diamond White / Regal Gold)
+        elif m1 == "dmg%" and mmax >= 150:
+            col = "blac"
+        elif m1 == "ac%" and mmax >= 100:
+            col = "whit"
+        elif m1 in ("ama", "sor", "nec", "pal", "bar", "dru", "ass", "war") or m1 == "skilltab":
+            col = "lgld"
+        if col:
+            r["transformcolor"] = col
 
 
 def _clone_affix_for_types(
@@ -1511,6 +1805,7 @@ def build_magicsuffix(cfg: dict) -> str:
             r["itype2"] = "xbow"
             for i in range(3, 8):
                 r[f"itype{i}"] = ""
+            _add_etypes(r, ["staf"])
             r["frequency"] = "1"
         elif r.get("Name") == "of Self-Repair" and r.get("mod1code") == "rep-dur":
             r["spawnable"] = "0"
@@ -1522,6 +1817,7 @@ def build_magicsuffix(cfg: dict) -> str:
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
     _apply_field_affix_boost(rows, boost_pct)
 
+    _apply_diegetic_affix_colors(rows)
     return write_excel_tsv("magicsuffix.txt", headers, rows)
 
 
@@ -1727,11 +2023,11 @@ def _apply_smart_maxlevel_cutoffs(
         "glov": {"armo"}, "lglv": {"glov", "armo"}, "mglv": {"glov", "armo"}, "hglv": {"glov", "armo"},
         "boot": {"armo"}, "lbot": {"boot", "armo"}, "mbot": {"boot", "armo"}, "hbot": {"boot", "armo"},
         "belt": {"armo"},
-        "mele": {"weap"}, "miss": {"weap"}, "blun": {"mele", "weap"}, "rod": {"blun", "mele", "weap"},
+        "mele": {"weap"}, "miss": {"weap"}, "blun": {"mele", "weap"}, "rod": {"mele", "weap"},
         "swor": {"mele", "weap"}, "axe": {"mele", "weap"}, "knif": {"mele", "weap"},
         "club": {"blun", "mele", "weap"}, "mace": {"blun", "mele", "weap"}, "hamm": {"blun", "mele", "weap"},
         "pole": {"mele", "weap"}, "spea": {"mele", "weap"}, "h2h": {"mele", "weap"}, "h2h2": {"h2h", "mele", "weap"},
-        "scep": {"rod", "blun", "mele", "weap"}, "wand": {"rod", "blun", "mele", "weap"}, "staf": {"rod", "blun", "mele", "weap"},
+        "scep": {"rod", "blun", "mele", "weap"}, "wand": {"rod", "mele", "weap"}, "staf": {"rod", "mele", "weap"},
         "orb": {"weap"}, "bow": {"miss", "weap"}, "xbow": {"miss", "weap"},
         "jave": {"thro", "mele", "weap"}, "taxe": {"thro", "mele", "weap"}, "tkni": {"thro", "mele", "weap"},
         "thro": {"weap"}, "bhlm": {"bcas", "helm", "armo"}, "bshd": {"bcas", "shie", "shld", "armo"},
@@ -2092,6 +2388,9 @@ def build_affix_strings(cfg: dict) -> str:
             (63536, "ModCastaliaStandIas", "+%d%% Increased Attack Speed (While Stationary 1.5s)"),
             (63537, "ModCastaliaStandAbs", "+%d Fire, Cold & Lightning Absorb (While Stationary 1.5s)"),
             (63538, "ModCastaliaFirstHitDr", "All Damage Reduced by %d (First Hit After 4s Untouched)"),
+            (63539, "ModConduitFire", "ÿc1Fire Conduit"),
+            (63540, "ModConduitCold", "ÿc3Cold Conduit"),
+            (63541, "ModConduitLtng", "ÿc9Lightning Conduit"),
         ],
     )
     return f"{p_aff}, {p_mod}"
@@ -2243,6 +2542,9 @@ def build_properties_txt(cfg: dict) -> str:
         ("stand-ias", "item_regenstamina_bytime", "Castalia IAS% While Stationary 1.5s (*ID 294)"),
         ("stand-abs", "item_find_magic_bytime", "Castalia Flat Tri-Elem Absorb While Stationary 1.5s (*ID 293)"),
         ("first-hit-dr", "item_find_gold_bytime", "Castalia Flat PDR & MDR on First Hit After 4s Untouched (*ID 292)"),
+        ("conduit-fire", "item_absorb_fire_bytime", "Castalia Fire Conduit Staff Tooltip Badge (*ID 289)"),
+        ("conduit-cold", "item_absorb_cold_bytime", "Castalia Cold Conduit Staff Tooltip Badge (*ID 288)"),
+        ("conduit-ltng", "item_absorb_ltng_bytime", "Castalia Lightning Conduit Staff Tooltip Badge (*ID 290)"),
     ):
         if not any(r.get("code") == pcode for r in rows):
             max_id = max((int(r["*Id"]) for r in rows if (r.get("*Id") or "").isdigit()), default=283)
@@ -2258,13 +2560,39 @@ def build_properties_txt(cfg: dict) -> str:
     return write_excel_tsv("properties.txt", headers, rows)
 
 
+def build_rareprefix(cfg: dict) -> str:
+    """Prevent mismatched elemental rare/crafted names on Elemental Conduit Staves
+    (e.g., never roll 'Hailstone Spire' on a Fire Conduit Staff or 'Brimstone Branch' on a Cold Conduit Staff)."""
+    headers, rows = read_excel_tsv("rareprefix.txt")
+    excl_by_name = {
+        "Brimstone": ["scld", "sltn"],
+        "Hailstone": ["sfir", "sltn"],
+        "Storm":     ["sfir", "scld"],
+        "Gale":      ["sfir", "sltn"],
+        "Viper":     ["sfir", "scld", "sltn"],
+        "PlagueRI":  ["sfir", "scld", "sltn"],
+    }
+    for r in rows:
+        name = (r.get("name") or "").strip()
+        if name in excl_by_name:
+            for tag in excl_by_name[name]:
+                cur = [r.get(f"etype{i}", "").strip() for i in range(1, 5)]
+                if tag not in cur:
+                    for i in range(1, 5):
+                        if not r.get(f"etype{i}", "").strip():
+                            r[f"etype{i}"] = tag
+                            break
+    return write_excel_tsv("rareprefix.txt", headers, rows)
+
+
 def build_affixes_all(cfg: dict) -> str:
     p1 = build_itemstatcost(cfg)
     p1b = build_properties_txt(cfg)
     p2 = build_magicprefix(cfg)
     p3 = build_magicsuffix(cfg)
+    p3b = build_rareprefix(cfg)
     p4 = build_affix_strings(cfg)
-    return f"{p1}, {p1b}, {p2}, {p3}, {p4}"
+    return f"{p1}, {p1b}, {p2}, {p3}, {p3b}, {p4}"
 
 
 def print_affix_summary(cfg: dict) -> str:

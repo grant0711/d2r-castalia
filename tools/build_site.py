@@ -968,6 +968,35 @@ def _build_monsters_tab_html() -> str:
     <a name="monsters"></a>
     <a name="monsters-core"></a>
 
+    <!-- HERO CALLOUT: READ THE BADGE, PICK YOUR TOOL -->
+    <div style="border:2px solid #8a6d3b;background:linear-gradient(180deg,#1c150c 0%,#120e09 100%);padding:14px 18px;margin:4px 0 16px 0;">
+      <div style="margin-bottom:8px;">
+        <div style="font-size:15px;font-weight:bold;color:#f5e1a4;letter-spacing:0.4px;">READ THE BADGE, PICK YOUR TOOL &mdash; ZERO SPREADSHEET MATH</div>
+        <div style="font-size:11.5px;color:#a8e6a1;font-weight:bold;letter-spacing:0.3px;margin-top:2px;">ALL YOU NEED TO PLAY &bull; EVERYTHING BELOW IS OPTIONAL REFERENCE</div>
+      </div>
+      <p style="margin:0 0 10px 0;font-size:13px;line-height:1.6;color:#dfd4c3;">
+        You do <b>not</b> need to memorize this page to play Castalia. Vanilla Diablo II hid monster resistances behind arbitrary numbers, stacking <code>-Enemy Res</code> gear, Sunder charms, and opaque <code>1/5th</code> immunity-breaking math. Castalia replaces all of that with a single <b>5-tier live HUD grammar</b> where <b>what you see over a monster's head is the whole tactical puzzle</b>:
+      </p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-bottom:10px;">
+        <div style="border:1px solid #4a3c28;background:#14100b;padding:9px 12px;font-size:12.5px;line-height:1.55;color:#d8cbb8;">
+          <b class="d2-bright-gold">1. Five Clean Tiers, Always Visible</b><br>
+          Every monster sits on a strict <b>&plusmn;35% / &plusmn;70%</b> ladder around the <code>5% N / 15% NM / 25% H</code> baseline:
+          <code>Weak: X--</code> &rarr; <code>Weak: X</code> &rarr; <i>Neutral</i> &rarr; <code>Res: X</code> &rarr; <code>Res: X++</code> (<b>95%</b> Hell cap &mdash; exact parity with the player max-res cap).
+        </div>
+        <div style="border:1px solid #4a3c28;background:#14100b;padding:9px 12px;font-size:12.5px;line-height:1.55;color:#d8cbb8;">
+          <b style="color:#fc4646;">2. Honest Elemental Badges (Zero Pierce)</b><br>
+          Players cannot shred elemental resistances. If a monster wears <code>Res: Fire++</code>, you don't try to out-math it &mdash; you pivot to your second element, rely on your mercenary, or coordinate with your party.
+        </div>
+        <div style="border:1px solid #4a3c28;background:#14100b;padding:9px 12px;font-size:12.5px;line-height:1.55;color:#d8cbb8;">
+          <b style="color:#c8d8e8;">3. Physical &ldquo;Armor Break&rdquo; (Stops at Neutral)</b><br>
+          <code>Taunt</code>, <code>War Cry</code> &amp; <code>Decrepify</code> (<b>1-Tier Break</b>) and <code>Amplify Damage</code> (<b>2-Tier Break</b>) pop <code>Res: Phys</code> / <code>Res: Phys++</code> right off the live HUD, stopping cleanly at Neutral &mdash; breaking armor walls without manufacturing artificial DPS multipliers on unarmored enemies.
+        </div>
+      </div>
+      <div style="font-size:12.5px;color:#b8aa96;border-top:1px solid #3a2e1f;padding-top:7px;">
+        <b class="d2-gold">That's it &mdash; you're ready to play:</b> See <code>Weak:</code> &rarr; <i>exploit it</i>. &nbsp;&bull;&nbsp; See <code>Res: Elem++</code> &rarr; <i>pivot elements or party</i>. &nbsp;&bull;&nbsp; See <code>Res: Phys</code> / <code>Phys++</code> &rarr; <i>pop it with Armor Break</i>. &nbsp;<span style="color:#9b8d7a;"><i>(Keep scrolling only if you're curious about the archetypes, SuperUniques, biomes, and design philosophy under the hood.)</i></span>
+      </div>
+    </div>
+
     <!-- 1. THE 4 CORE MONSTER ARCHETYPES & RESISTANCE GRID -->
     <div class="section-block">
       <div class="section-title-bar">
@@ -975,7 +1004,7 @@ def _build_monsters_tab_html() -> str:
         <div class="section-sub">Readable tactical silhouettes, diegetic equipment drops, and a strict &plusmn;35% / &plusmn;70% elemental grid</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
-        Castalia rebuilds Sanctuary's monster progression on one coherent axis from <b>Normal Packs &rarr; Random Uniques &rarr; SuperUniques &rarr; Act Bosses</b>. Zone rosters stay <b>100% identical across Normal, Nightmare, and Hell</b> (zero chaotic Act 5 guest-monster soup), density stays at or below vanilla to preserve clear tactical space, and every monster's resistances obey a strict <b>&plusmn;35% / &plusmn;70% two-step grid</b> on top of the <code>10% / 20% / 30%</code> N/NM/H baseline (capped at <b>99%</b> &mdash; zero accidental elemental immunities; only incorporeal <i>Wraiths</i> and <i>Swarms</i> carry <code>Immune: Phys</code>).
+        Castalia rebuilds Sanctuary's monster progression on one coherent axis from <b>Normal Packs &rarr; Random Uniques &rarr; SuperUniques &rarr; Act Bosses</b>. Zone rosters stay <b>100% identical across Normal, Nightmare, and Hell</b> (zero chaotic Act 5 guest-monster soup), density stays at or below vanilla to preserve clear tactical space, and every monster's resistances obey a strict <b>&plusmn;35% / &plusmn;70% two-step grid</b> on top of the <code>5% / 15% / 25%</code> N/NM/H baseline (peaking at <b>95%</b> in Hell &mdash; exact parity with the player <code>+Max Res</code> cap, zero accidental elemental immunities; only incorporeal <i>Wraiths</i> and <i>Swarms</i> carry <code>Immune: Phys</code>).
       </div>
       <table width="100%" border="1" cellpadding="5" cellspacing="0" bordercolor="#5c4b32" class="arreat-table">
         <tr bgcolor="#261e14">
@@ -1066,7 +1095,7 @@ def _build_monsters_tab_html() -> str:
         <div class="section-sub">Named Sanctuary champions combine 2 hand-curated archetypes transparently on the same grammar</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
-        Every SuperUnique stacks <b>2 curated archetypes</b> (displayed as <code>Archetype 1 + Archetype 2</code>) with transparent boons, busts, and net resistances &mdash; for example, <i>The Smith</i> (<b>Juggernaut + Cinderborn</b>) balances Juggernaut's <code>+35%</code> Physical DR against Cinderborn's <code>-35%</code> Physical DR for neutral Physical resistance plus heavy Fire + Physical blows. Stacking guardrails cap combined Enhanced Damage at <code>{ed_cap}</code>, combined Speed at <code>{spd_cap}</code>, and all Resistances at <code>99%</code> to prevent unfair vanilla one-shot spikes.
+        Every SuperUnique stacks <b>2 curated archetypes</b> (displayed as <code>Archetype 1 + Archetype 2</code>) with transparent boons, busts, and net resistances &mdash; for example, <i>The Smith</i> (<b>Juggernaut + Cinderborn</b>) balances Juggernaut's <code>+35%</code> Physical DR against Cinderborn's <code>-35%</code> Physical DR for neutral Physical resistance plus heavy Fire + Physical blows. Stacking guardrails cap combined Enhanced Damage at <code>{ed_cap}</code>, combined Speed at <code>{spd_cap}</code>, and all Resistances at <code>95%</code> to prevent unfair vanilla one-shot spikes.
       </div>
       <table width="100%" border="1" cellpadding="4" cellspacing="0" bordercolor="#5c4b32" class="arreat-table">
         <tr bgcolor="#1a140e" class="table-subhdr">
@@ -1089,6 +1118,80 @@ def _build_monsters_tab_html() -> str:
         Act Bosses sit at the summit of Castalia's encounter ladder: each combines a signature <b>Dual-Archetype</b> identity with a bespoke multi-skill kit and a <b>Phase 2 Enrage below 50% HP</b> that is active from <b>Solo P1 through Co-Op P8</b>, starting at a fair, readable solo baseline and escalating smoothly with every teammate in the chamber.
       </div>
       {"".join(boss_cards_html)}
+    </div>
+
+    <!-- 5. TACTICAL ENCOUNTER PACING, SAWTOOTH CURVE & DIEGETIC DROPS -->
+    <a name="monsters-pacing"></a>
+    <div class="section-block">
+      <div class="section-title-bar">
+        <h2>5. TACTICAL ENCOUNTER PACING, SAWTOOTH CURVE &amp; DIEGETIC DROPS</h2>
+        <div class="section-sub">Why difficulty scales through scenario structure &amp; player adaptation &mdash; not bloated HP sponges or screen-filling density</div>
+      </div>
+      <div style="border:1px solid #4a3c28;background:#14100b;padding:12px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.65;color:#d8cbb8;">
+        Most ARPG overhauls crank up difficulty by turning the same three knobs: <b>more monster density, bigger HP sponges, and higher raw damage</b>. That never asks the player to think differently &mdash; it only demands larger spreadsheet DPS. Castalia takes the opposite approach: difficulty increases by <b>changing the tactical structure of the room in front of you</b>, asking you to adapt your <i>actions</i> rather than mindlessly repeat one rotation.
+      </div>
+      <table width="100%" border="1" cellpadding="10" cellspacing="0" bordercolor="#4a3c28" class="arreat-table">
+        <tr>
+          <td width="50%" valign="top" bgcolor="#0e0b08">
+            <h3 class="d2-bright-gold" style="margin-top:0;">Scenario Variety Over Raw Density</h3>
+            <p style="margin-top:0;">Castalia keeps overall density at or below vanilla so every encounter has readable geometry, then intentionally contrasts <b>pack size, formation, and composition</b> across zones:</p>
+            <ul style="margin:0 0 8px 0;padding-left:18px;font-size:12.5px;line-height:1.6;color:#d8cbb8;">
+              <li><b>Swarm &amp; Skirmisher Zones</b> (larger, agile packs): reward <b>AoE clearing</b>, corridor kiting, and clean resource tempo.</li>
+              <li><b>Heavy Brute &amp; Escort Zones</b> (sparse 1&ndash;2 elite anchors backed by casters): reward <b>single-target burst</b>, <b>Crowd Control</b>, <b>Armor Break</b>, and careful target priority.</li>
+              <li><b>Deliberate 5-Act Resistance Checks</b>: each Act tests different elemental and physical resistances, rewarding players who pivot stances, lean on mercenaries, or coordinate party elements instead of one-button brute force.</li>
+            </ul>
+          </td>
+          <td width="50%" valign="top" bgcolor="#0e0b08">
+            <h3 class="d2-bright-gold" style="margin-top:0;">Sawtooth Pacing &amp; Quantitative Difficulty Index</h3>
+            <p style="margin-top:0;">Rather than a flat, exhausting treadmill, Castalia paces the journey on a deliberate <b>Sawtooth Curve</b>: each Act climbs steadily toward a tense Act Boss climax, then eases slightly at the start of the next Act or Difficulty so your hard-won gear upgrades and skill choices <i>visibly pay off</i> before the next ascent. Every release is quantitatively audited against our <b>Difficulty Index across all 133 zones in Normal, Nightmare, and Hell</b>.</p>
+
+            <h3 class="d2-bright-gold">Diegetic Treasure Classes (Hunt the Silhouette)</h3>
+            <p style="margin-bottom:0;">Monster drop tables mirror what each archetype actually fights with (<b>50% archetype-matched slot bias</b>: Brutes drop Heavy 2H &amp; Plate, Casters drop Staves/Orbs/Wands/Circlets, Skirmishers drop Light Armor/Bows/Javelins) and unlock <b>field-exclusive apex affixes</b> (such as <code>267&ndash;399%</code> Cruel weapons). Choosing <i>which</i> dangerous zones to clear directly fuels the gear you need for the next check.</p>
+          </td>
+        </tr>
+      </table>
+
+      <table width="100%" border="1" cellpadding="5" cellspacing="0" bordercolor="#5c4b32" class="arreat-table" style="margin-top:12px;">
+        <tr bgcolor="#261e14">
+          <th colspan="4" align="left" class="table-banner">THE 5-ACT BIOME REWORK &mdash; ELEMENTAL METAS &amp; HONEST CHECKS</th>
+        </tr>
+        <tr bgcolor="#1a140e" class="table-subhdr">
+          <th width="20%" align="left">Act &amp; Biome</th>
+          <th width="24%" align="left">Dominant Elements (&ldquo;King&rdquo;)</th>
+          <th width="12%">Neutral %</th>
+          <th width="44%" align="left">Honest Checks (Tactical Counters)</th>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b class="d2-bright-gold">Act I</b><br><span style="font-size:11px;color:#9b8d7a;">Moor &amp; Monastery</span></td>
+          <td><b style="color:#c8d8e8;">Physical</b> <span style="color:#9b8d7a;">(15%)</span> &amp; <b style="color:#fc4646;">Fire</b> <span style="color:#9b8d7a;">(12%)</span><br><span style="font-size:11px;color:#9b8d7a;">Welcoming onboarding Act</span></td>
+          <td align="center"><b>43%</b></td>
+          <td>Ghosts (<code>Immune: Phys</code>, indoor), Brutes (<code>Res: Phys</code>), Fallen Shamans (<code>Fire</code>), Undead (<code>Pois</code>, 27%).</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b class="d2-bright-gold">Act II</b><br><span style="font-size:11px;color:#9b8d7a;">Desert &amp; Tombs</span></td>
+          <td><b style="color:#6998ff;">Cold</b> <span style="color:#9b8d7a;">(20% Weak)</span> &amp; <b style="color:#c8d8e8;">Phys</b> <span style="color:#9b8d7a;">(16%)</span><br><span style="font-size:11px;color:#9b8d7a;">Scarabs, Huntresses, Slingers</span></td>
+          <td align="center"><b>16%</b></td>
+          <td>Claw Vipers (<code>Res: Cold++</code>), Blunderbores (<code>Phys</code>), Scarabs (<code>Res: Ltng++</code>, 19%), Unravelers (<code>Res: Mag++</code>, 15%).</td>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b class="d2-bright-gold">Act III</b><br><span style="font-size:11px;color:#9b8d7a;">Jungle &amp; Kurast</span></td>
+          <td><b style="color:#ffd84d;">Lightning</b> <span style="color:#9b8d7a;">(23% Weak)</span><br><span style="font-size:11px;color:#9b8d7a;">Zakarum, Hulks, Swamp Dwellers</span></td>
+          <td align="center"><b>16%</b></td>
+          <td>Gloams &amp; Scarabs (<code>Res: Ltng++</code>), Gloombats (<code>Res: Ltng</code>), Zakarum &amp; Unravelers (<code>Res/Res++ Mag</code>, 12%).</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b class="d2-bright-gold">Act IV</b><br><span style="font-size:11px;color:#9b8d7a;">Hell &amp; Chaos</span></td>
+          <td><b style="color:#6998ff;">Cold</b> <span style="color:#9b8d7a;">(29%)</span> &amp; <b style="color:#c48aff;">Magic</b> <span style="color:#9b8d7a;">(29%)</span><br><span style="font-size:11px;color:#9b8d7a;">0% Fire Weak</span></td>
+          <td align="center"><b>21%</b></td>
+          <td>Oblivion Knights (<code>Res: Cold++</code>), Venom Lords &amp; Doom Knights (<code>Fire</code>, 21%), Burning Souls (<code>Ltng</code>, 29%), Urdars (<code>Phys</code>, 29%).</td>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b class="d2-bright-gold">Act V</b><br><span style="font-size:11px;color:#9b8d7a;">Mount Arreat</span></td>
+          <td><b style="color:#fc4646;">Fire</b> <span style="color:#9b8d7a;">(29%)</span>, <b style="color:#c48aff;">Magic</b> <span style="color:#9b8d7a;">(21%)</span>, <b style="color:#c8d8e8;">Phys</b> <span style="color:#9b8d7a;">(16%)</span><br><span style="font-size:11px;color:#9b8d7a;">Into a 28% Cold Wall</span></td>
+          <td align="center"><b>12%</b></td>
+          <td>Overseers &amp; Ancients (<code>Fire</code>), WSK Witches (<code>Res: Mag</code>), Blood Lords (<code>Res: Phys++</code>) &amp; Siege Beasts (<code>Res: Phys</code>).</td>
+        </tr>
+      </table>
     </div>
 
     <!-- APPENDIX: INFORMATIONAL COMPLEXITY & CORE PRINCIPLES -->
@@ -1145,18 +1248,73 @@ def _build_monsters_tab_html() -> str:
         </tr>
       </table>
 
+      <table width="100%" border="1" cellpadding="5" cellspacing="0" bordercolor="#5c4b32" class="arreat-table" style="margin-bottom:12px;">
+        <tr bgcolor="#261e14">
+          <th colspan="5" align="left" class="table-banner">THE UNIFIED 6-COLOR VISUAL GRAMMAR &mdash; LEARN 6 COLORS ONCE, READ ALL OF SANCTUARY</th>
+        </tr>
+        <tr bgcolor="#1a140e" class="table-subhdr">
+          <th width="16%" align="left">Domain</th>
+          <th width="20%" align="left">Gem &amp; Crafting</th>
+          <th width="20%" align="left">Monster Archetype</th>
+          <th width="20%" align="left">Live Monster HUD</th>
+          <th width="24%" align="left">Gear &amp; Conduit Tints</th>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b style="color:#fc4646;">Fire (Red)</b></td>
+          <td>Ruby &bull; Fire Res / Dmg</td>
+          <td><b style="color:#fc4646;">Cinderborn</b></td>
+          <td><code>Res: Fire</code> / <code>Weak: Fire</code></td>
+          <td>Fire Conduit Staff &bull; Ruby Tint</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b style="color:#6998ff;">Cold (Blue)</b></td>
+          <td>Sapphire &bull; Cold Res / Dmg</td>
+          <td><b style="color:#6998ff;">Frostbound</b></td>
+          <td><code>Res: Cold</code> / <code>Weak: Cold</code></td>
+          <td>Cold Conduit Staff &bull; Sapphire Tint</td>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b style="color:#ffd84d;">Lightning (Yellow)</b></td>
+          <td>Topaz &bull; Ltng Res / Dmg</td>
+          <td><b style="color:#ffd84d;">Stormcaller</b></td>
+          <td><code>Res: Ltng</code> / <code>Weak: Ltng</code></td>
+          <td>Lightning Conduit Staff &bull; Topaz Tint</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b style="color:#52e066;">Poison (Green)</b></td>
+          <td>Emerald &bull; Pois Res / Dmg</td>
+          <td><b style="color:#52e066;">Plaguebearer</b></td>
+          <td><code>Res: Pois</code> / <code>Weak: Pois</code></td>
+          <td>Emerald / Venom Affix Tint</td>
+        </tr>
+        <tr bgcolor="#120e0a">
+          <td><b style="color:#c48aff;">Magic (Purple)</b></td>
+          <td>Amethyst &bull; Magic Res / Dmg</td>
+          <td><b style="color:#c48aff;">Hexweaver</b></td>
+          <td><code>Res: Mag</code> / <code>Weak: Mag</code></td>
+          <td>Magic Dmg &amp; Prismatic Tint</td>
+        </tr>
+        <tr bgcolor="#17120c">
+          <td><b style="color:#c8d8e8;">Physical (Silver-White)</b></td>
+          <td>Diamond &bull; %ED / Flat Def</td>
+          <td><b style="color:#c8d8e8;">Juggernaut</b></td>
+          <td><code>Res: Phys</code> / <code>Weak: Phys</code></td>
+          <td>Godly Plate (White) &bull; Cruel (Black)</td>
+        </tr>
+      </table>
+
       <table width="100%" border="1" cellpadding="10" cellspacing="0" bordercolor="#4a3c28" class="arreat-table">
         <tr>
           <td width="50%" valign="top" bgcolor="#0e0b08">
-            <h3 class="d2-bright-gold" style="margin-top:0;">1. High Signal-to-Noise &amp; Bounded Rationality</h3>
-            <p style="margin-top:0;">Grounded in <b>Overview Pillar 2</b> (<i>Bounded Rationality</i> &amp; <i>System 1 / System 2</i> attention): per monster family, Castalia's diegetic pools narrow each zone even further to <b>4&ndash;7 valid archetypes</b> (<code>2.0&ndash;2.8 bits</code>). Every archetype owns a fixed color (<i>Red</i> Cinderborn, <i>Blue</i> Frostbound, <i>Purple</i> Hexweaver, <i>Green</i> Plaguebearer, etc.), enabling pre-attentive visual recognition before you finish reading the word.</p>
+            <h3 class="d2-bright-gold" style="margin-top:0;">1. High Signal-to-Noise &amp; One Shared Visual Language</h3>
+            <p style="margin-top:0;">Grounded in <b>Overview Pillar 2</b> (<i>Bounded Rationality</i> &amp; <i>System 1 / System 2</i> attention): per monster family, Castalia's diegetic pools narrow each zone to <b>4&ndash;7 valid archetypes</b> (<code>2.0&ndash;2.8 bits</code>). Crucially, we aligned our <b>6-color palette across every system in the game</b> &mdash; Gems, Horadric Crafting, Monster Archetypes, Live HUD badges, Elemental Conduit Staves, and item sprite tints all speak the exact same color language. You never re-learn a separate legend for crafting vs. combat vs. loot: Red always means Fire, Purple always means Magic, Silver-White always means Physical.</p>
 
-            <h3 class="d2-bright-gold">2. First Principles &amp; Transparent Resistance Math</h3>
-            <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 1</b> (<i>Combinatorial Grammar</i>): vanilla hides every resistance between <code>-100%</code> and <code>99%</code> and only surfaces opaque <code>Immune to X</code> walls. Castalia collapses all 6 damage types onto one strict 5-state grid (<code>Weak--</code>, <code>Weak</code>, neutral, <code>Res</code>, <code>Res++</code>) bounded strictly inside <code>[baseline - 70%, min(99%, baseline + 70%)]</code>. Because player debuffs snap to the exact same steps (<i>Amplify Damage</i> <code>-70%</code>, <i>Decrepify / Taunt / War Cry</i> <code>-35%</code>) and update the HUD live for both Host and Joiners, players can glance at any health bar and know immediately what tool breaks it.</p>
+            <h3 class="d2-bright-gold">2. Eliminating Behind-the-Scenes Spreadsheet Math</h3>
+            <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 1</b> (<i>Combinatorial Grammar</i>): vanilla hides every resistance between <code>-100%</code> and <code>99%</code>, forces wiki lookups, and layers stacking <code>-Enemy Res</code> gear, Sunder charms, and opaque <code>1/5th</code> immunity-breaking penalties on top. Castalia deletes that hidden spreadsheet completely. Every monster sits on one visible 5-tier grid (<code>Weak--</code>, <code>Weak</code>, neutral, <code>Res</code>, <code>Res++</code>) capped at <b>95%</b> in Hell (exact parity with the player <code>95%</code> max-res cap). With <b>zero player elemental pierce</b>, elemental badges are always honest &mdash; and for pure Physical builds, <b>Armor Break</b> (<i>Taunt / War Cry / Decrepify</i> = 1 Tier; <i>Amplify Damage</i> = 2 Tiers) pops <code>Res: Phys</code> / <code>Res: Phys++</code> right off the live HUD for both Host and Joiners, stopping cleanly at Neutral. One glance at the health bar gives you everything you need to act.</p>
           </td>
           <td width="50%" valign="top" bgcolor="#0e0b08">
             <h3 class="d2-bright-gold" style="margin-top:0;">3. Asymmetric Tradeoffs &amp; Bounded Lethality</h3>
-            <p style="margin-top:0;">Grounded in <b>Overview Pillar 4</b> (<i>Non-Dominated Choices &amp; Kiss-Curse Tradeoffs</i>): vanilla's 3-mod stacking creates unintended multiplicative one-shot spikes (<code>~6&times;</code> physical damage) that punish melee builds disproportionately while giving no counterplay handle. Every Castalia archetype pairs a signature <b>Boon</b> with an explicit <b>Bust</b> (<i>Cinderborn / Hexweaver / Spellbreaker / Marksman</i> open <code>-35%</code> Physical DR; <i>Berserker</i> drops <code>-35%</code> Physical DR when Enraged; <i>Plaguebearer</i> spawns at <code>80%</code> Max HP; <i>Blooddrinker</i> is halted by Poison, Open Wounds, or Prevent Monster Heal), and SuperUnique pairs enforce hard <code>ed_cap</code>, <code>speed_cap</code>, and <code>99%</code> resist guardrails.</p>
+            <p style="margin-top:0;">Grounded in <b>Overview Pillar 4</b> (<i>Non-Dominated Choices &amp; Kiss-Curse Tradeoffs</i>): vanilla's 3-mod stacking creates unintended multiplicative one-shot spikes (<code>~6&times;</code> physical damage) that punish melee builds disproportionately while giving no counterplay handle. Every Castalia archetype pairs a signature <b>Boon</b> with an explicit <b>Bust</b> (<i>Cinderborn / Hexweaver / Spellbreaker / Marksman</i> open <code>-35%</code> Physical DR; <i>Berserker</i> drops <code>-35%</code> Physical DR when Enraged; <i>Plaguebearer</i> spawns at <code>80%</code> Max HP; <i>Blooddrinker</i> is halted by Poison, Open Wounds, or Prevent Monster Heal), and SuperUnique pairs enforce hard <code>ed_cap</code>, <code>speed_cap</code>, and <code>95%</code> resist guardrails.</p>
 
             <h3 class="d2-bright-gold">4. Learnable Mastery Across the Pilgrimage</h3>
             <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 3</b> (<i>The Magic Circle &amp; Playthrough-First Design</i>): because all 66 SuperUniques carry <b>fixed, hand-curated Dual-Archetypes</b> across Normal, Nightmare, and Hell &mdash; and zone rosters never devolve into chaotic Act 5 guest-monster soup &mdash; players build real, transferable Sanctuary knowledge from Act 1 Normal all the way to Hell Baal.</p>

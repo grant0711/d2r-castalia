@@ -1005,8 +1005,9 @@ def _apply_affinity_resists(
     res_steps: int,
 ) -> None:
     """
-    Set Normal (10%), Nightmare (20%), and Hell (30%) baseline resistances across all 6 damage types,
-    shifted by -35% * vuln_steps for vuln_elem and +35% * res_steps for res_elem (capped at 99%).
+    Set Normal (5%), Nightmare (15%), and Hell (25%) baseline resistances across all 6 damage types,
+    shifted by -35% * vuln_steps for vuln_elem and +35% * res_steps for res_elem (max 95% in Hell,
+    matching player +Max Res parity with zero clamping distortion).
     """
     for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
         if rtype == vuln_elem and vuln_steps > 0:
@@ -1015,9 +1016,9 @@ def _apply_affinity_resists(
             delta = 35 * res_steps
         else:
             delta = 0
-        row[f"Res{rtype}"] = str(min(99, 10 + delta))
-        row[f"Res{rtype}(N)"] = str(min(99, 20 + delta))
-        row[f"Res{rtype}(H)"] = str(min(99, 30 + delta))
+        row[f"Res{rtype}"] = str(min(95, 5 + delta))
+        row[f"Res{rtype}(N)"] = str(min(95, 15 + delta))
+        row[f"Res{rtype}(H)"] = str(min(95, 25 + delta))
 
     # Align monster coldeffect (chill/freeze susceptibility) with deterministic Cold affinity:
     #   Cold-Vulnerable (-35/-70): -40 / -30 / -25
@@ -1283,24 +1284,24 @@ def _configure_quest_superuniques(row: dict, mon_id: str) -> bool:
     row["aidist"], row["aidist(N)"], row["aidist(H)"] = "42", "46", "50"
     row["Crit"] = "15"
 
-    # Normalize The Ancients onto the strict 10/20/30% baseline + +35% base Physical
+    # Normalize The Ancients onto the strict 5/15/25% baseline + +35% base Physical
     # across all three, plus +35% signature element on Talic (Fire) and Korlic (Cold):
-    #   Talic  (Juggernaut + Cinderborn):   base +35% Phys/Fire -> 45/55/65% Phys, 80/90/99% Fire
-    #   Madawc (Spellbreaker + Stormcaller): base +35% Phys     -> 10/20/30% Phys, 80/90/99% Ltng, +35% other elem
-    #   Korlic (Berserker + Frostbound):    base +35% Phys/Cold -> 80/90/99% Phys (45/55/65% Enraged), 80/90/99% Cold
+    #   Talic  (Juggernaut + Cinderborn):   base +35% Phys/Fire -> 40/50/60% Phys, 75/85/95% Fire
+    #   Madawc (Spellbreaker + Stormcaller): base +35% Phys     -> 5/15/25% Phys, 75/85/95% Ltng, +35% other elem
+    #   Korlic (Berserker + Frostbound):    base +35% Phys/Cold -> 75/85/95% Phys (40/50/60% Enraged), 75/85/95% Cold
     if mon_id in ("ancientbarb1", "ancientbarb2", "ancientbarb3"):
         elem_shift = {"ancientbarb1": "Fi", "ancientbarb3": "Co"}.get(mon_id)
-        for sfx, base_val in (("", 10), ("(N)", 20), ("(H)", 30)):
+        for sfx, base_val in (("", 5), ("(N)", 15), ("(H)", 25)):
             for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
                 shift = (35 if rtype == "Dm" else 0) + (35 if rtype == elem_shift else 0)
-                row[f"Res{rtype}{sfx}"] = str(min(99, base_val + shift))
+                row[f"Res{rtype}{sfx}"] = str(min(95, base_val + shift))
 
-    # Cap any >= 100% resistance at 99% so no quest boss triggers native "Immune to X"
+    # Cap any > 95% resistance at 95% (matches player +Max Res cap; no accidental immunities)
     for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
         for sfx in ("", "(N)", "(H)"):
             col = f"Res{rtype}{sfx}"
-            if parse_int(row.get(col, "0")) >= 100:
-                row[col] = "99"
+            if parse_int(row.get(col, "0")) > 95:
+                row[col] = "95"
 
     # Progressive HP multipliers (Normal 2.8x -> Nightmare 3.2x -> Hell 3.6x)
     # Summoner & Nihlathak start with very low vanilla glass-cannon HP (129 / 191), so give them a 4.0x..5.0x pool
@@ -2048,18 +2049,18 @@ def build_monstats(cfg: dict) -> str:
             if desc_r_el == "Dm":
                 desc_r_el = None
 
-        # Elemental Skeleton Mages (fire/cold/ltng): also resist Poison (80/90/99%) alongside their element
-        # Willowisps / Gloams (willowisp1..8): ethereal lightning spirits — Res: Ltng++ (80/90/99%), Phys (45/55/65%)
+        # Elemental Skeleton Mages (fire/cold/ltng): also resist Poison (75/85/95%) alongside their element
+        # Willowisps / Gloams (willowisp1..8): ethereal lightning spirits — Res: Ltng++ (75/85/95%), Phys (40/50/60%)
         res_el2, res_st2 = None, 0
         if base_id in {"skmage_fire1", "skmage_cold1", "skmage_ltng1"}:
-            row["ResPo"] = "80"
-            row["ResPo(N)"] = "90"
-            row["ResPo(H)"] = "99"
+            row["ResPo"] = "75"
+            row["ResPo(N)"] = "85"
+            row["ResPo(H)"] = "95"
             res_el2, res_st2 = "Po", 2
         elif base_id == "willowisp1":
-            row["ResDm"] = "45"
-            row["ResDm(N)"] = "55"
-            row["ResDm(H)"] = "65"
+            row["ResDm"] = "40"
+            row["ResDm(N)"] = "50"
+            row["ResDm(H)"] = "60"
             res_el2, res_st2 = "Dm", 1
             # Decouple Gloams from Sorceress's buffed Chain Lightning (use vanilla-scaled MonChainLightning)
             # and keep pack size to 1-2 eerie marsh lights instead of 2-3 overlapping beams.
@@ -2068,12 +2069,12 @@ def build_monstats(cfg: dict) -> str:
             row["MinGrp"] = "1"
             row["MaxGrp"] = "2"
 
-        # Giant Mosquitoes (mosquito1..4): fragile winged insects — also Weak: Physical (-25/-15/-5%) alongside Ltng
+        # Giant Mosquitoes (mosquito1..4): fragile winged insects — also Weak: Physical (-30/-20/-10%) alongside Ltng
         vuln_el2, vuln_st2 = None, 0
         if base_id == "mosquito1":
-            row["ResDm"] = "-25"
-            row["ResDm(N)"] = "-15"
-            row["ResDm(H)"] = "-5"
+            row["ResDm"] = "-30"
+            row["ResDm(N)"] = "-20"
+            row["ResDm(H)"] = "-10"
             vuln_el2, vuln_st2 = "Dm", 1
 
         # Populate concise custom affinity + tactical subtitle via DescStr (or clear DescStr if Neutral)

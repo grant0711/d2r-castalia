@@ -265,15 +265,15 @@ def generate_unique_archetype_header() -> str:
             for col in ("ResDm", "ResMa", "ResFi", "ResLi", "ResCo", "ResPo"):
                 raw_s = (row.get(col) or "").strip()
                 try:
-                    rv = int(raw_s) if raw_s else 10
+                    rv = int(raw_s) if raw_s else 5
                 except ValueError:
-                    rv = 10
+                    rv = 5
                 if col == "ResDm" and rv >= 100:
                     flags |= 4  # Incorporeal Physical Immune
                     steps.append(0)
                 else:
-                    # Normal baseline is 10%; every ±35% shift is ±1 step (clamped -2..+2)
-                    st = round((rv - 10) / 35.0)
+                    # Normal baseline is 5%; every ±35% shift is ±1 step (clamped -2..+2)
+                    st = round((rv - 5) / 35.0)
                     st = max(-2, min(2, st))
                     steps.append(st)
             class_meta[hc] = (flags, steps, mon_id)

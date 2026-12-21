@@ -225,3 +225,28 @@ Never overwrite `vanilla-reference/` blindly after a Blizzard patch. Always run:
 ./bin/d2r-vanilla-sync audit    # Diff staged schema/rows against vanilla-reference/
 ./bin/d2r-vanilla-sync apply    # Selectively apply (schema-only / accept / keep)
 ```
+
+### Blizzard D2R Binary Patch Runbook (`castalia.dll` RVAs & Memory Probes)
+All `D2RL::*Service` hooks (`StatService`, `EncounterService`, `OverlayService`, `WidgetService`, `NetworkService`, `InventoryService`, `ItemService`, `LifecycleService`, `ThreadService`, `ChatCommandService`, `InputService`) and `/players N` convergence (`Settings.json` mtime poller) are **zero-RVA / patch-proof**. Several struct layouts (`Unit::pInfo`, `Unit::pStatListEx`, `Room::pRoomsNear`, `MonsterData::wUniqueNo`, `MonsterData::anEnchants`) are also **auto-discovered at runtime**.
+
+The only `D2R.exe` binary-coupled addresses live at the top of [`plugins/castalia/src/server_module.cpp`](file:///home/grant/games/d2r/plugins/castalia/src/server_module.cpp#L51-L70) (currently verified for **D2R `3.4.95032`**):
+
+| Symbol | `3.4.95032` RVA / Offset | Purpose | How to Re-Acquire on Next D2R Patch |
+| :--- | :---: | :--- | :--- |
+| `kRvaFrame` + `kFrameEntry[16]` | `0x406550` | Server tick hook (`Game* game`) driving Stamina/Recoup, Expedition one-way portals, minion linking, and 5-tick Host→Joiner resist sync | `ApiInstallInlineHook` verifies `kFrameEntry[16]` and logs `ERROR: ApiInstallInlineHook(Frame ...)` loudly on mismatch. Match function signature / call-graph in unpacked `D2R.exe` dump (Ghidra) and update `kRvaFrame` + `kFrameEntry[16]`. |
+| `kRvaIterPlayers` | `0x490d00` | `GAME_ForEachPlayer(Game*, cb, ctx)` | Match signature / xrefs from `kRvaFrame` in unpacked `D2R.exe` dump. |
+| `kRvaUnitRoom` | `0x34b440` | `UNITS_GetRoom(Unit*)` | Match signature / xrefs in unpacked `D2R.exe` dump. |
+| `kRvaRoomLevel` | `0x2efc10` | `DUNGEON_GetLevelIdFromRoom(Room*)` | Match signature / xrefs in unpacked `D2R.exe` dump. |
+| `kRvaFindUnit` | `0x48fe80` | `GAME_FindUnit(Game*, type, id)` | Match signature / xrefs in unpacked `D2R.exe` dump. |
+| `kRvaDetachUnit` | `0x4a5800` | `UNITS_DetachFromRoom(Unit*)` *(Expedition field WP & 15s portal cleanup)* | Match signature / xrefs near `kRvaRemoveUnit` in unpacked `D2R.exe` dump. |
+| `kRvaRoomForget` | `0x2ef4d0` | `ROOM_RemoveUnit(Room*, Unit*)` *(Expedition cleanup)* | Match signature / xrefs near `kRvaRoomLevel` in unpacked `D2R.exe` dump. |
+| `kRvaRemoveUnit` | `0x48faa0` | `GAME_RemoveUnit(Game*, Unit*)` *(Expedition cleanup)* | Match signature / xrefs near `kRvaFindUnit` in unpacked `D2R.exe` dump. |
+| `kRvaHoverData` | `0x2a41630` | Global `D2RHoverData { uint8_t isHovered; uint8_t isItemTooltip; pad[2]; uint32_t unitType; uint32_t unitId; }` *(Unified Live Monster HUD — Host & Joiner)* | **Option A (Ghidra):** Follow xref from monster health-bar / tooltip renderer in unpacked `D2R.exe`. **Option B (30s Runtime Probe):** Hover a logged Unique monster (`unitId` from `castalia-expedition.log`), scan `.data` with region-level SEH for `{ 1, 0, ?, ?, 1, unitId }`, then unhover (`isHovered == 0`) — narrows to 1 exact RVA in 2 samples. |
+| `kRoomUnitFirstOff` / `kUnitRoomNextOff` | `+0xa8` / `+0x160` | `Room::pUnitFirst` / `Unit::pRoomNext` linked-list traversal | Rarely changes across D2R patches; verify via `ProcessPlayerRoom` & Expedition portal lock test. |
+| `ObjectData::nDestLevel` | `Unit+0x10` → `+0x00` | Zeroed on Field Object `59` to enforce one-way Town → Field Summoning Stone portals | Verify in `castalia-dev` with Expedition Mode ON: cast Summoning Stone in Blood Moor, confirm Field portal cannot be clicked back to Town and both portals vanish after 15s. |
+
+**Post-Patch Verification Checklist (Always in `mods/castalia-dev/` first):**
+1. Wait for matching D2RLoader release and run `bin/d2r-vanilla-sync stage → audit → apply`.
+2. Update any shifted RVAs in `plugins/castalia/src/server_module.cpp`, rebuild `castalia.dll` via CI, and install into `mods/castalia-dev/d2rloader/plugins/`.
+3. Launch `castalia-dev` and verify in `castalia-expedition.log`: clean `ApiInstallInlineHook`, `Discovered Unit::pStatListEx`, `Pre-measured ... exact D2R token widths`, live monster HUD hover (`kRvaHoverData` + `kRvaFindUnit`), and Expedition Mode 15s one-way portal expiry (`kRvaDetachUnit`/`kRvaRoomForget`/`kRvaRemoveUnit`).
+4. Update `d2r_patch` in `docs/site/latest.json` (and `tools/mod_builder/mod_config.json` if applicable).

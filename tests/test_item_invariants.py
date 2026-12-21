@@ -106,7 +106,15 @@ class TestItemInvariants(unittest.TestCase):
                 if dval:
                     self.assertLessEqual(int(dval), 255, f"weapons.txt ({code}): {dcol}={dval} overflows uint8_t (255)")
             if wtype in expected_weap_ap:
-                self.assertEqual(r.get("auto prefix"), expected_weap_ap[wtype])
+                if wtype == "staf":
+                    conduit_ap = {
+                        "lst": "324", "8ls": "324", "6ls": "324",
+                        "cst": "325", "8cs": "325", "6cs": "325",
+                        "bst": "326", "8bs": "326", "6bs": "326",
+                    }
+                    self.assertEqual(r.get("auto prefix"), conduit_ap.get(code, "310"))
+                else:
+                    self.assertEqual(r.get("auto prefix"), expected_weap_ap[wtype])
 
         expected_arm_ap = {
             "phlm": {"313", "322"},
@@ -141,8 +149,11 @@ class TestItemInvariants(unittest.TestCase):
             "318": "pal", "319": "pal", "322": "bar", "323": "dru",
         }
         bracket_to_reqcap = {
-            ("1", "7"): 1, ("8", "13"): 8, ("14", "20"): 16,
-            ("21", "28"): 24, ("29", "36"): 32, ("37", ""): 40,
+            ("1", "7"): 1, ("8", "15"): 8, ("16", "23"): 16,
+            ("24", "31"): 24, ("32", "39"): 32, ("40", ""): 40,
+        }
+        curated_band_reqcap = {
+            ("8", "23"): 8, ("24", "39"): 24, ("40", ""): 40,
         }
         seen_by_grp_bracket = {
             (g, b): set()
@@ -156,6 +167,10 @@ class TestItemInvariants(unittest.TestCase):
                 continue
             cls_code = grp_to_cls[grp]
             bkey = (r.get("level", ""), r.get("maxlevel", ""))
+            has_sr = any(r.get(f"mod{idx}code") == "skill-rand" for idx in (1, 2, 3))
+            if not has_sr:
+                self.assertIn(bkey, curated_band_reqcap, f"Unexpected curated band {bkey} in group {grp}")
+                continue
             self.assertIn(bkey, bracket_to_reqcap)
             req_cap = bracket_to_reqcap[bkey]
             row_ranges = []

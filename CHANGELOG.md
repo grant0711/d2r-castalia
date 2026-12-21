@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.2] - 2026-12-20
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Shifted monster resistance baseline to 5%/15%/25% (N/NM/Hell) with an exact 95% Hell cap matching player +Max Res parity (zero clamping distortion, 5x more damage against Res++ foes vs 99%), allowed Hexweaver aura to stack cleanly with Ravager Amplify Damage (no curse overwriting), and capped vendor-shopped Cruel weapons at 300% ED while reserving 267-399% Magic Cruel exclusively for field drops.
+
 ## [v1.2.1] - 2026-12-20
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

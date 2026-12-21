@@ -69,8 +69,8 @@ class TestSkillIds(unittest.TestCase):
         _, sk_rows = read_mod_tsv("skills.txt")
         by_id = {int(r["*Id"]): r for r in sk_rows}
         bracket_cap = {
-            ("1", "7"): 1, ("8", "13"): 8, ("14", "20"): 16,
-            ("21", "28"): 24, ("29", "36"): 32, ("32", "36"): 32, ("37", ""): 40,
+            ("1", "7"): 1, ("8", "15"): 8, ("16", "23"): 16,
+            ("24", "31"): 24, ("32", "39"): 32, ("40", ""): 40,
         }
         for r in auto_rows:
             ranges = [(int(r[f"mod{i}min"]), int(r[f"mod{i}max"])) for i in (1, 2, 3) if r.get(f"mod{i}code") == "skill-rand"]
@@ -137,6 +137,8 @@ class TestSkillIds(unittest.TestCase):
 
 
     def test_sorc_staff_and_orb_automagic_coherence_and_affix_exclusions(self):
+        _, sk_rows = read_mod_tsv("skills.txt")
+        sor_skill_names = {r.get("skill", "") for r in sk_rows if r.get("charclass") == "sor"}
         _, auto_rows = read_mod_tsv("automagic.txt")
         for r in auto_rows:
             grp = r.get("group", "")
@@ -144,18 +146,23 @@ class TestSkillIds(unittest.TestCase):
                 continue
             mods = [r.get(f"mod{i}code", "") for i in (1, 2, 3) if r.get(f"mod{i}code", "")]
             self.assertTrue(mods, f"group {grp} row has no mods")
-            # Staves (310) and Orbs (303) automagic must be pure 'skill-rand' ONLY (no hp/mana/cast1/extra-* noise)
+            # Staves (310) and Orbs (303) automagic must be pure skill mods ONLY ('skill-rand' or curated 'skill' ensembles)
             self.assertTrue(
-                all(m == "skill-rand" for m in mods),
-                f"group {grp} must only contain skill-rand automagic, got {mods}",
+                all(m in ("skill-rand", "skill") for m in mods),
+                f"group {grp} must only contain skill-rand/skill automagic, got {mods}",
             )
             ranges = [(int(r[f"mod{i}min"]), int(r[f"mod{i}max"])) for i in (1, 2, 3) if r.get(f"mod{i}code") == "skill-rand"]
-            # All skill-rand ranges on a Staff (310) or Orb (303) row must lie inside ONE Sorc tree block
-            trees_hit = set()
-            for lo, hi in ranges:
-                for sid in range(lo, hi + 1):
-                    trees_hit.add((sid - 36) // 10)
-            self.assertEqual(len(trees_hit), 1, f"group {grp} spans multiple Sorc trees: {ranges}")
+            if ranges:
+                # All organic skill-rand ranges on a Staff (310) or Orb (303) row must lie inside ONE Sorc tree block
+                trees_hit = set()
+                for lo, hi in ranges:
+                    for sid in range(lo, hi + 1):
+                        trees_hit.add((sid - 36) // 10)
+                self.assertEqual(len(trees_hit), 1, f"group {grp} spans multiple Sorc trees: {ranges}")
+            for i in (1, 2, 3):
+                if r.get(f"mod{i}code") == "skill":
+                    sp = r.get(f"mod{i}param", "")
+                    self.assertIn(sp, sor_skill_names, f"group {grp} curated ensemble skill '{sp}' is not a valid Sorc skill")
 
         # Verify blocked melee affixes cannot spawn on staf, orb, or wand
         staf_a, orb_a, wand_a = get_type_ancestors("staf"), get_type_ancestors("orb"), get_type_ancestors("wand")
@@ -183,7 +190,7 @@ class TestSkillIds(unittest.TestCase):
         self.assertGreaterEqual(len(elem_staf_base), 6, "Expected >= 6 base Staff-only +% Elemental Skill Damage prefix rows (grp 147)")
         for r in elem_staf_all:
             self.assertEqual(r.get("itype1"), "staf")
-            self.assertGreaterEqual(int(r.get("level") or "0"), 32)
+            self.assertGreaterEqual(int(r.get("level") or "0"), 12)
             self.assertLessEqual(int(r.get("mod1max") or "0"), 25)
 
         # Verify no att-skill / hit-skill melee procs spawn on staf, orb, or wand

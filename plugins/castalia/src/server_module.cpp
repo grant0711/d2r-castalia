@@ -4931,7 +4931,7 @@ static void __cdecl PlayArmorBreakSfxUiCb(const D2RL::PluginContext* ctx, void* 
 	req.kind       = D2RL::Sounds::SoundKind::Name;
 	req.soundId    = 0u;
 	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
-	req.name       = "castalia_wither_armor";
+	req.name       = "castalia_armor_break";
 	req.source     = 0u;
 	req.volume     = 1.0f;
 	req.reserved   = 0u;

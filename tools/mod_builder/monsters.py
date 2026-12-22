@@ -803,38 +803,48 @@ def build_levels(cfg: dict) -> str:
                 if m_md > max_allowed_md and max_allowed_md > 0:
                     row[md_col] = str(max_allowed_md)
 
-    # Append Castalia's custom Wither Armor curse sound (SD + HD redirect) & copy processed FLAC asset
+    # Append Castalia's custom Wither Armor & pure Armor Break sounds (SD + HD redirect) & copy FLAC assets
     _snd_by_name = {r.get("Sound", ""): r for r in snd_rows if r.get("Sound")}
-    if "castalia_wither_armor" not in _snd_by_name and "necromancer_amplifydamage" in _snd_by_name:
-        _max_sidx = max(int(r["*Index"]) for r in snd_rows if (r.get("*Index") or "").isdigit())
-        _sd = dict(_snd_by_name["necromancer_amplifydamage"])
-        _sd["Sound"] = "castalia_wither_armor"
-        _sd["*Index"] = str(_max_sidx + 1)
-        _sd["Redirect"] = "castalia_wither_armor_hd"
-        _sd["FileName"] = r"skill\necromancer\castalia_wither_armor.flac"
-        snd_rows.append(_sd)
-        if "necromancer_amplifydamage_hd" in _snd_by_name:
-            _hd = dict(_snd_by_name["necromancer_amplifydamage_hd"])
-            _hd["Sound"] = "castalia_wither_armor_hd"
-            _hd["*Index"] = str(_max_sidx + 2)
-            _hd["Redirect"] = ""
-            _hd["FileName"] = r"skill\necromancer\castalia_wither_armor_hd.flac"
-            snd_rows.append(_hd)
+    _max_sidx = max(int(r["*Index"]) for r in snd_rows if (r.get("*Index") or "").isdigit())
+    _custom_sfx_specs = [
+        ("castalia_wither_armor", "castalia_wither_armor_hd", "castalia_wither_armor_hd.flac"),
+        ("castalia_armor_break",  "castalia_armor_break_hd",  "castalia_armor_break_hd.flac"),
+    ]
     import os as _os_sfx
     import shutil as _shutil_sfx
     from mod_builder.common import MOD_ROOT as _MOD_ROOT_SFX
-    _wither_src = _os_sfx.path.join(
+    _assets_sfx_dir = _os_sfx.path.join(
         _os_sfx.path.dirname(_os_sfx.path.dirname(_os_sfx.path.dirname(_os_sfx.path.abspath(__file__)))),
-        "assets", "sfx", "castalia_wither_armor_hd.flac",
+        "assets", "sfx",
     )
-    if _os_sfx.path.isfile(_wither_src):
-        for _rel_sfx in (
-            _os_sfx.path.join("data", "hd", "global", "sfx", "skill", "necromancer", "castalia_wither_armor_hd.flac"),
-            _os_sfx.path.join("data", "global", "sfx", "skill", "necromancer", "castalia_wither_armor.flac"),
-        ):
-            _dst_sfx = _os_sfx.path.join(_MOD_ROOT_SFX, _rel_sfx)
-            _os_sfx.makedirs(_os_sfx.path.dirname(_dst_sfx), exist_ok=True)
-            _shutil_sfx.copy2(_wither_src, _dst_sfx)
+    for _sd_name, _hd_name, _asset_fn in _custom_sfx_specs:
+        if _sd_name not in _snd_by_name and "necromancer_amplifydamage" in _snd_by_name:
+            _max_sidx += 1
+            _sd = dict(_snd_by_name["necromancer_amplifydamage"])
+            _sd["Sound"] = _sd_name
+            _sd["*Index"] = str(_max_sidx)
+            _sd["Redirect"] = _hd_name
+            _sd["FileName"] = f"skill\\necromancer\\{_sd_name}.flac"
+            snd_rows.append(_sd)
+            _snd_by_name[_sd_name] = _sd
+            if "necromancer_amplifydamage_hd" in _snd_by_name:
+                _max_sidx += 1
+                _hd = dict(_snd_by_name["necromancer_amplifydamage_hd"])
+                _hd["Sound"] = _hd_name
+                _hd["*Index"] = str(_max_sidx)
+                _hd["Redirect"] = ""
+                _hd["FileName"] = f"skill\\necromancer\\{_hd_name}.flac"
+                snd_rows.append(_hd)
+                _snd_by_name[_hd_name] = _hd
+        _src_flac = _os_sfx.path.join(_assets_sfx_dir, _asset_fn)
+        if _os_sfx.path.isfile(_src_flac):
+            for _rel_sfx in (
+                _os_sfx.path.join("data", "hd", "global", "sfx", "skill", "necromancer", f"{_hd_name}.flac"),
+                _os_sfx.path.join("data", "global", "sfx", "skill", "necromancer", f"{_sd_name}.flac"),
+            ):
+                _dst_sfx = _os_sfx.path.join(_MOD_ROOT_SFX, _rel_sfx)
+                _os_sfx.makedirs(_os_sfx.path.dirname(_dst_sfx), exist_ok=True)
+                _shutil_sfx.copy2(_src_flac, _dst_sfx)
 
     write_tsv("sounds.txt", snd_headers, snd_rows)
     write_tsv("soundenviron.txt", env_headers, env_rows)

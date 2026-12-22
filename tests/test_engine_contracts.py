@@ -15,7 +15,7 @@ from tests.fixture import (
     read_mod_tsv,
     read_vanilla_tsv,
 )
-from mod_builder.common import MOD_ROOT, MOD_STRINGS, load_config, read_strings_json
+from mod_builder.common import MOD_EXCEL, MOD_ROOT, MOD_STRINGS, load_config, read_strings_json
 
 
 class TestEngineContracts(unittest.TestCase):
@@ -57,7 +57,7 @@ class TestEngineContracts(unittest.TestCase):
 
     def test_states_and_overlay_referential_integrity(self):
         _, state_rows = read_mod_tsv("states.txt")
-        _, ov_rows = read_vanilla_tsv("overlay.txt")
+        _, ov_rows = read_mod_tsv("overlay.txt") if os.path.isfile(os.path.join(MOD_EXCEL, "overlay.txt")) else read_vanilla_tsv("overlay.txt")
         valid_overlays = {r["overlay"] for r in ov_rows if r.get("overlay")}
         states_by_name = {r["state"]: r for r in state_rows if r.get("state")}
 

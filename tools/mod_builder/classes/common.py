@@ -145,7 +145,7 @@ GLOBAL_STATES = [
         {
             "curable": "1",
             # curse left empty so Wither Armor stacks cleanly alongside Decrepify/Taunt/other curses
-            "overlay1": "defense_curse",
+            "overlay1": "wither_armor",
             "castoverlay": "curse_hit",
             "stat": "damageresist",
             "onsound": "castalia_wither_armor",

@@ -1415,7 +1415,7 @@ struct ArchetypeBalanceConfig {
 	int32_t spbAllRes = 70, spbPhysRes = -35;
 	int32_t spbEd[3] = { 15, 25, 35 };
 	// Berserker
-	int32_t berEnrageHpPct = 40, berRagePhysRes = -35;
+	int32_t berEnrageHpPct = 40, berCalmPhysRes = 35, berRagePhysRes = -35;
 	int32_t berCalmEd[3] = { 20, 25, 30 }, berRageEd[3] = { 90, 130, 180 };
 	int32_t berRageFrw[3] = { 50, 65, 80 }, berRageIas[3] = { 60, 75, 90 }, berRageAr[3] = { 50, 50, 50 };
 	// Marksman
@@ -1570,6 +1570,7 @@ static bool LoadArchetypeBalanceConfig() noexcept {
 
 	auto bBer = ExtractJsonBlock(raw, "berserker");
 	ParseJsonIntInBlock(bBer, "enrage_hp_pct", c.berEnrageHpPct);
+	ParseJsonIntInBlock(bBer, "calm_phys_res_delta", c.berCalmPhysRes);
 	ParseJsonIntInBlock(bBer, "rage_phys_res_delta", c.berRagePhysRes);
 	ParseJsonInt3InBlock(bBer, "calm_ed", c.berCalmEd);
 	ParseJsonInt3InBlock(bBer, "rage_ed", c.berRageEd);
@@ -2448,6 +2449,7 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 				outSteps[0] -= 1;
 				break;
 			case CastaliaUnique::Archetype::Berserker:
+				if (!enraged) outSteps[0] += 1;
 				break;
 			case CastaliaUnique::Archetype::Marksman:
 				outSteps[0] -= 1;
@@ -4730,6 +4732,7 @@ static void ApplyUniqueArchetypeStatRule(
 			}
 			if (!enraged) {
 				if (ev->statId == 25) addDelta += scaleVal(bal.berCalmEd[d]);
+				else if (ev->statId == 36) resDelta += bal.berCalmPhysRes;
 			} else {
 				switch (ev->statId) {
 				case 25:  addDelta += scaleVal(bal.berRageEd[d]); break;

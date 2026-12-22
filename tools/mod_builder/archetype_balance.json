@@ -72,6 +72,7 @@
   },
   "berserker": {
     "enrage_hp_pct": 50,
+    "calm_phys_res_delta": 35,
     "calm_ed": [20, 25, 30],
     "rage_ed": [70, 100, 135],
     "rage_frw": [50, 65, 80],

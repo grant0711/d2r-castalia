@@ -788,8 +788,8 @@ def _build_monsters_tab_html() -> str:
         ),
         (
             "Berserker", "Execute / Enrage",
-            f"Calm: {fmt3(ber['calm_ed'])} ED. Below <b>{ber['enrage_hp_pct']}% HP</b>: {fmt3(ber['rage_ed'])} ED, {fmt3(ber['rage_frw'])} FRW, {fmt3(ber['rage_ias'])} IAS/Animrate, +{ber['rage_ar'][0]}% AR",
-            f"<b>Blood-Blind:</b> {fmt_tier(ber['rage_phys_res_delta'])} Phys Res while [Enraged]",
+            f"Calm: {fmt_tier(ber['calm_phys_res_delta'])} Phys Res, {fmt3(ber['calm_ed'])} ED. Below <b>{ber['enrage_hp_pct']}% HP</b>: {fmt3(ber['rage_ed'])} ED, {fmt3(ber['rage_frw'])} FRW, {fmt3(ber['rage_ias'])} IAS/Animrate, +{ber['rage_ar'][0]}% AR",
+            f"<b>Blood-Blind:</b> Drops Calm armor and shifts to {fmt_tier(ber['rage_phys_res_delta'])} Phys Res while [Enraged]",
             "Save burst skills or crowd control to finish it cleanly once it crosses 50% HP.",
         ),
         (

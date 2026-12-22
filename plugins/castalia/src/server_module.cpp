@@ -2136,6 +2136,10 @@ static void LinkPendingUniqueMinions(Game* game) noexcept {
 						}
 					}
 					if (inserted) {
+						if (mst.archetype == CastaliaUnique::Archetype::Ravager ||
+							mst.archetype2 == CastaliaUnique::Archetype::Ravager) {
+							SafeInjectMonsterEnchant(u, 7u); // monumod 7 = Cursed (Amp Damage on hit)
+						}
 						RefreshUniqueArchetypeStats(gCtx, u, mst.archetype);
 						if (mst.archetype2 != CastaliaUnique::Archetype::None) {
 							RefreshUniqueArchetypeStats(gCtx, u, mst.archetype2);

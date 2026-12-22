@@ -993,7 +993,7 @@ def _build_monsters_tab_html() -> str:
         "Fangskin":                 "Lightning-charged Serpent Charge rush with Amplify Damage on hit.",
         "Fire Eye":                 "Fast Sand Raider rush combining Fire-enchanted slashes with Amplify Damage.",
         "The Summoner":             "Frostbound-empowered Glacial Spike &amp; Frost Nova amplified by Lower Resist Hex.",
-        "Ancient Kaa the Soulless": "Fast Ravager skeleton pack swarming you while Kaa fires Magic-Mastery Unholy Bolts under Lower Resist Hex.",
+        "Ancient Kaa the Soulless": "Fast Cursed Ravager skeleton pack proccing Amplify Damage while Kaa fires Magic-Mastery Unholy Bolts under Lower Resist Hex.",
         # Act 3
         "Web Mage the Burning":     "Venomous Giant Spider that snaps into high-speed Enraged bites below 50% HP.",
         "Witch Doctor Endugu":      "Cinderborn-empowered Fetish Inferno streams behind an anti-caster Spellbreaker shell.",
@@ -1210,7 +1210,7 @@ def _build_monsters_tab_html() -> str:
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
         Every Random Unique rolls <b>1 of 11 semantic archetypes</b> from its monster family's diegetic pool (e.g., Skeletons never roll <i>Blooddrinker</i>; only missile-firing families roll <i>Marksman</i>), rendered on a single unified HUD line below the health bar with its exact live resistances and weaknesses. Values below scale across <b>Normal / Nightmare / Hell</b> (plus <b>+{p_scale}% per extra player</b> in both Co-Op and offline <code>/players N</code>), and the HUD updates <b>live in real time</b> whenever Armor Break (<i>Amplify Damage</i> = 2 Tiers; <i>Decrepify / Taunt / War Cry</i> = 1 Tier, stopping cleanly at Neutral) or Enrage shifts a monster's tier.<br>
-        <b class="d2-gold">Minion Inheritance:</b> A Unique's pack minions inherit a <b>{min_scale}% echo</b> of their leader's scaling boons, <b>1-step toned-down resistances</b> (<code>+3 &rarr; +2</code>, <code>+2 &rarr; +1</code>, <code>+1 &rarr; 0</code>) with full archetype busts so the same counterplay applies to the whole pack (displayed as <code>&lt;Archetype&gt; minion</code>, retained even after their leader falls), while skipping leader-only curses, auras, Crushing Blow, Open Wounds, and Multishot.
+        <b class="d2-gold">Minion Inheritance:</b> A Unique's pack minions inherit a <b>{min_scale}% echo</b> of their leader's scaling boons, <b>1-step toned-down resistances</b> (<code>+3 &rarr; +2</code>, <code>+2 &rarr; +1</code>, <code>+1 &rarr; 0</code>) with full archetype busts so the same counterplay applies to the whole pack, plus <b>Ravager Cursed (Amplify Damage)</b> on hit (displayed as <code>&lt;Archetype&gt; minion</code>, retained even after their leader falls), while skipping leader-only auras, Crushing Blow, Open Wounds, and Multishot.
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:10px 0 14px 0;">
         <div style="border:1px solid #5a4628;background:#0e0b08;padding:6px;border-radius:3px;">

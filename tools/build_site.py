@@ -898,20 +898,156 @@ def _build_monsters_tab_html() -> str:
         "Baal Subject 5": "Lister the Tormentor",
     }
 
+    # Load live monstats.txt + superuniques.txt to render the EXACT in-game HUD line
+    # (in Fire -> Cold -> Ltng -> Pois -> Phys -> Mag order) so the website never drifts.
+    import csv as _csv
+    from mod_builder.common import MOD_EXCEL
+    mon_excel = os.path.join(MOD_EXCEL, "monstats.txt")
+    su_excel  = os.path.join(MOD_EXCEL, "superuniques.txt")
+    mon_by_id: dict[str, dict] = {}
+    if os.path.isfile(mon_excel):
+        with open(mon_excel, "r", encoding="utf-8", errors="replace", newline="") as _f:
+            for _r in _csv.DictReader(_f, delimiter="\t"):
+                if _r.get("Id"):
+                    mon_by_id[_r["Id"]] = _r
+    su_cls_by_name: dict[str, str] = {}
+    if os.path.isfile(su_excel):
+        with open(su_excel, "r", encoding="utf-8", errors="replace", newline="") as _f:
+            for _r in _csv.DictReader(_f, delimiter="\t"):
+                if _r.get("Superunique"):
+                    su_cls_by_name[_r["Superunique"]] = _r.get("Class", "")
+
+    elem_colors = {
+        "Fire": "#fc4646", "Cold": "#6998ff", "Ltng": "#ffd84d",
+        "Pois": "#52d652", "Phys": "#d0dce8", "Mag":  "#c48aff",
+    }
+    elem_disp_order = [
+        ("Fi", "Fire"), ("Co", "Cold"), ("Li", "Ltng"),
+        ("Po", "Pois"), ("Dm", "Phys"), ("Ma", "Mag"),
+    ]
+
+    def _arch_step(arch: str, code: str) -> int:
+        if arch == "Cinderborn":   return round(cin["fire_res_delta"] / 35) if code == "Fi" else (round(cin["phys_res_delta"] / 35) if code == "Dm" else 0)
+        if arch == "Frostbound":   return round(fro["cold_res_delta"] / 35) if code == "Co" else (round(fro["phys_res_delta"] / 35) if code == "Dm" else 0)
+        if arch == "Stormcaller":  return round(sto["ltng_res_delta"] / 35) if code == "Li" else 0
+        if arch == "Plaguebearer": return round(plg["pois_res_delta"] / 35) if code == "Po" else 0
+        if arch == "Juggernaut":   return round(jug["phys_res_delta"] / 35) if code == "Dm" else 0
+        if arch == "Ravager":      return round(rav["phys_res_delta"] / 35) if code == "Dm" else 0
+        if arch == "Hexweaver":    return round(hxw["mag_res_delta"] / 35) if code == "Ma" else (round(hxw["phys_res_delta"] / 35) if code == "Dm" else 0)
+        if arch == "Spellbreaker": return round(spb["all_elem_res_delta"] / 35) if code != "Dm" else round(spb["phys_res_delta"] / 35)
+        if arch == "Berserker":    return round(ber["calm_phys_res_delta"] / 35) if code == "Dm" else 0
+        if arch == "Marksman":     return round(mrk["phys_res_delta"] / 35) if code == "Dm" else 0
+        return 0
+
+    def _render_hud_html(mid: str, pair: tuple[str, str] | None = None) -> str:
+        mr = mon_by_id.get(mid, {})
+        parts: list[str] = []
+        if pair:
+            p1, p2 = pair
+            if ARCHETYPE_IDS.get(p1, 99) > ARCHETYPE_IDS.get(p2, 99):
+                p1, p2 = p2, p1
+            parts.append(f'{badge(p1)} <span style="color:#f0f0f0;font-weight:bold;">+</span> {badge(p2)}')
+        if mr.get("demon") == "1":
+            parts.append('<span style="color:#d4b886;">Demon</span>')
+        elif mr.get("lUndead") == "1" or mr.get("hUndead") == "1":
+            parts.append('<span style="color:#d4b886;">Undead</span>')
+        weak_spans, res_spans = [], []
+        for code, lbl in elem_disp_order:
+            v = int(mr.get(f"Res{code}") or 0)
+            st = round((v - 5) / 35) if v < 100 else 0
+            if pair:
+                st += _arch_step(pair[0], code) + _arch_step(pair[1], code)
+            st = max(-2, min(2, st))
+            col = elem_colors[lbl]
+            if st == -2:   weak_spans.append(f'<b style="color:{col};">{lbl}--</b>')
+            elif st == -1: weak_spans.append(f'<b style="color:{col};">{lbl}</b>')
+            elif st == 1:  res_spans.append(f'<b style="color:{col};">{lbl}</b>')
+            elif st == 2:  res_spans.append(f'<b style="color:{col};">{lbl}++</b>')
+        if weak_spans:
+            parts.append('<span style="color:#d4b886;">Weak:</span> ' + '<span style="color:#9b8d7a;">, </span>'.join(weak_spans))
+        if res_spans:
+            parts.append('<span style="color:#d4b886;">Res:</span> ' + '<span style="color:#9b8d7a;">, </span>'.join(res_spans))
+        sep = ' <span style="color:#6b5b45;">|</span> '
+        return f'<span style="font-size:12px;">{sep.join(parts)}</span>'
+
+    su_slap_notes = {
+        # Act 1
+        "Corpsefire":               "Heavy armored zombie with Crushing Blow + lingering Poison hits.",
+        "Bishibosh":                "Cinderborn-empowered Shaman Fireballs amplified by 16-yd Lower Resist Hex.",
+        "Bonebreak":                "Fast-rushing skeleton applying Amplify Damage + Poison on swing.",
+        "Coldcrow":                 "3-arrow Frostbound Multishot volley that chills and slows on contact.",
+        "Rakanishu":                "Lightning-charged Fallen who snaps into Blood-Blind speed &amp; damage below 50% HP.",
+        "Treehead WoodFist":        "Armored Brute anchor that trades composure for massive Enraged swings below 50% HP.",
+        "Griswold":                 "Armored Crushing Blow bruiser who heals 6&ndash;10% Max HP on every unblocked hit.",
+        "The Countess":             "Fast Rogue melee hits dealing heavy Fire damage while leeching life.",
+        "Pitspawn Fouldog":         "Fast rushing Tainted that Chills while applying Amplify Damage on hit.",
+        "The Smith":                "Fire &amp; Steel hammer crusher &mdash; heavy Fire blows, Crushing Blow, and high Phys armor.",
+        "Boneash":                  "3-bolt Plaguebearer Poison Mage volley boosted by Poison Mastery.",
+        # Act 2
+        "Radament":                 "Poison breath &amp; Skeleton raiser whose Lower Resist Hex shreds player Poison Res.",
+        "Leatherarm":               "Slow, tanky Mummy wall delivering chilling Crushing Blow melee hits.",
+        "Bloodwitch the Wild":      "Fast Huntress claws leeching Max HP, then exploding into Enraged frenzy below 50% HP.",
+        "Beetleburst":              "Lightning Scarab discharges behind an anti-caster Spellbreaker shell.",
+        "Coldworm the Burrower":    "Armored Maggot Queen stacking Cold Chill + heavy Poison pressure.",
+        "Dark Elder":               "Fast Zombie packing dual Lightning + Poison melee strikes.",
+        "Fangskin":                 "Lightning-charged Serpent Charge rush with Amplify Damage on hit.",
+        "Fire Eye":                 "Fast Sand Raider rush combining Fire-enchanted slashes with Amplify Damage.",
+        "The Summoner":             "Frostbound-empowered Glacial Spike &amp; Frost Nova amplified by Lower Resist Hex.",
+        "Ancient Kaa the Soulless": "Unraveler casting Lightning + Magic bolts under Lower Resist Hex.",
+        # Act 3
+        "Web Mage the Burning":     "Venomous Giant Spider that snaps into high-speed Enraged bites below 50% HP.",
+        "Witch Doctor Endugu":      "Cinderborn-empowered Fetish Inferno streams behind an anti-caster Spellbreaker shell.",
+        "Stormtree":                "Frenzy Thorn Hulk delivering Lightning-charged blows that ramp wildly below 50% HP.",
+        "Sarina the Battlemaid":    "High-speed Rogue rush stacking Amplify Damage + Max HP leech on hit.",
+        "Icehawk Riftwing":         "Swooping Fiend dealing dual Cold Chill + Lightning strikes.",
+        "Ismail Vilehand":          "Fast Council bruiser stacking Amplify Damage AND Lower Resist Hex simultaneously.",
+        "Geleb Flamefinger":        "Cinderborn-empowered Hydras paired with fast Stormcaller Lightning strikes.",
+        "Toorc Icefist":            "Chilling Council bruiser behind an anti-caster Spellbreaker wall.",
+        "Bremm Sparkfist":          "Lightning-charged Council pressure amplified by 16-yd Lower Resist Hex.",
+        "Wyand Voidfinger":         "Fast Council rush applying Amplify Damage behind Spellbreaker resists.",
+        "Maffer Dragonhand":        "Lower Resist Hex Council caster who erupts into Enraged melee below 50% HP.",
+        # Act 4
+        "The Feature Creep":        "Hellforge Overlord packing Fire-forged Crushing Blows and heavy Physical armor.",
+        "Grand Vizier of Chaos":    "3-bolt Mana-Burn Finger Mage volley paired with 16-yd Lower Resist Hex.",
+        "Lord De Seis":             "Oblivion Knight missile &amp; curse pressure behind Spellbreaker resists + Lower Resist.",
+        "Infector of Souls":        "Fast Venom Lord rush pairing Cinderborn Inferno &amp; Fire melee with Amplify Damage.",
+        # Act 5
+        "Siege Boss":               "Armored Overseer commander whipping troops while blanketing the field in Lower Resist.",
+        "Dac Farren":               "Teleporting Imp firing Fire &amp; Cold-infused bolts.",
+        "Megaflow Rectifier":       "Fast Enslaved rush applying Amplify Damage behind anti-caster Spellbreaker resists.",
+        "Eyeback Unleashed":        "Highest single-target melee DPS in Hell &mdash; Enraged Death Mauler + Amplify Damage.",
+        "Sharp Tooth Sayer":        "Anti-caster Overseer who leeches Max HP whenever his melee swings connect.",
+        "Threash Socket":           "Armored Siege Beast Charge &amp; Stomp behind full Spellbreaker resists.",
+        "Bonesaw Breaker":          "Charging Reanimated Barbarian behind Spellbreaker resists who enrages below 50% HP.",
+        "Frozenstein":              "Chilling armored Yeti anchor with heavy Crushing Blow slams.",
+        "Snapchip Shatter":         "Frozen Horror Arctic Blast &amp; Chill paired with Max HP leech on hit.",
+        "Pindleskin":               "Lethal Reanimated Charge stacking Juggernaut Crushing Blow + Ravager Amplify Damage.",
+        "Nihlathak Boss":           "Corpse Explosion &amp; Lower Resist Hex behind Spellbreaker resists (weak to Steel!).",
+        "Ancient Barbarian 1":      "Fire-forged Whirlwind tank with Crushing Blow and heavy Physical armor.",
+        "Ancient Barbarian 2":      "3-axe Lightning-charged Double Throw Marksman volley.",
+        "Ancient Barbarian 3":      "Chilling Leap Attack bruiser who drops guard and enrages below 50% HP.",
+        "Baal Subject 1":           "Cinderborn-empowered Fallen Shaman Fireballs under Lower Resist Hex.",
+        "Baal Subject 2":           "Poison &amp; Magic Unraveler artillery amplified by Lower Resist Hex.",
+        "Baal Subject 3":           "Cinderborn-empowered Council Hydras who snaps into Enraged melee below 50% HP.",
+        "Baal Subject 4":           "Venom Lord melee &amp; Poison wall behind anti-caster Spellbreaker resists.",
+        "Baal Subject 5":           "Armored Minion of Destruction Smite/Crushing Blow anchor that enrages below 50% HP.",
+    }
+
     su_sections_html = []
     for act_title, entries in su_display_acts:
         rows_h = []
         for idx, (su_key, zone) in enumerate(entries):
             a1, a2 = SUPERUNIQUE_ARCHETYPES.get(su_key, ("Juggernaut", "Ravager"))
-            if ARCHETYPE_IDS.get(a1, 99) > ARCHETYPE_IDS.get(a2, 99):
-                a1, a2 = a2, a1
             bg = "#120e0a" if idx % 2 == 0 else "#17120c"
             pretty_name = pretty_su_names.get(su_key, su_key)
+            cls_id = su_cls_by_name.get(su_key, "")
+            hud_html = _render_hud_html(cls_id, (a1, a2))
+            slap = su_slap_notes.get(su_key, "")
             rows_h.append(
                 f'<tr bgcolor="{bg}">'
-                f'<td><b class="d2-bright-gold">{html.escape(pretty_name)}</b></td>'
-                f'<td style="color:#b8aa96;">{html.escape(zone)}</td>'
-                f'<td>{badge(a1)} <span style="color:#f0f0f0;font-weight:bold;">+</span> {badge(a2)}</td>'
+                f'<td><b class="d2-bright-gold">{html.escape(pretty_name)}</b><br><span style="font-size:11px;color:#9b8d7a;">{html.escape(zone)}</span></td>'
+                f'<td>{hud_html}</td>'
+                f'<td style="font-size:12px;color:#c8baa5;">{slap}</td>'
                 f'</tr>'
             )
         su_sections_html.append(
@@ -923,6 +1059,7 @@ def _build_monsters_tab_html() -> str:
         (
             "Act I &mdash; Andariel, Maiden of Anguish",
             "Catacombs Level 4",
+            "andariel",
             ("Plaguebearer", "Ravager"),
             "High-tempo poison &amp; melee hunter with sweeping Venom Spray volleys and punishing physical claws. Fire vulnerability rewards Fire casters and Ruby-socketed weapons.",
             "Venomous Frenzy (&lt;50% HP, P1&ndash;P8): accelerates pursuit and attack cadence while leaving lingering poison ground hazards that force constant repositioning.",
@@ -930,6 +1067,7 @@ def _build_monsters_tab_html() -> str:
         (
             "Act II &mdash; Duriel, Lord of Pain",
             "Tal Rasha's Chamber",
+            "duriel",
             ("Frostbound", "Juggernaut"),
             "Crushing armored juggernaut inside a claustrophobic arena &mdash; Holy Freeze aura, heavy Smite/Charge slams, and high Physical + Cold durability.",
             "Permafrost Rampage (&lt;50% HP, P1&ndash;P8): widens Holy Freeze pressure and triggers radial Frost Novas on Charge/Smite impacts.",
@@ -937,6 +1075,7 @@ def _build_monsters_tab_html() -> str:
         (
             "Act III &mdash; Mephisto, Lord of Hatred",
             "Durance of Hate Level 3",
+            "mephisto",
             ("Frostbound", "Stormcaller"),
             "Arcane storm caster combining high-variance Lightning bolts, piercing Skull Missiles, Blizzard zones, and Frost Nova bursts.",
             "Hatred's Tempest (&lt;50% HP, P1&ndash;P8): expands PrimeBolt fans, adds splitting skull sparks, and widens Frost Nova coverage.",
@@ -944,6 +1083,7 @@ def _build_monsters_tab_html() -> str:
         (
             "Act IV &mdash; Diablo, Lord of Terror",
             "The Chaos Sanctuary",
+            "diablo",
             ("Cinderborn", "Stormcaller"),
             "The classic Sanctuary apex duel &mdash; Red Lightning Hose, expanding Fire Nova rings, Firestorm lanes, Cold Touch, and Bone Prisons.",
             "Cataclysm of Terror (&lt;50% HP, P1&ndash;P8): faster pursuit, lingering ember bursts along Firestorm trails, and extended Firewall lanes.",
@@ -951,6 +1091,7 @@ def _build_monsters_tab_html() -> str:
         (
             "Act V &mdash; Baal, Lord of Destruction",
             "The Worldstone Chamber",
+            "baalcrab",
             ("Hexweaver", "Spellbreaker"),
             "Endgame reality-warper wielding Hoarfrost Wedge knockback waves, Mana Rift drain, Festering Appendages, teleportation, and Decrepify/Blood Mana pressure.",
             "Destruction Unbound (&lt;50% HP, P1&ndash;P8): unleashes secondary radial Nova sparks, wider Hoarfrost Wedges, and heavier Mana Rift / tentacle pressure.",
@@ -958,15 +1099,17 @@ def _build_monsters_tab_html() -> str:
     ]
 
     boss_cards_html = []
-    for btitle, bzone, (ba1, ba2), bkit, bphase2 in act_bosses:
+    for btitle, bzone, bmid, (ba1, ba2), bkit, bphase2 in act_bosses:
         if ARCHETYPE_IDS.get(ba1, 99) > ARCHETYPE_IDS.get(ba2, 99):
             ba1, ba2 = ba2, ba1
+        boss_hud = _render_hud_html(bmid, None)
         boss_cards_html.append(
             f'<div style="border:1px solid #5c4b32;background:#14100b;padding:12px 16px;margin:0 0 10px 0;">'
             f'  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:1px solid #3a2e1f;padding-bottom:6px;margin-bottom:8px;">'
             f'    <span style="font-size:15px;font-weight:bold;color:#f5e1a4;">{btitle}</span>'
             f'    <span style="font-size:12px;color:#b8aa96;">{bzone} &nbsp;|&nbsp; Apex Pair: {badge(ba1)} <span style="color:#f0f0f0;font-weight:bold;">+</span> {badge(ba2)}</span>'
             f'  </div>'
+            f'  <div style="margin:0 0 6px 0;"><b class="d2-dim" style="font-size:11.5px;">In-Game HUD:</b> &nbsp;{boss_hud}</div>'
             f'  <p style="margin:0 0 6px 0;font-size:13px;line-height:1.55;color:#d8cbb8;"><b class="d2-gold">Signature Kit:</b> {bkit}</p>'
             f'  <p style="margin:0;font-size:13px;line-height:1.55;color:#d8cbb8;"><b style="color:#fc4646;">Phase 2 Enrage:</b> {bphase2}</p>'
             f'</div>'
@@ -1105,13 +1248,13 @@ def _build_monsters_tab_html() -> str:
         <div class="section-sub">Named Sanctuary champions combine 2 hand-curated archetypes transparently on the same grammar</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
-        Every SuperUnique stacks <b>2 curated archetypes</b> (displayed as <code>Archetype 1 + Archetype 2</code>) with transparent boons, busts, and net resistances &mdash; for example, <i>The Smith</i> (<b>Juggernaut + Cinderborn</b>) balances Juggernaut's <code>+35%</code> Physical DR against Cinderborn's <code>-35%</code> Physical DR for neutral Physical resistance plus heavy Fire + Physical blows. Stacking guardrails cap combined Enhanced Damage at <code>{ed_cap}</code>, combined Speed at <code>{spd_cap}</code>, and all Resistances at <code>95%</code> to prevent unfair vanilla one-shot spikes.
+        Every SuperUnique stacks <b>2 curated archetypes</b> in canonical priority order with transparent boons, busts, and clamped 5-level resistances &mdash; for example, <i>The Smith</i> (<b>Cinderborn + Juggernaut</b>) combines Juggernaut's <code>+3 Tiers</code> Physical armor with Cinderborn's <code>-1 Tier</code> Fire Law for a clean <code>Res: Fire++, Phys++</code> forge brute. Stacking guardrails cap combined Enhanced Damage at <code>{ed_cap}</code>, combined Speed at <code>{spd_cap}</code>, and all Resistances at <code>Res++</code> (<code>75% / 85% / 95%</code>) &mdash; clamped <i>before</i> Armor Break so debuffs always strip cleanly.
       </div>
       <table width="100%" border="1" cellpadding="4" cellspacing="0" bordercolor="#5c4b32" class="arreat-table">
         <tr bgcolor="#1a140e" class="table-subhdr">
-          <th width="30%" align="left">SuperUnique</th>
-          <th width="34%" align="left">Location</th>
-          <th width="36%" align="left">Curated Dual-Archetype Pair</th>
+          <th width="22%" align="left">SuperUnique &amp; Zone</th>
+          <th width="42%" align="left">Exact In-Game HUD</th>
+          <th width="36%" align="left">Signature Threat (What Slaps)</th>
         </tr>
         {"".join(su_sections_html)}
       </table>

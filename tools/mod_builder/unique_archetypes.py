@@ -111,7 +111,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "Treehead WoodFist":       ("Juggernaut",   "Berserker"),
     "Griswold":                ("Juggernaut",   "Blooddrinker"),
     "The Countess":            ("Cinderborn",   "Blooddrinker"),
-    "Pitspawn Fouldog":        ("Frostbound",   "Ravager"),
+    "Pitspawn Fouldog":        ("Stormcaller",  "Ravager"),
     "Flamespike the Crawler":  ("Cinderborn",   "Marksman"),
     "Boneash":                 ("Plaguebearer", "Marksman"),
     "Corpsefire":              ("Plaguebearer", "Juggernaut"),

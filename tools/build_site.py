@@ -980,7 +980,7 @@ def _build_monsters_tab_html() -> str:
         "Treehead WoodFist":        "Armored Brute anchor that trades composure for massive Enraged swings below 50% HP.",
         "Griswold":                 "Armored Crushing Blow bruiser who heals 6&ndash;10% Max HP on every unblocked hit.",
         "The Countess":             "Fast Rogue melee hits dealing heavy Fire damage while leeching life.",
-        "Pitspawn Fouldog":         "Fast rushing Tainted that Chills while applying Amplify Damage on hit.",
+        "Pitspawn Fouldog":         "Fast rushing Tainted spitting Stormcaller-empowered Lightning balls + Amplify Damage on hit.",
         "The Smith":                "Fire &amp; Steel hammer crusher &mdash; heavy Fire blows, Crushing Blow, and high Phys armor.",
         "Boneash":                  "3-bolt Plaguebearer Poison Mage volley boosted by Poison Mastery.",
         # Act 2

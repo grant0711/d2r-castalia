@@ -1761,7 +1761,7 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(5u), static_cast<Archetype>(10u), 25u }, // [4] Treehead WoodFist
     { static_cast<Archetype>(5u), static_cast<Archetype>(8u), 365u }, // [5] Griswold
     { static_cast<Archetype>(1u), static_cast<Archetype>(8u), 46u }, // [6] The Countess
-    { static_cast<Archetype>(2u), static_cast<Archetype>(6u), 11u }, // [7] Pitspawn Fouldog
+    { static_cast<Archetype>(3u), static_cast<Archetype>(6u), 11u }, // [7] Pitspawn Fouldog
     { static_cast<Archetype>(1u), static_cast<Archetype>(11u), 66u }, // [8] Flamespike the Crawler
     { static_cast<Archetype>(4u), static_cast<Archetype>(11u), 276u }, // [9] Boneash
     { static_cast<Archetype>(4u), static_cast<Archetype>(7u), 229u }, // [10] Radament

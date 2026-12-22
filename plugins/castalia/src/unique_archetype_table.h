@@ -1805,7 +1805,7 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(1u), static_cast<Archetype>(2u), 494u }, // [48] Dac Farren
     { static_cast<Archetype>(6u), static_cast<Archetype>(9u), 453u }, // [49] Megaflow Rectifier
     { static_cast<Archetype>(6u), static_cast<Archetype>(10u), 529u }, // [50] Eyeback Unleashed
-    { static_cast<Archetype>(5u), static_cast<Archetype>(9u), 443u }, // [51] Threash Socket
+    { static_cast<Archetype>(2u), static_cast<Archetype>(6u), 443u }, // [51] Threash Socket
     { static_cast<Archetype>(5u), static_cast<Archetype>(6u), 440u }, // [52] Pindleskin
     { static_cast<Archetype>(2u), static_cast<Archetype>(8u), 505u }, // [53] Snapchip Shatter
     { static_cast<Archetype>(8u), static_cast<Archetype>(11u), 472u }, // [54] Anodized Elite

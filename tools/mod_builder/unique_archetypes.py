@@ -159,7 +159,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "Dac Farren":              ("Cinderborn",   "Frostbound"),
     "Megaflow Rectifier":      ("Ravager",      "Spellbreaker"), # Eldritch the Rectifier
     "Eyeback Unleashed":       ("Ravager",      "Berserker"),
-    "Threash Socket":          ("Juggernaut",   "Spellbreaker"),
+    "Threash Socket":          ("Frostbound",   "Ravager"),
     "Pindleskin":              ("Juggernaut",   "Ravager"),
     "Snapchip Shatter":        ("Frostbound",   "Blooddrinker"),
     "Anodized Elite":          ("Blooddrinker", "Marksman"),

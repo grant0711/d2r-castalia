@@ -1017,7 +1017,7 @@ def _build_monsters_tab_html() -> str:
         "Megaflow Rectifier":       "Fast Enslaved rush applying Amplify Damage behind anti-caster Spellbreaker resists.",
         "Eyeback Unleashed":        "Highest single-target melee DPS in Hell &mdash; Enraged Death Mauler + Amplify Damage.",
         "Sharp Tooth Sayer":        "Anti-caster Overseer who leeches Max HP whenever his melee swings connect.",
-        "Threash Socket":           "Armored Siege Beast Charge &amp; Stomp behind full Spellbreaker resists.",
+        "Threash Socket":           "Chilling Siege Beast Charge &amp; Stomp applying Amplify Damage on hit.",
         "Bonesaw Breaker":          "Charging Reanimated Barbarian behind Spellbreaker resists who enrages below 50% HP.",
         "Frozenstein":              "Chilling armored Yeti anchor with heavy Crushing Blow slams.",
         "Snapchip Shatter":         "Frozen Horror Arctic Blast &amp; Chill paired with Max HP leech on hit.",

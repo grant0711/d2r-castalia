@@ -5801,7 +5801,7 @@ static int PatchChargeInStatArray(uintptr_t statListPtr, int32_t arrOff, const C
 	return patched;
 }
 
-static void __cdecl ApplyChargeIncrementCb(const D2RL::PluginContext* ctx, void* nativeItem, void* userData) noexcept {
+static void __cdecl ApplyChargeIncrementCb(const D2RL::PluginContext* ctx, Unit* nativeItem, void* userData) noexcept {
 	if (!ctx || !nativeItem || !userData || !gStatProbed || gStatListOff < 0) return;
 	auto* batch = static_cast<ChargeIncrementBatch*>(userData);
 	uintptr_t slPtr = 0;

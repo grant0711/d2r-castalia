@@ -15,6 +15,7 @@
 #include "inventory_sorter.h"
 #include "unique_archetype_table.h"
 #include <D2RLPlugin/api.h>
+#include <D2RLPlugin/combat.h>
 #include <D2RLPlugin/encounters.h>
 #include <D2RLPlugin/input.h>
 #include <D2RLPlugin/inventory.h>
@@ -1348,6 +1349,8 @@ static const D2RL::ThreadService*    gThreadSvc = nullptr;
 static const D2RL::NetworkService*   gNetSvc = nullptr;
 static const D2RL::LifecycleService* gLifeSvc = nullptr;
 static const D2RL::StatService*      gStatSvc = nullptr;
+static const D2RL::CombatService*    gCombatSvc = nullptr;
+static D2RL::Combat::ListenerHandle  gAmpTimedStateHandle = D2RL::Combat::InvalidHandle;
 static const D2RL::EncounterService* gEncounterSvc = nullptr;
 static D2RL::Encounters::ProviderHandle gEncounterProvider = D2RL::Encounters::InvalidProviderHandle;
 static const D2RL::OverlayService*   gOverlaySvc = nullptr;
@@ -4850,6 +4853,59 @@ static void ApplyUniqueArchetypeStatRule(
 	if (addDelta != 0) ev->value += addDelta;
 }
 
+static void __cdecl OnAmpDamageTimedState(
+	const D2RL::PluginContext* ctx,
+	D2RL::Combat::TimedStateEvent* ev,
+	void* /*userData*/
+) noexcept {
+	if (!ev || ev->stateId != 9u || !ev->targetUnit) return;
+	// Only gate monster targets (Ravager monsters applying Amplify Damage to players always work).
+	if (ev->target.type != D2RL::Lifecycle::UnitType::Monster) return;
+	// Allow refreshing an already-active Amplify Damage curse on a valid target.
+	if (ev->hasExisting != 0u) return;
+
+	uint8_t d = 0u;
+	if (D2RL::Combat::HasTimedStateEventField(ev, D2RL::Combat::TimedStateEventRootOwnerFieldEnd) &&
+		ev->difficulty <= 2u) {
+		d = static_cast<uint8_t>(ev->difficulty);
+	} else {
+		d = ResolveMonsterDiff(ctx, ev->targetUnit);
+	}
+	const int32_t diffBase = 5 + 10 * static_cast<int32_t>(d);
+
+	int preCurseStep = 0;
+	UniqueArchetypeState ast{};
+	if (LookupUniqueArchetype(ev->target.id, ast) && ast.classId < CastaliaUnique::kClassArchetypePoolCount) {
+		bool enraged = false;
+		if (ast.archetype == CastaliaUnique::Archetype::Berserker ||
+			ast.archetype2 == CastaliaUnique::Archetype::Berserker) {
+			std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+			auto eit = gEnragedBerserkers.find(ev->target.id);
+			enraged = (eit != gEnragedBerserkers.end() && eit->second != 0u);
+		}
+		int expSteps[6] = { 0, 0, 0, 0, 0, 0 };
+		ComputeExpectedResSteps(ast, enraged, expSteps);
+		preCurseStep = expSteps[0];
+	} else {
+		uint32_t cid = 0xFFFFFFFFu;
+		if (SafeReadUnitClassId(reinterpret_cast<Unit*>(ev->targetUnit), cid) &&
+			cid < CastaliaUnique::kClassArchetypePoolCount) {
+			preCurseStep = CastaliaUnique::kMonsterHudMeta[cid].resSteps[0];
+		}
+	}
+
+	int32_t effPhysRes = diffBase;
+	if (gStatSvc && gStatSvc->readUnitStat) {
+		gStatSvc->readUnitStat(ctx, ev->targetUnit, 36, 0, D2RL::Stats::ValueKind::Effective, &effPhysRes);
+	}
+
+	// Reject Amplify Damage if the monster is NOT at least +1 Tier Physical Resistant
+	// so no misleading red curse icon appears when the Armor Break floor blocks reduction.
+	if (preCurseStep <= 0 && effPhysRes <= diffBase) {
+		ev->action = D2RL::Combat::StateAction::Reject;
+	}
+}
+
 static void __cdecl OnCastaliaStatRule(
 	const D2RL::PluginContext* ctx,
 	D2RL::Stats::StatRuleEvent* ev,
@@ -6775,12 +6831,31 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	if (gCtx->QueryService(&gWidgetSvc) != D2RL::ServiceQueryResult::Success) {
 		gWidgetSvc = nullptr;
 	}
+	if (gCtx->QueryService(&gCombatSvc) == D2RL::ServiceQueryResult::Success &&
+		gCombatSvc && gCombatSvc->registerTimedStateListener) {
+		D2RL::Combat::TimedStateListener ampLst{};
+		ampLst.structSize = D2RL::Combat::TimedStateListenerSize;
+		ampLst.flags      = 0;
+		ampLst.priority   = 0;
+		ampLst.stateId    = 9u; // STATE_AMPLIFYDAMAGE
+		ampLst.callback   = &OnAmpDamageTimedState;
+		ampLst.userData   = nullptr;
+		const auto arc = gCombatSvc->registerTimedStateListener(gCtx, &ampLst, &gAmpTimedStateHandle);
+		LogLine("[CastaliaCore] registerTimedStateListener(amplifydamage=9) rc=%u", static_cast<uint32_t>(arc));
+	}
 
 	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
 	return true;
 }
 
 static void ShutdownPlugin() {
+	if (gCombatSvc && gCtx && gAmpTimedStateHandle != D2RL::Combat::InvalidHandle) {
+		if (gCombatSvc->unregisterListener) {
+			gCombatSvc->unregisterListener(gCtx, gAmpTimedStateHandle);
+		}
+		gAmpTimedStateHandle = D2RL::Combat::InvalidHandle;
+		gCombatSvc = nullptr;
+	}
 	if (gEncounterSvc && gCtx && gEncounterProvider != D2RL::Encounters::InvalidProviderHandle) {
 		if (gEncounterSvc->unregisterProvider) {
 			gEncounterSvc->unregisterProvider(gCtx, gEncounterProvider);

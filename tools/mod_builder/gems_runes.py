@@ -147,7 +147,77 @@ def build_item_runes_json(cfg: dict) -> str:
     return write_strings_json("item-runes.json", entries)
 
 
+def build_gems_stash_layouts() -> List[str]:
+    """Reorder D2R 3.0 Shared Stash Gems tab columns to Castalia's canonical
+    Fire -> Cold -> Ltng -> Pois -> Phys -> Mag -> Skull order:
+      Ruby -> Sapphire -> Topaz -> Emerald -> Diamond -> Amethyst -> Skull
+    in both PC and Controller bankexpansionlayouthd.json layouts.
+    """
+    import json
+    import os
+    from .common import MOD_ROOT, VANILLA_ROOT
+    mod_data = os.path.join(MOD_ROOT, "data")
+    vanilla_data = os.path.join(VANILLA_ROOT, "data")
+
+    # Map gem itemCode -> Castalia column index 0..6
+    def _gem_col(code: str) -> int | None:
+        if code.startswith("sk"):
+            return 6  # Skull
+        if len(code) == 3 and code.startswith("g"):
+            return {"r": 0, "b": 1, "y": 2, "g": 3, "w": 4, "v": 5}.get(code[2])
+        return None
+
+    out_paths: List[str] = []
+    for rel in (
+        "global/ui/layouts/bankexpansionlayouthd.json",
+        "global/ui/layouts/controller/bankexpansionlayouthd.json",
+    ):
+        src = os.path.join(vanilla_data, rel)
+        if not os.path.isfile(src):
+            continue
+        with open(src, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+
+        def _visit(node):
+            if isinstance(node, dict):
+                if node.get("name") == "advancedstash_gems" and isinstance(node.get("children"), list):
+                    children = node["children"]
+                    xs = sorted({
+                        c["fields"]["rect"]["x"]
+                        for c in children
+                        if isinstance(c, dict)
+                        and isinstance(c.get("fields", {}).get("rect"), dict)
+                        and "x" in c["fields"]["rect"]
+                    })
+                    if len(xs) == 7:
+                        for c in children:
+                            code = str(c.get("fields", {}).get("itemCode", "")).strip()
+                            col = _gem_col(code)
+                            if col is not None:
+                                c["fields"]["rect"]["x"] = xs[col]
+                        children.sort(
+                            key=lambda c: (
+                                c.get("fields", {}).get("rect", {}).get("x", 0),
+                                c.get("fields", {}).get("rect", {}).get("y", 0),
+                            )
+                        )
+                for v in node.values():
+                    _visit(v)
+            elif isinstance(node, list):
+                for item in node:
+                    _visit(item)
+
+        _visit(data)
+        dst = os.path.join(mod_data, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=4)
+        out_paths.append(dst)
+    return out_paths
+
+
 def build_gems_runes(cfg: dict) -> str:
     p1 = build_gems_txt(cfg)
     p2 = build_item_runes_json(cfg)
-    return f"{p1}, {p2}"
+    p3 = build_gems_stash_layouts()
+    return ", ".join([p1, p2] + p3)

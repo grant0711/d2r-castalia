@@ -1056,12 +1056,12 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Sk1lvl"], row["Sk2lvl"] = "4", "4"
         row["MonProp"] = "andariel"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
-        # Strict 5-level grid (5/15/25% ± 35/70%): Weak: Fire (-1), Res: Pois++ (+2), Res: Phys/Cold/Ltng (+1)
+        # Strict 5-level grid (5/15/25% ± 35/70%): Weak: Fire (-1), Res: Pois++ (+2), Res: Phys (+1)
         row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "40", "50", "60"
         row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "5", "15", "25"
         row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "-30", "-20", "-10"
-        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "40", "50", "60"
-        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "40", "50", "60"
+        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "5", "15", "25"
+        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "5", "15", "25"
         row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "75", "85", "95"
         for col, mult in (("minHP", 2.85), ("maxHP", 2.85), ("MinHP(N)", 3.15), ("MaxHP(N)", 3.15), ("MinHP(H)", 3.45), ("MaxHP(H)", 3.45)):
             row[col] = scale_int(row[col], mult)
@@ -1088,13 +1088,13 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"] = "7", "18", "10", "5"
         row["MonProp"] = "duriel"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "0", "0", "0"
-        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Cold++ (+2), Res: Phys/Fire/Ltng/Pois (+1)
+        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Cold++ (+2), Res: Phys (+1)
         row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "40", "50", "60"
         row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "5", "15", "25"
-        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "40", "50", "60"
-        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "40", "50", "60"
+        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "5", "15", "25"
+        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "5", "15", "25"
         row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "75", "85", "95"
-        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "40", "50", "60"
+        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "5", "15", "25"
         for col, mult in (("minHP", 2.75), ("maxHP", 2.75), ("MinHP(N)", 3.05), ("MaxHP(N)", 3.05), ("MinHP(H)", 3.35), ("MaxHP(H)", 3.35)):
             row[col] = scale_int(row[col], mult)
         for col in ("A1MinD", "A1MaxD", "A2MinD", "A2MaxD"):
@@ -1121,10 +1121,10 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk5lvl"], row["Sk6lvl"] = "8", "8", "9", "8", "4", "8"
         row["MonProp"] = "mephisto"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "0", "0", "0"
-        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Cold++ (+2), Res: Fire/Ltng/Pois (+1)
+        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Cold++ (+2), Res: Ltng/Pois (+1)
         row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "5", "15", "25"
         row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "5", "15", "25"
-        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "40", "50", "60"
+        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "5", "15", "25"
         row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "40", "50", "60"
         row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "75", "85", "95"
         row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "40", "50", "60"
@@ -1149,13 +1149,13 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk5lvl"], row["Sk6lvl"] = "6", "6", "7", "5", "7", "10"
         row["MonProp"] = "diablo"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
-        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Fire++ (+2), Res: Ltng++ (+2), Res: Phys/Pois (+1)
+        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Fire++ (+2), Res: Ltng++ (+2), Res: Phys (+1)
         row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "40", "50", "60"
         row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "5", "15", "25"
         row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "75", "85", "95"
         row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "75", "85", "95"
         row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "5", "15", "25"
-        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "40", "50", "60"
+        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "5", "15", "25"
         for col, mult in (("minHP", 2.95), ("maxHP", 2.95), ("MinHP(N)", 3.25), ("MaxHP(N)", 3.25), ("MinHP(H)", 3.60), ("MaxHP(H)", 3.60)):
             row[col] = scale_int(row[col], mult)
         for col in ("A1MinD", "A1MaxD", "A2MinD", "A2MaxD"):
@@ -1182,13 +1182,13 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk6lvl"], row["Sk7lvl"] = "4", "4", "4", "4", "5", "5"
         row["MonProp"] = "baalcrab"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
-        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Cold/Fire/Mag/Pois (+1)
+        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Fire/Cold/Mag (+1)
         row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "5", "15", "25"
         row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "40", "50", "60"
         row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "40", "50", "60"
         row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "5", "15", "25"
         row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "40", "50", "60"
-        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "40", "50", "60"
+        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "5", "15", "25"
         for col, mult in (("minHP", 3.00), ("maxHP", 3.00), ("MinHP(N)", 3.35), ("MaxHP(N)", 3.35), ("MinHP(H)", 3.75), ("MaxHP(H)", 3.75)):
             row[col] = scale_int(row[col], mult)
         for col in ("A1MinD", "A1MaxD", "A2MinD", "A2MaxD"):
@@ -1280,11 +1280,11 @@ def _configure_quest_superuniques(row: dict, mon_id: str) -> bool:
     # Only grant a 1-tier weakness when the monster family they resemble is weak to that element
     # (e.g., zombies Griswold & Dark Elder -> -1 Fire).
     quest_boss_grid: dict[str, dict[str, int]] = {
-        "bloodraven":    {"Fi": 1, "Po": 1, "Ma": 1, "Li": 1, "Co": 1},
+        "bloodraven":    {"Fi": 1, "Po": 1},
         "griswold":      {"Po": 1, "Fi": -1},
         "smith":         {"Fi": 1},
         "radament":      {"Dm": 1, "Po": 1, "Ma": 1},
-        "summoner":      {"Co": 1, "Ma": 1, "Fi": 1, "Li": 1},
+        "summoner":      {"Co": 1, "Ma": 1},
         "maggotqueen1":  {"Po": 1},
         "maggotqueen2":  {"Po": 1},
         "maggotqueen3":  {"Po": 1},

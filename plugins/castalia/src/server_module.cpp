@@ -2613,8 +2613,11 @@ static void RenderUniqueSublineWidgets(
 		segs.push_back({ kElemSlot[0], "Phys", LookupTokenWidth("Phys"), 10 });
 	}
 
+	// Display order: Fire (2) -> Cold (4) -> Ltng (3) -> Pois (5) -> Phys (0) -> Mag (1)
+	static constexpr int kElemDispOrder[6] = { 2, 4, 3, 5, 0, 1 };
 	std::vector<int> weakIdx, resIdx;
-	for (int i = 0; i < 6; ++i) {
+	for (int ord = 0; ord < 6; ++ord) {
+		const int i = kElemDispOrder[ord];
 		const int s = std::clamp(steps[i], -2, 2);
 		if (s < 0) weakIdx.push_back(i);
 		else if (s > 0) resIdx.push_back(i);

@@ -2453,13 +2453,13 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 	auto toStep = [](int32_t d) noexcept -> int {
 		return (d >= 0) ? ((d + 17) / 35) : -((-d + 17) / 35);
 	};
-	// Minions tone down primary positive resistance tiers by 1 step (+3->+2, +2->+1)
-	// strictly on Cinderborn (Fire), Frostbound (Cold), Stormcaller (Ltng), Juggernaut (Phys),
-	// and Spellbreaker (All Elem), while preserving +1 resists (e.g. Ravager/Berserker/Frostbound Phys)
-	// and all -1 weakness busts so minions don't accidentally drop into Weak: Phys.
+	// Minions tone down major (+2 / +3) positive resistance tiers by 1 step (+3->+2, +2->+1)
+	// across Cinderborn (Fire), Frostbound (Cold), Stormcaller (Ltng), Plaguebearer (Pois),
+	// Juggernaut (Phys), Hexweaver (Mag), and Spellbreaker (All Elem), while leaving +1 resists
+	// (Ravager/Berserker/Frostbound Phys) and all -1 weakness busts intact.
 	auto mStep = [&](int32_t d) noexcept -> int {
 		const int s = toStep(d);
-		if (st.isMinion != 0 && s > 0) return std::max(0, s - 1);
+		if (st.isMinion != 0 && s >= 2) return s - 1;
 		return s;
 	};
 	for (int i = 0; i < 6; ++i) outSteps[i] = meta.resSteps[i];
@@ -2477,7 +2477,7 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 			outSteps[3] += mStep(bal.stoLtngRes);
 			break;
 		case CastaliaUnique::Archetype::Plaguebearer:
-			outSteps[5] += toStep(bal.bliPoisRes);
+			outSteps[5] += mStep(bal.bliPoisRes);
 			break;
 		case CastaliaUnique::Archetype::Juggernaut:
 			outSteps[0] += mStep(bal.jugPhysRes);
@@ -2486,7 +2486,7 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 			outSteps[0] += toStep(bal.ravPhysRes);
 			break;
 		case CastaliaUnique::Archetype::Hexweaver:
-			outSteps[1] += toStep(bal.hexMagRes);
+			outSteps[1] += mStep(bal.hexMagRes);
 			outSteps[0] += toStep(bal.hexPhysRes);
 			break;
 		case CastaliaUnique::Archetype::Spellbreaker:

@@ -584,15 +584,15 @@ class CastaliaHub:
                 return c
         return candidates[0]
 
-    MIN_D2RLOADER_VERSION = (1, 4, 1)
+    MIN_D2RLOADER_VERSION = (1, 4, 2)
     MAX_D2RLOADER_EXCLUSIVE = (1, 5, 0)
     D2RLOADER_DOWNLOAD_URL = (
-        "https://github.com/D2RLoader/D2RLoader/releases/download/v1.4.1-beta/D2RLoader-1.4.1-beta.zip"
+        "https://github.com/D2RLoader/D2RLoader/releases/download/v1.4.2-beta/D2RLoader-1.4.2-beta.zip"
     )
 
     @staticmethod
     def detect_d2rloader_version(game_dir: str) -> Optional[str]:
-        """Read D2RLoader version (e.g. '1.4.1-beta') from D2RLoader.exe PE ProductVersion (or d2rloader.log fallback)."""
+        """Read D2RLoader version (e.g. '1.4.2-beta') from D2RLoader.exe PE ProductVersion (or d2rloader.log fallback)."""
         if not game_dir:
             return None
         exe_path = os.path.join(game_dir, "D2RLoader.exe")
@@ -625,7 +625,7 @@ class CastaliaHub:
 
     @classmethod
     def check_d2rloader_compat(cls, ver_str: Optional[str]) -> str:
-        """Return 'ok', 'too_old', 'too_new', or 'unknown' for 1.4.1 <= version < 1.5.0."""
+        """Return 'ok', 'too_old', 'too_new', or 'unknown' for 1.4.2 <= version < 1.5.0."""
         if not ver_str:
             return "unknown"
         m = re.match(r"^(\d+)\.(\d+)\.(\d+)", ver_str.strip())
@@ -4352,14 +4352,14 @@ class CastaliaHub:
             compat = self.check_d2rloader_compat(loader_ver)
             if compat == "too_old":
                 raise RuntimeError(
-                    f"Castalia requires D2RLoader 1.4.1-beta – 1.4.x (detected {loader_ver}). "
-                    f"Download D2RLoader 1.4.1-beta here: {self.D2RLOADER_DOWNLOAD_URL} "
+                    f"Castalia requires D2RLoader 1.4.2-beta – 1.4.x (detected {loader_ver}). "
+                    f"Download D2RLoader 1.4.2-beta here: {self.D2RLOADER_DOWNLOAD_URL} "
                     "and extract it into your Diablo II Resurrected folder."
                 )
             if compat == "too_new":
                 raise RuntimeError(
-                    f"Castalia currently supports D2RLoader 1.4.1-beta – 1.4.x (detected {loader_ver}, "
-                    "which is not yet supported). Until Castalia updates for 1.5.x, download D2RLoader 1.4.1-beta "
+                    f"Castalia currently supports D2RLoader 1.4.2-beta – 1.4.x (detected {loader_ver}, "
+                    "which is not yet supported). Until Castalia updates for 1.5.x, download D2RLoader 1.4.2-beta "
                     f"here: {self.D2RLOADER_DOWNLOAD_URL} and extract it into your Diablo II Resurrected folder."
                 )
 

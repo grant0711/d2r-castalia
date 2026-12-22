@@ -948,7 +948,7 @@ def _get_monster_affinity(
     if base_id == "skmage_ltng1":
         return ("Dm", 2, "Li", 2)
     if base_id in {"zombie1", "mummy1", "putriddefiler1"}:
-        return ("Fi", 2, "Po", 2)
+        return ("Fi", 1, "Po", 2)
     if base_id == "sandmaggot1":
         return (None, 0, "Po", 1)
     if base_id == "arach1":

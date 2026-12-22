@@ -812,11 +812,11 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [2] skeleton3
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [3] skeleton4
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [4] skeleton5
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [5] zombie1
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [6] zombie2
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [7] zombie3
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [8] zombie4
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [9] zombie5
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [5] zombie1
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [6] zombie2
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [7] zombie3
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [8] zombie4
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [9] zombie5
     { 1u, { 0, 0, 0, 2, -1, 0 } }, // [10] bighead1
     { 1u, { 0, 0, 0, 2, -1, 0 } }, // [11] bighead2
     { 1u, { 0, 0, 0, 2, -2, 0 } }, // [12] bighead3
@@ -903,11 +903,11 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 0u, { 0, 0, 0, 2, -2, 0 } }, // [93] scarab3
     { 0u, { 0, 0, 0, 2, -2, 0 } }, // [94] scarab4
     { 0u, { 0, 0, 0, 2, -2, 0 } }, // [95] scarab5
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [96] mummy1
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [97] mummy2
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [98] mummy3
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [99] mummy4
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [100] mummy5
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [96] mummy1
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [97] mummy2
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [98] mummy3
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [99] mummy4
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [100] mummy5
     { 2u, { 0, 2, 0, 0, 0, 0 } }, // [101] unraveler1
     { 2u, { 0, 2, 0, 0, 0, 0 } }, // [102] unraveler2
     { 2u, { 0, 2, 0, 0, 0, 0 } }, // [103] unraveler3
@@ -1353,11 +1353,11 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 9u, { 0, 0, 1, 1, 1, 1 } }, // [543] baalthrone
     { 1u, { 0, 1, 1, 0, 1, 0 } }, // [544] baalcrab
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [545] baaltaunt
-    { 1u, { 0, 0, -2, 0, 0, 2 } }, // [546] putriddefiler1
-    { 1u, { 0, 0, -2, 0, 0, 2 } }, // [547] putriddefiler2
-    { 1u, { 0, 0, -2, 0, 0, 2 } }, // [548] putriddefiler3
-    { 1u, { 0, 0, -2, 0, 0, 2 } }, // [549] putriddefiler4
-    { 1u, { 0, 0, -2, 0, 0, 2 } }, // [550] putriddefiler5
+    { 1u, { 0, 0, -1, 0, 0, 2 } }, // [546] putriddefiler1
+    { 1u, { 0, 0, -1, 0, 0, 2 } }, // [547] putriddefiler2
+    { 1u, { 0, 0, -1, 0, 0, 2 } }, // [548] putriddefiler3
+    { 1u, { 0, 0, -1, 0, 0, 2 } }, // [549] putriddefiler4
+    { 1u, { 0, 0, -1, 0, 0, 2 } }, // [550] putriddefiler5
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [551] painworm1
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [552] painworm2
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [553] painworm3
@@ -1510,7 +1510,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 2u, { 0, -1, 1, 0, 0, 0 } }, // [700] dkfig2
     { 2u, { -1, 0, 0, 0, 2, 0 } }, // [701] dkmag1
     { 2u, { -1, 0, 0, 0, 2, 0 } }, // [702] dkmag2
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [703] mummy6
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [703] mummy6
     { 1u, { 0, 0, 1, 1, 1, 1 } }, // [704] ubermephisto
     { 1u, { 1, 1, 2, 2, 2, 2 } }, // [705] uberdiablo
     { 0u, { 1, 1, 1, 1, 2, 1 } }, // [706] uberizual

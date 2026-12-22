@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.4] - 2026-12-22
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Exaggerated Unique Archetype resistance tiers (+3/+2/+1) with clamp-first Armor Break and Ravager -25% FHR; unified minion inheritance (1-step toned-down resists, full busts, 50% boons, and Ravager minion Cursed); full 66-SuperUnique & 18 Act/Quest Boss rebalance snapped to the strict 5-level resistance grid with canonical archetype & HUD element ordering (Fire->Cold->Ltng->Pois->Phys->Mag); Shared Stash Gems tab reordered (Ruby->Sapphire->Topaz->Emerald->Diamond->Amethyst->Skull); and Compendium exact HUD previews + Signature Threat notes.
+
 ## [v1.2.3] - 2026-12-21
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

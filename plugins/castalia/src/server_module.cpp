@@ -2437,51 +2437,56 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 	auto toStep = [](int32_t d) noexcept -> int {
 		return (d >= 0) ? ((d + 17) / 35) : -((-d + 17) / 35);
 	};
+	// Minions inherit positive resistance tiers toned down by 1 step (+3->+2, +2->+1, +1->0)
+	// and preserve -1 weakness busts so the exact same counterplay applies to the whole pack.
+	auto mStep = [&](int32_t d) noexcept -> int {
+		const int s = toStep(d);
+		if (st.isMinion != 0 && s > 0) return std::max(0, s - 1);
+		return s;
+	};
 	for (int i = 0; i < 6; ++i) outSteps[i] = meta.resSteps[i];
-	if (st.isMinion == 0) {
-		auto applyResSteps = [&](CastaliaUnique::Archetype a) {
-			switch (a) {
-			case CastaliaUnique::Archetype::Cinderborn:
-				outSteps[2] += toStep(bal.cinFireRes);
-				outSteps[0] += toStep(bal.cinPhysRes);
-				break;
-			case CastaliaUnique::Archetype::Frostbound:
-				outSteps[4] += toStep(bal.froColdRes);
-				outSteps[0] += toStep(bal.froPhysRes);
-				break;
-			case CastaliaUnique::Archetype::Stormcaller:
-				outSteps[3] += toStep(bal.stoLtngRes);
-				break;
-			case CastaliaUnique::Archetype::Plaguebearer:
-				outSteps[5] += toStep(bal.bliPoisRes);
-				break;
-			case CastaliaUnique::Archetype::Juggernaut:
-				outSteps[0] += toStep(bal.jugPhysRes);
-				break;
-			case CastaliaUnique::Archetype::Ravager:
-				outSteps[0] += toStep(bal.ravPhysRes);
-				break;
-			case CastaliaUnique::Archetype::Hexweaver:
-				outSteps[1] += toStep(bal.hexMagRes);
-				outSteps[0] += toStep(bal.hexPhysRes);
-				break;
-			case CastaliaUnique::Archetype::Spellbreaker:
-				for (int i = 1; i < 6; ++i) outSteps[i] += toStep(bal.spbAllRes);
-				outSteps[0] += toStep(bal.spbPhysRes);
-				break;
-			case CastaliaUnique::Archetype::Berserker:
-				if (!enraged) outSteps[0] += toStep(bal.berCalmPhysRes);
-				break;
-			case CastaliaUnique::Archetype::Marksman:
-				outSteps[0] += toStep(bal.mrkPhysRes);
-				break;
-			default: break;
-			}
-		};
-		applyResSteps(st.archetype);
-		if (st.archetype2 != CastaliaUnique::Archetype::None && st.archetype2 != st.archetype) {
-			applyResSteps(st.archetype2);
+	auto applyResSteps = [&](CastaliaUnique::Archetype a) {
+		switch (a) {
+		case CastaliaUnique::Archetype::Cinderborn:
+			outSteps[2] += mStep(bal.cinFireRes);
+			outSteps[0] += mStep(bal.cinPhysRes);
+			break;
+		case CastaliaUnique::Archetype::Frostbound:
+			outSteps[4] += mStep(bal.froColdRes);
+			outSteps[0] += mStep(bal.froPhysRes);
+			break;
+		case CastaliaUnique::Archetype::Stormcaller:
+			outSteps[3] += mStep(bal.stoLtngRes);
+			break;
+		case CastaliaUnique::Archetype::Plaguebearer:
+			outSteps[5] += mStep(bal.bliPoisRes);
+			break;
+		case CastaliaUnique::Archetype::Juggernaut:
+			outSteps[0] += mStep(bal.jugPhysRes);
+			break;
+		case CastaliaUnique::Archetype::Ravager:
+			outSteps[0] += mStep(bal.ravPhysRes);
+			break;
+		case CastaliaUnique::Archetype::Hexweaver:
+			outSteps[1] += mStep(bal.hexMagRes);
+			outSteps[0] += mStep(bal.hexPhysRes);
+			break;
+		case CastaliaUnique::Archetype::Spellbreaker:
+			for (int i = 1; i < 6; ++i) outSteps[i] += mStep(bal.spbAllRes);
+			outSteps[0] += mStep(bal.spbPhysRes);
+			break;
+		case CastaliaUnique::Archetype::Berserker:
+			if (!enraged) outSteps[0] += mStep(bal.berCalmPhysRes);
+			break;
+		case CastaliaUnique::Archetype::Marksman:
+			outSteps[0] += mStep(bal.mrkPhysRes);
+			break;
+		default: break;
 		}
+	};
+	applyResSteps(st.archetype);
+	if (st.archetype2 != CastaliaUnique::Archetype::None && st.archetype2 != st.archetype) {
+		applyResSteps(st.archetype2);
 	}
 	if (enraged && (st.archetype == CastaliaUnique::Archetype::Berserker ||
 		st.archetype2 == CastaliaUnique::Archetype::Berserker)) {
@@ -4604,10 +4609,9 @@ static void ApplyUniqueArchetypeStatRule(
 		return isMinion ? ((v * mPct) / 100) : v;
 	};
 
-	// Helper for 5-level grid resistance additions (leaders only; capped at diffBase+70 = 75/85/95% so no monster exceeds +2 tiers; preserves native >=100% immunities like Wraith 150% Phys).
+	// Helper for 5-level grid resistance additions (leaders & minions; capped at diffBase+70 = 75/85/95% so no monster exceeds +2 tiers; preserves native >=100% immunities like Wraith 150% Phys).
 	const int32_t resCeil = (5 + 10 * static_cast<int32_t>(d)) + 70;
 	auto addResCapped = [&](int32_t add) {
-		if (isMinion) return;
 		if (add > 0) {
 			if (ev->value < 100) ev->value = std::min(resCeil, ev->value + add);
 		} else if (add < 0) {
@@ -4620,7 +4624,6 @@ static void ApplyUniqueArchetypeStatRule(
 
 	int32_t addDelta = 0;
 	int32_t resDelta = 0;
-	int32_t berMinionPhysDrDelta = 0;
 	auto applyOne = [&](CastaliaUnique::Archetype arch) {
 		switch (arch) {
 		case CastaliaUnique::Archetype::Cinderborn:
@@ -4656,7 +4659,7 @@ static void ApplyUniqueArchetypeStatRule(
 			case 50:  addDelta += std::max(1, scaleVal(((1 + mlvl / 4) * bal.ltngScalePct[d]) / 100)); break;
 			case 51:  addDelta += std::max(3, scaleVal(((8 + (mlvl * 3) / 2) * bal.ltngScalePct[d]) / 100)); break;
 			case 330: addDelta += scalePlain(bal.mastery[d]); break;
-			case 16:  if (!isMinion) addDelta += bal.stoDef[d]; break;
+			case 16:  addDelta += bal.stoDef[d]; break;
 			default: break;
 			}
 			break;
@@ -4695,8 +4698,8 @@ static void ApplyUniqueArchetypeStatRule(
 			case 25:  addDelta += scaleVal(bal.ravEd[d]); break;
 			case 119: addDelta += scaleVal(bal.ravAr[d]); break;
 			case 135: if (!isMinion) addDelta += bal.ravOw[d]; break;
-			case 16:  if (!isMinion) addDelta += bal.ravDef[d]; break;
-			case 99:  if (!isMinion) addDelta += bal.ravFhr[d]; break;
+			case 16:  addDelta += bal.ravDef[d]; break;
+			case 99:  addDelta += bal.ravFhr[d]; break;
 			default: break;
 			}
 			break;
@@ -4770,10 +4773,7 @@ static void ApplyUniqueArchetypeStatRule(
 				case 68:  addDelta += scaleVal(bal.berRageIas[d]); break;
 				case 69:  addDelta += scaleVal(bal.berRageIas[d]); break;
 				case 119: addDelta += scalePlain(bal.berRageAr[d]); break;
-				case 36:
-					if (isMinion) berMinionPhysDrDelta += bal.berRagePhysRes;
-					else resDelta += bal.berRagePhysRes;
-					break;
+				case 36:  resDelta += bal.berRagePhysRes; break;
 				default: break;
 				}
 			}
@@ -4787,7 +4787,7 @@ static void ApplyUniqueArchetypeStatRule(
 			case 105: addDelta += scalePlain(bal.mrkFcr[d]); break;
 			case 119: addDelta += scaleVal(bal.mrkAr[d]); break;
 			case 36:  resDelta += bal.mrkPhysRes; break;
-			case 16:  if (!isMinion) addDelta += bal.mrkDef[d]; break;
+			case 16:  addDelta += bal.mrkDef[d]; break;
 			default: break;
 			}
 			break;
@@ -4815,7 +4815,7 @@ static void ApplyUniqueArchetypeStatRule(
 	// Neutral! Instead, compute the monster's clamped [-2..+2] archetype target FIRST via
 	// ComputeExpectedResSteps, then apply only the net clamped delta (clampedStep - innateStep) * 35
 	// so Armor Break / debuffs always operate strictly on the clamped value.
-	if (resDelta != 0 && !isMinion && ev->value < 100) {
+	if (resDelta != 0 && ev->value < 100) {
 		int elemIdx = -1;
 		switch (ev->statId) {
 		case 36: elemIdx = 0; break;
@@ -4843,7 +4843,6 @@ static void ApplyUniqueArchetypeStatRule(
 			addResCapped(resDelta);
 		}
 	}
-	if (berMinionPhysDrDelta != 0 && ev->value < 100) ev->value += berMinionPhysDrDelta;
 	if (addDelta != 0) ev->value += addDelta;
 }
 

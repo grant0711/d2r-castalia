@@ -4953,7 +4953,18 @@ static void __cdecl OnArmorBreakSfxTimedState(
 		ev->difficulty <= 2u) {
 		diffHint = static_cast<uint8_t>(ev->difficulty);
 	}
-	if (!IsMonsterPhysResistant(ctx, ev->target.id, ev->targetUnit, diffHint)) return;
+	const uint8_t d = (diffHint <= 2u) ? diffHint : ResolveMonsterDiff(ctx, ev->targetUnit);
+	const int32_t diffBase = 5 + 10 * static_cast<int32_t>(d);
+	uint32_t cid = 0xFFFFFFFFu;
+	SafeReadUnitClassId(reinterpret_cast<Unit*>(ev->targetUnit), cid);
+	int32_t effPhys = diffBase;
+	if (gStatSvc && gStatSvc->readUnitStat) {
+		gStatSvc->readUnitStat(ctx, static_cast<Unit*>(ev->targetUnit), 36, 0, D2RL::Stats::ValueKind::Effective, &effPhys);
+	}
+	const bool physRes = IsMonsterPhysResistant(ctx, ev->target.id, ev->targetUnit, diffHint);
+	LogLine("[CastaliaArmorBreakSfx] state=%u unit=%u class=%u diff=%u base=%d effPhys=%d physRes=%d",
+		ev->stateId, ev->target.id, cid, static_cast<unsigned>(d), diffBase, effPhys, physRes ? 1 : 0);
+	if (!physRes) return;
 
 	// ~280ms cooldown (7 ticks) so AoE War Cry / Decrepify plays one clean break cue per cast.
 	const uint32_t now = gTickCount;
@@ -5007,6 +5018,15 @@ static void __cdecl OnCastaliaStatRule(
 					const bool hasArch = LookupUniqueArchetype(ev->owner.id, ast);
 					if (!hasArch) {
 						ast.classId = cid;
+						// Snap Ghostly Champions' hardcoded +50% Physical Resistance onto Castalia's
+						// exact 35%-step grid (+50% -> +35% = +1 Tier, both before and after Armor Break).
+						if (ev->value < 100) {
+							int32_t rem = (ev->value - diffBase) % 35;
+							if (rem < 0) rem += 35;
+							if (rem == 15) {
+								ev->value -= 15;
+							}
+						}
 					}
 					bool enraged = false;
 					if (hasArch && (ast.archetype == CastaliaUnique::Archetype::Berserker ||

@@ -115,7 +115,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "Flamespike the Crawler":  ("Cinderborn",   "Marksman"),
     "Boneash":                 ("Plaguebearer", "Marksman"),
     "Corpsefire":              ("Plaguebearer", "Juggernaut"),
-    "The Smith":               ("Cinderborn",   "Juggernaut"),
+    "The Smith":               ("Cinderborn",   "Berserker"),
     # Act 2
     "Radament":                ("Plaguebearer", "Hexweaver"),
     "Bloodwitch the Wild":     ("Blooddrinker", "Berserker"),
@@ -128,7 +128,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "The Summoner":            ("Frostbound",   "Hexweaver"),
     "Ancient Kaa the Soulless":("Ravager",      "Hexweaver"),
     # Act 3
-    "Web Mage the Burning":    ("Plaguebearer", "Berserker"),    # Sszark the Burning
+    "Web Mage the Burning":    ("Cinderborn",   "Plaguebearer"), # Sszark the Burning
     "Witch Doctor Endugu":     ("Cinderborn",   "Spellbreaker"),
     "Stormtree":               ("Stormcaller",  "Berserker"),
     "Sarina the Battlemaid":   ("Ravager",      "Blooddrinker"),
@@ -150,7 +150,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "The Cow King":            ("Stormcaller",  "Juggernaut"),
     "The Feature Creep":       ("Cinderborn",   "Juggernaut"),   # Hephasto the Armorer
     # Act 5
-    "Siege Boss":              ("Juggernaut",   "Hexweaver"),    # Shenk the Overseer
+    "Siege Boss":              ("Juggernaut",   "Berserker"),    # Shenk the Overseer
     "Ancient Barbarian 1":     ("Cinderborn",   "Juggernaut"),   # Talic
     "Ancient Barbarian 2":     ("Stormcaller",  "Marksman"),     # Madawc
     "Ancient Barbarian 3":     ("Frostbound",   "Berserker"),    # Korlic

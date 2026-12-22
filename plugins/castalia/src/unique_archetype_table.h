@@ -1774,8 +1774,8 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(3u), static_cast<Archetype>(4u), 736u }, // [17] Dark Elder
     { static_cast<Archetype>(2u), static_cast<Archetype>(7u), 250u }, // [18] The Summoner
     { static_cast<Archetype>(6u), static_cast<Archetype>(7u), 103u }, // [19] Ancient Kaa the Soulless
-    { static_cast<Archetype>(1u), static_cast<Archetype>(5u), 402u }, // [20] The Smith
-    { static_cast<Archetype>(4u), static_cast<Archetype>(10u), 125u }, // [21] Web Mage the Burning
+    { static_cast<Archetype>(1u), static_cast<Archetype>(10u), 402u }, // [20] The Smith
+    { static_cast<Archetype>(1u), static_cast<Archetype>(4u), 125u }, // [21] Web Mage the Burning
     { static_cast<Archetype>(1u), static_cast<Archetype>(9u), 281u }, // [22] Witch Doctor Endugu
     { static_cast<Archetype>(3u), static_cast<Archetype>(10u), 129u }, // [23] Stormtree
     { static_cast<Archetype>(6u), static_cast<Archetype>(8u), 47u }, // [24] Sarina the Battlemaid
@@ -1796,7 +1796,7 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(3u), static_cast<Archetype>(5u), 735u }, // [39] The Cow King
     { static_cast<Archetype>(4u), static_cast<Archetype>(5u), 5u }, // [40] Corpsefire
     { static_cast<Archetype>(1u), static_cast<Archetype>(5u), 409u }, // [41] The Feature Creep
-    { static_cast<Archetype>(5u), static_cast<Archetype>(7u), 479u }, // [42] Siege Boss
+    { static_cast<Archetype>(5u), static_cast<Archetype>(10u), 479u }, // [42] Siege Boss
     { static_cast<Archetype>(1u), static_cast<Archetype>(5u), 540u }, // [43] Ancient Barbarian 1
     { static_cast<Archetype>(3u), static_cast<Archetype>(11u), 541u }, // [44] Ancient Barbarian 2
     { static_cast<Archetype>(2u), static_cast<Archetype>(10u), 542u }, // [45] Ancient Barbarian 3

@@ -981,7 +981,7 @@ def _build_monsters_tab_html() -> str:
         "Griswold":                 "Armored Crushing Blow bruiser who heals 6&ndash;10% Max HP on every unblocked hit.",
         "The Countess":             "Fast Rogue melee hits dealing heavy Fire damage while leeching life.",
         "Pitspawn Fouldog":         "Fast rushing Tainted spitting Stormcaller-empowered Lightning balls + Amplify Damage on hit.",
-        "The Smith":                "Fire &amp; Steel hammer crusher &mdash; heavy Fire blows, Crushing Blow, and high Phys armor.",
+        "The Smith":                "Fire-forged hammer brute &mdash; blazing melee blows that erupt into Enraged frenzy below 50% HP.",
         "Boneash":                  "3-bolt Plaguebearer Poison Mage volley boosted by Poison Mastery.",
         # Act 2
         "Radament":                 "Poison breath &amp; Skeleton raiser whose Lower Resist Hex shreds player Poison Res.",
@@ -995,7 +995,7 @@ def _build_monsters_tab_html() -> str:
         "The Summoner":             "Frostbound-empowered Glacial Spike &amp; Frost Nova amplified by Lower Resist Hex.",
         "Ancient Kaa the Soulless": "Fast Cursed Ravager skeleton pack proccing Amplify Damage while Kaa fires Magic-Mastery Unholy Bolts under Lower Resist Hex.",
         # Act 3
-        "Web Mage the Burning":     "Venomous Giant Spider that snaps into high-speed Enraged bites below 50% HP.",
+        "Web Mage the Burning":     "Blazing, venomous Giant Spider stacking dual Fire + Poison melee pressure.",
         "Witch Doctor Endugu":      "Cinderborn-empowered Fetish Inferno streams behind an anti-caster Spellbreaker shell.",
         "Stormtree":                "Frenzy Thorn Hulk delivering Lightning-charged blows that ramp wildly below 50% HP.",
         "Sarina the Battlemaid":    "High-speed Rogue rush stacking Amplify Damage + Max HP leech on hit.",
@@ -1012,7 +1012,7 @@ def _build_monsters_tab_html() -> str:
         "Lord De Seis":             "Oblivion Knight missile &amp; curse pressure behind Spellbreaker resists + Lower Resist.",
         "Infector of Souls":        "Fast Venom Lord rush pairing Cinderborn Inferno &amp; Fire melee with Amplify Damage.",
         # Act 5
-        "Siege Boss":               "Armored Overseer commander whipping troops while blanketing the field in Lower Resist.",
+        "Siege Boss":               "Armored Overseer commander with Crushing Blow who erupts into Enraged swings below 50% HP.",
         "Dac Farren":               "Teleporting Imp firing Fire &amp; Cold-infused bolts.",
         "Megaflow Rectifier":       "Fast Enslaved rush applying Amplify Damage behind anti-caster Spellbreaker resists.",
         "Eyeback Unleashed":        "Highest single-target melee DPS in Hell &mdash; Enraged Death Mauler + Amplify Damage.",
@@ -1248,7 +1248,7 @@ def _build_monsters_tab_html() -> str:
         <div class="section-sub">Named Sanctuary champions combine 2 hand-curated archetypes transparently on the same grammar</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
-        Every SuperUnique stacks <b>2 curated archetypes</b> in canonical priority order with transparent boons, busts, and clamped 5-level resistances &mdash; for example, <i>The Smith</i> (<b>Cinderborn + Juggernaut</b>) combines Juggernaut's <code>+3 Tiers</code> Physical armor with Cinderborn's <code>-1 Tier</code> Fire Law for a clean <code>Res: Fire++, Phys++</code> forge brute. Stacking guardrails cap combined Enhanced Damage at <code>{ed_cap}</code>, combined Speed at <code>{spd_cap}</code>, and all Resistances at <code>Res++</code> (<code>75% / 85% / 95%</code>) &mdash; clamped <i>before</i> Armor Break so debuffs always strip cleanly.
+        Every SuperUnique stacks <b>2 curated archetypes</b> in canonical priority order with transparent boons, busts, and clamped 5-level resistances &mdash; for example, <i>Hephasto the Armorer</i> (<b>Cinderborn + Juggernaut</b>) combines Juggernaut's <code>+3 Tiers</code> Physical armor with Cinderborn's <code>-1 Tier</code> Fire Law for a clean <code>Res: Fire++, Phys++</code> forge brute. Stacking guardrails cap combined Enhanced Damage at <code>{ed_cap}</code>, combined Speed at <code>{spd_cap}</code>, and all Resistances at <code>Res++</code> (<code>75% / 85% / 95%</code>) &mdash; clamped <i>before</i> Armor Break so debuffs always strip cleanly.
       </div>
       <table width="100%" border="1" cellpadding="4" cellspacing="0" bordercolor="#5c4b32" class="arreat-table">
         <tr bgcolor="#1a140e" class="table-subhdr">

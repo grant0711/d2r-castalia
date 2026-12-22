@@ -1018,7 +1018,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [208] crownest3
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [209] crownest4
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [210] meshif1
-    { 1u, { 1, 1, -1, -1, 2, 1 } }, // [211] duriel
+    { 1u, { 1, 0, 0, 0, 2, 1 } }, // [211] duriel
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [212] bonefetish1
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [213] bonefetish2
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [214] bonefetish3
@@ -1036,7 +1036,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [226] bloodmage5
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [227] maggot
     { 0u, { 0, 0, 0, 0, 1, 1 } }, // [228] sarcophagus
-    { 2u, { 0, 0, 0, 0, 1, 1 } }, // [229] radament
+    { 2u, { 0, 1, 0, 0, 0, 1 } }, // [229] radament
     { 0u, { 0, 0, 0, 0, 2, 2 } }, // [230] firebeast
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [231] iceglobe
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [232] lightningbeast
@@ -1049,21 +1049,21 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 0u, { 0, 1, 0, -1, 0, 0 } }, // [239] cantor2
     { 0u, { 0, 1, 0, -1, 0, 0 } }, // [240] cantor3
     { 0u, { 0, 1, 0, -1, 0, 0 } }, // [241] cantor4
-    { 1u, { -1, -1, -1, 2, 2, 2 } }, // [242] mephisto
-    { 1u, { 1, -1, 2, 2, -1, 1 } }, // [243] diablo
+    { 1u, { 0, 0, 0, 1, 2, 1 } }, // [242] mephisto
+    { 1u, { 1, 0, 2, 2, 0, 0 } }, // [243] diablo
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [244] cain2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [245] cain3
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [246] cain4
     { 0u, { 0, 0, 0, -2, 0, 2 } }, // [247] frogdemon1
     { 0u, { 0, 0, 0, -2, 0, 2 } }, // [248] frogdemon2
     { 0u, { 0, 0, 0, -2, 0, 2 } }, // [249] frogdemon3
-    { 0u, { 0, 0, 1, 1, 1, 0 } }, // [250] summoner
+    { 0u, { 0, 1, 0, 0, 1, 0 } }, // [250] summoner
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [251] tyrael1
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [252] asheara
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [253] hratli
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [254] alkor
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [255] ormus
-    { 0u, { 1, 1, 1, 1, 2, 1 } }, // [256] izual
+    { 0u, { 1, 0, 0, 0, 2, 0 } }, // [256] izual
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [257] halbu
     { 0u, { 0, 0, 0, -2, 0, 2 } }, // [258] tentacle1
     { 0u, { 0, 0, 0, -2, 0, 2 } }, // [259] tentacle2
@@ -1074,7 +1074,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [264] meshif2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [265] cain5
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [266] navi
-    { 1u, { 0, 1, 1, 1, 1, 1 } }, // [267] bloodraven
+    { 1u, { 0, 0, 1, 0, 0, 1 } }, // [267] bloodraven
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [268] bug
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [269] scorpion
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [270] rogue2
@@ -1091,11 +1091,11 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 1u, { 0, 0, 2, 0, -2, 0 } }, // [281] fetishshaman4
     { 1u, { 0, 0, 2, 0, -2, 0 } }, // [282] fetishshaman5
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [283] larva
-    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [284] maggotqueen1
-    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [285] maggotqueen2
-    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [286] maggotqueen3
-    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [287] maggotqueen4
-    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [288] maggotqueen5
+    { 0u, { 0, 0, 0, 0, 0, 1 } }, // [284] maggotqueen1
+    { 0u, { 0, 0, 0, 0, 0, 1 } }, // [285] maggotqueen2
+    { 0u, { 0, 0, 0, 0, 0, 1 } }, // [286] maggotqueen3
+    { 0u, { 0, 0, 0, 0, 0, 1 } }, // [287] maggotqueen4
+    { 0u, { 0, 0, 0, 0, 0, 1 } }, // [288] maggotqueen5
     { 8u, { 1, 0, 0, 0, 1, 0 } }, // [289] claygolem
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [290] bloodgolem
     { 8u, { 0, 0, 0, 1, 0, 2 } }, // [291] irongolem
@@ -1172,7 +1172,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 1u, { 0, 0, 2, 0, -2, 0 } }, // [362] megademon3
     { 10u, { 0, 0, 0, 0, 0, 0 } }, // [363] necroskeleton
     { 10u, { 0, 0, 1, 1, 1, 2 } }, // [364] necromage
-    { 2u, { 0, 0, 0, 0, 0, 1 } }, // [365] griswold
+    { 2u, { 0, 0, -1, 0, 0, 1 } }, // [365] griswold
     { 8u, { 0, 0, 0, 0, 0, 2 } }, // [366] compellingorb
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [367] tyrael2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [368] darkwanderer
@@ -1209,14 +1209,14 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [399] fetishblow4
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [400] fetishblow5
     { 8u, { 2, 2, 2, 2, 2, 2 } }, // [401] mephistospirit
-    { 1u, { 0, 0, 0, 0, 0, -2 } }, // [402] smith
+    { 1u, { 0, 0, 1, 0, 0, 0 } }, // [402] smith
     { 0u, { 0, 0, 0, 0, 2, 2 } }, // [403] trappedsoul1
     { 0u, { 0, 0, 0, 0, 2, 2 } }, // [404] trappedsoul2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [405] jamella
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [406] izualghost
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [407] fetish11
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [408] malachai
-    { 1u, { 0, 0, 0, 0, 0, -2 } }, // [409] hephasto
+    { 1u, { 0, 0, 1, 0, 0, 0 } }, // [409] hephasto
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [410] wakeofdestruction
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [411] chargeboltsentry
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [412] lightningsentry
@@ -1333,7 +1333,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 8u, { 0, 0, 0, 0, 0, 2 } }, // [523] act5barb2
     { 0u, { 0, 0, 0, 0, 1, 2 } }, // [524] barricadewall1
     { 0u, { 0, 0, 0, 0, 1, 2 } }, // [525] barricadewall2
-    { 0u, { 0, 0, 0, 0, 2, 2 } }, // [526] nihlathakboss
+    { 0u, { 0, 0, 0, 0, 1, 1 } }, // [526] nihlathakboss
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [527] drehyaiced
     { 0u, { 0, 0, 1, 2, 2, 0 } }, // [528] evilhut
     { 0u, { 0, 0, 0, 0, 0, -1 } }, // [529] deathmauler1
@@ -1351,7 +1351,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 0u, { 1, 0, 0, 0, 0, 0 } }, // [541] ancientbarb2
     { 0u, { 1, 0, 0, 0, 1, 0 } }, // [542] ancientbarb3
     { 9u, { 0, 0, 1, 1, 1, 1 } }, // [543] baalthrone
-    { 1u, { 0, 1, 1, -1, 1, -1 } }, // [544] baalcrab
+    { 1u, { 0, 1, 1, 0, 1, 0 } }, // [544] baalcrab
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [545] baaltaunt
     { 1u, { 0, 0, -2, 0, 0, 2 } }, // [546] putriddefiler1
     { 1u, { 0, 0, -2, 0, 0, 2 } }, // [547] putriddefiler2
@@ -1543,7 +1543,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 2u, { 1, 0, 0, 2, 0, 0 } }, // [733] willowisp8
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [734] horse
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [735] cowking
-    { 2u, { 0, 1, 0, 0, 0, 1 } }, // [736] darkelder
+    { 2u, { 0, 1, -1, 0, 0, 1 } }, // [736] darkelder
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [737] pig
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [738] seagull
     { 0u, { 0, 0, 2, 0, -2, 0 } }, // [739] suicideminion9
@@ -1774,7 +1774,7 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(3u), static_cast<Archetype>(4u), 736u }, // [17] Dark Elder
     { static_cast<Archetype>(2u), static_cast<Archetype>(7u), 250u }, // [18] The Summoner
     { static_cast<Archetype>(3u), static_cast<Archetype>(7u), 103u }, // [19] Ancient Kaa the Soulless
-    { static_cast<Archetype>(5u), static_cast<Archetype>(6u), 402u }, // [20] The Smith
+    { static_cast<Archetype>(8u), static_cast<Archetype>(9u), 402u }, // [20] The Smith
     { static_cast<Archetype>(4u), static_cast<Archetype>(10u), 125u }, // [21] Web Mage the Burning
     { static_cast<Archetype>(1u), static_cast<Archetype>(9u), 281u }, // [22] Witch Doctor Endugu
     { static_cast<Archetype>(3u), static_cast<Archetype>(10u), 129u }, // [23] Stormtree

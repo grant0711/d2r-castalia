@@ -115,7 +115,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "Flamespike the Crawler":  ("Cinderborn",   "Marksman"),
     "Boneash":                 ("Plaguebearer", "Marksman"),
     "Corpsefire":              ("Plaguebearer", "Juggernaut"),
-    "The Smith":               ("Juggernaut",   "Ravager"),
+    "The Smith":               ("Blooddrinker", "Spellbreaker"),
     # Act 2
     "Radament":                ("Plaguebearer", "Hexweaver"),
     "Bloodwitch the Wild":     ("Blooddrinker", "Berserker"),

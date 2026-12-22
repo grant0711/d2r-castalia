@@ -2814,8 +2814,11 @@ def build_site() -> str:
         </ul>
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px 0;">
           <a href="https://github.com/grant0711/d2r-castalia/releases/latest/download/CastaliaLauncher-Setup.exe" target="_blank" rel="noopener" style="display:inline-block;background:#3a2b14;border:1px solid #d4af37;color:#f5e1a4;font-weight:bold;padding:8px 16px;text-decoration:none;border-radius:3px;">&#11015; Download Castalia Launcher Installer (Windows x64)</a>
-          <a href="https://d2rloader.net/" target="_blank" rel="noopener" style="display:inline-block;background:#1a1510;border:1px solid #5a4628;color:#8cd0ff;padding:8px 14px;text-decoration:none;border-radius:3px;">Install D2RLoader (Required) &#8599;</a>
+          <a href="https://d2rloader.net/" target="_blank" rel="noopener" style="display:inline-block;background:#1a1510;border:1px solid #5a4628;color:#8cd0ff;padding:8px 14px;text-decoration:none;border-radius:3px;">Install D2RLoader 1.4.2-beta (Required) &#8599;</a>
           <a href="https://discord.gg/3mMNCnaze4" target="_blank" rel="noopener" style="display:inline-block;background:#1a1510;border:1px solid #5a4628;color:#a8b4ff;padding:8px 14px;text-decoration:none;border-radius:3px;">Join Co-Op Discord &#8599;</a>
+        </div>
+        <div style="border-left:3px solid #6db3f2;background:#0f1419;padding:8px 12px;margin:0 0 12px 0;font-size:12.5px;line-height:1.55;color:#cfe2f3;">
+          <b style="color:#8cd0ff;">D2RLoader 1.4.2-beta Recommended:</b> Fixes TCP/IP guest join refusals after a host plays a game, eliminates the manual Steam <code>.build.config</code> workaround, and resolves the RTX 50-series DLSS black-world bug. <b>Co-Op note:</b> All party members must upgrade to <code>1.4.2-beta</code> together (1.4.2 hosts and 1.4.1 guests cannot join each other).
         </div>
         <details style="margin:0 0 14px 0;border:1px solid #3a2e1f;background:#0f0c08;padding:8px 12px;border-radius:3px;">
           <summary style="cursor:pointer;color:#d4af37;font-weight:bold;">Linux / Steam Deck Install Instructions (Proton / Wine)</summary>

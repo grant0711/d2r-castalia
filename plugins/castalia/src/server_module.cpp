@@ -1351,6 +1351,7 @@ static const D2RL::LifecycleService* gLifeSvc = nullptr;
 static const D2RL::StatService*      gStatSvc = nullptr;
 static const D2RL::CombatService*    gCombatSvc = nullptr;
 static D2RL::Combat::ListenerHandle  gAmpTimedStateHandle = D2RL::Combat::InvalidHandle;
+static D2RL::Combat::ListenerHandle  gAmpProcCastHandle   = D2RL::Combat::InvalidHandle;
 static const D2RL::EncounterService* gEncounterSvc = nullptr;
 static D2RL::Encounters::ProviderHandle gEncounterProvider = D2RL::Encounters::InvalidProviderHandle;
 static const D2RL::OverlayService*   gOverlaySvc = nullptr;
@@ -4853,34 +4854,24 @@ static void ApplyUniqueArchetypeStatRule(
 	if (addDelta != 0) ev->value += addDelta;
 }
 
-static void __cdecl OnAmpDamageTimedState(
+static bool IsMonsterPhysResistant(
 	const D2RL::PluginContext* ctx,
-	D2RL::Combat::TimedStateEvent* ev,
-	void* /*userData*/
+	uint32_t monUnitId,
+	void* monUnit,
+	uint8_t diffHint
 ) noexcept {
-	if (!ev || ev->stateId != 9u || !ev->targetUnit) return;
-	// Only gate monster targets (Ravager monsters applying Amplify Damage to players always work).
-	if (ev->target.type != D2RL::Lifecycle::UnitType::Monster) return;
-	// Allow refreshing an already-active Amplify Damage curse on a valid target.
-	if (ev->hasExisting != 0u) return;
-
-	uint8_t d = 0u;
-	if (D2RL::Combat::HasTimedStateEventField(ev, D2RL::Combat::TimedStateEventRootOwnerFieldEnd) &&
-		ev->difficulty <= 2u) {
-		d = static_cast<uint8_t>(ev->difficulty);
-	} else {
-		d = ResolveMonsterDiff(ctx, ev->targetUnit);
-	}
+	if (!monUnit) return false;
+	const uint8_t d = (diffHint <= 2u) ? diffHint : ResolveMonsterDiff(ctx, monUnit);
 	const int32_t diffBase = 5 + 10 * static_cast<int32_t>(d);
 
 	int preCurseStep = 0;
 	UniqueArchetypeState ast{};
-	if (LookupUniqueArchetype(ev->target.id, ast) && ast.classId < CastaliaUnique::kClassArchetypePoolCount) {
+	if (LookupUniqueArchetype(monUnitId, ast) && ast.classId < CastaliaUnique::kClassArchetypePoolCount) {
 		bool enraged = false;
 		if (ast.archetype == CastaliaUnique::Archetype::Berserker ||
 			ast.archetype2 == CastaliaUnique::Archetype::Berserker) {
 			std::lock_guard<std::mutex> lk(gUniqueArchMutex);
-			auto eit = gEnragedBerserkers.find(ev->target.id);
+			auto eit = gEnragedBerserkers.find(monUnitId);
 			enraged = (eit != gEnragedBerserkers.end() && eit->second != 0u);
 		}
 		int expSteps[6] = { 0, 0, 0, 0, 0, 0 };
@@ -4888,7 +4879,7 @@ static void __cdecl OnAmpDamageTimedState(
 		preCurseStep = expSteps[0];
 	} else {
 		uint32_t cid = 0xFFFFFFFFu;
-		if (SafeReadUnitClassId(reinterpret_cast<Unit*>(ev->targetUnit), cid) &&
+		if (SafeReadUnitClassId(reinterpret_cast<Unit*>(monUnit), cid) &&
 			cid < CastaliaUnique::kClassArchetypePoolCount) {
 			preCurseStep = CastaliaUnique::kMonsterHudMeta[cid].resSteps[0];
 		}
@@ -4896,13 +4887,46 @@ static void __cdecl OnAmpDamageTimedState(
 
 	int32_t effPhysRes = diffBase;
 	if (gStatSvc && gStatSvc->readUnitStat) {
-		gStatSvc->readUnitStat(ctx, ev->targetUnit, 36, 0, D2RL::Stats::ValueKind::Effective, &effPhysRes);
+		gStatSvc->readUnitStat(ctx, monUnit, 36, 0, D2RL::Stats::ValueKind::Effective, &effPhysRes);
+	}
+	return (preCurseStep > 0 || effPhysRes > diffBase);
+}
+
+static void __cdecl OnAmpDamageTimedState(
+	const D2RL::PluginContext* ctx,
+	D2RL::Combat::TimedStateEvent* ev,
+	void* /*userData*/
+) noexcept {
+	if (!ev || ev->stateId != CastaliaUnique::kWitherArmorStateId || !ev->targetUnit) return;
+	// Only gate monster targets (Ravager monsters use state 9 Amplify Damage on players).
+	if (ev->target.type != D2RL::Lifecycle::UnitType::Monster) return;
+	// Allow refreshing an already-active Wither Armor curse on a valid target.
+	if (ev->hasExisting != 0u) return;
+
+	uint8_t diffHint = 0xFFu;
+	if (D2RL::Combat::HasTimedStateEventField(ev, D2RL::Combat::TimedStateEventRootOwnerFieldEnd) &&
+		ev->difficulty <= 2u) {
+		diffHint = static_cast<uint8_t>(ev->difficulty);
 	}
 
-	// Reject Amplify Damage if the monster is NOT at least +1 Tier Physical Resistant
-	// so no misleading red curse icon appears when the Armor Break floor blocks reduction.
-	if (preCurseStep <= 0 && effPhysRes <= diffBase) {
+	// Reject Wither Armor if the monster is NOT at least +1 Tier Physical Resistant
+	// so no misleading curse icon appears when the Armor Break floor blocks reduction.
+	if (!IsMonsterPhysResistant(ctx, ev->target.id, ev->targetUnit, diffHint)) {
 		ev->action = D2RL::Combat::StateAction::Reject;
+	}
+}
+
+static void __cdecl OnAmpDamageProcCast(
+	const D2RL::PluginContext* ctx,
+	D2RL::Combat::ProcCastEvent* ev,
+	void* /*userData*/
+) noexcept {
+	if (!ev || ev->result != D2RL::Combat::ProcResult::Pending) return;
+	if (ev->skillId != CastaliaUnique::kAmplifyDamageSkillId || !ev->targetUnit) return;
+	if (ev->target.type != D2RL::Lifecycle::UnitType::Monster) return;
+	// Cancel the entire item proc cast (no flash, no sound, no curse overlay) on non-Phys-resistant monsters.
+	if (!IsMonsterPhysResistant(ctx, ev->target.id, ev->targetUnit, 0xFFu)) {
+		ev->action = D2RL::Combat::ProcAction::Cancel;
 	}
 }
 
@@ -6831,17 +6855,30 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	if (gCtx->QueryService(&gWidgetSvc) != D2RL::ServiceQueryResult::Success) {
 		gWidgetSvc = nullptr;
 	}
-	if (gCtx->QueryService(&gCombatSvc) == D2RL::ServiceQueryResult::Success &&
-		gCombatSvc && gCombatSvc->registerTimedStateListener) {
-		D2RL::Combat::TimedStateListener ampLst{};
-		ampLst.structSize = D2RL::Combat::TimedStateListenerSize;
-		ampLst.flags      = 0;
-		ampLst.priority   = 0;
-		ampLst.stateId    = 9u; // STATE_AMPLIFYDAMAGE
-		ampLst.callback   = &OnAmpDamageTimedState;
-		ampLst.userData   = nullptr;
-		const auto arc = gCombatSvc->registerTimedStateListener(gCtx, &ampLst, &gAmpTimedStateHandle);
-		LogLine("[CastaliaCore] registerTimedStateListener(amplifydamage=9) rc=%u", static_cast<uint32_t>(arc));
+	if (gCtx->QueryService(&gCombatSvc) == D2RL::ServiceQueryResult::Success && gCombatSvc) {
+		if (gCombatSvc->registerTimedStateListener) {
+			D2RL::Combat::TimedStateListener ampLst{};
+			ampLst.structSize = D2RL::Combat::TimedStateListenerSize;
+			ampLst.flags      = 0;
+			ampLst.priority   = 0;
+			ampLst.stateId    = CastaliaUnique::kWitherArmorStateId;
+			ampLst.callback   = &OnAmpDamageTimedState;
+			ampLst.userData   = nullptr;
+			const auto arc = gCombatSvc->registerTimedStateListener(gCtx, &ampLst, &gAmpTimedStateHandle);
+			LogLine("[CastaliaCore] registerTimedStateListener(witherarmor=%u) rc=%u",
+				CastaliaUnique::kWitherArmorStateId, static_cast<uint32_t>(arc));
+		}
+		if (gCombatSvc->registerProcCastListener) {
+			D2RL::Combat::ProcCastListener procLst{};
+			procLst.structSize = D2RL::Combat::ProcCastListenerSize;
+			procLst.flags      = 0;
+			procLst.priority   = 0;
+			procLst.reserved   = 0;
+			procLst.callback   = &OnAmpDamageProcCast;
+			procLst.userData   = nullptr;
+			const auto prc = gCombatSvc->registerProcCastListener(gCtx, &procLst, &gAmpProcCastHandle);
+			LogLine("[CastaliaCore] registerProcCastListener(wither_armor_proc) rc=%u", static_cast<uint32_t>(prc));
+		}
 	}
 
 	LogLine("[Castalia] Server module active (zone telemetry=ON, playtest_notes=ON, expedition_mode=%s)", gExpeditionEnabled ? "ON" : "OFF");
@@ -6849,11 +6886,17 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 }
 
 static void ShutdownPlugin() {
-	if (gCombatSvc && gCtx && gAmpTimedStateHandle != D2RL::Combat::InvalidHandle) {
+	if (gCombatSvc && gCtx) {
 		if (gCombatSvc->unregisterListener) {
-			gCombatSvc->unregisterListener(gCtx, gAmpTimedStateHandle);
+			if (gAmpTimedStateHandle != D2RL::Combat::InvalidHandle) {
+				gCombatSvc->unregisterListener(gCtx, gAmpTimedStateHandle);
+			}
+			if (gAmpProcCastHandle != D2RL::Combat::InvalidHandle) {
+				gCombatSvc->unregisterListener(gCtx, gAmpProcCastHandle);
+			}
 		}
 		gAmpTimedStateHandle = D2RL::Combat::InvalidHandle;
+		gAmpProcCastHandle   = D2RL::Combat::InvalidHandle;
 		gCombatSvc = nullptr;
 	}
 	if (gEncounterSvc && gCtx && gEncounterProvider != D2RL::Encounters::InvalidProviderHandle) {

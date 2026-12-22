@@ -423,11 +423,17 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
     # 100% free for parallel srvdofunc auras (e.g. Pal Corpse Reap on cc1) and combat itemevents.
 
     # Physical resistance strip alignment with Castalia's ±35%/±70% resistance grid:
-    # Amplify Damage = 2-tier Armor Break (-70% PDR), Decrepify = 1-tier Armor Break (-35% PDR/Slow/Dmg).
+    # Wither Armor (internal skill 66 `Amplify Damage`) = 2-tier Armor Break (-70% PDR) with distinct
+    # `witherarmor` state, `defense_curse` overlay, `curseweaken` silver ring, and custom shatter audio
+    # (leaving states.txt ID 9 `amplifydamage` untouched for Ravager monsters cursing players).
+    # Decrepify = 1-tier Armor Break (-35% PDR/Slow/Dmg).
     for _r in s_rows:
         sk_name = (_r.get("skill") or "").strip()
         if sk_name == "Amplify Damage":
             _r["Param5"] = "70"
+            _r["auratargetstate"] = "witherarmor"
+            _r["cltmissilea"] = "curseweaken"
+            _r["ItemCastSound"] = "castalia_wither_armor"
         elif sk_name == "Decrepify":
             _r["Param5"] = "-35"
     for _dr in d_rows:
@@ -542,9 +548,12 @@ def build_skill_strings(cfg: dict) -> str:
         # the Expedition Summoning Stone's `Summon Ally` skill, so bake its name & tooltip statically.
         (5008, "skillan219", "Summon Ally"),
         (5007, "skillld219", "Opens a 15-second one-way portal from Town for fallen allies"),
-        # Castalia Armor Break tooltips (Amplify Damage = 2 tiers, Decrepify = 1 tier)
+        # Castalia Armor Break tooltips (Wither Armor = 2 tiers, Decrepify = 1 tier)
         (61190, "ModArmorBreakTiers", "Armor Break: %d Tiers"),
+        (0, "skillname66", "Wither Armor"),
+        (0, "skillsd66", "curse - breaks enemy physical armor"),
         (0, "skillld66", "curses enemies, breaking up to 2 tiers of armor"),
+        (0, "skillan66", "Wither Armor"),
         (0, "skillld87", "curses enemies, slowing, weakening, and breaking armor"),
     ]
     for eng in CLASS_ENGINES:

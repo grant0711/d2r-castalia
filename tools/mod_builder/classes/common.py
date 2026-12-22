@@ -140,6 +140,18 @@ PALADIN_PASSIVE_STATES = [
 GLOBAL_STATES = [
     ("stamina_fatigue", {}),
     ("stun_fatigue", {}),
+    (
+        "witherarmor",
+        {
+            "curable": "1",
+            "curse": "1",
+            "overlay1": "defense_curse",
+            "castoverlay": "curse_hit",
+            "stat": "damageresist",
+            "onsound": "castalia_wither_armor",
+            "sunderfull": "1",
+        },
+    ),
 ]
 
 BARBARIAN_STATES = [

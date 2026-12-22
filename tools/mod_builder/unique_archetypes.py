@@ -188,11 +188,13 @@ def _names_to_mask(names: list[str]) -> int:
 def generate_unique_archetype_header() -> str:
     monstats_path = os.path.join(MOD_EXCEL, "monstats.txt")
     skills_path = os.path.join(MOD_EXCEL, "skills.txt")
+    states_path = os.path.join(MOD_EXCEL, "states.txt")
     levels_path = os.path.join(MOD_EXCEL, "levels.txt")
 
     # Resolve MonLowerResist & MonHexweaverAura skill IDs from built skills.txt
     mon_lr_id = 458
     mon_hw_id = 459
+    wither_state_id = 262
     if os.path.isfile(skills_path):
         with open(skills_path, "r", encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f, delimiter="\t"):
@@ -201,6 +203,11 @@ def generate_unique_archetype_header() -> str:
                     mon_lr_id = int(row["*Id"])
                 elif sk == "MonHexweaverAura":
                     mon_hw_id = int(row["*Id"])
+    if os.path.isfile(states_path):
+        with open(states_path, "r", encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f, delimiter="\t"):
+                if (row.get("state") or "").strip() == "witherarmor":
+                    wither_state_id = int(row["*ID"])
 
     # Build per-level (normalMaxMlvl, nmMaxMlvl) cutoffs from levels.txt for 100% exact difficulty resolution
     level_cutoffs: dict[int, tuple[int, int, str]] = {}
@@ -327,6 +334,7 @@ def generate_unique_archetype_header() -> str:
         "",
         "inline constexpr uint8_t  kArchetypeCount          = 11u;",
         "inline constexpr uint32_t kAmplifyDamageSkillId    = 66u;",
+        f"inline constexpr uint32_t kWitherArmorStateId      = {wither_state_id}u;",
         f"inline constexpr uint32_t kMonLowerResistSkillId   = {mon_lr_id}u;",
         f"inline constexpr uint32_t kMonHexweaverAuraSkillId = {mon_hw_id}u;",
         f"inline constexpr uint16_t kDefaultArchetypeMask    = 0x{fallback_mask:03X}u;",

@@ -2433,26 +2433,47 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 	if (st.classId < CastaliaUnique::kClassArchetypePoolCount) {
 		meta = CastaliaUnique::kMonsterHudMeta[st.classId];
 	}
+	const ArchetypeBalanceConfig bal = SnapshotArchBal();
+	auto toStep = [](int32_t d) noexcept -> int {
+		return (d >= 0) ? ((d + 17) / 35) : -((-d + 17) / 35);
+	};
 	for (int i = 0; i < 6; ++i) outSteps[i] = meta.resSteps[i];
 	if (st.isMinion == 0) {
 		auto applyResSteps = [&](CastaliaUnique::Archetype a) {
 			switch (a) {
-			case CastaliaUnique::Archetype::Cinderborn:   outSteps[2] += 3; outSteps[0] -= 1; break;
-			case CastaliaUnique::Archetype::Frostbound:   outSteps[4] += 3; outSteps[0] += 1; break;
-			case CastaliaUnique::Archetype::Stormcaller:  outSteps[3] += 3; break;
-			case CastaliaUnique::Archetype::Plaguebearer: outSteps[5] += 3; break;
-			case CastaliaUnique::Archetype::Juggernaut:   outSteps[0] += 3; break;
-			case CastaliaUnique::Archetype::Ravager:      outSteps[0] += 1; break;
-			case CastaliaUnique::Archetype::Hexweaver:    outSteps[1] += 3; outSteps[0] -= 1; break;
+			case CastaliaUnique::Archetype::Cinderborn:
+				outSteps[2] += toStep(bal.cinFireRes);
+				outSteps[0] += toStep(bal.cinPhysRes);
+				break;
+			case CastaliaUnique::Archetype::Frostbound:
+				outSteps[4] += toStep(bal.froColdRes);
+				outSteps[0] += toStep(bal.froPhysRes);
+				break;
+			case CastaliaUnique::Archetype::Stormcaller:
+				outSteps[3] += toStep(bal.stoLtngRes);
+				break;
+			case CastaliaUnique::Archetype::Plaguebearer:
+				outSteps[5] += toStep(bal.bliPoisRes);
+				break;
+			case CastaliaUnique::Archetype::Juggernaut:
+				outSteps[0] += toStep(bal.jugPhysRes);
+				break;
+			case CastaliaUnique::Archetype::Ravager:
+				outSteps[0] += toStep(bal.ravPhysRes);
+				break;
+			case CastaliaUnique::Archetype::Hexweaver:
+				outSteps[1] += toStep(bal.hexMagRes);
+				outSteps[0] += toStep(bal.hexPhysRes);
+				break;
 			case CastaliaUnique::Archetype::Spellbreaker:
-				for (int i = 1; i < 6; ++i) outSteps[i] += 2;
-				outSteps[0] -= 1;
+				for (int i = 1; i < 6; ++i) outSteps[i] += toStep(bal.spbAllRes);
+				outSteps[0] += toStep(bal.spbPhysRes);
 				break;
 			case CastaliaUnique::Archetype::Berserker:
-				if (!enraged) outSteps[0] += 1;
+				if (!enraged) outSteps[0] += toStep(bal.berCalmPhysRes);
 				break;
 			case CastaliaUnique::Archetype::Marksman:
-				outSteps[0] -= 1;
+				outSteps[0] += toStep(bal.mrkPhysRes);
 				break;
 			default: break;
 			}
@@ -2464,7 +2485,7 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 	}
 	if (enraged && (st.archetype == CastaliaUnique::Archetype::Berserker ||
 		st.archetype2 == CastaliaUnique::Archetype::Berserker)) {
-		outSteps[0] -= 1;
+		outSteps[0] += toStep(bal.berRagePhysRes);
 	}
 	if ((meta.flags & 4u) != 0) {
 		outSteps[0] = 0;
@@ -4784,7 +4805,41 @@ static void ApplyUniqueArchetypeStatRule(
 	} else if ((ev->statId == 67 || ev->statId == 68 || ev->statId == 69) && addDelta > bal.speedCap[d]) {
 		addDelta = bal.speedCap[d];
 	}
-	if (resDelta != 0) addResCapped(resDelta);
+	// Clamp-first archetype resistance delta:
+	// D2R passes ev->value AFTER curses/debuffs (e.g., Amplify Damage -70% or War Cry -35%) have
+	// already been subtracted from the monster's innate resistance. If we naively added +105%
+	// (Juggernaut) to (innate +35% - Amp 70%), a +1 Phys monster would end up at +70% instead of
+	// Neutral! Instead, compute the monster's clamped [-2..+2] archetype target FIRST via
+	// ComputeExpectedResSteps, then apply only the net clamped delta (clampedStep - innateStep) * 35
+	// so Armor Break / debuffs always operate strictly on the clamped value.
+	if (resDelta != 0 && !isMinion && ev->value < 100) {
+		int elemIdx = -1;
+		switch (ev->statId) {
+		case 36: elemIdx = 0; break;
+		case 37: elemIdx = 1; break;
+		case 39: elemIdx = 2; break;
+		case 41: elemIdx = 3; break;
+		case 43: elemIdx = 4; break;
+		case 45: elemIdx = 5; break;
+		default: break;
+		}
+		if (elemIdx >= 0 && st.classId < CastaliaUnique::kClassArchetypePoolCount) {
+			bool enraged = false;
+			if (st.archetype == CastaliaUnique::Archetype::Berserker ||
+				st.archetype2 == CastaliaUnique::Archetype::Berserker) {
+				std::lock_guard<std::mutex> lk(gUniqueArchMutex);
+				auto eit = gEnragedBerserkers.find(ev->owner.id);
+				enraged = (eit != gEnragedBerserkers.end() && eit->second != 0u);
+			}
+			int expSteps[6] = { 0, 0, 0, 0, 0, 0 };
+			ComputeExpectedResSteps(st, enraged, expSteps);
+			const int innateStep = CastaliaUnique::kMonsterHudMeta[st.classId].resSteps[elemIdx];
+			const int32_t clampedNetDelta = 35 * (expSteps[elemIdx] - innateStep);
+			addResCapped(clampedNetDelta);
+		} else {
+			addResCapped(resDelta);
+		}
+	}
 	if (berMinionPhysDrDelta != 0 && ev->value < 100) ev->value += berMinionPhysDrDelta;
 	if (addDelta != 0) ev->value += addDelta;
 }

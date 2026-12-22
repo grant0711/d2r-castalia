@@ -152,8 +152,8 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     # Act 5
     "Siege Boss":              ("Juggernaut",   "Berserker"),    # Shenk the Overseer
     "Ancient Barbarian 1":     ("Cinderborn",   "Juggernaut"),   # Talic
-    "Ancient Barbarian 2":     ("Stormcaller",  "Marksman"),     # Madawc
-    "Ancient Barbarian 3":     ("Frostbound",   "Berserker"),    # Korlic
+    "Ancient Barbarian 2":     ("Frostbound",   "Marksman"),     # Madawc
+    "Ancient Barbarian 3":     ("Stormcaller",  "Berserker"),    # Korlic
     "Axe Dweller":             ("Cinderborn",   "Berserker"),
     "Bonesaw Breaker":         ("Spellbreaker", "Berserker"),
     "Dac Farren":              ("Cinderborn",   "Frostbound"),

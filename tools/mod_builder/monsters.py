@@ -1295,8 +1295,8 @@ def _configure_quest_superuniques(row: dict, mon_id: str) -> bool:
         "hephasto":      {"Fi": 1},
         "nihlathakboss": {"Dm": 1, "Co": 1, "Po": 1},
         "ancientbarb1":  {"Dm": 1, "Fi": 1},
-        "ancientbarb2":  {"Dm": 1},
-        "ancientbarb3":  {"Dm": 1, "Co": 1},
+        "ancientbarb2":  {"Dm": 1, "Co": 1},
+        "ancientbarb3":  {},
         "cowking":       {},
     }
     shifts = quest_boss_grid.get(mon_id, {})

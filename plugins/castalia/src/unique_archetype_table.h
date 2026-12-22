@@ -1348,8 +1348,8 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [538] ancientstatue2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [539] ancientstatue3
     { 0u, { 1, 0, 1, 0, 0, 0 } }, // [540] ancientbarb1
-    { 0u, { 1, 0, 0, 0, 0, 0 } }, // [541] ancientbarb2
-    { 0u, { 1, 0, 0, 0, 1, 0 } }, // [542] ancientbarb3
+    { 0u, { 1, 0, 0, 0, 1, 0 } }, // [541] ancientbarb2
+    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [542] ancientbarb3
     { 9u, { 0, 0, 1, 1, 1, 1 } }, // [543] baalthrone
     { 1u, { 0, 1, 1, 0, 1, 0 } }, // [544] baalcrab
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [545] baaltaunt
@@ -1798,8 +1798,8 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(1u), static_cast<Archetype>(5u), 409u }, // [41] The Feature Creep
     { static_cast<Archetype>(5u), static_cast<Archetype>(10u), 479u }, // [42] Siege Boss
     { static_cast<Archetype>(1u), static_cast<Archetype>(5u), 540u }, // [43] Ancient Barbarian 1
-    { static_cast<Archetype>(3u), static_cast<Archetype>(11u), 541u }, // [44] Ancient Barbarian 2
-    { static_cast<Archetype>(2u), static_cast<Archetype>(10u), 542u }, // [45] Ancient Barbarian 3
+    { static_cast<Archetype>(2u), static_cast<Archetype>(11u), 541u }, // [44] Ancient Barbarian 2
+    { static_cast<Archetype>(3u), static_cast<Archetype>(10u), 542u }, // [45] Ancient Barbarian 3
     { static_cast<Archetype>(1u), static_cast<Archetype>(10u), 508u }, // [46] Axe Dweller
     { static_cast<Archetype>(9u), static_cast<Archetype>(10u), 437u }, // [47] Bonesaw Breaker
     { static_cast<Archetype>(1u), static_cast<Archetype>(2u), 494u }, // [48] Dac Farren

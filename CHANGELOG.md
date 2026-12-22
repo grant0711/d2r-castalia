@@ -12,7 +12,10 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
 
-Exaggerated Unique Archetype resistance tiers (+3/+2/+1) with clamp-first Armor Break and Ravager -25% FHR; unified minion inheritance (1-step toned-down resists, full busts, 50% boons, and Ravager minion Cursed); full 66-SuperUnique & 18 Act/Quest Boss rebalance snapped to the strict 5-level resistance grid with canonical archetype & HUD element ordering (Fire->Cold->Ltng->Pois->Phys->Mag); Shared Stash Gems tab reordered (Ruby->Sapphire->Topaz->Emerald->Diamond->Amethyst->Skull); and Compendium exact HUD previews + Signature Threat notes.
+- **Wither Armor & Conditional Armor Break Feedback:** Split player Armor Break out of monster `Amplify Damage` into a dedicated **Wither Armor** curse (custom curdled-blood overhead visual, armor-shatter audio, stacks alongside other curses, and only triggers against Physical-resistant monsters) while keeping `Amplify Damage` exclusively for Ravager monsters. Added a conditional armor-shatter sound effect (synced to Co-Op joiners) whenever `Taunt`, `War Cry`, or `Decrepify` strips a monster's Physical Resistance.
+- **D2RLoader 1.4.2-beta Support:** Updated `castalia.dll` to PluginSDK 0.6.0 and enforced `D2RLoader 1.4.2-beta+` in Castalia Launcher for TCP/IP Co-Op parity.
+- **Unique Archetypes, Minions, SuperUniques & Bosses:** Exaggerated archetype resistance tiers (`+3/+2/+1`) with clamp-first Armor Break and Ravager `-25%` FHR; snapped Ghostly Champions (`+50%` Phys Res) onto the strict 5-tier grid; unified minion inheritance (1-step toned-down major resists `+3→+2` / `+2→+1`, intact `+1` resists & busts, `50%` scaling boons, and Ravager minion Cursed); rebalanced all 66 SuperUniques and 18 Act/Quest Bosses onto the 5-level resistance grid with canonical archetype & HUD element ordering (`Fire → Cold → Ltng → Pois → Phys → Mag`).
+- **Quality of Life & Compendium:** Aligned Den of Evil atmosphere with Act 1 caves and increased Brute spawn reliability; reordered Shared Stash Gems tab (`Ruby → Sapphire → Topaz → Emerald → Diamond → Amethyst → Skull`); added exact color-coded HUD previews and Signature Threat notes to the Compendium.
 
 ## [v1.2.3] - 2026-12-21
 

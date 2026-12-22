@@ -12,28 +12,28 @@
   },
   "cinderborn": {
     "phys_res_delta": -35,
-    "fire_res_delta": 35
+    "fire_res_delta": 70
   },
   "frostbound": {
     "phys_res_delta": 35,
-    "cold_res_delta": 35,
+    "cold_res_delta": 70,
     "cold_length_frames": 250,
     "frw": [-15, -15, -15],
     "ias": [-15, -15, -15]
   },
   "stormcaller": {
-    "ltng_res_delta": 35,
+    "ltng_res_delta": 70,
     "frw": [15, 20, 25],
     "ias": [15, 20, 25],
     "def": [-35, -35, -35]
   },
   "plaguebearer": {
-    "pois_res_delta": 35,
+    "pois_res_delta": 70,
     "pois_length_frames": 175,
     "spawn_hp_pct": 80
   },
   "juggernaut": {
-    "phys_res_delta": 35,
+    "phys_res_delta": 70,
     "def": [100, 100, 100],
     "ed": [70, 100, 130],
     "cb": [10, 15, 25],
@@ -41,6 +41,7 @@
     "frw": [-15, -15, -15]
   },
   "ravager": {
+    "phys_res_delta": 35,
     "frw": [25, 35, 40],
     "ias": [20, 30, 35],
     "anim": [15, 20, 25],

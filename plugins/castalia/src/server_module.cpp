@@ -1388,20 +1388,21 @@ struct ArchetypeBalanceConfig {
 	int32_t poisScalePct[3]        = { 100, 150, 200 };
 
 	// Cinderborn
-	int32_t cinPhysRes = -35, cinFireRes = 35;
+	int32_t cinPhysRes = -35, cinFireRes = 70;
 	// Frostbound
-	int32_t froPhysRes = 35, froColdRes = 35, froColdLen = 250;
+	int32_t froPhysRes = 35, froColdRes = 70, froColdLen = 250;
 	int32_t froFrw[3] = { -15, -15, -15 }, froIas[3] = { -15, -15, -15 };
 	// Stormcaller
-	int32_t stoLtngRes = 35;
+	int32_t stoLtngRes = 70;
 	int32_t stoFrw[3] = { 15, 20, 25 }, stoIas[3] = { 15, 20, 25 }, stoDef[3] = { -35, -35, -35 };
 	// Plaguebearer
-	int32_t bliPoisRes = 35, bliPoisLen = 125, bliSpawnHpPct = 80;
+	int32_t bliPoisRes = 70, bliPoisLen = 125, bliSpawnHpPct = 80;
 	// Juggernaut
-	int32_t jugPhysRes = 35;
+	int32_t jugPhysRes = 70;
 	int32_t jugDef[3] = { 100, 100, 100 }, jugEd[3] = { 90, 130, 175 }, jugCb[3] = { 10, 15, 25 };
 	int32_t jugFhr[3] = { 50, 50, 50 }, jugFrw[3] = { -15, -15, -15 };
 	// Ravager
+	int32_t ravPhysRes = 35;
 	int32_t ravFrw[3] = { 25, 35, 40 }, ravIas[3] = { 20, 30, 35 }, ravAnim[3] = { 15, 20, 25 };
 	int32_t ravEd[3] = { 25, 40, 60 }, ravAr[3] = { 40, 50, 65 }, ravOw[3] = { 25, 25, 25 };
 	int32_t ravDef[3] = { -25, -25, -25 }, ravFhr[3] = { -50, -50, -50 }, ravProc[3] = { 25, 35, 45 };
@@ -1538,6 +1539,7 @@ static bool LoadArchetypeBalanceConfig() noexcept {
 	ParseJsonInt3InBlock(bJug, "frw", c.jugFrw);
 
 	auto bRav = ExtractJsonBlock(raw, "ravager");
+	ParseJsonIntInBlock(bRav, "phys_res_delta", c.ravPhysRes);
 	ParseJsonInt3InBlock(bRav, "frw", c.ravFrw);
 	ParseJsonInt3InBlock(bRav, "ias", c.ravIas);
 	ParseJsonInt3InBlock(bRav, "anim", c.ravAnim);
@@ -1815,7 +1817,7 @@ static void RefreshUniqueArchetypeStats(
 		refreshList({ 36, 16, 25, 136, 99, 67 });
 		break;
 	case CastaliaUnique::Archetype::Ravager:
-		refreshList({ 67, 68, 69, 25, 119, 135, 16, 99 });
+		refreshList({ 36, 67, 68, 69, 25, 119, 135, 16, 99 });
 		break;
 	case CastaliaUnique::Archetype::Hexweaver:
 		refreshList({ 37, 357, 52, 53, 105, 62, 36 });
@@ -2434,11 +2436,12 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 	if (st.isMinion == 0) {
 		auto applyResSteps = [&](CastaliaUnique::Archetype a) {
 			switch (a) {
-			case CastaliaUnique::Archetype::Cinderborn:   outSteps[2] += 1; outSteps[0] -= 1; break;
-			case CastaliaUnique::Archetype::Frostbound:   outSteps[4] += 1; outSteps[0] += 1; break;
-			case CastaliaUnique::Archetype::Stormcaller:  outSteps[3] += 1; break;
-			case CastaliaUnique::Archetype::Plaguebearer: outSteps[5] += 1; break;
-			case CastaliaUnique::Archetype::Juggernaut:   outSteps[0] += 1; break;
+			case CastaliaUnique::Archetype::Cinderborn:   outSteps[2] += 2; outSteps[0] -= 1; break;
+			case CastaliaUnique::Archetype::Frostbound:   outSteps[4] += 2; outSteps[0] += 1; break;
+			case CastaliaUnique::Archetype::Stormcaller:  outSteps[3] += 2; break;
+			case CastaliaUnique::Archetype::Plaguebearer: outSteps[5] += 2; break;
+			case CastaliaUnique::Archetype::Juggernaut:   outSteps[0] += 2; break;
+			case CastaliaUnique::Archetype::Ravager:      outSteps[0] += 1; break;
 			case CastaliaUnique::Archetype::Hexweaver:    outSteps[1] += 1; outSteps[0] -= 1; break;
 			case CastaliaUnique::Archetype::Spellbreaker:
 				for (int i = 1; i < 6; ++i) outSteps[i] += 1;
@@ -4569,11 +4572,12 @@ static void ApplyUniqueArchetypeStatRule(
 		return isMinion ? ((v * mPct) / 100) : v;
 	};
 
-	// Helper for 95%-capped resistance additions (leaders only; matches player +Max Res cap; preserves native >=100% immunities like Wraith 150% Phys).
+	// Helper for 5-level grid resistance additions (leaders only; capped at diffBase+70 = 75/85/95% so no monster exceeds +2 tiers; preserves native >=100% immunities like Wraith 150% Phys).
+	const int32_t resCeil = (5 + 10 * static_cast<int32_t>(d)) + 70;
 	auto addResCapped = [&](int32_t add) {
 		if (isMinion) return;
 		if (add > 0) {
-			if (ev->value < 100) ev->value = std::min(95, ev->value + add);
+			if (ev->value < 100) ev->value = std::min(resCeil, ev->value + add);
 		} else if (add < 0) {
 			if (ev->value < 100) ev->value += add;
 		}
@@ -4652,6 +4656,7 @@ static void ApplyUniqueArchetypeStatRule(
 
 		case CastaliaUnique::Archetype::Ravager:
 			switch (ev->statId) {
+			case 36:  resDelta += bal.ravPhysRes; break;
 			case 67:  addDelta += scaleVal(bal.ravFrw[d]); break;
 			case 68:  addDelta += scaleVal(bal.ravIas[d]); break;
 			case 69:  addDelta += scalePlain(bal.ravAnim[d]); break;
@@ -4817,11 +4822,12 @@ static void __cdecl OnCastaliaStatRule(
 					const int32_t physFloor = diffBase + 35 * std::min<int32_t>(0, expSteps[0]);
 					if (physFloor > floorVal) floorVal = physFloor;
 				}
+				const int32_t resCeil = diffBase + 70;
 				if (ev->value < floorVal) {
 					ev->value = floorVal;
 				}
-				if (ev->value > 95 && ev->statId != 36) {
-					ev->value = 95;
+				if (ev->value < 100 && ev->value > resCeil) {
+					ev->value = resCeil;
 				}
 			}
 		}

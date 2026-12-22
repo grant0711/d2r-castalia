@@ -758,7 +758,7 @@ def _build_monsters_tab_html() -> str:
         ),
         (
             "Ravager", "Fast Physical / Curse",
-            f"{fmt3(rav['frw'])} FRW; {fmt3(rav['ias'])} IAS; {fmt3(rav['ed'])} ED; {fmt3(rav['ar'])} AR; {rav['ow'][0]}% Open Wounds; <b>Cursed</b> (Amplify Damage -33% Phys DR on hit)",
+            f"+{rav['phys_res_delta']}% Physical DR; {fmt3(rav['frw'])} FRW; {fmt3(rav['ias'])} IAS; {fmt3(rav['ed'])} ED; {fmt3(rav['ar'])} AR; {rav['ow'][0]}% Open Wounds; <b>Cursed</b> (Amplify Damage -70% Phys DR on hit)",
             f"<b>Reckless Guard:</b> {rav['def'][0]}% Defense; {rav['fhr'][0]}% FHR (staggers easily)",
             "Interrupt its rush with fast counter-hits to trigger hit-recovery staggers.",
         ),

@@ -2453,8 +2453,10 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 	auto toStep = [](int32_t d) noexcept -> int {
 		return (d >= 0) ? ((d + 17) / 35) : -((-d + 17) / 35);
 	};
-	// Minions inherit positive resistance tiers toned down by 1 step (+3->+2, +2->+1, +1->0)
-	// and preserve -1 weakness busts so the exact same counterplay applies to the whole pack.
+	// Minions tone down primary positive resistance tiers by 1 step (+3->+2, +2->+1)
+	// strictly on Cinderborn (Fire), Frostbound (Cold), Stormcaller (Ltng), Juggernaut (Phys),
+	// and Spellbreaker (All Elem), while preserving +1 resists (e.g. Ravager/Berserker/Frostbound Phys)
+	// and all -1 weakness busts so minions don't accidentally drop into Weak: Phys.
 	auto mStep = [&](int32_t d) noexcept -> int {
 		const int s = toStep(d);
 		if (st.isMinion != 0 && s > 0) return std::max(0, s - 1);
@@ -2465,37 +2467,37 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 		switch (a) {
 		case CastaliaUnique::Archetype::Cinderborn:
 			outSteps[2] += mStep(bal.cinFireRes);
-			outSteps[0] += mStep(bal.cinPhysRes);
+			outSteps[0] += toStep(bal.cinPhysRes);
 			break;
 		case CastaliaUnique::Archetype::Frostbound:
 			outSteps[4] += mStep(bal.froColdRes);
-			outSteps[0] += mStep(bal.froPhysRes);
+			outSteps[0] += toStep(bal.froPhysRes);
 			break;
 		case CastaliaUnique::Archetype::Stormcaller:
 			outSteps[3] += mStep(bal.stoLtngRes);
 			break;
 		case CastaliaUnique::Archetype::Plaguebearer:
-			outSteps[5] += mStep(bal.bliPoisRes);
+			outSteps[5] += toStep(bal.bliPoisRes);
 			break;
 		case CastaliaUnique::Archetype::Juggernaut:
 			outSteps[0] += mStep(bal.jugPhysRes);
 			break;
 		case CastaliaUnique::Archetype::Ravager:
-			outSteps[0] += mStep(bal.ravPhysRes);
+			outSteps[0] += toStep(bal.ravPhysRes);
 			break;
 		case CastaliaUnique::Archetype::Hexweaver:
-			outSteps[1] += mStep(bal.hexMagRes);
-			outSteps[0] += mStep(bal.hexPhysRes);
+			outSteps[1] += toStep(bal.hexMagRes);
+			outSteps[0] += toStep(bal.hexPhysRes);
 			break;
 		case CastaliaUnique::Archetype::Spellbreaker:
 			for (int i = 1; i < 6; ++i) outSteps[i] += mStep(bal.spbAllRes);
-			outSteps[0] += mStep(bal.spbPhysRes);
+			outSteps[0] += toStep(bal.spbPhysRes);
 			break;
 		case CastaliaUnique::Archetype::Berserker:
-			if (!enraged) outSteps[0] += mStep(bal.berCalmPhysRes);
+			if (!enraged) outSteps[0] += toStep(bal.berCalmPhysRes);
 			break;
 		case CastaliaUnique::Archetype::Marksman:
-			outSteps[0] += mStep(bal.mrkPhysRes);
+			outSteps[0] += toStep(bal.mrkPhysRes);
 			break;
 		default: break;
 		}

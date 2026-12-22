@@ -1755,7 +1755,7 @@ struct SuperUniqueSpec {
 inline constexpr size_t kSuperUniqueTableCount = 66u;
 inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(1u), static_cast<Archetype>(7u), 58u }, // [0] Bishibosh
-    { static_cast<Archetype>(4u), static_cast<Archetype>(5u), 648u }, // [1] Bonebreak
+    { static_cast<Archetype>(4u), static_cast<Archetype>(6u), 648u }, // [1] Bonebreak
     { static_cast<Archetype>(2u), static_cast<Archetype>(11u), 613u }, // [2] Coldcrow
     { static_cast<Archetype>(3u), static_cast<Archetype>(10u), 20u }, // [3] Rakanishu
     { static_cast<Archetype>(5u), static_cast<Archetype>(10u), 25u }, // [4] Treehead WoodFist
@@ -1781,7 +1781,7 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(6u), static_cast<Archetype>(8u), 47u }, // [24] Sarina the Battlemaid
     { static_cast<Archetype>(2u), static_cast<Archetype>(3u), 138u }, // [25] Icehawk Riftwing
     { static_cast<Archetype>(6u), static_cast<Archetype>(7u), 345u }, // [26] Ismail Vilehand
-    { static_cast<Archetype>(1u), static_cast<Archetype>(9u), 346u }, // [27] Geleb Flamefinger
+    { static_cast<Archetype>(1u), static_cast<Archetype>(3u), 346u }, // [27] Geleb Flamefinger
     { static_cast<Archetype>(3u), static_cast<Archetype>(7u), 347u }, // [28] Bremm Sparkfist
     { static_cast<Archetype>(2u), static_cast<Archetype>(9u), 345u }, // [29] Toorc Icefist
     { static_cast<Archetype>(6u), static_cast<Archetype>(9u), 346u }, // [30] Wyand Voidfinger
@@ -1807,7 +1807,7 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(6u), static_cast<Archetype>(10u), 529u }, // [50] Eyeback Unleashed
     { static_cast<Archetype>(5u), static_cast<Archetype>(9u), 443u }, // [51] Threash Socket
     { static_cast<Archetype>(5u), static_cast<Archetype>(6u), 440u }, // [52] Pindleskin
-    { static_cast<Archetype>(2u), static_cast<Archetype>(10u), 505u }, // [53] Snapchip Shatter
+    { static_cast<Archetype>(2u), static_cast<Archetype>(8u), 505u }, // [53] Snapchip Shatter
     { static_cast<Archetype>(8u), static_cast<Archetype>(11u), 472u }, // [54] Anodized Elite
     { static_cast<Archetype>(9u), static_cast<Archetype>(11u), 475u }, // [55] Vinvear Molech
     { static_cast<Archetype>(8u), static_cast<Archetype>(9u), 481u }, // [56] Sharp Tooth Sayer

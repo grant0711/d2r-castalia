@@ -105,7 +105,7 @@ DEFAULT_FALLBACK_POOL = ["Juggernaut", "Ravager", "Berserker", "Spellbreaker"]
 SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     # Act 1
     "Bishibosh":               ("Cinderborn",   "Hexweaver"),
-    "Bonebreak":               ("Plaguebearer", "Juggernaut"),
+    "Bonebreak":               ("Plaguebearer", "Ravager"),
     "Coldcrow":                ("Frostbound",   "Marksman"),
     "Rakanishu":               ("Stormcaller",  "Berserker"),
     "Treehead WoodFist":       ("Juggernaut",   "Berserker"),
@@ -134,7 +134,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "Sarina the Battlemaid":   ("Ravager",      "Blooddrinker"),
     "Icehawk Riftwing":        ("Frostbound",   "Stormcaller"),
     "Ismail Vilehand":         ("Ravager",      "Hexweaver"),
-    "Geleb Flamefinger":       ("Cinderborn",   "Spellbreaker"),
+    "Geleb Flamefinger":       ("Cinderborn",   "Stormcaller"),
     "Bremm Sparkfist":         ("Stormcaller",  "Hexweaver"),
     "Toorc Icefist":           ("Frostbound",   "Spellbreaker"),
     "Wyand Voidfinger":        ("Ravager",      "Spellbreaker"),
@@ -161,7 +161,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "Eyeback Unleashed":       ("Ravager",      "Berserker"),
     "Threash Socket":          ("Juggernaut",   "Spellbreaker"),
     "Pindleskin":              ("Juggernaut",   "Ravager"),
-    "Snapchip Shatter":        ("Frostbound",   "Berserker"),
+    "Snapchip Shatter":        ("Frostbound",   "Blooddrinker"),
     "Anodized Elite":          ("Blooddrinker", "Marksman"),
     "Vinvear Molech":          ("Spellbreaker", "Marksman"),
     "Sharp Tooth Sayer":       ("Blooddrinker", "Spellbreaker"),

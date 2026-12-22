@@ -70,8 +70,8 @@ static constexpr uint8_t kFrameEntry[16] = {
 	0x57, 0x48, 0x8d, 0x6c, 0x24, 0xb9, 0x48, 0x81
 };
 
-struct Game;
-struct Unit;
+using Game = D2RL::Native::Game;
+using Unit = D2RL::Native::Unit;
 struct Room;
 
 using FrameFn       = void (*)(Game* game);
@@ -1810,7 +1810,7 @@ static void RefreshUniqueArchetypeStats(
 	if (!ctx || !unit || !gStatSvc || !gStatSvc->refreshUnitStat) return;
 	auto refreshList = [&](std::initializer_list<uint32_t> sids) {
 		for (uint32_t sid : sids) {
-			gStatSvc->refreshUnitStat(ctx, unit, sid);
+			gStatSvc->refreshUnitStat(ctx, static_cast<Unit*>(unit), sid);
 		}
 	};
 	switch (arch) {
@@ -2424,7 +2424,7 @@ static uint8_t ResolveMonsterDiff(const D2RL::PluginContext* ctx, void* monUnit)
 	}
 	int32_t mlvl = 0;
 	if (ctx && monUnit && gStatSvc && gStatSvc->readUnitStat) {
-		gStatSvc->readUnitStat(ctx, monUnit, 12, 0, D2RL::Stats::ValueKind::Base, &mlvl);
+		gStatSvc->readUnitStat(ctx, static_cast<Unit*>(monUnit), 12, 0, D2RL::Stats::ValueKind::Base, &mlvl);
 	}
 	int32_t lvlId = 0;
 	if (monUnit && gBase) {
@@ -2529,7 +2529,7 @@ static bool ComputeLiveStepsFromUnit(
 		((CastaliaUnique::kMonsterHudMeta[classId].flags & 4u) != 0);
 	for (int i = 0; i < 6; ++i) {
 		int32_t v = diffBase;
-		if (gStatSvc->readUnitStat(ctx, monUnit, kResStatIds[i], 0, D2RL::Stats::ValueKind::Effective, &v) != D2RL::Stats::Result::Success) {
+		if (gStatSvc->readUnitStat(ctx, static_cast<Unit*>(monUnit), kResStatIds[i], 0, D2RL::Stats::ValueKind::Effective, &v) != D2RL::Stats::Result::Success) {
 			return false;
 		}
 		outRaw[i] = v;
@@ -4355,7 +4355,7 @@ static void RefreshUnitStatsBothSides(
 		void* clientUnit = gLastClientPlayerUnit.load(std::memory_order_relaxed);
 		if (clientUnit && clientUnit != static_cast<void*>(serverPlayer)) {
 			for (uint16_t sid : stats) {
-				gStatSvc->refreshUnitStat(ctx, clientUnit, sid);
+				gStatSvc->refreshUnitStat(ctx, static_cast<Unit*>(clientUnit), sid);
 			}
 		}
 	}
@@ -4534,7 +4534,7 @@ static void ApplyJoinerBuffSync(const D2RL::PluginContext* ctx, const CastaliaBu
 			                      static_cast<uint16_t>(96), static_cast<uint16_t>(105), static_cast<uint16_t>(143),
 			                      static_cast<uint16_t>(145), static_cast<uint16_t>(149), static_cast<uint16_t>(329),
 			                      static_cast<uint16_t>(330), static_cast<uint16_t>(331) }) {
-				gStatSvc->refreshUnitStat(ctx, clientUnit, sid);
+				gStatSvc->refreshUnitStat(ctx, static_cast<Unit*>(clientUnit), sid);
 			}
 		}
 	}
@@ -4895,7 +4895,7 @@ static bool IsMonsterPhysResistant(
 
 	int32_t effPhysRes = diffBase;
 	if (gStatSvc && gStatSvc->readUnitStat) {
-		gStatSvc->readUnitStat(ctx, monUnit, 36, 0, D2RL::Stats::ValueKind::Effective, &effPhysRes);
+		gStatSvc->readUnitStat(ctx, static_cast<Unit*>(monUnit), 36, 0, D2RL::Stats::ValueKind::Effective, &effPhysRes);
 	}
 	return (preCurseStep > 0 || effPhysRes > diffBase);
 }
@@ -4932,7 +4932,7 @@ static void __cdecl PlayArmorBreakSfxUiCb(const D2RL::PluginContext* ctx, void* 
 	req.soundId    = 0u;
 	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
 	req.name       = "castalia_wither_armor";
-	req.source     = D2RL::Units::InvalidHandle;
+	req.source     = 0u;
 	req.volume     = 1.0f;
 	req.reserved   = 0u;
 	gSoundSvc->playSound(ctx, &req, nullptr);

@@ -937,7 +937,7 @@ def _build_monsters_tab_html() -> str:
         (
             "Act III &mdash; Mephisto, Lord of Hatred",
             "Durance of Hate Level 3",
-            ("Stormcaller", "Frostbound"),
+            ("Frostbound", "Stormcaller"),
             "Arcane storm caster combining high-variance Lightning bolts, piercing Skull Missiles, Blizzard zones, and Frost Nova bursts.",
             "Hatred's Tempest (&lt;50% HP, P1&ndash;P8): expands PrimeBolt fans, adds splitting skull sparks, and widens Frost Nova coverage.",
         ),
@@ -959,6 +959,8 @@ def _build_monsters_tab_html() -> str:
 
     boss_cards_html = []
     for btitle, bzone, (ba1, ba2), bkit, bphase2 in act_bosses:
+        if ARCHETYPE_IDS.get(ba1, 99) > ARCHETYPE_IDS.get(ba2, 99):
+            ba1, ba2 = ba2, ba1
         boss_cards_html.append(
             f'<div style="border:1px solid #5c4b32;background:#14100b;padding:12px 16px;margin:0 0 10px 0;">'
             f'  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:1px solid #3a2e1f;padding-bottom:6px;margin-bottom:8px;">'

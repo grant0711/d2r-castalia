@@ -1026,7 +1026,7 @@ def _build_monsters_tab_html() -> str:
         "Ancient Barbarian 1":      "Fire-forged Whirlwind tank with Crushing Blow and heavy Physical armor.",
         "Ancient Barbarian 2":      "3-axe Lightning-charged Double Throw Marksman volley.",
         "Ancient Barbarian 3":      "Chilling Leap Attack bruiser who drops guard and enrages below 50% HP.",
-        "Baal Subject 1":           "Cinderborn-empowered Fallen Shaman Fireballs under Lower Resist Hex.",
+        "Baal Subject 1":           "Cinderborn Fallen Shaman lobbing Fireballs while resurrecting fast Cursed Ravager Warped Ones.",
         "Baal Subject 2":           "Poison &amp; Magic Unraveler artillery amplified by Lower Resist Hex.",
         "Baal Subject 3":           "Cinderborn-empowered Council Hydras who snaps into Enraged melee below 50% HP.",
         "Baal Subject 4":           "Venom Lord melee &amp; Poison wall behind anti-caster Spellbreaker resists.",

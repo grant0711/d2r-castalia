@@ -169,7 +169,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "Blaze Ripper":            ("Stormcaller",  "Blooddrinker"),
     "Frozenstein":             ("Frostbound",   "Juggernaut"),
     "Nihlathak Boss":          ("Hexweaver",    "Spellbreaker"),
-    "Baal Subject 1":          ("Cinderborn",   "Hexweaver"),    # Colenzo
+    "Baal Subject 1":          ("Cinderborn",   "Ravager"),      # Colenzo
     "Baal Subject 2":          ("Plaguebearer", "Hexweaver"),    # Achmel
     "Baal Subject 3":          ("Cinderborn",   "Berserker"),    # Bartuc
     "Baal Subject 4":          ("Plaguebearer", "Spellbreaker"), # Ventar

@@ -1815,7 +1815,7 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(3u), static_cast<Archetype>(8u), 533u }, // [58] Blaze Ripper
     { static_cast<Archetype>(2u), static_cast<Archetype>(5u), 449u }, // [59] Frozenstein
     { static_cast<Archetype>(7u), static_cast<Archetype>(9u), 526u }, // [60] Nihlathak Boss
-    { static_cast<Archetype>(1u), static_cast<Archetype>(7u), 62u }, // [61] Baal Subject 1
+    { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 62u }, // [61] Baal Subject 1
     { static_cast<Archetype>(4u), static_cast<Archetype>(7u), 105u }, // [62] Baal Subject 2
     { static_cast<Archetype>(1u), static_cast<Archetype>(10u), 557u }, // [63] Baal Subject 3
     { static_cast<Archetype>(4u), static_cast<Archetype>(9u), 558u }, // [64] Baal Subject 4

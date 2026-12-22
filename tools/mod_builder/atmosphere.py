@@ -576,10 +576,16 @@ def build_atmosphere_addon(
                 _darken(out, keep=0.13, key_cap=0.07, monster_keep=0.17, radius_scale=0.92, ibl_cap=0.06)
                 _add_fog(out, 0.50)
             elif name == "denofevil_vis":
-                # Match act1_caves_night so uncleared Den of Evil has the exact same darkness & monster lighting
-                # as cleared Den / Cave 1-2 (no extra red key light or +40% brighter monster fill glow).
-                _darken(out, keep=0.35, key_cap=0.0, monster_keep=0.25, radius_scale=1.10)
-                _add_fog(out, 0.35)
+                # Clone built act1_caves_night verbatim (preserving entity IDs) so Den of Evil has zero
+                # lighting/fog discrepancy vs. Cave 1-2 or cleared Den of Evil.
+                caves_night_path = os.path.join(addon_vis, "act1_caves_night.json")
+                if os.path.isfile(caves_night_path):
+                    with open(caves_night_path, "r", encoding="utf-8") as cf:
+                        out = json.load(cf)
+                    _preserve_entity_ids(out, defn)
+                else:
+                    _darken(out, keep=0.35, key_cap=0.0, monster_keep=0.25, radius_scale=1.10)
+                    _add_fog(out, 0.35)
             else:
                 _darken(out, keep=0.52, key_cap=1.6, monster_keep=0.35, radius_scale=1.33)
                 _add_fog(out, 0.25)

@@ -803,6 +803,51 @@ def build_levels(cfg: dict) -> str:
                 if m_md > max_allowed_md and max_allowed_md > 0:
                     row[md_col] = str(max_allowed_md)
 
+    # Append Castalia's custom Wither Armor & pure Armor Break sounds (SD + HD redirect) & copy FLAC assets
+    _snd_by_name = {r.get("Sound", ""): r for r in snd_rows if r.get("Sound")}
+    _max_sidx = max(int(r["*Index"]) for r in snd_rows if (r.get("*Index") or "").isdigit())
+    _custom_sfx_specs = [
+        ("castalia_wither_armor", "castalia_wither_armor_hd", "castalia_wither_armor_hd.flac"),
+        ("castalia_armor_break",  "castalia_armor_break_hd",  "castalia_armor_break_hd.flac"),
+    ]
+    import os as _os_sfx
+    import shutil as _shutil_sfx
+    from mod_builder.common import MOD_ROOT as _MOD_ROOT_SFX
+    _assets_sfx_dir = _os_sfx.path.join(
+        _os_sfx.path.dirname(_os_sfx.path.dirname(_os_sfx.path.dirname(_os_sfx.path.abspath(__file__)))),
+        "assets", "sfx",
+    )
+    for _sd_name, _hd_name, _asset_fn in _custom_sfx_specs:
+        if _sd_name not in _snd_by_name and "necromancer_amplifydamage" in _snd_by_name:
+            _max_sidx += 1
+            _sd = dict(_snd_by_name["necromancer_amplifydamage"])
+            _sd["Sound"] = _sd_name
+            _sd["*Index"] = str(_max_sidx)
+            _sd["Redirect"] = _hd_name
+            _sd["FileName"] = f"skill\\necromancer\\{_sd_name}.flac"
+            snd_rows.append(_sd)
+            _snd_by_name[_sd_name] = _sd
+            if "necromancer_amplifydamage_hd" in _snd_by_name:
+                _max_sidx += 1
+                _hd = dict(_snd_by_name["necromancer_amplifydamage_hd"])
+                _hd["Sound"] = _hd_name
+                _hd["*Index"] = str(_max_sidx)
+                _hd["Redirect"] = ""
+                _hd["FileName"] = f"skill\\necromancer\\{_hd_name}.flac"
+                _hd["Volume Min"] = "255"
+                _hd["Volume Max"] = "255"
+                snd_rows.append(_hd)
+                _snd_by_name[_hd_name] = _hd
+        _src_flac = _os_sfx.path.join(_assets_sfx_dir, _asset_fn)
+        if _os_sfx.path.isfile(_src_flac):
+            for _rel_sfx in (
+                _os_sfx.path.join("data", "hd", "global", "sfx", "skill", "necromancer", f"{_hd_name}.flac"),
+                _os_sfx.path.join("data", "global", "sfx", "skill", "necromancer", f"{_sd_name}.flac"),
+            ):
+                _dst_sfx = _os_sfx.path.join(_MOD_ROOT_SFX, _rel_sfx)
+                _os_sfx.makedirs(_os_sfx.path.dirname(_dst_sfx), exist_ok=True)
+                _shutil_sfx.copy2(_src_flac, _dst_sfx)
+
     write_tsv("sounds.txt", snd_headers, snd_rows)
     write_tsv("soundenviron.txt", env_headers, env_rows)
     return write_tsv("levels.txt", headers, rows)
@@ -948,7 +993,7 @@ def _get_monster_affinity(
     if base_id == "skmage_ltng1":
         return ("Dm", 2, "Li", 2)
     if base_id in {"zombie1", "mummy1", "putriddefiler1"}:
-        return ("Fi", 2, "Po", 2)
+        return ("Fi", 1, "Po", 2)
     if base_id == "sandmaggot1":
         return (None, 0, "Po", 1)
     if base_id == "arach1":
@@ -1056,15 +1101,13 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Sk1lvl"], row["Sk2lvl"] = "4", "4"
         row["MonProp"] = "andariel"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
-        # Progressive resists (N < NM < H):
-        # Fire weakness: -40% (N) -> -30% (NM) -> -15% (H)
-        # Phys weakness: -10% (N) -> -5% (NM) -> 0% (H)
-        row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "-10", "-5", "0"
-        row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "15", "30", "50"
-        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "-40", "-30", "-15"
-        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "35", "55", "75"
-        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "35", "55", "75"
-        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "80", "90", "95"
+        # Strict 5-level grid (5/15/25% ± 35/70%): Weak: Fire (-1), Res: Pois++ (+2), Res: Phys (+1)
+        row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "40", "50", "60"
+        row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "5", "15", "25"
+        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "-30", "-20", "-10"
+        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "5", "15", "25"
+        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "5", "15", "25"
+        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "75", "85", "95"
         for col, mult in (("minHP", 2.85), ("maxHP", 2.85), ("MinHP(N)", 3.15), ("MaxHP(N)", 3.15), ("MinHP(H)", 3.45), ("MaxHP(H)", 3.45)):
             row[col] = scale_int(row[col], mult)
         for col, mult in (("A1MinD", 1.75), ("A1MaxD", 1.75), ("A1MinD(N)", 1.90), ("A1MaxD(N)", 1.90), ("A1MinD(H)", 2.10), ("A1MaxD(H)", 2.10)):
@@ -1090,14 +1133,13 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"] = "7", "18", "10", "5"
         row["MonProp"] = "duriel"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "0", "0", "0"
-        # Strengths: Holy Freeze (Sk4lvl=5), 50% Crushing Blow, 80/90/95 Cold Res, 40/50/60 Phys Res
-        # Weaknesses: Fire & Ltng Res -30% (N) -> -20% (NM) -> -10% (H)
+        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Cold++ (+2), Res: Phys (+1)
         row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "40", "50", "60"
-        row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "25", "40", "55"
-        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "-30", "-20", "-10"
-        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "-30", "-20", "-10"
-        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "80", "90", "95"
-        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "45", "65", "80"
+        row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "5", "15", "25"
+        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "5", "15", "25"
+        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "5", "15", "25"
+        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "75", "85", "95"
+        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "5", "15", "25"
         for col, mult in (("minHP", 2.75), ("maxHP", 2.75), ("MinHP(N)", 3.05), ("MaxHP(N)", 3.05), ("MinHP(H)", 3.35), ("MaxHP(H)", 3.35)):
             row[col] = scale_int(row[col], mult)
         for col in ("A1MinD", "A1MaxD", "A2MinD", "A2MaxD"):
@@ -1124,14 +1166,13 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk5lvl"], row["Sk6lvl"] = "8", "8", "9", "8", "4", "8"
         row["MonProp"] = "mephisto"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "0", "0", "0"
-        # Strengths: +40% FCR/IAS, 75/85/90 Ltng & Cold Res, 70/80/90 Poison Res
-        # Weaknesses: Phys Res -20% -> -10% -> -5% (0% Block), Fire & Magic Res -30% -> -20% -> -10%
-        row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "-20", "-10", "-5"
-        row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "-30", "-20", "-10"
-        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "-30", "-20", "-10"
-        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "75", "85", "90"
-        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "75", "85", "90"
-        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "70", "80", "90"
+        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Cold++ (+2), Res: Ltng/Pois (+1)
+        row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "5", "15", "25"
+        row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "5", "15", "25"
+        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "5", "15", "25"
+        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "40", "50", "60"
+        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "75", "85", "95"
+        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "40", "50", "60"
         for col, mult in (("minHP", 2.85), ("maxHP", 2.85), ("MinHP(N)", 3.15), ("MaxHP(N)", 3.15), ("MinHP(H)", 3.50), ("MaxHP(H)", 3.50)):
             row[col] = scale_int(row[col], mult)
         for col, mult in (("A1MinD", 1.70), ("A1MaxD", 1.70), ("A1MinD(N)", 1.85), ("A1MaxD(N)", 1.85), ("A1MinD(H)", 2.05), ("A1MaxD(H)", 2.05)):
@@ -1153,14 +1194,13 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk5lvl"], row["Sk6lvl"] = "6", "6", "7", "5", "7", "10"
         row["MonProp"] = "diablo"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
-        # Strengths: 75/85/90 Fire & 70/80/85 Ltng Res, 40% Deadly Strike, 30/40/50 Phys Res
-        # Weaknesses: Cold Res -30% -> -20% -> -10%, Magic Res -25% -> -15% -> -10%
-        row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "30", "40", "50"
-        row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "-25", "-15", "-10"
-        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "75", "85", "90"
-        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "70", "80", "85"
-        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "-30", "-20", "-10"
-        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "45", "60", "75"
+        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Fire++ (+2), Res: Ltng++ (+2), Res: Phys (+1)
+        row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "40", "50", "60"
+        row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "5", "15", "25"
+        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "75", "85", "95"
+        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "75", "85", "95"
+        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "5", "15", "25"
+        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "5", "15", "25"
         for col, mult in (("minHP", 2.95), ("maxHP", 2.95), ("MinHP(N)", 3.25), ("MaxHP(N)", 3.25), ("MinHP(H)", 3.60), ("MaxHP(H)", 3.60)):
             row[col] = scale_int(row[col], mult)
         for col in ("A1MinD", "A1MaxD", "A2MinD", "A2MaxD"):
@@ -1187,14 +1227,13 @@ def _configure_capstone_bosses(row: dict, mon_id: str) -> bool:
         row["Sk1lvl"], row["Sk2lvl"], row["Sk3lvl"], row["Sk4lvl"], row["Sk6lvl"], row["Sk7lvl"] = "4", "4", "4", "4", "5", "5"
         row["MonProp"] = "baalcrab"
         row["ToBlock"], row["ToBlock(N)"], row["ToBlock(H)"] = "10", "15", "20"
-        # Strengths: 55/65/75 Fire/Cold/Magic Res, 45% Open Wounds
-        # Weaknesses: Phys Res -10% -> -5% -> 0%, Ltng & Pois Res -25% -> -15% -> -10%
-        row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "-10", "-5", "0"
-        row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "55", "65", "75"
-        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "55", "65", "75"
-        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "-25", "-15", "-10"
-        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "55", "65", "75"
-        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "-25", "-15", "-10"
+        # Strict 5-level grid (5/15/25% ± 35/70%): Res: Fire/Cold/Mag (+1)
+        row["ResDm"], row["ResDm(N)"], row["ResDm(H)"] = "5", "15", "25"
+        row["ResMa"], row["ResMa(N)"], row["ResMa(H)"] = "40", "50", "60"
+        row["ResFi"], row["ResFi(N)"], row["ResFi(H)"] = "40", "50", "60"
+        row["ResLi"], row["ResLi(N)"], row["ResLi(H)"] = "5", "15", "25"
+        row["ResCo"], row["ResCo(N)"], row["ResCo(H)"] = "40", "50", "60"
+        row["ResPo"], row["ResPo(N)"], row["ResPo(H)"] = "5", "15", "25"
         for col, mult in (("minHP", 3.00), ("maxHP", 3.00), ("MinHP(N)", 3.35), ("MaxHP(N)", 3.35), ("MinHP(H)", 3.75), ("MaxHP(H)", 3.75)):
             row[col] = scale_int(row[col], mult)
         for col in ("A1MinD", "A1MaxD", "A2MinD", "A2MaxD"):
@@ -1282,24 +1321,34 @@ def _configure_quest_superuniques(row: dict, mon_id: str) -> bool:
     row["aidist"], row["aidist(N)"], row["aidist(H)"] = "42", "46", "50"
     row["Crit"] = "15"
 
-    # Normalize The Ancients onto the strict 5/15/25% baseline + +35% base Physical
-    # across all three, plus +35% signature element on Talic (Fire) and Korlic (Cold):
-    #   Talic  (Juggernaut + Cinderborn):   base +35% Phys/Fire -> 40/50/60% Phys, 75/85/95% Fire
-    #   Madawc (Spellbreaker + Stormcaller): base +35% Phys     -> 5/15/25% Phys, 75/85/95% Ltng, +35% other elem
-    #   Korlic (Berserker + Frostbound):    base +35% Phys/Cold -> 75/85/95% Phys (40/50/60% Enraged), 75/85/95% Cold
-    if mon_id in ("ancientbarb1", "ancientbarb2", "ancientbarb3"):
-        elem_shift = {"ancientbarb1": "Fi", "ancientbarb3": "Co"}.get(mon_id)
-        for sfx, base_val in (("", 5), ("(N)", 15), ("(H)", 25)):
-            for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
-                shift = (35 if rtype == "Dm" else 0) + (35 if rtype == elem_shift else 0)
-                row[f"Res{rtype}{sfx}"] = str(min(95, base_val + shift))
-
-    # Cap any > 95% resistance at 95% (matches player +Max Res cap; no accidental immunities)
-    for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
-        for sfx in ("", "(N)", "(H)"):
-            col = f"Res{rtype}{sfx}"
-            if parse_int(row.get(col, "0")) > 95:
-                row[col] = "95"
+    # Snap ALL Quest Bosses onto the strict 5-level resistance grid (5/15/25% ± 35/70%).
+    # Only grant a 1-tier weakness when the monster family they resemble is weak to that element
+    # (e.g., zombies Griswold & Dark Elder -> -1 Fire).
+    quest_boss_grid: dict[str, dict[str, int]] = {
+        "bloodraven":    {"Fi": 1, "Po": 1},
+        "griswold":      {"Po": 1, "Fi": -1},
+        "smith":         {"Fi": 1},
+        "radament":      {"Dm": 1, "Po": 1, "Ma": 1},
+        "summoner":      {"Co": 1, "Ma": 1},
+        "maggotqueen1":  {"Po": 1},
+        "maggotqueen2":  {"Po": 1},
+        "maggotqueen3":  {"Po": 1},
+        "maggotqueen4":  {"Po": 1},
+        "maggotqueen5":  {"Po": 1},
+        "darkelder":     {"Ma": 1, "Po": 1, "Fi": -1},
+        "izual":         {"Co": 2, "Dm": 1},
+        "hephasto":      {"Fi": 1},
+        "nihlathakboss": {"Dm": 1, "Co": 1, "Po": 1},
+        "ancientbarb1":  {"Dm": 1, "Fi": 1},
+        "ancientbarb2":  {"Dm": 1, "Co": 1},
+        "ancientbarb3":  {},
+        "cowking":       {},
+    }
+    shifts = quest_boss_grid.get(mon_id, {})
+    for sfx, base_val in (("", 5), ("(N)", 15), ("(H)", 25)):
+        for rtype in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
+            st = shifts.get(rtype, 0)
+            row[f"Res{rtype}{sfx}"] = str(max(base_val - 70, min(base_val + 70, base_val + 35 * st)))
 
     # Progressive HP multipliers (Normal 2.8x -> Nightmare 3.2x -> Hell 3.6x)
     # Summoner & Nihlathak start with very low vanilla glass-cannon HP (129 / 191), so give them a 4.0x..5.0x pool
@@ -2150,6 +2199,11 @@ def build_monstats(cfg: dict) -> str:
         b6["NextInClass"] = ""
         rows.append(b6)
         by_id["brute6"] = b6
+
+    # Ensure Den of Evil's Gargantuan Beast (brute1) matches zombie1/fallenshaman1 Rarity=2
+    # so tiny Den maps reliably spawn Brutes instead of rolling 0 Brute packs ~20% of the time.
+    if "brute1" in by_id:
+        by_id["brute1"]["Rarity"] = "2"
 
     #    c) Unique Heavy Brute Biome Retinues: leave PartyMin/PartyMax blank so normal spawns remain
     #       1-2 solo brutes, while Unique packs spawn 1 Hulk captain + in-zone co-spawner minions

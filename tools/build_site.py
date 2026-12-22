@@ -679,7 +679,7 @@ def _build_monsters_tab_html() -> str:
     with open(bal_path, "r", encoding="utf-8") as f:
         bal = json.load(f)
 
-    from mod_builder.unique_archetypes import SUPERUNIQUE_ARCHETYPES
+    from mod_builder.unique_archetypes import ARCHETYPE_IDS, SUPERUNIQUE_ARCHETYPES
 
     arch_colors = {
         "Cinderborn":   "#fc4646",
@@ -725,48 +725,54 @@ def _build_monsters_tab_html() -> str:
     ber = bal["berserker"]
     mrk = bal["marksman"]
 
+    def fmt_tier(delta: int) -> str:
+        t = round(delta / 35)
+        sign = "+" if t > 0 else ""
+        unit = "Tier" if abs(t) == 1 else "Tiers"
+        return f"<b>{sign}{t} {unit}</b>"
+
     unique_rows_spec = [
         (
             "Cinderborn", "Elemental (Fire)",
-            f"+{cin['fire_res_delta']}% Fire Res; mlvl-scaled Fire damage ({fmt3(g['elem_scale_pct'], '%', False)}); {m_str} Fire Mastery",
-            f"<b>Fire Law (Raw Flesh):</b> {cin['phys_res_delta']}% Physical DR",
+            f"{fmt_tier(cin['fire_res_delta'])} Fire Res (capped at <code>Res++</code>); mlvl-scaled Fire damage ({fmt3(g['elem_scale_pct'], '%', False)}); {m_str} Fire Mastery",
+            f"<b>Fire Law (Raw Flesh):</b> {fmt_tier(cin['phys_res_delta'])} Phys Res",
             "Punish with Physical weapons, crushing blows, and melee focus-fire.",
         ),
         (
             "Frostbound", "Elemental (Cold)",
-            f"+{fro['cold_res_delta']}% Cold Res; +{fro['phys_res_delta']}% Physical DR; mlvl-scaled Cold damage + {fro['cold_length_frames']/25.0:.0f}s base Chill; {m_str} Cold Mastery",
+            f"{fmt_tier(fro['cold_res_delta'])} Cold Res (capped at <code>Res++</code>); {fmt_tier(fro['phys_res_delta'])} Phys Res; mlvl-scaled Cold damage + {fro['cold_length_frames']/25.0:.0f}s base Chill; {m_str} Cold Mastery",
             f"<b>Cold Law (Stilling Frost):</b> {fro['frw'][0]}% Move &amp; Attack Speed",
             "Outmaneuver its slow stride and melt it with Fire, Lightning, or Magic.",
         ),
         (
             "Stormcaller", "Elemental (Lightning)",
-            f"+{sto['ltng_res_delta']}% Lightning Res; {fmt3(sto['frw'])} Move &amp; Attack Speed; high-variance Lightning damage; {m_str} Lightning Mastery",
+            f"{fmt_tier(sto['ltng_res_delta'])} Lightning Res (capped at <code>Res++</code>); {fmt3(sto['frw'])} Move &amp; Attack Speed; high-variance Lightning damage; {m_str} Lightning Mastery",
             f"<b>Lightning Law (Exposed Guard):</b> {sto['def'][0]}% Defense",
             "Low-AR melee and ranged builds land hits reliably; stack Lightning Resist.",
         ),
         (
             "Plaguebearer", "Elemental (Poison)",
-            f"+{plg['pois_res_delta']}% Poison Res; punishing {plg['pois_length_frames']/25.0:.0f}s Poison ({fmt3(g['pois_scale_pct'], '%', False)} rate); {m_str} Poison Mastery",
+            f"{fmt_tier(plg['pois_res_delta'])} Poison Res (capped at <code>Res++</code>); punishing {plg['pois_length_frames']/25.0:.0f}s Poison ({fmt3(g['pois_scale_pct'], '%', False)} rate); {m_str} Poison Mastery",
             f"<b>Poison Law (Venom's Tithe):</b> Spawns at {plg['spawn_hp_pct']}% Max Life (-{100 - plg['spawn_hp_pct']}%)",
             "Burst down its reduced health pool quickly; keep Antidotes or Poison Resist ready.",
         ),
         (
             "Juggernaut", "Heavy Physical",
-            f"+{jug['phys_res_delta']}% Physical DR; +{jug['def'][0]}% Defense; {fmt3(jug['ed'])} Physical ED; {fmt3(jug['cb'], '%', False)} Crushing Blow; +{jug['fhr'][0]}% FHR",
+            f"{fmt_tier(jug['phys_res_delta'])} Phys Res (capped at <code>Res++</code>); +{jug['def'][0]}% Defense; {fmt3(jug['ed'])} Physical ED; {fmt3(jug['cb'], '%', False)} Crushing Blow; +{jug['fhr'][0]}% FHR",
             f"<b>Heavy Plate:</b> {jug['frw'][0]}% Move Speed",
-            "Kite its slow, telegraphed swings and use elemental/magic damage or Taunt/Decrepify.",
+            "Kite its slow, telegraphed swings and use elemental/magic damage or Armor Break (Taunt/War Cry/Decrepify/Amp).",
         ),
         (
             "Ravager", "Fast Physical / Curse",
-            f"{fmt3(rav['frw'])} FRW; {fmt3(rav['ias'])} IAS; {fmt3(rav['ed'])} ED; {fmt3(rav['ar'])} AR; {rav['ow'][0]}% Open Wounds; <b>Cursed</b> (Amplify Damage -33% Phys DR on hit)",
+            f"{fmt_tier(rav['phys_res_delta'])} Phys Res; {fmt3(rav['frw'])} FRW; {fmt3(rav['ias'])} IAS; {fmt3(rav['ed'])} ED; {fmt3(rav['ar'])} AR; {rav['ow'][0]}% Open Wounds; <b>Cursed</b> (Amplify Damage on hit)",
             f"<b>Reckless Guard:</b> {rav['def'][0]}% Defense; {rav['fhr'][0]}% FHR (staggers easily)",
             "Interrupt its rush with fast counter-hits to trigger hit-recovery staggers.",
         ),
         (
             "Hexweaver", "Arcane / Curse",
-            f"+{hxw['mag_res_delta']}% Magic Res; {fmt3(hxw['fcr'])} FCR; Magic damage + {m_str} Magic Mastery; {fmt3(hxw['mana_drain'], '%', False)} Mana Drain; <b>16-yard Lower Resist Hex</b> (-30%/-40%/-50% all 5 resists)",
-            f"<b>Fragile Caster:</b> {hxw['phys_res_delta']}% Physical DR",
-            "Priority target — rush and eliminate with Physical damage before its elemental allies shred you.",
+            f"{fmt_tier(hxw['mag_res_delta'])} Magic Res (capped at <code>Res++</code>); {fmt3(hxw['fcr'])} FCR; Magic damage + {m_str} Magic Mastery; {fmt3(hxw['mana_drain'], '%', False)} Mana Drain; <b>16-yard Lower Resist Hex</b> (-30%/-40%/-50% all 5 resists)",
+            f"<b>Fragile Caster:</b> {fmt_tier(hxw['phys_res_delta'])} Phys Res",
+            "Priority target — rush and eliminate with Physical or elemental damage before its allies shred you.",
         ),
         (
             "Blooddrinker", "Sustain / Bruiser",
@@ -776,20 +782,20 @@ def _build_monsters_tab_html() -> str:
         ),
         (
             "Spellbreaker", "Anti-Caster",
-            f"+{spb['all_elem_res_delta']}% All 5 Elemental &amp; Magic Resists; scaling Flat Magic Damage Reduced; {fmt3(spb['ed'])} ED",
-            f"<b>Weak to Steel:</b> {spb['phys_res_delta']}% Physical DR",
-            "The ultimate martial check — Physical attackers and mercenaries tear through it.",
+            f"{fmt_tier(spb['all_elem_res_delta'])} All 5 Elemental &amp; Magic Resists (capped at <code>Res++</code>); scaling Flat Magic Damage Reduced; {fmt3(spb['ed'])} ED",
+            f"<b>Weak to Steel:</b> {fmt_tier(spb['phys_res_delta'])} Phys Res",
+            "The ultimate martial check — Physical attackers, mercenaries, or exploiting its natural biome weakness tear through it.",
         ),
         (
             "Berserker", "Execute / Enrage",
-            f"Calm: {fmt3(ber['calm_ed'])} ED. Below <b>{ber['enrage_hp_pct']}% HP</b>: {fmt3(ber['rage_ed'])} ED, {fmt3(ber['rage_frw'])} FRW, {fmt3(ber['rage_ias'])} IAS/Animrate, +{ber['rage_ar'][0]}% AR",
-            f"<b>Blood-Blind:</b> {ber['rage_phys_res_delta']}% Physical DR while [Enraged]",
+            f"Calm: {fmt_tier(ber['calm_phys_res_delta'])} Phys Res, {fmt3(ber['calm_ed'])} ED. Below <b>{ber['enrage_hp_pct']}% HP</b>: {fmt3(ber['rage_ed'])} ED, {fmt3(ber['rage_frw'])} FRW, {fmt3(ber['rage_ias'])} IAS/Animrate, +{ber['rage_ar'][0]}% AR",
+            f"<b>Blood-Blind:</b> Drops Calm armor and shifts to {fmt_tier(ber['rage_phys_res_delta'])} Phys Res while [Enraged]",
             "Save burst skills or crowd control to finish it cleanly once it crosses 50% HP.",
         ),
         (
             "Marksman", "Ranged Volley",
             f"<b>3-Projectile Multishot</b> spread (applies to archers &amp; missile casters); {fmt3(mrk['ed'])} ED; {fmt3(mrk['ias'])} IAS/FCR; {fmt3(mrk['ar'])} AR",
-            f"<b>Glass Archer:</b> {mrk['phys_res_delta']}% Physical DR; {mrk['def'][0]}% Defense",
+            f"<b>Glass Archer:</b> {fmt_tier(mrk['phys_res_delta'])} Phys Res; {mrk['def'][0]}% Defense",
             "Sidestep perpendicular to the 3-bolt fan and close the gap onto its frail frame.",
         ),
     ]
@@ -892,6 +898,141 @@ def _build_monsters_tab_html() -> str:
         "Baal Subject 5": "Lister the Tormentor",
     }
 
+    # Load live monstats.txt + superuniques.txt to render the EXACT in-game HUD line
+    # (in Fire -> Cold -> Ltng -> Pois -> Phys -> Mag order) so the website never drifts.
+    import csv as _csv
+    from mod_builder.common import MOD_EXCEL
+    mon_excel = os.path.join(MOD_EXCEL, "monstats.txt")
+    su_excel  = os.path.join(MOD_EXCEL, "superuniques.txt")
+    mon_by_id: dict[str, dict] = {}
+    if os.path.isfile(mon_excel):
+        with open(mon_excel, "r", encoding="utf-8", errors="replace", newline="") as _f:
+            for _r in _csv.DictReader(_f, delimiter="\t"):
+                if _r.get("Id"):
+                    mon_by_id[_r["Id"]] = _r
+    su_cls_by_name: dict[str, str] = {}
+    if os.path.isfile(su_excel):
+        with open(su_excel, "r", encoding="utf-8", errors="replace", newline="") as _f:
+            for _r in _csv.DictReader(_f, delimiter="\t"):
+                if _r.get("Superunique"):
+                    su_cls_by_name[_r["Superunique"]] = _r.get("Class", "")
+
+    elem_colors = {
+        "Fire": "#fc4646", "Cold": "#6998ff", "Ltng": "#ffd84d",
+        "Pois": "#52d652", "Phys": "#d0dce8", "Mag":  "#c48aff",
+    }
+    elem_disp_order = [
+        ("Fi", "Fire"), ("Co", "Cold"), ("Li", "Ltng"),
+        ("Po", "Pois"), ("Dm", "Phys"), ("Ma", "Mag"),
+    ]
+
+    def _arch_step(arch: str, code: str) -> int:
+        if arch == "Cinderborn":   return round(cin["fire_res_delta"] / 35) if code == "Fi" else (round(cin["phys_res_delta"] / 35) if code == "Dm" else 0)
+        if arch == "Frostbound":   return round(fro["cold_res_delta"] / 35) if code == "Co" else (round(fro["phys_res_delta"] / 35) if code == "Dm" else 0)
+        if arch == "Stormcaller":  return round(sto["ltng_res_delta"] / 35) if code == "Li" else 0
+        if arch == "Plaguebearer": return round(plg["pois_res_delta"] / 35) if code == "Po" else 0
+        if arch == "Juggernaut":   return round(jug["phys_res_delta"] / 35) if code == "Dm" else 0
+        if arch == "Ravager":      return round(rav["phys_res_delta"] / 35) if code == "Dm" else 0
+        if arch == "Hexweaver":    return round(hxw["mag_res_delta"] / 35) if code == "Ma" else (round(hxw["phys_res_delta"] / 35) if code == "Dm" else 0)
+        if arch == "Spellbreaker": return round(spb["all_elem_res_delta"] / 35) if code != "Dm" else round(spb["phys_res_delta"] / 35)
+        if arch == "Berserker":    return round(ber["calm_phys_res_delta"] / 35) if code == "Dm" else 0
+        if arch == "Marksman":     return round(mrk["phys_res_delta"] / 35) if code == "Dm" else 0
+        return 0
+
+    def _render_hud_html(mid: str, pair: tuple[str, str] | None = None) -> str:
+        mr = mon_by_id.get(mid, {})
+        parts: list[str] = []
+        if pair:
+            p1, p2 = pair
+            if ARCHETYPE_IDS.get(p1, 99) > ARCHETYPE_IDS.get(p2, 99):
+                p1, p2 = p2, p1
+            parts.append(f'{badge(p1)} <span style="color:#f0f0f0;font-weight:bold;">+</span> {badge(p2)}')
+        if mr.get("demon") == "1":
+            parts.append('<span style="color:#d4b886;">Demon</span>')
+        elif mr.get("lUndead") == "1" or mr.get("hUndead") == "1":
+            parts.append('<span style="color:#d4b886;">Undead</span>')
+        weak_spans, res_spans = [], []
+        for code, lbl in elem_disp_order:
+            v = int(mr.get(f"Res{code}") or 0)
+            st = round((v - 5) / 35) if v < 100 else 0
+            if pair:
+                st += _arch_step(pair[0], code) + _arch_step(pair[1], code)
+            st = max(-2, min(2, st))
+            col = elem_colors[lbl]
+            if st == -2:   weak_spans.append(f'<b style="color:{col};">{lbl}--</b>')
+            elif st == -1: weak_spans.append(f'<b style="color:{col};">{lbl}</b>')
+            elif st == 1:  res_spans.append(f'<b style="color:{col};">{lbl}</b>')
+            elif st == 2:  res_spans.append(f'<b style="color:{col};">{lbl}++</b>')
+        if weak_spans:
+            parts.append('<span style="color:#d4b886;">Weak:</span> ' + '<span style="color:#9b8d7a;">, </span>'.join(weak_spans))
+        if res_spans:
+            parts.append('<span style="color:#d4b886;">Res:</span> ' + '<span style="color:#9b8d7a;">, </span>'.join(res_spans))
+        sep = ' <span style="color:#6b5b45;">|</span> '
+        return f'<span style="font-size:12px;">{sep.join(parts)}</span>'
+
+    su_slap_notes = {
+        # Act 1
+        "Corpsefire":               "Heavy armored zombie with Crushing Blow + lingering Poison hits.",
+        "Bishibosh":                "Cinderborn-empowered Shaman Fireballs amplified by 16-yd Lower Resist Hex.",
+        "Bonebreak":                "Fast-rushing skeleton applying Amplify Damage + Poison on swing.",
+        "Coldcrow":                 "3-arrow Frostbound Multishot volley that chills and slows on contact.",
+        "Rakanishu":                "Lightning-charged Fallen who snaps into Blood-Blind speed &amp; damage below 50% HP.",
+        "Treehead WoodFist":        "Armored Brute anchor that trades composure for massive Enraged swings below 50% HP.",
+        "Griswold":                 "Armored Crushing Blow bruiser who heals 6&ndash;10% Max HP on every unblocked hit.",
+        "The Countess":             "Fast Rogue melee hits dealing heavy Fire damage while leeching life.",
+        "Pitspawn Fouldog":         "Fast rushing Tainted spitting Stormcaller-empowered Lightning balls + Amplify Damage on hit.",
+        "The Smith":                "Fire-forged hammer brute &mdash; blazing melee blows that erupt into Enraged frenzy below 50% HP.",
+        "Boneash":                  "3-bolt Plaguebearer Poison Mage volley boosted by Poison Mastery.",
+        # Act 2
+        "Radament":                 "Poison breath &amp; Skeleton raiser whose Lower Resist Hex shreds player Poison Res.",
+        "Leatherarm":               "Slow, tanky Mummy wall delivering chilling Crushing Blow melee hits.",
+        "Bloodwitch the Wild":      "Fast Huntress claws leeching Max HP, then exploding into Enraged frenzy below 50% HP.",
+        "Beetleburst":              "Lightning Scarab discharges behind an anti-caster Spellbreaker shell.",
+        "Coldworm the Burrower":    "Armored Maggot Queen stacking Cold Chill + heavy Poison pressure.",
+        "Dark Elder":               "Fast Zombie packing dual Lightning + Poison melee strikes.",
+        "Fangskin":                 "Lightning-charged Serpent Charge rush with Amplify Damage on hit.",
+        "Fire Eye":                 "Fast Sand Raider rush combining Fire-enchanted slashes with Amplify Damage.",
+        "The Summoner":             "Frostbound-empowered Glacial Spike &amp; Frost Nova amplified by Lower Resist Hex.",
+        "Ancient Kaa the Soulless": "Fast Cursed Ravager skeleton pack proccing Amplify Damage while Kaa fires Magic-Mastery Unholy Bolts under Lower Resist Hex.",
+        # Act 3
+        "Web Mage the Burning":     "Blazing, venomous Giant Spider stacking dual Fire + Poison melee pressure.",
+        "Witch Doctor Endugu":      "Cinderborn-empowered Fetish Inferno streams behind an anti-caster Spellbreaker shell.",
+        "Stormtree":                "Frenzy Thorn Hulk delivering Lightning-charged blows that ramp wildly below 50% HP.",
+        "Sarina the Battlemaid":    "High-speed Rogue rush stacking Amplify Damage + Max HP leech on hit.",
+        "Icehawk Riftwing":         "Swooping Fiend dealing dual Cold Chill + Lightning strikes.",
+        "Ismail Vilehand":          "Fast Council bruiser stacking Amplify Damage AND Lower Resist Hex simultaneously.",
+        "Geleb Flamefinger":        "Cinderborn-empowered Hydras paired with fast Stormcaller Lightning strikes.",
+        "Toorc Icefist":            "Chilling Council bruiser behind an anti-caster Spellbreaker wall.",
+        "Bremm Sparkfist":          "Lightning-charged Council pressure amplified by 16-yd Lower Resist Hex.",
+        "Wyand Voidfinger":         "Fast Council rush applying Amplify Damage behind Spellbreaker resists.",
+        "Maffer Dragonhand":        "Lower Resist Hex Council caster who erupts into Enraged melee below 50% HP.",
+        # Act 4
+        "The Feature Creep":        "Hellforge Overlord packing Fire-forged Crushing Blows and heavy Physical armor.",
+        "Grand Vizier of Chaos":    "3-bolt Mana-Burn Finger Mage volley paired with 16-yd Lower Resist Hex.",
+        "Lord De Seis":             "Oblivion Knight missile &amp; curse pressure behind Spellbreaker resists + Lower Resist.",
+        "Infector of Souls":        "Fast Venom Lord rush pairing Cinderborn Inferno &amp; Fire melee with Amplify Damage.",
+        # Act 5
+        "Siege Boss":               "Armored Overseer commander with Crushing Blow who erupts into Enraged swings below 50% HP.",
+        "Dac Farren":               "Teleporting Imp firing Fire &amp; Cold-infused bolts.",
+        "Megaflow Rectifier":       "Fast Enslaved rush applying Amplify Damage behind anti-caster Spellbreaker resists.",
+        "Eyeback Unleashed":        "Highest single-target melee DPS in Hell &mdash; Enraged Death Mauler + Amplify Damage.",
+        "Sharp Tooth Sayer":        "Anti-caster Overseer who leeches Max HP whenever his melee swings connect.",
+        "Threash Socket":           "Chilling Siege Beast Charge &amp; Stomp applying Amplify Damage on hit.",
+        "Bonesaw Breaker":          "Charging Reanimated Barbarian behind Spellbreaker resists who enrages below 50% HP.",
+        "Frozenstein":              "Chilling armored Yeti anchor with heavy Crushing Blow slams.",
+        "Snapchip Shatter":         "Frozen Horror Arctic Blast &amp; Chill paired with Max HP leech on hit.",
+        "Pindleskin":               "Lethal Reanimated Charge stacking Juggernaut Crushing Blow + Ravager Amplify Damage.",
+        "Nihlathak Boss":           "Corpse Explosion &amp; Lower Resist Hex behind Spellbreaker resists (weak to Steel!).",
+        "Ancient Barbarian 1":      "Fire-forged Whirlwind tank with Crushing Blow and heavy Physical armor.",
+        "Ancient Barbarian 2":      "3-axe chilling Double Throw Marksman volley.",
+        "Ancient Barbarian 3":      "Lightning-charged Leap Attack bruiser who drops guard and enrages below 50% HP.",
+        "Baal Subject 1":           "Cinderborn Fallen Shaman lobbing Fireballs while resurrecting fast Cursed Ravager Warped Ones.",
+        "Baal Subject 2":           "Poison &amp; Magic Unraveler artillery amplified by Lower Resist Hex.",
+        "Baal Subject 3":           "Cinderborn-empowered Council Hydras who snaps into Enraged melee below 50% HP.",
+        "Baal Subject 4":           "Venom Lord melee &amp; Poison wall behind anti-caster Spellbreaker resists.",
+        "Baal Subject 5":           "Armored Minion of Destruction Smite/Crushing Blow anchor that enrages below 50% HP.",
+    }
+
     su_sections_html = []
     for act_title, entries in su_display_acts:
         rows_h = []
@@ -899,11 +1040,14 @@ def _build_monsters_tab_html() -> str:
             a1, a2 = SUPERUNIQUE_ARCHETYPES.get(su_key, ("Juggernaut", "Ravager"))
             bg = "#120e0a" if idx % 2 == 0 else "#17120c"
             pretty_name = pretty_su_names.get(su_key, su_key)
+            cls_id = su_cls_by_name.get(su_key, "")
+            hud_html = _render_hud_html(cls_id, (a1, a2))
+            slap = su_slap_notes.get(su_key, "")
             rows_h.append(
                 f'<tr bgcolor="{bg}">'
-                f'<td><b class="d2-bright-gold">{html.escape(pretty_name)}</b></td>'
-                f'<td style="color:#b8aa96;">{html.escape(zone)}</td>'
-                f'<td>{badge(a1)} <span style="color:#f0f0f0;font-weight:bold;">+</span> {badge(a2)}</td>'
+                f'<td><b class="d2-bright-gold">{html.escape(pretty_name)}</b><br><span style="font-size:11px;color:#9b8d7a;">{html.escape(zone)}</span></td>'
+                f'<td>{hud_html}</td>'
+                f'<td style="font-size:12px;color:#c8baa5;">{slap}</td>'
                 f'</tr>'
             )
         su_sections_html.append(
@@ -915,6 +1059,7 @@ def _build_monsters_tab_html() -> str:
         (
             "Act I &mdash; Andariel, Maiden of Anguish",
             "Catacombs Level 4",
+            "andariel",
             ("Plaguebearer", "Ravager"),
             "High-tempo poison &amp; melee hunter with sweeping Venom Spray volleys and punishing physical claws. Fire vulnerability rewards Fire casters and Ruby-socketed weapons.",
             "Venomous Frenzy (&lt;50% HP, P1&ndash;P8): accelerates pursuit and attack cadence while leaving lingering poison ground hazards that force constant repositioning.",
@@ -922,6 +1067,7 @@ def _build_monsters_tab_html() -> str:
         (
             "Act II &mdash; Duriel, Lord of Pain",
             "Tal Rasha's Chamber",
+            "duriel",
             ("Frostbound", "Juggernaut"),
             "Crushing armored juggernaut inside a claustrophobic arena &mdash; Holy Freeze aura, heavy Smite/Charge slams, and high Physical + Cold durability.",
             "Permafrost Rampage (&lt;50% HP, P1&ndash;P8): widens Holy Freeze pressure and triggers radial Frost Novas on Charge/Smite impacts.",
@@ -929,13 +1075,15 @@ def _build_monsters_tab_html() -> str:
         (
             "Act III &mdash; Mephisto, Lord of Hatred",
             "Durance of Hate Level 3",
-            ("Stormcaller", "Frostbound"),
+            "mephisto",
+            ("Frostbound", "Stormcaller"),
             "Arcane storm caster combining high-variance Lightning bolts, piercing Skull Missiles, Blizzard zones, and Frost Nova bursts.",
             "Hatred's Tempest (&lt;50% HP, P1&ndash;P8): expands PrimeBolt fans, adds splitting skull sparks, and widens Frost Nova coverage.",
         ),
         (
             "Act IV &mdash; Diablo, Lord of Terror",
             "The Chaos Sanctuary",
+            "diablo",
             ("Cinderborn", "Stormcaller"),
             "The classic Sanctuary apex duel &mdash; Red Lightning Hose, expanding Fire Nova rings, Firestorm lanes, Cold Touch, and Bone Prisons.",
             "Cataclysm of Terror (&lt;50% HP, P1&ndash;P8): faster pursuit, lingering ember bursts along Firestorm trails, and extended Firewall lanes.",
@@ -943,6 +1091,7 @@ def _build_monsters_tab_html() -> str:
         (
             "Act V &mdash; Baal, Lord of Destruction",
             "The Worldstone Chamber",
+            "baalcrab",
             ("Hexweaver", "Spellbreaker"),
             "Endgame reality-warper wielding Hoarfrost Wedge knockback waves, Mana Rift drain, Festering Appendages, teleportation, and Decrepify/Blood Mana pressure.",
             "Destruction Unbound (&lt;50% HP, P1&ndash;P8): unleashes secondary radial Nova sparks, wider Hoarfrost Wedges, and heavier Mana Rift / tentacle pressure.",
@@ -950,13 +1099,17 @@ def _build_monsters_tab_html() -> str:
     ]
 
     boss_cards_html = []
-    for btitle, bzone, (ba1, ba2), bkit, bphase2 in act_bosses:
+    for btitle, bzone, bmid, (ba1, ba2), bkit, bphase2 in act_bosses:
+        if ARCHETYPE_IDS.get(ba1, 99) > ARCHETYPE_IDS.get(ba2, 99):
+            ba1, ba2 = ba2, ba1
+        boss_hud = _render_hud_html(bmid, None)
         boss_cards_html.append(
             f'<div style="border:1px solid #5c4b32;background:#14100b;padding:12px 16px;margin:0 0 10px 0;">'
             f'  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:1px solid #3a2e1f;padding-bottom:6px;margin-bottom:8px;">'
             f'    <span style="font-size:15px;font-weight:bold;color:#f5e1a4;">{btitle}</span>'
             f'    <span style="font-size:12px;color:#b8aa96;">{bzone} &nbsp;|&nbsp; Apex Pair: {badge(ba1)} <span style="color:#f0f0f0;font-weight:bold;">+</span> {badge(ba2)}</span>'
             f'  </div>'
+            f'  <div style="margin:0 0 6px 0;"><b class="d2-dim" style="font-size:11.5px;">In-Game HUD:</b> &nbsp;{boss_hud}</div>'
             f'  <p style="margin:0 0 6px 0;font-size:13px;line-height:1.55;color:#d8cbb8;"><b class="d2-gold">Signature Kit:</b> {bkit}</p>'
             f'  <p style="margin:0;font-size:13px;line-height:1.55;color:#d8cbb8;"><b style="color:#fc4646;">Phase 2 Enrage:</b> {bphase2}</p>'
             f'</div>'
@@ -1056,8 +1209,8 @@ def _build_monsters_tab_html() -> str:
         <div class="section-sub">One clean, color-coded tactical archetype per Random Unique (P1&ndash;P8) &mdash; zero 5-keyword affix walls</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
-        Every Random Unique rolls <b>1 of 11 semantic archetypes</b> from its monster family's diegetic pool (e.g., Skeletons never roll <i>Blooddrinker</i>; only missile-firing families roll <i>Marksman</i>), rendered on a single unified HUD line below the health bar with its exact live resistances and weaknesses. Values below scale across <b>Normal / Nightmare / Hell</b> (plus <b>+{p_scale}% per extra player</b> in both Co-Op and offline <code>/players N</code>), and the HUD updates <b>live in real time</b> whenever Armor Break (<i>Amplify Damage</i> = 2 Tiers; <i>Decrepify / Taunt / War Cry</i> = 1 Tier, stopping cleanly at Neutral) or Enrage shifts a monster's tier.<br>
-        <b class="d2-gold">Minion Inheritance:</b> A Unique's pack minions inherit a <b>{min_scale}% echo</b> of their leader's archetype identity (displayed as <code>&lt;Archetype&gt; minion</code>) and <b>retain it even after their leader falls</b>, while keeping their base monster resistances and skipping leader-only curses, Crushing Blow, and Multishot.
+        Every Random Unique rolls <b>1 of 11 semantic archetypes</b> from its monster family's diegetic pool (e.g., Skeletons never roll <i>Blooddrinker</i>; only missile-firing families roll <i>Marksman</i>), rendered on a single unified HUD line below the health bar with its exact live resistances and weaknesses. Values below scale across <b>Normal / Nightmare / Hell</b> (plus <b>+{p_scale}% per extra player</b> in both Co-Op and offline <code>/players N</code>), and the HUD updates <b>live in real time</b> whenever Armor Break (<i>Wither Armor</i> = 2 Tiers; <i>Decrepify / Taunt / War Cry</i> = 1 Tier, stopping cleanly at Neutral) or Enrage shifts a monster's tier.<br>
+        <b class="d2-gold">Minion Inheritance:</b> A Unique's pack minions inherit a <b>{min_scale}% echo</b> of their leader's scaling boons, <b>1-step toned-down major resistances</b> (<code>+3 &rarr; +2</code>, <code>+2 &rarr; +1</code>) while preserving <code>+1</code> resists and full archetype busts so the same counterplay applies to the whole pack, plus <b>Ravager Cursed (Amplify Damage)</b> on hit (displayed as <code>&lt;Archetype&gt; minion</code>, retained even after their leader falls), while skipping leader-only auras, Crushing Blow, Open Wounds, and Multishot.
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:10px 0 14px 0;">
         <div style="border:1px solid #5a4628;background:#0e0b08;padding:6px;border-radius:3px;">
@@ -1095,13 +1248,13 @@ def _build_monsters_tab_html() -> str:
         <div class="section-sub">Named Sanctuary champions combine 2 hand-curated archetypes transparently on the same grammar</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
-        Every SuperUnique stacks <b>2 curated archetypes</b> (displayed as <code>Archetype 1 + Archetype 2</code>) with transparent boons, busts, and net resistances &mdash; for example, <i>The Smith</i> (<b>Juggernaut + Cinderborn</b>) balances Juggernaut's <code>+35%</code> Physical DR against Cinderborn's <code>-35%</code> Physical DR for neutral Physical resistance plus heavy Fire + Physical blows. Stacking guardrails cap combined Enhanced Damage at <code>{ed_cap}</code>, combined Speed at <code>{spd_cap}</code>, and all Resistances at <code>95%</code> to prevent unfair vanilla one-shot spikes.
+        Every SuperUnique stacks <b>2 curated archetypes</b> in canonical priority order with transparent boons, busts, and clamped 5-level resistances &mdash; for example, <i>Hephasto the Armorer</i> (<b>Cinderborn + Juggernaut</b>) combines Juggernaut's <code>+3 Tiers</code> Physical armor with Cinderborn's <code>-1 Tier</code> Fire Law for a clean <code>Res: Fire++, Phys++</code> forge brute. Stacking guardrails cap combined Enhanced Damage at <code>{ed_cap}</code>, combined Speed at <code>{spd_cap}</code>, and all Resistances at <code>Res++</code> (<code>75% / 85% / 95%</code>) &mdash; clamped <i>before</i> Armor Break so debuffs always strip cleanly.
       </div>
       <table width="100%" border="1" cellpadding="4" cellspacing="0" bordercolor="#5c4b32" class="arreat-table">
         <tr bgcolor="#1a140e" class="table-subhdr">
-          <th width="30%" align="left">SuperUnique</th>
-          <th width="34%" align="left">Location</th>
-          <th width="36%" align="left">Curated Dual-Archetype Pair</th>
+          <th width="22%" align="left">SuperUnique &amp; Zone</th>
+          <th width="42%" align="left">Exact In-Game HUD</th>
+          <th width="36%" align="left">Signature Threat (What Slaps)</th>
         </tr>
         {"".join(su_sections_html)}
       </table>
@@ -1310,7 +1463,7 @@ def _build_monsters_tab_html() -> str:
             <p style="margin-top:0;">Grounded in <b>Overview Pillar 2</b> (<i>Bounded Rationality</i> &amp; <i>System 1 / System 2</i> attention): per monster family, Castalia's diegetic pools narrow each zone to <b>4&ndash;7 valid archetypes</b> (<code>2.0&ndash;2.8 bits</code>). Crucially, we aligned our <b>6-color palette across every system in the game</b> &mdash; Gems, Horadric Crafting, Monster Archetypes, Live HUD badges, Elemental Conduit Staves, and item sprite tints all speak the exact same color language. You never re-learn a separate legend for crafting vs. combat vs. loot: Red means Fire, Purple means Magic, and Silver-White means Physical <i>(with one affectionate nod to 25 years of Diablo II nostalgia: high-ED Cruel weapons still gleam obsidian black)</i>.</p>
 
             <h3 class="d2-bright-gold">2. Eliminating Behind-the-Scenes Spreadsheet Math</h3>
-            <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 1</b> (<i>Combinatorial Grammar</i>): vanilla hides every resistance between <code>-100%</code> and <code>99%</code>, forces wiki lookups, and layers stacking <code>-Enemy Res</code> gear, Sunder charms, and opaque <code>1/5th</code> immunity-breaking penalties on top. Castalia deletes that hidden spreadsheet completely. Every monster sits on one visible 5-tier grid (<code>Weak--</code>, <code>Weak</code>, neutral, <code>Res</code>, <code>Res++</code>) capped at <b>95%</b> in Hell (exact parity with the player <code>95%</code> max-res cap). With <b>zero player elemental pierce</b>, elemental badges are always honest &mdash; and for pure Physical builds, <b>Armor Break</b> (<i>Taunt / War Cry / Decrepify</i> = 1 Tier; <i>Amplify Damage</i> = 2 Tiers) pops <code>Res: Phys</code> / <code>Res: Phys++</code> right off the live HUD, stopping cleanly at Neutral. One glance at the health bar gives you everything you need to act.</p>
+            <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 1</b> (<i>Combinatorial Grammar</i>): vanilla hides every resistance between <code>-100%</code> and <code>99%</code>, forces wiki lookups, and layers stacking <code>-Enemy Res</code> gear, Sunder charms, and opaque <code>1/5th</code> immunity-breaking penalties on top. Castalia deletes that hidden spreadsheet completely. Every monster sits on one visible 5-tier grid (<code>Weak--</code>, <code>Weak</code>, neutral, <code>Res</code>, <code>Res++</code>) capped at <b>95%</b> in Hell (exact parity with the player <code>95%</code> max-res cap). With <b>zero player elemental pierce</b>, elemental badges are always honest &mdash; and for pure Physical builds, <b>Armor Break</b> (<i>Taunt / War Cry / Decrepify</i> = 1 Tier; <i>Wither Armor</i> = 2 Tiers) pops <code>Res: Phys</code> / <code>Res: Phys++</code> right off the live HUD, stopping cleanly at Neutral. One glance at the health bar gives you everything you need to act.</p>
           </td>
           <td width="50%" valign="top" bgcolor="#0e0b08">
             <h3 class="d2-bright-gold" style="margin-top:0;">3. Asymmetric Tradeoffs &amp; Bounded Lethality</h3>
@@ -2661,8 +2814,11 @@ def build_site() -> str:
         </ul>
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px 0;">
           <a href="https://github.com/grant0711/d2r-castalia/releases/latest/download/CastaliaLauncher-Setup.exe" target="_blank" rel="noopener" style="display:inline-block;background:#3a2b14;border:1px solid #d4af37;color:#f5e1a4;font-weight:bold;padding:8px 16px;text-decoration:none;border-radius:3px;">&#11015; Download Castalia Launcher Installer (Windows x64)</a>
-          <a href="https://d2rloader.net/" target="_blank" rel="noopener" style="display:inline-block;background:#1a1510;border:1px solid #5a4628;color:#8cd0ff;padding:8px 14px;text-decoration:none;border-radius:3px;">Install D2RLoader (Required) &#8599;</a>
+          <a href="https://d2rloader.net/" target="_blank" rel="noopener" style="display:inline-block;background:#1a1510;border:1px solid #5a4628;color:#8cd0ff;padding:8px 14px;text-decoration:none;border-radius:3px;">Install D2RLoader 1.4.2-beta (Required) &#8599;</a>
           <a href="https://discord.gg/3mMNCnaze4" target="_blank" rel="noopener" style="display:inline-block;background:#1a1510;border:1px solid #5a4628;color:#a8b4ff;padding:8px 14px;text-decoration:none;border-radius:3px;">Join Co-Op Discord &#8599;</a>
+        </div>
+        <div style="border-left:3px solid #6db3f2;background:#0f1419;padding:8px 12px;margin:0 0 12px 0;font-size:12.5px;line-height:1.55;color:#cfe2f3;">
+          <b style="color:#8cd0ff;">D2RLoader 1.4.2-beta Recommended:</b> Fixes TCP/IP guest join refusals after a host plays a game, eliminates the manual Steam <code>.build.config</code> workaround, and resolves the RTX 50-series DLSS black-world bug. <b>Co-Op note:</b> All party members must upgrade to <code>1.4.2-beta</code> together (1.4.2 hosts and 1.4.1 guests cannot join each other).
         </div>
         <details style="margin:0 0 14px 0;border:1px solid #3a2e1f;background:#0f0c08;padding:8px 12px;border-radius:3px;">
           <summary style="cursor:pointer;color:#d4af37;font-weight:bold;">Linux / Steam Deck Install Instructions (Proton / Wine)</summary>

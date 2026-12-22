@@ -64,6 +64,16 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
             if mid in ("andariel", "duriel", "mephisto", "diablo", "baalcrab", "griswold", "smith", "radament", "izual", "hephasto"):
                 ad_n, ad_nm, ad_h = int(r.get("aidist") or "0"), int(r.get("aidist(N)") or "0"), int(r.get("aidist(H)") or "0")
                 self.assertTrue(42 <= ad_n < ad_nm < ad_h)
+            if mid in (
+                "andariel", "duriel", "mephisto", "diablo", "baalcrab",
+                "bloodraven", "griswold", "smith", "radament", "summoner",
+                "maggotqueen1", "darkelder", "izual", "hephasto", "nihlathakboss",
+                "ancientbarb1", "ancientbarb2", "ancientbarb3", "cowking",
+            ):
+                for sfx, ok in (("", {-65, -30, 5, 40, 75}), ("(N)", {-55, -20, 15, 50, 85}), ("(H)", {-45, -10, 25, 60, 95})):
+                    for elem in ("Dm", "Ma", "Fi", "Li", "Co", "Po"):
+                        v = int(r.get(f"Res{elem}{sfx}") or "0")
+                        self.assertIn(v, ok, f"Boss {mid} Res{elem}{sfx}={v} violates 5-level grid {sorted(ok)}")
 
             if (
                 r.get("isSpawn") != "1"

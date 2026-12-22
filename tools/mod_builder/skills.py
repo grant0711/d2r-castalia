@@ -423,11 +423,18 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
     # 100% free for parallel srvdofunc auras (e.g. Pal Corpse Reap on cc1) and combat itemevents.
 
     # Physical resistance strip alignment with Castalia's ±35%/±70% resistance grid:
-    # Amplify Damage = 2-tier Armor Break (-70% PDR), Decrepify = 1-tier Armor Break (-35% PDR/Slow/Dmg).
+    # Wither Armor (internal skill 66 `Amplify Damage`) = 2-tier Armor Break (-70% PDR) with distinct
+    # `witherarmor` state, `defense_curse` overlay, `curseweaken` silver ring, and custom shatter audio
+    # (leaving states.txt ID 9 `amplifydamage` untouched for Ravager monsters cursing players).
+    # Decrepify = 1-tier Armor Break (-35% PDR/Slow/Dmg).
     for _r in s_rows:
         sk_name = (_r.get("skill") or "").strip()
         if sk_name == "Amplify Damage":
             _r["Param5"] = "70"
+            _r["auratargetstate"] = "witherarmor"
+            _r["cltmissilea"] = "curseweaken"
+            # Leave ItemCastSound empty so armor-shatter audio (states.txt onsound) only plays on OFF -> ON transition
+            _r["ItemCastSound"] = ""
         elif sk_name == "Decrepify":
             _r["Param5"] = "-35"
     for _dr in d_rows:
@@ -542,15 +549,103 @@ def build_skill_strings(cfg: dict) -> str:
         # the Expedition Summoning Stone's `Summon Ally` skill, so bake its name & tooltip statically.
         (5008, "skillan219", "Summon Ally"),
         (5007, "skillld219", "Opens a 15-second one-way portal from Town for fallen allies"),
-        # Castalia Armor Break tooltips (Amplify Damage = 2 tiers, Decrepify = 1 tier)
+        # Castalia Armor Break tooltips (Wither Armor = 2 tiers, Decrepify = 1 tier)
         (61190, "ModArmorBreakTiers", "Armor Break: %d Tiers"),
+        (0, "skillname66", "Wither Armor"),
+        (0, "skillsd66", "curse - breaks enemy physical armor"),
         (0, "skillld66", "curses enemies, breaking up to 2 tiers of armor"),
+        (0, "skillan66", "Wither Armor"),
         (0, "skillld87", "curses enemies, slowing, weakening, and breaking armor"),
     ]
     for eng in CLASS_ENGINES:
         updates.extend(eng.string_updates())
     entries = upsert_string_entries(entries, updates)
     return write_strings_json("skills.json", entries)
+
+
+def _build_wither_armor_overlay() -> str:
+    """Register Castalia's dedicated curdled-blood `wither_armor` overlay in overlay.txt + HD VFX."""
+    import json as _json
+    import os
+    import shutil as _shutil
+    from mod_builder.common import MOD_ROOT
+
+    ov_headers, ov_rows = read_excel_tsv("overlay.txt")
+    by_ov = {r.get("overlay", ""): r for r in ov_rows if r.get("overlay")}
+    if "wither_armor" not in by_ov and "defense_curse" in by_ov:
+        max_id = max(int(r["*ID"]) for r in ov_rows if (r.get("*ID") or "").isdigit())
+        w = dict(by_ov["defense_curse"])
+        w["overlay"] = "wither_armor"
+        w["*ID"] = str(max_id + 1)
+        w["Red"] = "90"
+        w["Green"] = "8"
+        w["Blue"] = "12"
+        ov_rows.append(w)
+    ov_txt_path = write_excel_tsv("overlay.txt", ov_headers, ov_rows)
+
+    src_dir = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "assets", "vfx", "wither_armor",
+    )
+    grad_dst = os.path.join(MOD_ROOT, "data", "hd", "vfx", "textures", "gradient")
+    vfx_dst = os.path.join(MOD_ROOT, "data", "hd", "vfx", "particles", "overlays", "common", "wither_armor")
+    ov_json_dst = os.path.join(MOD_ROOT, "data", "hd", "overlays", "common", "wither_armor.json")
+    os.makedirs(grad_dst, exist_ok=True)
+    os.makedirs(vfx_dst, exist_ok=True)
+    os.makedirs(os.path.dirname(ov_json_dst), exist_ok=True)
+
+    tex_files = (
+        "t_fx_wither_grd1_castal.texture",
+        "t_fx_wither_grd2_castalia.texture",
+        "t_fx_wither_grd3_castali.texture",
+    )
+    for fn in tex_files:
+        sp = os.path.join(src_dir, fn)
+        if os.path.isfile(sp):
+            _shutil.copy2(sp, os.path.join(grad_dst, fn))
+    p_src = os.path.join(src_dir, "vfx_wither_armor.particles")
+    if os.path.isfile(p_src):
+        _shutil.copy2(p_src, os.path.join(vfx_dst, "vfx_wither_armor.particles"))
+
+    ov_def = {
+        "dependencies": {
+            "particles": [{"path": "data/hd/vfx/particles/overlays/common/wither_armor/vfx_wither_armor.particles"}],
+            "models": [],
+            "skeletons": [],
+            "animations": [],
+            "textures": [
+                {"path": "data/hd/vfx/textures/light/T_FX_light_basic_glow.texture"},
+                {"path": "data/hd/vfx/textures/gradient/t_fx_wither_grd1_castal.texture"},
+                {"path": "data/hd/vfx/textures/gradient/t_fx_wither_grd2_castalia.texture"},
+                {"path": "data/hd/vfx/textures/gradient/t_fx_wither_grd3_castali.texture"},
+            ],
+            "physics": [],
+            "json": [],
+            "variantdata": [],
+            "objecteffects": [],
+            "other": [],
+        },
+        "type": "OverlayDefinition",
+        "name": "wither_armor",
+        "entities": [
+            {
+                "type": "Entity",
+                "name": "entity_root",
+                "id": 3263132523,
+                "components": [
+                    {
+                        "type": "VfxDefinitionComponent",
+                        "name": "entity_root_VfxDefinition",
+                        "filename": "data/hd/vfx/particles/overlays/common/wither_armor/vfx_wither_armor.particles",
+                        "hardKillOnDestroy": False,
+                    }
+                ],
+            }
+        ],
+    }
+    with open(ov_json_dst, "w", encoding="utf-8") as f:
+        _json.dump(ov_def, f, separators=(",", ":"))
+    return f"{ov_txt_path}, {ov_json_dst}"
 
 
 def build_skills_all(cfg: dict) -> str:
@@ -590,4 +685,5 @@ def build_skills_all(cfg: dict) -> str:
     p21 = f"{len(skill_order.remap_state_machines(run_started_at))} state machines skill-id remapped"
     from mod_builder.classes.doc_gen import sync_class_docs
     p22 = f"{len(sync_class_docs())} class docs synced"
-    return f"{p0}, {p1}, {p2}, {p3}, {p4}, {p5}, {p6}, {p7}, {p8}, {p9}, {p10}, {p11}, {p12}, {p13}, {p14}, {p15}, {p16}, {p17}, {p18}, {p19}, {p20}, {p21}, {p22}"
+    p23 = _build_wither_armor_overlay()
+    return f"{p0}, {p1}, {p2}, {p3}, {p4}, {p5}, {p6}, {p7}, {p8}, {p9}, {p10}, {p11}, {p12}, {p13}, {p14}, {p15}, {p16}, {p17}, {p18}, {p19}, {p20}, {p21}, {p22}, {p23}"

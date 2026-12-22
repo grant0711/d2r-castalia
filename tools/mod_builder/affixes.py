@@ -2365,6 +2365,8 @@ def build_affix_strings(cfg: dict) -> str:
         (60097, "Luminous", "Luminous"),
         (60098, "Solar", "Solar"),
         (60099, "Slotted", "Slotted"),
+        (0, "of Damage Amplification", "of Wither Armor"),
+        (0, "of Amplify Damage", "of Wither Armor"),
     ]
     p_aff = update_mod_strings_json("item-nameaffixes.json", updates)
     p_mod = update_mod_strings_json(

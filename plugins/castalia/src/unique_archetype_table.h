@@ -22,6 +22,8 @@ enum class Archetype : uint8_t {
 
 inline constexpr uint8_t  kArchetypeCount          = 11u;
 inline constexpr uint32_t kAmplifyDamageSkillId    = 66u;
+inline constexpr uint32_t kWitherArmorStateId      = 237u;
+inline constexpr uint32_t kBarWarCryDebuffStateId  = 242u;
 inline constexpr uint32_t kMonLowerResistSkillId   = 458u;
 inline constexpr uint32_t kMonHexweaverAuraSkillId = 459u;
 inline constexpr uint16_t kDefaultArchetypeMask    = 0x330u;
@@ -812,11 +814,11 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [2] skeleton3
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [3] skeleton4
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [4] skeleton5
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [5] zombie1
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [6] zombie2
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [7] zombie3
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [8] zombie4
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [9] zombie5
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [5] zombie1
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [6] zombie2
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [7] zombie3
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [8] zombie4
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [9] zombie5
     { 1u, { 0, 0, 0, 2, -1, 0 } }, // [10] bighead1
     { 1u, { 0, 0, 0, 2, -1, 0 } }, // [11] bighead2
     { 1u, { 0, 0, 0, 2, -2, 0 } }, // [12] bighead3
@@ -903,11 +905,11 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 0u, { 0, 0, 0, 2, -2, 0 } }, // [93] scarab3
     { 0u, { 0, 0, 0, 2, -2, 0 } }, // [94] scarab4
     { 0u, { 0, 0, 0, 2, -2, 0 } }, // [95] scarab5
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [96] mummy1
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [97] mummy2
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [98] mummy3
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [99] mummy4
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [100] mummy5
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [96] mummy1
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [97] mummy2
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [98] mummy3
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [99] mummy4
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [100] mummy5
     { 2u, { 0, 2, 0, 0, 0, 0 } }, // [101] unraveler1
     { 2u, { 0, 2, 0, 0, 0, 0 } }, // [102] unraveler2
     { 2u, { 0, 2, 0, 0, 0, 0 } }, // [103] unraveler3
@@ -963,7 +965,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [153] hellmeteor
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [154] charsi
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [155] warriv1
-    { 1u, { 0, 0, -1, 1, 1, 2 } }, // [156] andariel
+    { 1u, { 1, 0, -1, 0, 0, 2 } }, // [156] andariel
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [157] bird1
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [158] bird2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [159] bat
@@ -1018,7 +1020,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [208] crownest3
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [209] crownest4
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [210] meshif1
-    { 1u, { 1, 1, -1, -1, 2, 1 } }, // [211] duriel
+    { 1u, { 1, 0, 0, 0, 2, 0 } }, // [211] duriel
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [212] bonefetish1
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [213] bonefetish2
     { 2u, { -2, 0, 0, 0, 0, 2 } }, // [214] bonefetish3
@@ -1036,7 +1038,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [226] bloodmage5
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [227] maggot
     { 0u, { 0, 0, 0, 0, 1, 1 } }, // [228] sarcophagus
-    { 2u, { 0, 0, 0, 0, 1, 1 } }, // [229] radament
+    { 2u, { 1, 1, 0, 0, 0, 1 } }, // [229] radament
     { 0u, { 0, 0, 0, 0, 2, 2 } }, // [230] firebeast
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [231] iceglobe
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [232] lightningbeast
@@ -1049,21 +1051,21 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 0u, { 0, 1, 0, -1, 0, 0 } }, // [239] cantor2
     { 0u, { 0, 1, 0, -1, 0, 0 } }, // [240] cantor3
     { 0u, { 0, 1, 0, -1, 0, 0 } }, // [241] cantor4
-    { 1u, { -1, -1, -1, 2, 2, 2 } }, // [242] mephisto
-    { 1u, { 1, -1, 2, 2, -1, 1 } }, // [243] diablo
+    { 1u, { 0, 0, 0, 1, 2, 1 } }, // [242] mephisto
+    { 1u, { 1, 0, 2, 2, 0, 0 } }, // [243] diablo
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [244] cain2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [245] cain3
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [246] cain4
     { 0u, { 0, 0, 0, -2, 0, 2 } }, // [247] frogdemon1
     { 0u, { 0, 0, 0, -2, 0, 2 } }, // [248] frogdemon2
     { 0u, { 0, 0, 0, -2, 0, 2 } }, // [249] frogdemon3
-    { 0u, { 0, 0, 1, 1, 1, 0 } }, // [250] summoner
+    { 0u, { 0, 1, 0, 0, 1, 0 } }, // [250] summoner
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [251] tyrael1
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [252] asheara
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [253] hratli
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [254] alkor
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [255] ormus
-    { 0u, { 1, 1, 1, 1, 2, 1 } }, // [256] izual
+    { 0u, { 1, 0, 0, 0, 2, 0 } }, // [256] izual
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [257] halbu
     { 0u, { 0, 0, 0, -2, 0, 2 } }, // [258] tentacle1
     { 0u, { 0, 0, 0, -2, 0, 2 } }, // [259] tentacle2
@@ -1074,7 +1076,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [264] meshif2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [265] cain5
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [266] navi
-    { 1u, { 0, 1, 1, 1, 1, 1 } }, // [267] bloodraven
+    { 1u, { 0, 0, 1, 0, 0, 1 } }, // [267] bloodraven
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [268] bug
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [269] scorpion
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [270] rogue2
@@ -1091,11 +1093,11 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 1u, { 0, 0, 2, 0, -2, 0 } }, // [281] fetishshaman4
     { 1u, { 0, 0, 2, 0, -2, 0 } }, // [282] fetishshaman5
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [283] larva
-    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [284] maggotqueen1
-    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [285] maggotqueen2
-    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [286] maggotqueen3
-    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [287] maggotqueen4
-    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [288] maggotqueen5
+    { 0u, { 0, 0, 0, 0, 0, 1 } }, // [284] maggotqueen1
+    { 0u, { 0, 0, 0, 0, 0, 1 } }, // [285] maggotqueen2
+    { 0u, { 0, 0, 0, 0, 0, 1 } }, // [286] maggotqueen3
+    { 0u, { 0, 0, 0, 0, 0, 1 } }, // [287] maggotqueen4
+    { 0u, { 0, 0, 0, 0, 0, 1 } }, // [288] maggotqueen5
     { 8u, { 1, 0, 0, 0, 1, 0 } }, // [289] claygolem
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [290] bloodgolem
     { 8u, { 0, 0, 0, 1, 0, 2 } }, // [291] irongolem
@@ -1172,7 +1174,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 1u, { 0, 0, 2, 0, -2, 0 } }, // [362] megademon3
     { 10u, { 0, 0, 0, 0, 0, 0 } }, // [363] necroskeleton
     { 10u, { 0, 0, 1, 1, 1, 2 } }, // [364] necromage
-    { 2u, { 0, 0, 0, 0, 0, 1 } }, // [365] griswold
+    { 2u, { 0, 0, -1, 0, 0, 1 } }, // [365] griswold
     { 8u, { 0, 0, 0, 0, 0, 2 } }, // [366] compellingorb
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [367] tyrael2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [368] darkwanderer
@@ -1209,14 +1211,14 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [399] fetishblow4
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [400] fetishblow5
     { 8u, { 2, 2, 2, 2, 2, 2 } }, // [401] mephistospirit
-    { 1u, { 0, 0, 0, 0, 0, -2 } }, // [402] smith
+    { 1u, { 0, 0, 1, 0, 0, 0 } }, // [402] smith
     { 0u, { 0, 0, 0, 0, 2, 2 } }, // [403] trappedsoul1
     { 0u, { 0, 0, 0, 0, 2, 2 } }, // [404] trappedsoul2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [405] jamella
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [406] izualghost
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [407] fetish11
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [408] malachai
-    { 1u, { 0, 0, 0, 0, 0, -2 } }, // [409] hephasto
+    { 1u, { 0, 0, 1, 0, 0, 0 } }, // [409] hephasto
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [410] wakeofdestruction
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [411] chargeboltsentry
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [412] lightningsentry
@@ -1333,7 +1335,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 8u, { 0, 0, 0, 0, 0, 2 } }, // [523] act5barb2
     { 0u, { 0, 0, 0, 0, 1, 2 } }, // [524] barricadewall1
     { 0u, { 0, 0, 0, 0, 1, 2 } }, // [525] barricadewall2
-    { 0u, { 0, 0, 0, 0, 2, 2 } }, // [526] nihlathakboss
+    { 0u, { 1, 0, 0, 0, 1, 1 } }, // [526] nihlathakboss
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [527] drehyaiced
     { 0u, { 0, 0, 1, 2, 2, 0 } }, // [528] evilhut
     { 0u, { 0, 0, 0, 0, 0, -1 } }, // [529] deathmauler1
@@ -1348,16 +1350,16 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [538] ancientstatue2
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [539] ancientstatue3
     { 0u, { 1, 0, 1, 0, 0, 0 } }, // [540] ancientbarb1
-    { 0u, { 1, 0, 0, 0, 0, 0 } }, // [541] ancientbarb2
-    { 0u, { 1, 0, 0, 0, 1, 0 } }, // [542] ancientbarb3
+    { 0u, { 1, 0, 0, 0, 1, 0 } }, // [541] ancientbarb2
+    { 0u, { 0, 0, 0, 0, 0, 0 } }, // [542] ancientbarb3
     { 9u, { 0, 0, 1, 1, 1, 1 } }, // [543] baalthrone
-    { 1u, { 0, 1, 1, -1, 1, -1 } }, // [544] baalcrab
+    { 1u, { 0, 1, 1, 0, 1, 0 } }, // [544] baalcrab
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [545] baaltaunt
-    { 1u, { 0, 0, -2, 0, 0, 2 } }, // [546] putriddefiler1
-    { 1u, { 0, 0, -2, 0, 0, 2 } }, // [547] putriddefiler2
-    { 1u, { 0, 0, -2, 0, 0, 2 } }, // [548] putriddefiler3
-    { 1u, { 0, 0, -2, 0, 0, 2 } }, // [549] putriddefiler4
-    { 1u, { 0, 0, -2, 0, 0, 2 } }, // [550] putriddefiler5
+    { 1u, { 0, 0, -1, 0, 0, 2 } }, // [546] putriddefiler1
+    { 1u, { 0, 0, -1, 0, 0, 2 } }, // [547] putriddefiler2
+    { 1u, { 0, 0, -1, 0, 0, 2 } }, // [548] putriddefiler3
+    { 1u, { 0, 0, -1, 0, 0, 2 } }, // [549] putriddefiler4
+    { 1u, { 0, 0, -1, 0, 0, 2 } }, // [550] putriddefiler5
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [551] painworm1
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [552] painworm2
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [553] painworm3
@@ -1510,7 +1512,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 2u, { 0, -1, 1, 0, 0, 0 } }, // [700] dkfig2
     { 2u, { -1, 0, 0, 0, 2, 0 } }, // [701] dkmag1
     { 2u, { -1, 0, 0, 0, 2, 0 } }, // [702] dkmag2
-    { 2u, { 0, 0, -2, 0, 0, 2 } }, // [703] mummy6
+    { 2u, { 0, 0, -1, 0, 0, 2 } }, // [703] mummy6
     { 1u, { 0, 0, 1, 1, 1, 1 } }, // [704] ubermephisto
     { 1u, { 1, 1, 2, 2, 2, 2 } }, // [705] uberdiablo
     { 0u, { 1, 1, 1, 1, 2, 1 } }, // [706] uberizual
@@ -1543,7 +1545,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 2u, { 1, 0, 0, 2, 0, 0 } }, // [733] willowisp8
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [734] horse
     { 0u, { 0, 0, 0, 0, 0, 0 } }, // [735] cowking
-    { 2u, { 0, 1, 0, 0, 0, 1 } }, // [736] darkelder
+    { 2u, { 0, 1, -1, 0, 0, 1 } }, // [736] darkelder
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [737] pig
     { 8u, { 0, 0, 0, 0, 0, 0 } }, // [738] seagull
     { 0u, { 0, 0, 2, 0, -2, 0 } }, // [739] suicideminion9
@@ -1755,70 +1757,70 @@ struct SuperUniqueSpec {
 inline constexpr size_t kSuperUniqueTableCount = 66u;
 inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(1u), static_cast<Archetype>(7u), 58u }, // [0] Bishibosh
-    { static_cast<Archetype>(5u), static_cast<Archetype>(4u), 648u }, // [1] Bonebreak
+    { static_cast<Archetype>(4u), static_cast<Archetype>(6u), 648u }, // [1] Bonebreak
     { static_cast<Archetype>(2u), static_cast<Archetype>(11u), 613u }, // [2] Coldcrow
     { static_cast<Archetype>(3u), static_cast<Archetype>(10u), 20u }, // [3] Rakanishu
     { static_cast<Archetype>(5u), static_cast<Archetype>(10u), 25u }, // [4] Treehead WoodFist
     { static_cast<Archetype>(5u), static_cast<Archetype>(8u), 365u }, // [5] Griswold
     { static_cast<Archetype>(1u), static_cast<Archetype>(8u), 46u }, // [6] The Countess
-    { static_cast<Archetype>(2u), static_cast<Archetype>(6u), 11u }, // [7] Pitspawn Fouldog
+    { static_cast<Archetype>(3u), static_cast<Archetype>(6u), 11u }, // [7] Pitspawn Fouldog
     { static_cast<Archetype>(1u), static_cast<Archetype>(11u), 66u }, // [8] Flamespike the Crawler
-    { static_cast<Archetype>(4u), static_cast<Archetype>(2u), 276u }, // [9] Boneash
+    { static_cast<Archetype>(4u), static_cast<Archetype>(11u), 276u }, // [9] Boneash
     { static_cast<Archetype>(4u), static_cast<Archetype>(7u), 229u }, // [10] Radament
-    { static_cast<Archetype>(6u), static_cast<Archetype>(8u), 83u }, // [11] Bloodwitch the Wild
+    { static_cast<Archetype>(8u), static_cast<Archetype>(10u), 83u }, // [11] Bloodwitch the Wild
     { static_cast<Archetype>(3u), static_cast<Archetype>(6u), 75u }, // [12] Fangskin
     { static_cast<Archetype>(3u), static_cast<Archetype>(9u), 92u }, // [13] Beetleburst
     { static_cast<Archetype>(2u), static_cast<Archetype>(5u), 97u }, // [14] Leatherarm
-    { static_cast<Archetype>(4u), static_cast<Archetype>(2u), 284u }, // [15] Coldworm the Burrower
+    { static_cast<Archetype>(2u), static_cast<Archetype>(4u), 284u }, // [15] Coldworm the Burrower
     { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 31u }, // [16] Fire Eye
-    { static_cast<Archetype>(6u), static_cast<Archetype>(4u), 736u }, // [17] Dark Elder
-    { static_cast<Archetype>(7u), static_cast<Archetype>(2u), 250u }, // [18] The Summoner
-    { static_cast<Archetype>(3u), static_cast<Archetype>(7u), 103u }, // [19] Ancient Kaa the Soulless
-    { static_cast<Archetype>(5u), static_cast<Archetype>(1u), 402u }, // [20] The Smith
-    { static_cast<Archetype>(10u), static_cast<Archetype>(4u), 125u }, // [21] Web Mage the Burning
-    { static_cast<Archetype>(1u), static_cast<Archetype>(7u), 281u }, // [22] Witch Doctor Endugu
+    { static_cast<Archetype>(3u), static_cast<Archetype>(4u), 736u }, // [17] Dark Elder
+    { static_cast<Archetype>(2u), static_cast<Archetype>(7u), 250u }, // [18] The Summoner
+    { static_cast<Archetype>(6u), static_cast<Archetype>(7u), 103u }, // [19] Ancient Kaa the Soulless
+    { static_cast<Archetype>(1u), static_cast<Archetype>(10u), 402u }, // [20] The Smith
+    { static_cast<Archetype>(1u), static_cast<Archetype>(4u), 125u }, // [21] Web Mage the Burning
+    { static_cast<Archetype>(1u), static_cast<Archetype>(9u), 281u }, // [22] Witch Doctor Endugu
     { static_cast<Archetype>(3u), static_cast<Archetype>(10u), 129u }, // [23] Stormtree
     { static_cast<Archetype>(6u), static_cast<Archetype>(8u), 47u }, // [24] Sarina the Battlemaid
-    { static_cast<Archetype>(2u), static_cast<Archetype>(8u), 138u }, // [25] Icehawk Riftwing
-    { static_cast<Archetype>(7u), static_cast<Archetype>(6u), 345u }, // [26] Ismail Vilehand
-    { static_cast<Archetype>(1u), static_cast<Archetype>(5u), 346u }, // [27] Geleb Flamefinger
+    { static_cast<Archetype>(2u), static_cast<Archetype>(3u), 138u }, // [25] Icehawk Riftwing
+    { static_cast<Archetype>(6u), static_cast<Archetype>(7u), 345u }, // [26] Ismail Vilehand
+    { static_cast<Archetype>(1u), static_cast<Archetype>(3u), 346u }, // [27] Geleb Flamefinger
     { static_cast<Archetype>(3u), static_cast<Archetype>(7u), 347u }, // [28] Bremm Sparkfist
     { static_cast<Archetype>(2u), static_cast<Archetype>(9u), 345u }, // [29] Toorc Icefist
-    { static_cast<Archetype>(9u), static_cast<Archetype>(8u), 346u }, // [30] Wyand Voidfinger
-    { static_cast<Archetype>(6u), static_cast<Archetype>(10u), 347u }, // [31] Maffer Dragonhand
-    { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 362u }, // [32] Winged Death
-    { static_cast<Archetype>(3u), static_cast<Archetype>(7u), 120u }, // [33] The Tormentor
+    { static_cast<Archetype>(6u), static_cast<Archetype>(9u), 346u }, // [30] Wyand Voidfinger
+    { static_cast<Archetype>(7u), static_cast<Archetype>(10u), 347u }, // [31] Maffer Dragonhand
+    { static_cast<Archetype>(1u), static_cast<Archetype>(4u), 362u }, // [32] Winged Death
+    { static_cast<Archetype>(3u), static_cast<Archetype>(11u), 120u }, // [33] The Tormentor
     { static_cast<Archetype>(4u), static_cast<Archetype>(8u), 299u }, // [34] Taintbreeder
-    { static_cast<Archetype>(2u), static_cast<Archetype>(8u), 308u }, // [35] Riftwraith the Cannibal
+    { static_cast<Archetype>(7u), static_cast<Archetype>(8u), 308u }, // [35] Riftwraith the Cannibal
     { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 362u }, // [36] Infector of Souls
     { static_cast<Archetype>(7u), static_cast<Archetype>(9u), 312u }, // [37] Lord De Seis
-    { static_cast<Archetype>(1u), static_cast<Archetype>(7u), 306u }, // [38] Grand Vizier of Chaos
+    { static_cast<Archetype>(7u), static_cast<Archetype>(11u), 306u }, // [38] Grand Vizier of Chaos
     { static_cast<Archetype>(3u), static_cast<Archetype>(5u), 735u }, // [39] The Cow King
     { static_cast<Archetype>(4u), static_cast<Archetype>(5u), 5u }, // [40] Corpsefire
-    { static_cast<Archetype>(5u), static_cast<Archetype>(1u), 409u }, // [41] The Feature Creep
+    { static_cast<Archetype>(1u), static_cast<Archetype>(5u), 409u }, // [41] The Feature Creep
     { static_cast<Archetype>(5u), static_cast<Archetype>(10u), 479u }, // [42] Siege Boss
-    { static_cast<Archetype>(5u), static_cast<Archetype>(1u), 540u }, // [43] Ancient Barbarian 1
-    { static_cast<Archetype>(9u), static_cast<Archetype>(3u), 541u }, // [44] Ancient Barbarian 2
-    { static_cast<Archetype>(10u), static_cast<Archetype>(2u), 542u }, // [45] Ancient Barbarian 3
+    { static_cast<Archetype>(1u), static_cast<Archetype>(5u), 540u }, // [43] Ancient Barbarian 1
+    { static_cast<Archetype>(2u), static_cast<Archetype>(11u), 541u }, // [44] Ancient Barbarian 2
+    { static_cast<Archetype>(3u), static_cast<Archetype>(10u), 542u }, // [45] Ancient Barbarian 3
     { static_cast<Archetype>(1u), static_cast<Archetype>(10u), 508u }, // [46] Axe Dweller
-    { static_cast<Archetype>(6u), static_cast<Archetype>(10u), 437u }, // [47] Bonesaw Breaker
-    { static_cast<Archetype>(2u), static_cast<Archetype>(1u), 494u }, // [48] Dac Farren
-    { static_cast<Archetype>(6u), static_cast<Archetype>(1u), 453u }, // [49] Megaflow Rectifier
-    { static_cast<Archetype>(10u), static_cast<Archetype>(6u), 529u }, // [50] Eyeback Unleashed
-    { static_cast<Archetype>(5u), static_cast<Archetype>(9u), 443u }, // [51] Threash Socket
-    { static_cast<Archetype>(6u), static_cast<Archetype>(1u), 440u }, // [52] Pindleskin
-    { static_cast<Archetype>(2u), static_cast<Archetype>(10u), 505u }, // [53] Snapchip Shatter
-    { static_cast<Archetype>(1u), static_cast<Archetype>(11u), 472u }, // [54] Anodized Elite
-    { static_cast<Archetype>(2u), static_cast<Archetype>(7u), 475u }, // [55] Vinvear Molech
-    { static_cast<Archetype>(8u), static_cast<Archetype>(5u), 481u }, // [56] Sharp Tooth Sayer
-    { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 496u }, // [57] Magma Torquer
-    { static_cast<Archetype>(3u), static_cast<Archetype>(6u), 533u }, // [58] Blaze Ripper
+    { static_cast<Archetype>(9u), static_cast<Archetype>(10u), 437u }, // [47] Bonesaw Breaker
+    { static_cast<Archetype>(1u), static_cast<Archetype>(2u), 494u }, // [48] Dac Farren
+    { static_cast<Archetype>(6u), static_cast<Archetype>(9u), 453u }, // [49] Megaflow Rectifier
+    { static_cast<Archetype>(6u), static_cast<Archetype>(10u), 529u }, // [50] Eyeback Unleashed
+    { static_cast<Archetype>(2u), static_cast<Archetype>(6u), 443u }, // [51] Threash Socket
+    { static_cast<Archetype>(5u), static_cast<Archetype>(6u), 440u }, // [52] Pindleskin
+    { static_cast<Archetype>(2u), static_cast<Archetype>(8u), 505u }, // [53] Snapchip Shatter
+    { static_cast<Archetype>(8u), static_cast<Archetype>(11u), 472u }, // [54] Anodized Elite
+    { static_cast<Archetype>(9u), static_cast<Archetype>(11u), 475u }, // [55] Vinvear Molech
+    { static_cast<Archetype>(8u), static_cast<Archetype>(9u), 481u }, // [56] Sharp Tooth Sayer
+    { static_cast<Archetype>(1u), static_cast<Archetype>(3u), 496u }, // [57] Magma Torquer
+    { static_cast<Archetype>(3u), static_cast<Archetype>(8u), 533u }, // [58] Blaze Ripper
     { static_cast<Archetype>(2u), static_cast<Archetype>(5u), 449u }, // [59] Frozenstein
     { static_cast<Archetype>(7u), static_cast<Archetype>(9u), 526u }, // [60] Nihlathak Boss
-    { static_cast<Archetype>(1u), static_cast<Archetype>(7u), 62u }, // [61] Baal Subject 1
+    { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 62u }, // [61] Baal Subject 1
     { static_cast<Archetype>(4u), static_cast<Archetype>(7u), 105u }, // [62] Baal Subject 2
-    { static_cast<Archetype>(3u), static_cast<Archetype>(9u), 557u }, // [63] Baal Subject 3
-    { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 558u }, // [64] Baal Subject 4
+    { static_cast<Archetype>(1u), static_cast<Archetype>(10u), 557u }, // [63] Baal Subject 3
+    { static_cast<Archetype>(4u), static_cast<Archetype>(9u), 558u }, // [64] Baal Subject 4
     { static_cast<Archetype>(5u), static_cast<Archetype>(10u), 571u }, // [65] Baal Subject 5
 };
 

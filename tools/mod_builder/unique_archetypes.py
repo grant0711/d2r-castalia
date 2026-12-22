@@ -105,74 +105,74 @@ DEFAULT_FALLBACK_POOL = ["Juggernaut", "Ravager", "Berserker", "Spellbreaker"]
 SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     # Act 1
     "Bishibosh":               ("Cinderborn",   "Hexweaver"),
-    "Bonebreak":               ("Juggernaut",   "Plaguebearer"),
+    "Bonebreak":               ("Plaguebearer", "Ravager"),
     "Coldcrow":                ("Frostbound",   "Marksman"),
     "Rakanishu":               ("Stormcaller",  "Berserker"),
     "Treehead WoodFist":       ("Juggernaut",   "Berserker"),
     "Griswold":                ("Juggernaut",   "Blooddrinker"),
     "The Countess":            ("Cinderborn",   "Blooddrinker"),
-    "Pitspawn Fouldog":        ("Frostbound",   "Ravager"),
+    "Pitspawn Fouldog":        ("Stormcaller",  "Ravager"),
     "Flamespike the Crawler":  ("Cinderborn",   "Marksman"),
-    "Boneash":                 ("Plaguebearer", "Frostbound"),
+    "Boneash":                 ("Plaguebearer", "Marksman"),
     "Corpsefire":              ("Plaguebearer", "Juggernaut"),
-    "The Smith":               ("Juggernaut",   "Cinderborn"),
+    "The Smith":               ("Cinderborn",   "Berserker"),
     # Act 2
     "Radament":                ("Plaguebearer", "Hexweaver"),
-    "Bloodwitch the Wild":     ("Ravager",      "Blooddrinker"),
+    "Bloodwitch the Wild":     ("Blooddrinker", "Berserker"),
     "Fangskin":                ("Stormcaller",  "Ravager"),
     "Beetleburst":             ("Stormcaller",  "Spellbreaker"),
     "Leatherarm":              ("Frostbound",   "Juggernaut"),   # Creeping Feature
-    "Coldworm the Burrower":   ("Plaguebearer", "Frostbound"),
+    "Coldworm the Burrower":   ("Frostbound",   "Plaguebearer"),
     "Fire Eye":                ("Cinderborn",   "Ravager"),
-    "Dark Elder":              ("Ravager",      "Plaguebearer"),
-    "The Summoner":            ("Hexweaver",    "Frostbound"),
-    "Ancient Kaa the Soulless":("Stormcaller",  "Hexweaver"),
+    "Dark Elder":              ("Stormcaller",  "Plaguebearer"),
+    "The Summoner":            ("Frostbound",   "Hexweaver"),
+    "Ancient Kaa the Soulless":("Ravager",      "Hexweaver"),
     # Act 3
-    "Web Mage the Burning":    ("Berserker",    "Plaguebearer"), # Sszark the Burning
-    "Witch Doctor Endugu":     ("Cinderborn",   "Hexweaver"),
+    "Web Mage the Burning":    ("Cinderborn",   "Plaguebearer"), # Sszark the Burning
+    "Witch Doctor Endugu":     ("Cinderborn",   "Spellbreaker"),
     "Stormtree":               ("Stormcaller",  "Berserker"),
     "Sarina the Battlemaid":   ("Ravager",      "Blooddrinker"),
-    "Icehawk Riftwing":        ("Frostbound",   "Blooddrinker"),
-    "Ismail Vilehand":         ("Hexweaver",    "Ravager"),
-    "Geleb Flamefinger":       ("Cinderborn",   "Juggernaut"),
+    "Icehawk Riftwing":        ("Frostbound",   "Stormcaller"),
+    "Ismail Vilehand":         ("Ravager",      "Hexweaver"),
+    "Geleb Flamefinger":       ("Cinderborn",   "Stormcaller"),
     "Bremm Sparkfist":         ("Stormcaller",  "Hexweaver"),
     "Toorc Icefist":           ("Frostbound",   "Spellbreaker"),
-    "Wyand Voidfinger":        ("Spellbreaker", "Blooddrinker"),
-    "Maffer Dragonhand":       ("Ravager",      "Berserker"),
+    "Wyand Voidfinger":        ("Ravager",      "Spellbreaker"),
+    "Maffer Dragonhand":       ("Hexweaver",    "Berserker"),
     # Act 4
-    "Winged Death":            ("Cinderborn",   "Ravager"),
-    "The Tormentor":           ("Stormcaller",  "Hexweaver"),
+    "Winged Death":            ("Cinderborn",   "Plaguebearer"),
+    "The Tormentor":           ("Stormcaller",  "Marksman"),
     "Taintbreeder":            ("Plaguebearer", "Blooddrinker"),
-    "Riftwraith the Cannibal": ("Frostbound",   "Blooddrinker"),
+    "Riftwraith the Cannibal": ("Hexweaver",    "Blooddrinker"),
     "Infector of Souls":       ("Cinderborn",   "Ravager"),
     "Lord De Seis":            ("Hexweaver",    "Spellbreaker"),
-    "Grand Vizier of Chaos":   ("Cinderborn",   "Hexweaver"),
+    "Grand Vizier of Chaos":   ("Hexweaver",    "Marksman"),
     "The Cow King":            ("Stormcaller",  "Juggernaut"),
-    "The Feature Creep":       ("Juggernaut",   "Cinderborn"),   # Hephasto the Armorer
+    "The Feature Creep":       ("Cinderborn",   "Juggernaut"),   # Hephasto the Armorer
     # Act 5
     "Siege Boss":              ("Juggernaut",   "Berserker"),    # Shenk the Overseer
-    "Ancient Barbarian 1":     ("Juggernaut",   "Cinderborn"),   # Talic
-    "Ancient Barbarian 2":     ("Spellbreaker", "Stormcaller"),  # Madawc
-    "Ancient Barbarian 3":     ("Berserker",    "Frostbound"),   # Korlic
+    "Ancient Barbarian 1":     ("Cinderborn",   "Juggernaut"),   # Talic
+    "Ancient Barbarian 2":     ("Frostbound",   "Marksman"),     # Madawc
+    "Ancient Barbarian 3":     ("Stormcaller",  "Berserker"),    # Korlic
     "Axe Dweller":             ("Cinderborn",   "Berserker"),
-    "Bonesaw Breaker":         ("Ravager",      "Berserker"),
-    "Dac Farren":              ("Frostbound",   "Cinderborn"),
-    "Megaflow Rectifier":      ("Ravager",      "Cinderborn"),   # Eldritch the Rectifier
-    "Eyeback Unleashed":       ("Berserker",    "Ravager"),
-    "Threash Socket":          ("Juggernaut",   "Spellbreaker"),
-    "Pindleskin":              ("Ravager",      "Cinderborn"),
-    "Snapchip Shatter":        ("Frostbound",   "Berserker"),
-    "Anodized Elite":          ("Cinderborn",   "Marksman"),
-    "Vinvear Molech":          ("Frostbound",   "Hexweaver"),
-    "Sharp Tooth Sayer":       ("Blooddrinker", "Juggernaut"),
-    "Magma Torquer":           ("Cinderborn",   "Ravager"),
-    "Blaze Ripper":            ("Stormcaller",  "Ravager"),
+    "Bonesaw Breaker":         ("Spellbreaker", "Berserker"),
+    "Dac Farren":              ("Cinderborn",   "Frostbound"),
+    "Megaflow Rectifier":      ("Ravager",      "Spellbreaker"), # Eldritch the Rectifier
+    "Eyeback Unleashed":       ("Ravager",      "Berserker"),
+    "Threash Socket":          ("Frostbound",   "Ravager"),
+    "Pindleskin":              ("Juggernaut",   "Ravager"),
+    "Snapchip Shatter":        ("Frostbound",   "Blooddrinker"),
+    "Anodized Elite":          ("Blooddrinker", "Marksman"),
+    "Vinvear Molech":          ("Spellbreaker", "Marksman"),
+    "Sharp Tooth Sayer":       ("Blooddrinker", "Spellbreaker"),
+    "Magma Torquer":           ("Cinderborn",   "Stormcaller"),
+    "Blaze Ripper":            ("Stormcaller",  "Blooddrinker"),
     "Frozenstein":             ("Frostbound",   "Juggernaut"),
     "Nihlathak Boss":          ("Hexweaver",    "Spellbreaker"),
-    "Baal Subject 1":          ("Cinderborn",   "Hexweaver"),    # Colenzo
+    "Baal Subject 1":          ("Cinderborn",   "Ravager"),      # Colenzo
     "Baal Subject 2":          ("Plaguebearer", "Hexweaver"),    # Achmel
-    "Baal Subject 3":          ("Stormcaller",  "Spellbreaker"), # Bartuc
-    "Baal Subject 4":          ("Cinderborn",   "Ravager"),      # Ventar
+    "Baal Subject 3":          ("Cinderborn",   "Berserker"),    # Bartuc
+    "Baal Subject 4":          ("Plaguebearer", "Spellbreaker"), # Ventar
     "Baal Subject 5":          ("Juggernaut",   "Berserker"),    # Lister
 }
 
@@ -188,11 +188,14 @@ def _names_to_mask(names: list[str]) -> int:
 def generate_unique_archetype_header() -> str:
     monstats_path = os.path.join(MOD_EXCEL, "monstats.txt")
     skills_path = os.path.join(MOD_EXCEL, "skills.txt")
+    states_path = os.path.join(MOD_EXCEL, "states.txt")
     levels_path = os.path.join(MOD_EXCEL, "levels.txt")
 
     # Resolve MonLowerResist & MonHexweaverAura skill IDs from built skills.txt
     mon_lr_id = 458
     mon_hw_id = 459
+    wither_state_id = 237
+    warcry_debuff_state_id = 242
     if os.path.isfile(skills_path):
         with open(skills_path, "r", encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f, delimiter="\t"):
@@ -201,6 +204,14 @@ def generate_unique_archetype_header() -> str:
                     mon_lr_id = int(row["*Id"])
                 elif sk == "MonHexweaverAura":
                     mon_hw_id = int(row["*Id"])
+    if os.path.isfile(states_path):
+        with open(states_path, "r", encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f, delimiter="\t"):
+                st_nm = (row.get("state") or "").strip()
+                if st_nm == "witherarmor":
+                    wither_state_id = int(row["*ID"])
+                elif st_nm == "bar_warcry_debuff":
+                    warcry_debuff_state_id = int(row["*ID"])
 
     # Build per-level (normalMaxMlvl, nmMaxMlvl) cutoffs from levels.txt for 100% exact difficulty resolution
     level_cutoffs: dict[int, tuple[int, int, str]] = {}
@@ -327,6 +338,8 @@ def generate_unique_archetype_header() -> str:
         "",
         "inline constexpr uint8_t  kArchetypeCount          = 11u;",
         "inline constexpr uint32_t kAmplifyDamageSkillId    = 66u;",
+        f"inline constexpr uint32_t kWitherArmorStateId      = {wither_state_id}u;",
+        f"inline constexpr uint32_t kBarWarCryDebuffStateId  = {warcry_debuff_state_id}u;",
         f"inline constexpr uint32_t kMonLowerResistSkillId   = {mon_lr_id}u;",
         f"inline constexpr uint32_t kMonHexweaverAuraSkillId = {mon_hw_id}u;",
         f"inline constexpr uint16_t kDefaultArchetypeMask    = 0x{fallback_mask:03X}u;",
@@ -448,6 +461,8 @@ def generate_unique_archetype_header() -> str:
     for idx in range(max_su_idx + 1):
         if idx in su_specs:
             a1, a2, cid, su_name = su_specs[idx]
+            if a1 > 0 and a2 > 0 and a1 > a2:
+                a1, a2 = a2, a1
             lines.append(
                 f"    {{ static_cast<Archetype>({a1}u), static_cast<Archetype>({a2}u), {cid}u }}, // [{idx}] {su_name}"
             )

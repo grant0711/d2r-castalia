@@ -435,6 +435,15 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
         self.assertFalse(os.path.exists(cast_save_dir))
         self.assertTrue(os.path.isfile(vanilla_save))
 
+    def test_d2rloader_min_version_enforces_1_4_2(self):
+        self.assertEqual(CastaliaHub.MIN_D2RLOADER_VERSION, (1, 4, 2))
+        self.assertEqual(CastaliaHub.check_d2rloader_compat("1.4.1-beta"), "too_old")
+        self.assertTrue(CastaliaHub.is_d2rloader_outdated("1.4.1-beta"))
+        self.assertEqual(CastaliaHub.check_d2rloader_compat("1.4.2-beta"), "ok")
+        self.assertFalse(CastaliaHub.is_d2rloader_outdated("1.4.2-beta"))
+        self.assertEqual(CastaliaHub.check_d2rloader_compat("1.5.0"), "too_new")
+        self.assertIn("1.4.2-beta", CastaliaHub.D2RLOADER_DOWNLOAD_URL)
+
 
 if __name__ == "__main__":
     unittest.main()

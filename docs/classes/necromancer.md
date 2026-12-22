@@ -1,7 +1,7 @@
 # Castalia — Necromancer Rework Plan (Draft)
 
 > **Status:** Core Identity Drafted — Iterating on 30-Skill Layout & Engine Prototypes  
-> **Hard Castalia Boundaries:** Zero Runewords, zero player elemental/sunder pierce (`Lower Resist` removed; zero `passive_*_pierce` / `item_pierce_*_immunity`), **Lightning-only instant transmission** (no teleporting pets), heavily reigned-in physical resistance debuffs (`Amplify Damage` / `Decrepify`), 6-tier level grid (`1 / 8 / 16 / 24 / 32 / 40`).
+> **Hard Castalia Boundaries:** Zero Runewords, zero item/passive elemental/sunder pierce (`passive_*_pierce` / `item_pierce_*_immunity` banned; **Necromancer-exclusive `Lower Resist` ("Magic Break")** is allowed ONLY as a tight-radius active curse stripping **1 Tier** of bonus Fire/Cold/Ltng/Pois/Mag resistance **capped strictly at Neutral**, mirroring Physical Armor Break), **Lightning-only instant transmission** (no teleporting pets), snapped Armor Break (`Amplify Damage` = 2 Tiers / `Decrepify` = 1 Tier, stopping at Neutral), 6-tier level grid (`1 / 8 / 16 / 24 / 32 / 40`).
 
 ---
 
@@ -59,7 +59,7 @@ To keep co-op screens readable and eliminate vanilla's 8-summon bloat, redundant
 | 82 | R4C2 | 24 | Life Tap | **Life Tap** — Aggressive melee sustain enablement |
 | 86 | R5C1 | 32 | Attract | **Attract** — Single-target aggro magnet forcing nearby enemies to dogpile one monster |
 | 87 | R5C3 | 32 | Decrepify | **Decrepify** — Tempo control (Slow + `-Enemy Damage%` + capped **`-17%` PDR**, mutually exclusive with `Amp` & Barb `War Cry`) |
-| 91 | R6C2 | 40 | Lower Resist | **Death's Command** *(`srvdofunc = 155`, zero teleport)* — Non-curse undead swarm focus-fire (`calc1 = 0`, `calc2 = 5–8`) + flat `-PDR/-MDR` multi-hit amp |
+| 91 | R6C2 | 40 | Lower Resist | **Lower Resist ("Magic Break")** — Tight-radius Necromancer-exclusive curse stripping **1 Tier** (`-35%`) of bonus Fire, Cold, Lightning, Poison, and Magic resistance, **capped strictly at Neutral** (mirrors Physical Armor Break in `castalia.dll` `OnCastaliaStatRule`; never pushes Neutral/Weak foes lower; zero item/charge/proc sources). *(Alternative: `Death's Command` on another Curse slot such as `Iron Maiden` `Id 76`.)* |
 
 ### Tree 2: Poison & Bone (`SkillPage = 2`)
 | Id | Pos | Req | Vanilla Slot | Proposed Castalia Role |

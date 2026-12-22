@@ -433,7 +433,8 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
             _r["Param5"] = "70"
             _r["auratargetstate"] = "witherarmor"
             _r["cltmissilea"] = "curseweaken"
-            _r["ItemCastSound"] = "castalia_wither_armor"
+            # Leave ItemCastSound empty so armor-shatter audio (states.txt onsound) only plays on OFF -> ON transition
+            _r["ItemCastSound"] = ""
         elif sk_name == "Decrepify":
             _r["Param5"] = "-35"
     for _dr in d_rows:

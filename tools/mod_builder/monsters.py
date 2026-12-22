@@ -834,6 +834,8 @@ def build_levels(cfg: dict) -> str:
                 _hd["*Index"] = str(_max_sidx)
                 _hd["Redirect"] = ""
                 _hd["FileName"] = f"skill\\necromancer\\{_hd_name}.flac"
+                _hd["Volume Min"] = "255"
+                _hd["Volume Max"] = "255"
                 snd_rows.append(_hd)
                 _snd_by_name[_hd_name] = _hd
         _src_flac = _os_sfx.path.join(_assets_sfx_dir, _asset_fn)

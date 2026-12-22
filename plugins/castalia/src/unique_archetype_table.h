@@ -1773,7 +1773,7 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(1u), static_cast<Archetype>(6u), 31u }, // [16] Fire Eye
     { static_cast<Archetype>(3u), static_cast<Archetype>(4u), 736u }, // [17] Dark Elder
     { static_cast<Archetype>(2u), static_cast<Archetype>(7u), 250u }, // [18] The Summoner
-    { static_cast<Archetype>(3u), static_cast<Archetype>(7u), 103u }, // [19] Ancient Kaa the Soulless
+    { static_cast<Archetype>(6u), static_cast<Archetype>(7u), 103u }, // [19] Ancient Kaa the Soulless
     { static_cast<Archetype>(1u), static_cast<Archetype>(5u), 402u }, // [20] The Smith
     { static_cast<Archetype>(4u), static_cast<Archetype>(10u), 125u }, // [21] Web Mage the Burning
     { static_cast<Archetype>(1u), static_cast<Archetype>(9u), 281u }, // [22] Witch Doctor Endugu

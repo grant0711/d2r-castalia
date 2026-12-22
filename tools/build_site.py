@@ -993,7 +993,7 @@ def _build_monsters_tab_html() -> str:
         "Fangskin":                 "Lightning-charged Serpent Charge rush with Amplify Damage on hit.",
         "Fire Eye":                 "Fast Sand Raider rush combining Fire-enchanted slashes with Amplify Damage.",
         "The Summoner":             "Frostbound-empowered Glacial Spike &amp; Frost Nova amplified by Lower Resist Hex.",
-        "Ancient Kaa the Soulless": "Unraveler casting Lightning + Magic bolts under Lower Resist Hex.",
+        "Ancient Kaa the Soulless": "Fast Ravager skeleton pack swarming you while Kaa fires Magic-Mastery Unholy Bolts under Lower Resist Hex.",
         # Act 3
         "Web Mage the Burning":     "Venomous Giant Spider that snaps into high-speed Enraged bites below 50% HP.",
         "Witch Doctor Endugu":      "Cinderborn-empowered Fetish Inferno streams behind an anti-caster Spellbreaker shell.",

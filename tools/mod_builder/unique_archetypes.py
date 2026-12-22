@@ -126,7 +126,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "Fire Eye":                ("Cinderborn",   "Ravager"),
     "Dark Elder":              ("Stormcaller",  "Plaguebearer"),
     "The Summoner":            ("Frostbound",   "Hexweaver"),
-    "Ancient Kaa the Soulless":("Stormcaller",  "Hexweaver"),
+    "Ancient Kaa the Soulless":("Ravager",      "Hexweaver"),
     # Act 3
     "Web Mage the Burning":    ("Plaguebearer", "Berserker"),    # Sszark the Burning
     "Witch Doctor Endugu":     ("Cinderborn",   "Spellbreaker"),

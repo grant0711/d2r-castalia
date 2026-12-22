@@ -118,7 +118,7 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "The Smith":               ("Juggernaut",   "Cinderborn"),
     # Act 2
     "Radament":                ("Plaguebearer", "Hexweaver"),
-    "Bloodwitch the Wild":     ("Ravager",      "Blooddrinker"),
+    "Bloodwitch the Wild":     ("Blooddrinker", "Berserker"),
     "Fangskin":                ("Stormcaller",  "Ravager"),
     "Beetleburst":             ("Stormcaller",  "Spellbreaker"),
     "Leatherarm":              ("Frostbound",   "Juggernaut"),   # Creeping Feature

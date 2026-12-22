@@ -1765,7 +1765,7 @@ inline constexpr SuperUniqueSpec kSuperUniqueTable[66] = {
     { static_cast<Archetype>(1u), static_cast<Archetype>(11u), 66u }, // [8] Flamespike the Crawler
     { static_cast<Archetype>(4u), static_cast<Archetype>(2u), 276u }, // [9] Boneash
     { static_cast<Archetype>(4u), static_cast<Archetype>(7u), 229u }, // [10] Radament
-    { static_cast<Archetype>(6u), static_cast<Archetype>(8u), 83u }, // [11] Bloodwitch the Wild
+    { static_cast<Archetype>(8u), static_cast<Archetype>(10u), 83u }, // [11] Bloodwitch the Wild
     { static_cast<Archetype>(3u), static_cast<Archetype>(6u), 75u }, // [12] Fangskin
     { static_cast<Archetype>(3u), static_cast<Archetype>(9u), 92u }, // [13] Beetleburst
     { static_cast<Archetype>(2u), static_cast<Archetype>(5u), 97u }, // [14] Leatherarm

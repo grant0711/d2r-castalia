@@ -5034,12 +5034,19 @@ static void __cdecl OnCastaliaStatRule(
 					if (!hasArch) {
 						ast.classId = cid;
 						// Snap Ghostly Champions' hardcoded +50% Physical Resistance onto Castalia's
-						// exact 35%-step grid (+50% -> +35% = +1 Tier, both before and after Armor Break).
-						if (ev->value < 100) {
+						// exact 35%-step grid (+50% -> +35% = +1 Tier, or +0% when already innate +2),
+						// guarded on !(flags & 4u) instead of ev->value < 100 so +1/+2 Phys Res
+						// Ghostly Champions never cross into Physical Immune in NM/Hell and always
+						// strip cleanly under Armor Break.
+						const bool isInnatePhysImmune = (cid < CastaliaUnique::kClassArchetypePoolCount) &&
+							((CastaliaUnique::kMonsterHudMeta[cid].flags & 4u) != 0);
+						if (!isInnatePhysImmune) {
 							int32_t rem = (ev->value - diffBase) % 35;
 							if (rem < 0) rem += 35;
 							if (rem == 15) {
-								ev->value -= 15;
+								const int innatePhysStep = (cid < CastaliaUnique::kClassArchetypePoolCount)
+									? CastaliaUnique::kMonsterHudMeta[cid].resSteps[0] : 0;
+								ev->value -= (innatePhysStep >= 2) ? 50 : 15;
 							}
 						}
 					}

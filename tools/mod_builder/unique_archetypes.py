@@ -105,7 +105,7 @@ DEFAULT_FALLBACK_POOL = ["Juggernaut", "Ravager", "Berserker", "Spellbreaker"]
 SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     # Act 1
     "Bishibosh":               ("Cinderborn",   "Hexweaver"),
-    "Bonebreak":               ("Juggernaut",   "Plaguebearer"),
+    "Bonebreak":               ("Plaguebearer", "Juggernaut"),
     "Coldcrow":                ("Frostbound",   "Marksman"),
     "Rakanishu":               ("Stormcaller",  "Berserker"),
     "Treehead WoodFist":       ("Juggernaut",   "Berserker"),
@@ -113,66 +113,66 @@ SUPERUNIQUE_ARCHETYPES: dict[str, tuple[str, str]] = {
     "The Countess":            ("Cinderborn",   "Blooddrinker"),
     "Pitspawn Fouldog":        ("Frostbound",   "Ravager"),
     "Flamespike the Crawler":  ("Cinderborn",   "Marksman"),
-    "Boneash":                 ("Plaguebearer", "Frostbound"),
+    "Boneash":                 ("Plaguebearer", "Marksman"),
     "Corpsefire":              ("Plaguebearer", "Juggernaut"),
-    "The Smith":               ("Juggernaut",   "Cinderborn"),
+    "The Smith":               ("Juggernaut",   "Ravager"),
     # Act 2
     "Radament":                ("Plaguebearer", "Hexweaver"),
     "Bloodwitch the Wild":     ("Blooddrinker", "Berserker"),
     "Fangskin":                ("Stormcaller",  "Ravager"),
     "Beetleburst":             ("Stormcaller",  "Spellbreaker"),
     "Leatherarm":              ("Frostbound",   "Juggernaut"),   # Creeping Feature
-    "Coldworm the Burrower":   ("Plaguebearer", "Frostbound"),
+    "Coldworm the Burrower":   ("Frostbound",   "Plaguebearer"),
     "Fire Eye":                ("Cinderborn",   "Ravager"),
-    "Dark Elder":              ("Ravager",      "Plaguebearer"),
-    "The Summoner":            ("Hexweaver",    "Frostbound"),
+    "Dark Elder":              ("Stormcaller",  "Plaguebearer"),
+    "The Summoner":            ("Frostbound",   "Hexweaver"),
     "Ancient Kaa the Soulless":("Stormcaller",  "Hexweaver"),
     # Act 3
-    "Web Mage the Burning":    ("Berserker",    "Plaguebearer"), # Sszark the Burning
-    "Witch Doctor Endugu":     ("Cinderborn",   "Hexweaver"),
+    "Web Mage the Burning":    ("Plaguebearer", "Berserker"),    # Sszark the Burning
+    "Witch Doctor Endugu":     ("Cinderborn",   "Spellbreaker"),
     "Stormtree":               ("Stormcaller",  "Berserker"),
     "Sarina the Battlemaid":   ("Ravager",      "Blooddrinker"),
-    "Icehawk Riftwing":        ("Frostbound",   "Blooddrinker"),
-    "Ismail Vilehand":         ("Hexweaver",    "Ravager"),
-    "Geleb Flamefinger":       ("Cinderborn",   "Juggernaut"),
+    "Icehawk Riftwing":        ("Frostbound",   "Stormcaller"),
+    "Ismail Vilehand":         ("Ravager",      "Hexweaver"),
+    "Geleb Flamefinger":       ("Cinderborn",   "Spellbreaker"),
     "Bremm Sparkfist":         ("Stormcaller",  "Hexweaver"),
     "Toorc Icefist":           ("Frostbound",   "Spellbreaker"),
-    "Wyand Voidfinger":        ("Spellbreaker", "Blooddrinker"),
-    "Maffer Dragonhand":       ("Ravager",      "Berserker"),
+    "Wyand Voidfinger":        ("Ravager",      "Spellbreaker"),
+    "Maffer Dragonhand":       ("Hexweaver",    "Berserker"),
     # Act 4
-    "Winged Death":            ("Cinderborn",   "Ravager"),
-    "The Tormentor":           ("Stormcaller",  "Hexweaver"),
+    "Winged Death":            ("Cinderborn",   "Plaguebearer"),
+    "The Tormentor":           ("Stormcaller",  "Marksman"),
     "Taintbreeder":            ("Plaguebearer", "Blooddrinker"),
-    "Riftwraith the Cannibal": ("Frostbound",   "Blooddrinker"),
+    "Riftwraith the Cannibal": ("Hexweaver",    "Blooddrinker"),
     "Infector of Souls":       ("Cinderborn",   "Ravager"),
     "Lord De Seis":            ("Hexweaver",    "Spellbreaker"),
-    "Grand Vizier of Chaos":   ("Cinderborn",   "Hexweaver"),
+    "Grand Vizier of Chaos":   ("Hexweaver",    "Marksman"),
     "The Cow King":            ("Stormcaller",  "Juggernaut"),
-    "The Feature Creep":       ("Juggernaut",   "Cinderborn"),   # Hephasto the Armorer
+    "The Feature Creep":       ("Cinderborn",   "Juggernaut"),   # Hephasto the Armorer
     # Act 5
-    "Siege Boss":              ("Juggernaut",   "Berserker"),    # Shenk the Overseer
-    "Ancient Barbarian 1":     ("Juggernaut",   "Cinderborn"),   # Talic
-    "Ancient Barbarian 2":     ("Spellbreaker", "Stormcaller"),  # Madawc
-    "Ancient Barbarian 3":     ("Berserker",    "Frostbound"),   # Korlic
+    "Siege Boss":              ("Juggernaut",   "Hexweaver"),    # Shenk the Overseer
+    "Ancient Barbarian 1":     ("Cinderborn",   "Juggernaut"),   # Talic
+    "Ancient Barbarian 2":     ("Stormcaller",  "Spellbreaker"), # Madawc
+    "Ancient Barbarian 3":     ("Frostbound",   "Berserker"),    # Korlic
     "Axe Dweller":             ("Cinderborn",   "Berserker"),
-    "Bonesaw Breaker":         ("Ravager",      "Berserker"),
-    "Dac Farren":              ("Frostbound",   "Cinderborn"),
-    "Megaflow Rectifier":      ("Ravager",      "Cinderborn"),   # Eldritch the Rectifier
-    "Eyeback Unleashed":       ("Berserker",    "Ravager"),
+    "Bonesaw Breaker":         ("Spellbreaker", "Berserker"),
+    "Dac Farren":              ("Cinderborn",   "Frostbound"),
+    "Megaflow Rectifier":      ("Ravager",      "Spellbreaker"), # Eldritch the Rectifier
+    "Eyeback Unleashed":       ("Ravager",      "Berserker"),
     "Threash Socket":          ("Juggernaut",   "Spellbreaker"),
-    "Pindleskin":              ("Ravager",      "Cinderborn"),
+    "Pindleskin":              ("Juggernaut",   "Ravager"),
     "Snapchip Shatter":        ("Frostbound",   "Berserker"),
-    "Anodized Elite":          ("Cinderborn",   "Marksman"),
-    "Vinvear Molech":          ("Frostbound",   "Hexweaver"),
-    "Sharp Tooth Sayer":       ("Blooddrinker", "Juggernaut"),
-    "Magma Torquer":           ("Cinderborn",   "Ravager"),
-    "Blaze Ripper":            ("Stormcaller",  "Ravager"),
+    "Anodized Elite":          ("Blooddrinker", "Marksman"),
+    "Vinvear Molech":          ("Spellbreaker", "Marksman"),
+    "Sharp Tooth Sayer":       ("Blooddrinker", "Spellbreaker"),
+    "Magma Torquer":           ("Cinderborn",   "Stormcaller"),
+    "Blaze Ripper":            ("Stormcaller",  "Blooddrinker"),
     "Frozenstein":             ("Frostbound",   "Juggernaut"),
     "Nihlathak Boss":          ("Hexweaver",    "Spellbreaker"),
     "Baal Subject 1":          ("Cinderborn",   "Hexweaver"),    # Colenzo
     "Baal Subject 2":          ("Plaguebearer", "Hexweaver"),    # Achmel
-    "Baal Subject 3":          ("Stormcaller",  "Spellbreaker"), # Bartuc
-    "Baal Subject 4":          ("Cinderborn",   "Ravager"),      # Ventar
+    "Baal Subject 3":          ("Cinderborn",   "Berserker"),    # Bartuc
+    "Baal Subject 4":          ("Plaguebearer", "Spellbreaker"), # Ventar
     "Baal Subject 5":          ("Juggernaut",   "Berserker"),    # Lister
 }
 

@@ -26,6 +26,7 @@
 #include <D2RLPlugin/panels.h>
 #include <D2RLPlugin/resources.h>
 #include <D2RLPlugin/shared_events.h>
+#include <D2RLPlugin/sounds.h>
 #include <D2RLPlugin/stats.h>
 #include <D2RLPlugin/threads.h>
 #include <D2RLPlugin/widgets.h>
@@ -1350,8 +1351,15 @@ static const D2RL::NetworkService*   gNetSvc = nullptr;
 static const D2RL::LifecycleService* gLifeSvc = nullptr;
 static const D2RL::StatService*      gStatSvc = nullptr;
 static const D2RL::CombatService*    gCombatSvc = nullptr;
+static const D2RL::SoundService*     gSoundSvc  = nullptr;
 static D2RL::Combat::ListenerHandle  gAmpTimedStateHandle = D2RL::Combat::InvalidHandle;
 static D2RL::Combat::ListenerHandle  gAmpProcCastHandle   = D2RL::Combat::InvalidHandle;
+static D2RL::Combat::ListenerHandle  gArmorBreakSfxHandles[3] = {
+	D2RL::Combat::InvalidHandle,
+	D2RL::Combat::InvalidHandle,
+	D2RL::Combat::InvalidHandle,
+};
+static std::atomic<uint32_t>         gLastArmorBreakSfxTick{ 0u };
 static const D2RL::EncounterService* gEncounterSvc = nullptr;
 static D2RL::Encounters::ProviderHandle gEncounterProvider = D2RL::Encounters::InvalidProviderHandle;
 static const D2RL::OverlayService*   gOverlaySvc = nullptr;
@@ -4916,6 +4924,46 @@ static void __cdecl OnAmpDamageTimedState(
 	}
 }
 
+static void __cdecl PlayArmorBreakSfxUiCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!ctx || !gSoundSvc || !gSoundSvc->playSound) return;
+	D2RL::Sounds::SoundRequest req{};
+	req.structSize = D2RL::Sounds::SoundRequestSize;
+	req.kind       = D2RL::Sounds::SoundKind::Name;
+	req.soundId    = 0u;
+	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
+	req.name       = "castalia_wither_armor";
+	req.source     = D2RL::Units::InvalidHandle;
+	req.volume     = 1.0f;
+	req.reserved   = 0u;
+	gSoundSvc->playSound(ctx, &req, nullptr);
+}
+
+static void __cdecl OnArmorBreakSfxTimedState(
+	const D2RL::PluginContext* ctx,
+	D2RL::Combat::TimedStateEvent* ev,
+	void* /*userData*/
+) noexcept {
+	if (!ev || !ev->targetUnit || ev->target.type != D2RL::Lifecycle::UnitType::Monster) return;
+	// Only play the armor-shatter cue on initial OFF -> ON transition, not refreshes.
+	if (ev->hasExisting != 0u) return;
+	if (!gSoundSvc || !gSoundSvc->playSound || !gThreadSvc || !gThreadSvc->runOnUiThread) return;
+
+	uint8_t diffHint = 0xFFu;
+	if (D2RL::Combat::HasTimedStateEventField(ev, D2RL::Combat::TimedStateEventRootOwnerFieldEnd) &&
+		ev->difficulty <= 2u) {
+		diffHint = static_cast<uint8_t>(ev->difficulty);
+	}
+	if (!IsMonsterPhysResistant(ctx, ev->target.id, ev->targetUnit, diffHint)) return;
+
+	// ~280ms cooldown (7 ticks) so AoE War Cry / Decrepify plays one clean break cue per cast.
+	const uint32_t now = gTickCount;
+	uint32_t prev = gLastArmorBreakSfxTick.load(std::memory_order_relaxed);
+	if (now >= prev && (now - prev) < 7u) return;
+	if (!gLastArmorBreakSfxTick.compare_exchange_strong(prev, now, std::memory_order_relaxed)) return;
+
+	gThreadSvc->runOnUiThread(ctx, &PlayArmorBreakSfxUiCb, nullptr);
+}
+
 static void __cdecl OnAmpDamageProcCast(
 	const D2RL::PluginContext* ctx,
 	D2RL::Combat::ProcCastEvent* ev,
@@ -6855,6 +6903,9 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 	if (gCtx->QueryService(&gWidgetSvc) != D2RL::ServiceQueryResult::Success) {
 		gWidgetSvc = nullptr;
 	}
+	if (gCtx->QueryService(&gSoundSvc) != D2RL::ServiceQueryResult::Success) {
+		gSoundSvc = nullptr;
+	}
 	if (gCtx->QueryService(&gCombatSvc) == D2RL::ServiceQueryResult::Success && gCombatSvc) {
 		if (gCombatSvc->registerTimedStateListener) {
 			D2RL::Combat::TimedStateListener ampLst{};
@@ -6867,6 +6918,20 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 			const auto arc = gCombatSvc->registerTimedStateListener(gCtx, &ampLst, &gAmpTimedStateHandle);
 			LogLine("[CastaliaCore] registerTimedStateListener(witherarmor=%u) rc=%u",
 				CastaliaUnique::kWitherArmorStateId, static_cast<uint32_t>(arc));
+
+			const uint32_t breakStates[3] = { 27u, 60u, CastaliaUnique::kBarWarCryDebuffStateId }; // taunt, decrepify, bar_warcry_debuff
+			for (int i = 0; i < 3; ++i) {
+				D2RL::Combat::TimedStateListener bLst{};
+				bLst.structSize = D2RL::Combat::TimedStateListenerSize;
+				bLst.flags      = 0;
+				bLst.priority   = 0;
+				bLst.stateId    = breakStates[i];
+				bLst.callback   = &OnArmorBreakSfxTimedState;
+				bLst.userData   = nullptr;
+				const auto brc = gCombatSvc->registerTimedStateListener(gCtx, &bLst, &gArmorBreakSfxHandles[i]);
+				LogLine("[CastaliaCore] registerTimedStateListener(armor_break_sfx=%u) rc=%u",
+					breakStates[i], static_cast<uint32_t>(brc));
+			}
 		}
 		if (gCombatSvc->registerProcCastListener) {
 			D2RL::Combat::ProcCastListener procLst{};
@@ -6894,11 +6959,18 @@ static void ShutdownPlugin() {
 			if (gAmpProcCastHandle != D2RL::Combat::InvalidHandle) {
 				gCombatSvc->unregisterListener(gCtx, gAmpProcCastHandle);
 			}
+			for (int i = 0; i < 3; ++i) {
+				if (gArmorBreakSfxHandles[i] != D2RL::Combat::InvalidHandle) {
+					gCombatSvc->unregisterListener(gCtx, gArmorBreakSfxHandles[i]);
+				}
+				gArmorBreakSfxHandles[i] = D2RL::Combat::InvalidHandle;
+			}
 		}
 		gAmpTimedStateHandle = D2RL::Combat::InvalidHandle;
 		gAmpProcCastHandle   = D2RL::Combat::InvalidHandle;
 		gCombatSvc = nullptr;
 	}
+	gSoundSvc = nullptr;
 	if (gEncounterSvc && gCtx && gEncounterProvider != D2RL::Encounters::InvalidProviderHandle) {
 		if (gEncounterSvc->unregisterProvider) {
 			gEncounterSvc->unregisterProvider(gCtx, gEncounterProvider);

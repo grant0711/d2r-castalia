@@ -12,8 +12,8 @@ set(D2RLPLUGIN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   D2RLPluginSDK
   GIT_REPOSITORY https://github.com/D2RLoader/PluginSDK.git
-  # Pin to PluginSDK 0.5.0 / ABI 5 (D2RLoader 1.4.x)
-  GIT_TAG        8d6bf3633554800f0f870d9ae84fc1935ce223a3
+  # Pin to PluginSDK 0.6.0 / ABI 5 (D2RLoader 1.4.2-beta+)
+  GIT_TAG        0b8f35a75278d2c83b499c06bb6641fd69c3e8b5
 )
 FetchContent_MakeAvailable(D2RLPluginSDK)
 

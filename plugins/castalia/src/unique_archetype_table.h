@@ -23,6 +23,7 @@ enum class Archetype : uint8_t {
 inline constexpr uint8_t  kArchetypeCount          = 11u;
 inline constexpr uint32_t kAmplifyDamageSkillId    = 66u;
 inline constexpr uint32_t kWitherArmorStateId      = 237u;
+inline constexpr uint32_t kBarWarCryDebuffStateId  = 242u;
 inline constexpr uint32_t kMonLowerResistSkillId   = 458u;
 inline constexpr uint32_t kMonHexweaverAuraSkillId = 459u;
 inline constexpr uint16_t kDefaultArchetypeMask    = 0x330u;

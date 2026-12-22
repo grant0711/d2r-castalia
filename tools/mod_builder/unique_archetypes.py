@@ -194,7 +194,8 @@ def generate_unique_archetype_header() -> str:
     # Resolve MonLowerResist & MonHexweaverAura skill IDs from built skills.txt
     mon_lr_id = 458
     mon_hw_id = 459
-    wither_state_id = 262
+    wither_state_id = 237
+    warcry_debuff_state_id = 242
     if os.path.isfile(skills_path):
         with open(skills_path, "r", encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f, delimiter="\t"):
@@ -206,8 +207,11 @@ def generate_unique_archetype_header() -> str:
     if os.path.isfile(states_path):
         with open(states_path, "r", encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f, delimiter="\t"):
-                if (row.get("state") or "").strip() == "witherarmor":
+                st_nm = (row.get("state") or "").strip()
+                if st_nm == "witherarmor":
                     wither_state_id = int(row["*ID"])
+                elif st_nm == "bar_warcry_debuff":
+                    warcry_debuff_state_id = int(row["*ID"])
 
     # Build per-level (normalMaxMlvl, nmMaxMlvl) cutoffs from levels.txt for 100% exact difficulty resolution
     level_cutoffs: dict[int, tuple[int, int, str]] = {}
@@ -335,6 +339,7 @@ def generate_unique_archetype_header() -> str:
         "inline constexpr uint8_t  kArchetypeCount          = 11u;",
         "inline constexpr uint32_t kAmplifyDamageSkillId    = 66u;",
         f"inline constexpr uint32_t kWitherArmorStateId      = {wither_state_id}u;",
+        f"inline constexpr uint32_t kBarWarCryDebuffStateId  = {warcry_debuff_state_id}u;",
         f"inline constexpr uint32_t kMonLowerResistSkillId   = {mon_lr_id}u;",
         f"inline constexpr uint32_t kMonHexweaverAuraSkillId = {mon_hw_id}u;",
         f"inline constexpr uint16_t kDefaultArchetypeMask    = 0x{fallback_mask:03X}u;",

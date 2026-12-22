@@ -679,7 +679,7 @@ def _build_monsters_tab_html() -> str:
     with open(bal_path, "r", encoding="utf-8") as f:
         bal = json.load(f)
 
-    from mod_builder.unique_archetypes import SUPERUNIQUE_ARCHETYPES
+    from mod_builder.unique_archetypes import ARCHETYPE_IDS, SUPERUNIQUE_ARCHETYPES
 
     arch_colors = {
         "Cinderborn":   "#fc4646",
@@ -903,6 +903,8 @@ def _build_monsters_tab_html() -> str:
         rows_h = []
         for idx, (su_key, zone) in enumerate(entries):
             a1, a2 = SUPERUNIQUE_ARCHETYPES.get(su_key, ("Juggernaut", "Ravager"))
+            if ARCHETYPE_IDS.get(a1, 99) > ARCHETYPE_IDS.get(a2, 99):
+                a1, a2 = a2, a1
             bg = "#120e0a" if idx % 2 == 0 else "#17120c"
             pretty_name = pretty_su_names.get(su_key, su_key)
             rows_h.append(

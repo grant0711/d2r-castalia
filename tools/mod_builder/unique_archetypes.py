@@ -448,6 +448,8 @@ def generate_unique_archetype_header() -> str:
     for idx in range(max_su_idx + 1):
         if idx in su_specs:
             a1, a2, cid, su_name = su_specs[idx]
+            if a1 > 0 and a2 > 0 and a1 > a2:
+                a1, a2 = a2, a1
             lines.append(
                 f"    {{ static_cast<Archetype>({a1}u), static_cast<Archetype>({a2}u), {cid}u }}, // [{idx}] {su_name}"
             )

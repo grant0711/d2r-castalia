@@ -2541,15 +2541,21 @@ static void RenderUniqueSublineWidgets(
 		static const char* kArchSlot[12] = {
 			"G0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11"
 		};
-		const uint8_t aIdx = static_cast<uint8_t>(st.archetype);
+		auto firstArch  = st.archetype;
+		auto secondArch = st.archetype2;
+		if (secondArch != CastaliaUnique::Archetype::None && secondArch != firstArch &&
+			static_cast<uint8_t>(firstArch) > static_cast<uint8_t>(secondArch)) {
+			std::swap(firstArch, secondArch);
+		}
+		const uint8_t aIdx = static_cast<uint8_t>(firstArch);
 		const char* aSlot = (aIdx >= 1u && aIdx <= 11u) ? kArchSlot[aIdx] : "G0";
-		const std::string aName = CastaliaUnique::ArchetypeName(st.archetype);
+		const std::string aName = CastaliaUnique::ArchetypeName(firstArch);
 		segs.push_back({ aSlot, aName, LookupTokenWidth(aName), 0 });
-		if (st.archetype2 != CastaliaUnique::Archetype::None && st.archetype2 != st.archetype) {
+		if (secondArch != CastaliaUnique::Archetype::None && secondArch != firstArch) {
 			segs.push_back({ "P0", "+", LookupTokenWidth("+"), 8 });
-			const uint8_t a2Idx = static_cast<uint8_t>(st.archetype2);
+			const uint8_t a2Idx = static_cast<uint8_t>(secondArch);
 			const char* a2Slot = (a2Idx >= 1u && a2Idx <= 11u) ? kArchSlot[a2Idx] : "G0";
-			const std::string a2Name = CastaliaUnique::ArchetypeName(st.archetype2);
+			const std::string a2Name = CastaliaUnique::ArchetypeName(secondArch);
 			segs.push_back({ a2Slot, a2Name, LookupTokenWidth(a2Name), 8 });
 		}
 		if (st.isMinion != 0) {

@@ -1405,7 +1405,7 @@ struct ArchetypeBalanceConfig {
 	int32_t ravPhysRes = 35;
 	int32_t ravFrw[3] = { 25, 35, 40 }, ravIas[3] = { 20, 30, 35 }, ravAnim[3] = { 15, 20, 25 };
 	int32_t ravEd[3] = { 25, 40, 60 }, ravAr[3] = { 40, 50, 65 }, ravOw[3] = { 25, 25, 25 };
-	int32_t ravDef[3] = { -25, -25, -25 }, ravFhr[3] = { -50, -50, -50 }, ravProc[3] = { 25, 35, 45 };
+	int32_t ravDef[3] = { -25, -25, -25 }, ravFhr[3] = { -25, -25, -25 }, ravProc[3] = { 25, 35, 45 };
 	// Hexweaver
 	int32_t hexMagRes = 105, hexPhysRes = -35;
 	int32_t hexFcr[3] = { 25, 35, 50 }, hexManaDrain[3] = { 3, 5, 8 }, hexProc[3] = { 25, 35, 45 };

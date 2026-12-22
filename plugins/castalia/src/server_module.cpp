@@ -4119,6 +4119,8 @@ static void __cdecl OnCoreNetHostMessage(
 	}
 }
 
+static void __cdecl PlayArmorBreakSfxUiCb(const D2RL::PluginContext* ctx, void* userData) noexcept;
+
 static void __cdecl OnCoreNetClientMessage(
 	const D2RL::PluginContext* ctx,
 	D2RL::Network::ChannelHandle /*channel*/,
@@ -4172,6 +4174,8 @@ static void __cdecl OnCoreNetClientMessage(
 			std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 			gLiveMonResMap[pkt.unitId] = entry;
 		}
+	} else if (messageId == 9 && gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+		gThreadSvc->runOnUiThread(ctx, &PlayArmorBreakSfxUiCb, nullptr);
 	}
 }
 
@@ -4831,7 +4835,10 @@ static void ApplyUniqueArchetypeStatRule(
 	// Neutral! Instead, compute the monster's clamped [-2..+2] archetype target FIRST via
 	// ComputeExpectedResSteps, then apply only the net clamped delta (clampedStep - innateStep) * 35
 	// so Armor Break / debuffs always operate strictly on the clamped value.
-	if (resDelta != 0 && ev->value < 100) {
+	// Always evaluate ComputeExpectedResSteps for resistance stats (even if raw resDelta == 0)
+	// because minions tone down positive archetype resists by 1 step while keeping full negative busts
+	// (e.g. Ravager +1 -> 0 + Spellbreaker -1 = -1 on minion, whereas raw resDelta was +35 - 35 = 0).
+	if (ev->value < 100) {
 		int elemIdx = -1;
 		switch (ev->statId) {
 		case 36: elemIdx = 0; break;
@@ -4854,8 +4861,8 @@ static void ApplyUniqueArchetypeStatRule(
 			ComputeExpectedResSteps(st, enraged, expSteps);
 			const int innateStep = CastaliaUnique::kMonsterHudMeta[st.classId].resSteps[elemIdx];
 			const int32_t clampedNetDelta = 35 * (expSteps[elemIdx] - innateStep);
-			addResCapped(clampedNetDelta);
-		} else {
+			if (clampedNetDelta != 0) addResCapped(clampedNetDelta);
+		} else if (resDelta != 0) {
 			addResCapped(resDelta);
 		}
 	}
@@ -4946,25 +4953,13 @@ static void __cdecl OnArmorBreakSfxTimedState(
 	if (!ev || !ev->targetUnit || ev->target.type != D2RL::Lifecycle::UnitType::Monster) return;
 	// Only play the armor-shatter cue on initial OFF -> ON transition, not refreshes.
 	if (ev->hasExisting != 0u) return;
-	if (!gSoundSvc || !gSoundSvc->playSound || !gThreadSvc || !gThreadSvc->runOnUiThread) return;
 
 	uint8_t diffHint = 0xFFu;
 	if (D2RL::Combat::HasTimedStateEventField(ev, D2RL::Combat::TimedStateEventRootOwnerFieldEnd) &&
 		ev->difficulty <= 2u) {
 		diffHint = static_cast<uint8_t>(ev->difficulty);
 	}
-	const uint8_t d = (diffHint <= 2u) ? diffHint : ResolveMonsterDiff(ctx, ev->targetUnit);
-	const int32_t diffBase = 5 + 10 * static_cast<int32_t>(d);
-	uint32_t cid = 0xFFFFFFFFu;
-	SafeReadUnitClassId(reinterpret_cast<Unit*>(ev->targetUnit), cid);
-	int32_t effPhys = diffBase;
-	if (gStatSvc && gStatSvc->readUnitStat) {
-		gStatSvc->readUnitStat(ctx, static_cast<Unit*>(ev->targetUnit), 36, 0, D2RL::Stats::ValueKind::Effective, &effPhys);
-	}
-	const bool physRes = IsMonsterPhysResistant(ctx, ev->target.id, ev->targetUnit, diffHint);
-	LogLine("[CastaliaArmorBreakSfx] state=%u unit=%u class=%u diff=%u base=%d effPhys=%d physRes=%d",
-		ev->stateId, ev->target.id, cid, static_cast<unsigned>(d), diffBase, effPhys, physRes ? 1 : 0);
-	if (!physRes) return;
+	if (!IsMonsterPhysResistant(ctx, ev->target.id, ev->targetUnit, diffHint)) return;
 
 	// ~280ms cooldown (7 ticks) so AoE War Cry / Decrepify plays one clean break cue per cast.
 	const uint32_t now = gTickCount;
@@ -4972,7 +4967,25 @@ static void __cdecl OnArmorBreakSfxTimedState(
 	if (now >= prev && (now - prev) < 7u) return;
 	if (!gLastArmorBreakSfxTick.compare_exchange_strong(prev, now, std::memory_order_relaxed)) return;
 
-	gThreadSvc->runOnUiThread(ctx, &PlayArmorBreakSfxUiCb, nullptr);
+	if (gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+		gThreadSvc->runOnUiThread(ctx, &PlayArmorBreakSfxUiCb, nullptr);
+	}
+	if (gNetSvc && gNetSvc->sendToClient && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+		std::vector<D2RL::Network::PeerHandle> peers;
+		{
+			std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+			if (!gConnectedPeers.empty()) {
+				peers.reserve(gConnectedPeers.size());
+				for (const auto& kv : gConnectedPeers) peers.push_back(kv.first);
+			}
+		}
+		if (!peers.empty()) {
+			const uint8_t sfxTag = 1u;
+			for (auto peer : peers) {
+				gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 9u, &sfxTag, static_cast<uint32_t>(sizeof(sfxTag)));
+			}
+		}
+	}
 }
 
 static void __cdecl OnAmpDamageProcCast(

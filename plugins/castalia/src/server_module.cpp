@@ -1388,17 +1388,17 @@ struct ArchetypeBalanceConfig {
 	int32_t poisScalePct[3]        = { 100, 150, 200 };
 
 	// Cinderborn
-	int32_t cinPhysRes = -35, cinFireRes = 70;
+	int32_t cinPhysRes = -35, cinFireRes = 105;
 	// Frostbound
-	int32_t froPhysRes = 35, froColdRes = 70, froColdLen = 250;
+	int32_t froPhysRes = 35, froColdRes = 105, froColdLen = 250;
 	int32_t froFrw[3] = { -15, -15, -15 }, froIas[3] = { -15, -15, -15 };
 	// Stormcaller
-	int32_t stoLtngRes = 70;
+	int32_t stoLtngRes = 105;
 	int32_t stoFrw[3] = { 15, 20, 25 }, stoIas[3] = { 15, 20, 25 }, stoDef[3] = { -35, -35, -35 };
 	// Plaguebearer
-	int32_t bliPoisRes = 70, bliPoisLen = 125, bliSpawnHpPct = 80;
+	int32_t bliPoisRes = 105, bliPoisLen = 125, bliSpawnHpPct = 80;
 	// Juggernaut
-	int32_t jugPhysRes = 70;
+	int32_t jugPhysRes = 105;
 	int32_t jugDef[3] = { 100, 100, 100 }, jugEd[3] = { 90, 130, 175 }, jugCb[3] = { 10, 15, 25 };
 	int32_t jugFhr[3] = { 50, 50, 50 }, jugFrw[3] = { -15, -15, -15 };
 	// Ravager
@@ -1407,12 +1407,12 @@ struct ArchetypeBalanceConfig {
 	int32_t ravEd[3] = { 25, 40, 60 }, ravAr[3] = { 40, 50, 65 }, ravOw[3] = { 25, 25, 25 };
 	int32_t ravDef[3] = { -25, -25, -25 }, ravFhr[3] = { -50, -50, -50 }, ravProc[3] = { 25, 35, 45 };
 	// Hexweaver
-	int32_t hexMagRes = 35, hexPhysRes = -35;
+	int32_t hexMagRes = 105, hexPhysRes = -35;
 	int32_t hexFcr[3] = { 25, 35, 50 }, hexManaDrain[3] = { 3, 5, 8 }, hexProc[3] = { 25, 35, 45 };
 	// Blooddrinker
 	int32_t bldHealPct[3] = { 6, 8, 10 }, bldEd[3] = { 40, 65, 95 }, bldOw[3] = { 25, 35, 50 }, bldAr[3] = { 35, 50, 65 };
 	// Spellbreaker
-	int32_t spbAllRes = 35, spbPhysRes = -35;
+	int32_t spbAllRes = 70, spbPhysRes = -35;
 	int32_t spbEd[3] = { 15, 25, 35 };
 	// Berserker
 	int32_t berEnrageHpPct = 40, berRagePhysRes = -35;
@@ -2436,15 +2436,15 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 	if (st.isMinion == 0) {
 		auto applyResSteps = [&](CastaliaUnique::Archetype a) {
 			switch (a) {
-			case CastaliaUnique::Archetype::Cinderborn:   outSteps[2] += 2; outSteps[0] -= 1; break;
-			case CastaliaUnique::Archetype::Frostbound:   outSteps[4] += 2; outSteps[0] += 1; break;
-			case CastaliaUnique::Archetype::Stormcaller:  outSteps[3] += 2; break;
-			case CastaliaUnique::Archetype::Plaguebearer: outSteps[5] += 2; break;
-			case CastaliaUnique::Archetype::Juggernaut:   outSteps[0] += 2; break;
+			case CastaliaUnique::Archetype::Cinderborn:   outSteps[2] += 3; outSteps[0] -= 1; break;
+			case CastaliaUnique::Archetype::Frostbound:   outSteps[4] += 3; outSteps[0] += 1; break;
+			case CastaliaUnique::Archetype::Stormcaller:  outSteps[3] += 3; break;
+			case CastaliaUnique::Archetype::Plaguebearer: outSteps[5] += 3; break;
+			case CastaliaUnique::Archetype::Juggernaut:   outSteps[0] += 3; break;
 			case CastaliaUnique::Archetype::Ravager:      outSteps[0] += 1; break;
-			case CastaliaUnique::Archetype::Hexweaver:    outSteps[1] += 1; outSteps[0] -= 1; break;
+			case CastaliaUnique::Archetype::Hexweaver:    outSteps[1] += 3; outSteps[0] -= 1; break;
 			case CastaliaUnique::Archetype::Spellbreaker:
-				for (int i = 1; i < 6; ++i) outSteps[i] += 1;
+				for (int i = 1; i < 6; ++i) outSteps[i] += 2;
 				outSteps[0] -= 1;
 				break;
 			case CastaliaUnique::Archetype::Berserker:

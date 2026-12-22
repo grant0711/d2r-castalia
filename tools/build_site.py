@@ -725,48 +725,54 @@ def _build_monsters_tab_html() -> str:
     ber = bal["berserker"]
     mrk = bal["marksman"]
 
+    def fmt_tier(delta: int) -> str:
+        t = round(delta / 35)
+        sign = "+" if t > 0 else ""
+        unit = "Tier" if abs(t) == 1 else "Tiers"
+        return f"<b>{sign}{t} {unit}</b>"
+
     unique_rows_spec = [
         (
             "Cinderborn", "Elemental (Fire)",
-            f"+{cin['fire_res_delta']}% Fire Res; mlvl-scaled Fire damage ({fmt3(g['elem_scale_pct'], '%', False)}); {m_str} Fire Mastery",
-            f"<b>Fire Law (Raw Flesh):</b> {cin['phys_res_delta']}% Physical DR",
+            f"{fmt_tier(cin['fire_res_delta'])} Fire Res (capped at <code>Res++</code>); mlvl-scaled Fire damage ({fmt3(g['elem_scale_pct'], '%', False)}); {m_str} Fire Mastery",
+            f"<b>Fire Law (Raw Flesh):</b> {fmt_tier(cin['phys_res_delta'])} Phys Res",
             "Punish with Physical weapons, crushing blows, and melee focus-fire.",
         ),
         (
             "Frostbound", "Elemental (Cold)",
-            f"+{fro['cold_res_delta']}% Cold Res; +{fro['phys_res_delta']}% Physical DR; mlvl-scaled Cold damage + {fro['cold_length_frames']/25.0:.0f}s base Chill; {m_str} Cold Mastery",
+            f"{fmt_tier(fro['cold_res_delta'])} Cold Res (capped at <code>Res++</code>); {fmt_tier(fro['phys_res_delta'])} Phys Res; mlvl-scaled Cold damage + {fro['cold_length_frames']/25.0:.0f}s base Chill; {m_str} Cold Mastery",
             f"<b>Cold Law (Stilling Frost):</b> {fro['frw'][0]}% Move &amp; Attack Speed",
             "Outmaneuver its slow stride and melt it with Fire, Lightning, or Magic.",
         ),
         (
             "Stormcaller", "Elemental (Lightning)",
-            f"+{sto['ltng_res_delta']}% Lightning Res; {fmt3(sto['frw'])} Move &amp; Attack Speed; high-variance Lightning damage; {m_str} Lightning Mastery",
+            f"{fmt_tier(sto['ltng_res_delta'])} Lightning Res (capped at <code>Res++</code>); {fmt3(sto['frw'])} Move &amp; Attack Speed; high-variance Lightning damage; {m_str} Lightning Mastery",
             f"<b>Lightning Law (Exposed Guard):</b> {sto['def'][0]}% Defense",
             "Low-AR melee and ranged builds land hits reliably; stack Lightning Resist.",
         ),
         (
             "Plaguebearer", "Elemental (Poison)",
-            f"+{plg['pois_res_delta']}% Poison Res; punishing {plg['pois_length_frames']/25.0:.0f}s Poison ({fmt3(g['pois_scale_pct'], '%', False)} rate); {m_str} Poison Mastery",
+            f"{fmt_tier(plg['pois_res_delta'])} Poison Res (capped at <code>Res++</code>); punishing {plg['pois_length_frames']/25.0:.0f}s Poison ({fmt3(g['pois_scale_pct'], '%', False)} rate); {m_str} Poison Mastery",
             f"<b>Poison Law (Venom's Tithe):</b> Spawns at {plg['spawn_hp_pct']}% Max Life (-{100 - plg['spawn_hp_pct']}%)",
             "Burst down its reduced health pool quickly; keep Antidotes or Poison Resist ready.",
         ),
         (
             "Juggernaut", "Heavy Physical",
-            f"+{jug['phys_res_delta']}% Physical DR; +{jug['def'][0]}% Defense; {fmt3(jug['ed'])} Physical ED; {fmt3(jug['cb'], '%', False)} Crushing Blow; +{jug['fhr'][0]}% FHR",
+            f"{fmt_tier(jug['phys_res_delta'])} Phys Res (capped at <code>Res++</code>); +{jug['def'][0]}% Defense; {fmt3(jug['ed'])} Physical ED; {fmt3(jug['cb'], '%', False)} Crushing Blow; +{jug['fhr'][0]}% FHR",
             f"<b>Heavy Plate:</b> {jug['frw'][0]}% Move Speed",
-            "Kite its slow, telegraphed swings and use elemental/magic damage or Taunt/Decrepify.",
+            "Kite its slow, telegraphed swings and use elemental/magic damage or Armor Break (Taunt/War Cry/Decrepify/Amp).",
         ),
         (
             "Ravager", "Fast Physical / Curse",
-            f"+{rav['phys_res_delta']}% Physical DR; {fmt3(rav['frw'])} FRW; {fmt3(rav['ias'])} IAS; {fmt3(rav['ed'])} ED; {fmt3(rav['ar'])} AR; {rav['ow'][0]}% Open Wounds; <b>Cursed</b> (Amplify Damage -70% Phys DR on hit)",
+            f"{fmt_tier(rav['phys_res_delta'])} Phys Res; {fmt3(rav['frw'])} FRW; {fmt3(rav['ias'])} IAS; {fmt3(rav['ed'])} ED; {fmt3(rav['ar'])} AR; {rav['ow'][0]}% Open Wounds; <b>Cursed</b> (Amplify Damage on hit)",
             f"<b>Reckless Guard:</b> {rav['def'][0]}% Defense; {rav['fhr'][0]}% FHR (staggers easily)",
             "Interrupt its rush with fast counter-hits to trigger hit-recovery staggers.",
         ),
         (
             "Hexweaver", "Arcane / Curse",
-            f"+{hxw['mag_res_delta']}% Magic Res; {fmt3(hxw['fcr'])} FCR; Magic damage + {m_str} Magic Mastery; {fmt3(hxw['mana_drain'], '%', False)} Mana Drain; <b>16-yard Lower Resist Hex</b> (-30%/-40%/-50% all 5 resists)",
-            f"<b>Fragile Caster:</b> {hxw['phys_res_delta']}% Physical DR",
-            "Priority target — rush and eliminate with Physical damage before its elemental allies shred you.",
+            f"{fmt_tier(hxw['mag_res_delta'])} Magic Res (capped at <code>Res++</code>); {fmt3(hxw['fcr'])} FCR; Magic damage + {m_str} Magic Mastery; {fmt3(hxw['mana_drain'], '%', False)} Mana Drain; <b>16-yard Lower Resist Hex</b> (-30%/-40%/-50% all 5 resists)",
+            f"<b>Fragile Caster:</b> {fmt_tier(hxw['phys_res_delta'])} Phys Res",
+            "Priority target — rush and eliminate with Physical or elemental damage before its allies shred you.",
         ),
         (
             "Blooddrinker", "Sustain / Bruiser",
@@ -776,20 +782,20 @@ def _build_monsters_tab_html() -> str:
         ),
         (
             "Spellbreaker", "Anti-Caster",
-            f"+{spb['all_elem_res_delta']}% All 5 Elemental &amp; Magic Resists; scaling Flat Magic Damage Reduced; {fmt3(spb['ed'])} ED",
-            f"<b>Weak to Steel:</b> {spb['phys_res_delta']}% Physical DR",
-            "The ultimate martial check — Physical attackers and mercenaries tear through it.",
+            f"{fmt_tier(spb['all_elem_res_delta'])} All 5 Elemental &amp; Magic Resists (capped at <code>Res++</code>); scaling Flat Magic Damage Reduced; {fmt3(spb['ed'])} ED",
+            f"<b>Weak to Steel:</b> {fmt_tier(spb['phys_res_delta'])} Phys Res",
+            "The ultimate martial check — Physical attackers, mercenaries, or exploiting its natural biome weakness tear through it.",
         ),
         (
             "Berserker", "Execute / Enrage",
             f"Calm: {fmt3(ber['calm_ed'])} ED. Below <b>{ber['enrage_hp_pct']}% HP</b>: {fmt3(ber['rage_ed'])} ED, {fmt3(ber['rage_frw'])} FRW, {fmt3(ber['rage_ias'])} IAS/Animrate, +{ber['rage_ar'][0]}% AR",
-            f"<b>Blood-Blind:</b> {ber['rage_phys_res_delta']}% Physical DR while [Enraged]",
+            f"<b>Blood-Blind:</b> {fmt_tier(ber['rage_phys_res_delta'])} Phys Res while [Enraged]",
             "Save burst skills or crowd control to finish it cleanly once it crosses 50% HP.",
         ),
         (
             "Marksman", "Ranged Volley",
             f"<b>3-Projectile Multishot</b> spread (applies to archers &amp; missile casters); {fmt3(mrk['ed'])} ED; {fmt3(mrk['ias'])} IAS/FCR; {fmt3(mrk['ar'])} AR",
-            f"<b>Glass Archer:</b> {mrk['phys_res_delta']}% Physical DR; {mrk['def'][0]}% Defense",
+            f"<b>Glass Archer:</b> {fmt_tier(mrk['phys_res_delta'])} Phys Res; {mrk['def'][0]}% Defense",
             "Sidestep perpendicular to the 3-bolt fan and close the gap onto its frail frame.",
         ),
     ]

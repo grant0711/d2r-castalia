@@ -63,7 +63,7 @@ Everything in the item and crafting economy revolves around **7 Horadric Cube re
    - Monster density is lower, every combat zone spawns **strictly 1 random Unique Boss Pack**, breakable clutter is disabled, 100% of equipment drops are at least **Magic (Blue)**, and **26 Optional Exploration Dungeons** offer heightened challenge and rewards.
    - Reworked classes (**Paladin**, **Barbarian**, **Assassin**, and **Sorceress**) revolve around active combat rhythms rather than passive town pre-buffs. See **[The Castalia Compendium](https://grant0711.github.io/d2r-castalia/)** for all 120 skill descriptions and live calculators.
 5. **A Gold Economy That Matters & Castalia Launcher**:
-   - Vendor sell-back prices are capped low so Gold is earned from combat, **Super Chests**, and **Gold Find** — and spent on repairs, Maluses, Lockbox Keys, and Act-partitioned Magic vendors (with an instant **Town Vendor Stock Refresh** button adapted from [`RuffDood/RuffnecKk-D2RLoader-Suite`](https://github.com/RuffDood/RuffnecKk-D2RLoader-Suite), MIT).
+   - Vendor sell-back prices are capped low so Gold is earned from combat, **Super Chests**, and **Gold Find** — and spent on repairs, Maluses, Lockbox Keys, and Act-partitioned Magic vendors (with an instant **Town Vendor Stock Refresh** button built into D2RLoader 1.4.2+, pioneered by [`RuffDood/RuffnecKk-D2RLoader-Suite`](https://github.com/RuffDood/RuffnecKk-D2RLoader-Suite), MIT).
    - The **Castalia Launcher** (`CastaliaLauncher-Setup.exe` / `./bin/d2r-launcher`) handles 1-click Mod Updates, custom-level **Solo Play** (Level 1–99, any Act/WP, 1-click Respec), scheduled D&D-style **Co-Op Campaigns** with isolated profiles, and automatic save-schema archiving on major releases.
 
 ---

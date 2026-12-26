@@ -55,3 +55,15 @@ Single source of truth for **every monster, zone, and difficulty modification** 
 | **Unique / Champ Dmg Bonus** | `100%` | `110%` | `120%` | `difficultylevels.txt` |
 | **Elite HP Bonuses (`monumod.txt`)** | Min `60%` / Ch `110%` / Uni `160%` | Min `70%` / Ch `130%` / Uni `190%` | Min `80%` / Ch `150%` / Uni `220%` | Moderated so already-tanky `2.5x–4.1x` base archetypes don't turn into `13x–27x` HP brick walls |
 | **Terror Zones & Heralds** | **Disabled** | **Disabled** | **Disabled** | Empty `data/hd/global/excel/desecratedzones.json` + Launcher `Settings.json` lock (`Offline Desecrated Zones Enabled = 0`) |
+
+---
+
+## 4. Unique Archetype Director, SuperUniques & Armor Break (`v1.2.x`)
+- **11 Semantic Unique Archetypes (`tools/mod_builder/unique_archetypes.py` + `archetype_balance.json`):** Random Uniques route through `monumod 30` (`EncounterService::decideAura`, suppressing visual auras) and roll 1 archetype from their family's diegetic pool (`Cinderborn`, `Frostbound`, `Stormcaller`, `Plaguebearer`, `Juggernaut`, `Ravager`, `Hexweaver`, `Blooddrinker`, `Spellbreaker`, `Berserker`, `Marksman`). Balance values hot-reload from `castalia-archetypes.json` via `/reloadarchetypes` with **`+12%` per extra player** Co-Op/`/players` scaling.
+- **66 Curated Dual-Archetype SuperUniques:** Every SuperUnique stacks 2 curated archetypes in canonical priority order with **`+20%` Max HP** (`superunique_hp_pct = 120`, combining cleanly with Plaguebearer's `80%` → `96%`), **uncapped combined Enhanced Damage**, and `speed_cap` (`80 / 95 / 110`).
+- **Minion Inheritance:** Pack minions inherit a **`50%` echo** of scaling boons, **1-step toned-down major resistances** (`+3 → +2`, `+2 → +1`) while keeping `+1` resists and full archetype busts intact, plus **Ravager Cursed (`Amplify Damage`)** on hit; leader-only auras, Crushing Blow, Open Wounds, and Multishot are skipped.
+- **Strict Physical Floor, Ghostly Snap & Armor Break:**
+  - Physical weakness is capped at **`-1` Tier (`-35%` delta)** (`Weak: Phys` max — never `Weak: Phys--`).
+  - Ghostly Champions' hardcoded `+50%` Phys Res snaps cleanly onto the 35%-step grid (`-15%` for innate `≤ +1`, `-50%` for innate `+2`, guarded on `!(meta.flags & 4u)` so Incorporeal Immunes stay immune).
+  - **Armor Break Floor:** `Wither Armor` (2 Tiers, `-70%`, non-curse `states.txt` ID `237`) and `Taunt` / `War Cry` / `Decrepify` (1 Tier, `-35%`) strip bonus Physical Resistance down to Neutral (`diffBase`) and never push Neutral/Weak monsters lower. Archetype resistances clamp *before* Armor Break so `Res: Phys++` always strips cleanly.
+- **Live Active Monster HUD:** Unified Host + Joiner subline (`Fire → Cold → Ltng → Pois → Phys → Mag`, 6-color grammar matching Gems & Conduit Staves) synced via `messageId = 7` & `8`.

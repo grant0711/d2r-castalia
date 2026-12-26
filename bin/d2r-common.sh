@@ -23,8 +23,8 @@ export STORE="battlenet"
 export PROTON_NO_ESYNC=0
 export PROTON_NO_FSYNC=1
 export DXVK_ASYNC=1
-export VKD3D_CONFIG="no_upload_hvv,no_descriptor_heap,single_queue"
-export VKD3D_DISABLE_EXTENSIONS="VK_EXT_graphics_pipeline_library"
+export VKD3D_CONFIG="no_upload_hvv,no_descriptor_heap"
+export VKD3D_DISABLE_EXTENSIONS="VK_EXT_graphics_pipeline_library,VK_KHR_present_wait,VK_KHR_present_id"
 export VKD3D_SHADER_CACHE_PATH="${HOME}/.cache/castalia-vkd3d"
 mkdir -p "${VKD3D_SHADER_CACHE_PATH}" 2>/dev/null || true
 export VKD3D_DEBUG=err

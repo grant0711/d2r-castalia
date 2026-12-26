@@ -24,8 +24,9 @@ export PROTON_NO_ESYNC=0
 export PROTON_NO_FSYNC=1
 export DXVK_ASYNC=1
 export VKD3D_CONFIG="no_upload_hvv,no_descriptor_heap"
-export VKD3D_DISABLE_EXTENSIONS="VK_EXT_graphics_pipeline_library"
-export VKD3D_SHADER_CACHE_PATH=0
+export VKD3D_DISABLE_EXTENSIONS="VK_EXT_graphics_pipeline_library,VK_KHR_present_wait,VK_KHR_present_id"
+export VKD3D_SHADER_CACHE_PATH="${HOME}/.cache/castalia-vkd3d"
+mkdir -p "${VKD3D_SHADER_CACHE_PATH}" 2>/dev/null || true
 export VKD3D_DEBUG=err
 export WINE_LARGE_ADDRESS_AWARE=1
 
@@ -80,7 +81,9 @@ link_shared_game_dir() {
 
     # Link C:\Program Files (x86)\Diablo II Resurrected -> shared GAME_DIR
     local target_pf="${pfx_c}/Program Files (x86)/Diablo II Resurrected"
-    if [ ! -L "${target_pf}" ]; then
+    if mountpoint -q "${target_pf}" 2>/dev/null; then
+        : # Already bind-mounted as a real directory (satisfies Battle.net Agent 2118 check)
+    elif [ ! -L "${target_pf}" ]; then
         if [ -d "${target_pf}" ] && [ -f "${target_pf}/D2R.exe" ] && [ ! -f "${GAME_DIR}/D2R.exe" ]; then
             echo "[d2r] Moving installed D2R files from prefix into shared ${GAME_DIR}..."
             cp -a "${target_pf}/." "${GAME_DIR}/"

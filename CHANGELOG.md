@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.5] - 2026-12-26
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Server-authoritative discrete Stamina Fatigue bands (Fresh/Winded/Fatigued/Exhausted) synced to Co-Op peers to eliminate sprint and melee/finisher desync; systemic Unique Archetype & SuperUnique lethality tuning (higher Normal ED on Ravager/Berserker/Juggernaut, +25% elemental/magic/poison archetype damage, uncapped dual-archetype SuperUnique ED, +12% per-player Co-Op scaling, +20% SuperUnique Max HP, and -1 Tier Physical weakness floor); and Ghostly Champion Phys Res grid snapping for +1/+2 innate Physical-resistant monsters in Nightmare/Hell.
+
 ## [v1.2.4] - 2026-12-22
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

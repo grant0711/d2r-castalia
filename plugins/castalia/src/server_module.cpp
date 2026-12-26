@@ -1390,14 +1390,14 @@ struct UniqueArchetypeState {
 };
 
 struct ArchetypeBalanceConfig {
-	int32_t playerScalePctPerExtra = 8;
+	int32_t playerScalePctPerExtra = 12;
 	int32_t minionScalePct         = 50;
-	int32_t edCap[3]               = { 130, 180, 235 };
+	int32_t superUniqueHpPct       = 120;
 	int32_t speedCap[3]            = { 80, 95, 110 };
 	int32_t mastery[3]             = { 25, 40, 60 };
-	int32_t elemScalePct[3]        = { 100, 140, 180 };
-	int32_t ltngScalePct[3]        = { 100, 140, 190 };
-	int32_t poisScalePct[3]        = { 100, 150, 200 };
+	int32_t elemScalePct[3]        = { 125, 175, 225 };
+	int32_t ltngScalePct[3]        = { 125, 175, 235 };
+	int32_t poisScalePct[3]        = { 75, 112, 150 };
 
 	// Cinderborn
 	int32_t cinPhysRes = -35, cinFireRes = 105;
@@ -1408,27 +1408,27 @@ struct ArchetypeBalanceConfig {
 	int32_t stoLtngRes = 105;
 	int32_t stoFrw[3] = { 15, 20, 25 }, stoIas[3] = { 15, 20, 25 }, stoDef[3] = { -35, -35, -35 };
 	// Plaguebearer
-	int32_t bliPoisRes = 105, bliPoisLen = 125, bliSpawnHpPct = 80;
+	int32_t bliPoisRes = 105, bliPoisLen = 175, bliSpawnHpPct = 80;
 	// Juggernaut
 	int32_t jugPhysRes = 105;
-	int32_t jugDef[3] = { 100, 100, 100 }, jugEd[3] = { 90, 130, 175 }, jugCb[3] = { 10, 15, 25 };
+	int32_t jugDef[3] = { 100, 100, 100 }, jugEd[3] = { 100, 135, 175 }, jugCb[3] = { 10, 15, 25 };
 	int32_t jugFhr[3] = { 50, 50, 50 }, jugFrw[3] = { -15, -15, -15 };
 	// Ravager
 	int32_t ravPhysRes = 35;
 	int32_t ravFrw[3] = { 25, 35, 40 }, ravIas[3] = { 20, 30, 35 }, ravAnim[3] = { 15, 20, 25 };
-	int32_t ravEd[3] = { 25, 40, 60 }, ravAr[3] = { 40, 50, 65 }, ravOw[3] = { 25, 25, 25 };
+	int32_t ravEd[3] = { 100, 125, 150 }, ravAr[3] = { 40, 50, 65 }, ravOw[3] = { 25, 25, 25 };
 	int32_t ravDef[3] = { -25, -25, -25 }, ravFhr[3] = { -25, -25, -25 }, ravProc[3] = { 25, 35, 45 };
 	// Hexweaver
 	int32_t hexMagRes = 105, hexPhysRes = -35;
 	int32_t hexFcr[3] = { 25, 35, 50 }, hexManaDrain[3] = { 3, 5, 8 }, hexProc[3] = { 25, 35, 45 };
 	// Blooddrinker
-	int32_t bldHealPct[3] = { 6, 8, 10 }, bldEd[3] = { 40, 65, 95 }, bldOw[3] = { 25, 35, 50 }, bldAr[3] = { 35, 50, 65 };
+	int32_t bldHealPct[3] = { 6, 8, 10 }, bldEd[3] = { 30, 50, 70 }, bldOw[3] = { 25, 35, 50 }, bldAr[3] = { 35, 50, 65 };
 	// Spellbreaker
 	int32_t spbAllRes = 70, spbPhysRes = -35;
 	int32_t spbEd[3] = { 15, 25, 35 };
 	// Berserker
-	int32_t berEnrageHpPct = 40, berCalmPhysRes = 35, berRagePhysRes = -35;
-	int32_t berCalmEd[3] = { 20, 25, 30 }, berRageEd[3] = { 90, 130, 180 };
+	int32_t berEnrageHpPct = 50, berCalmPhysRes = 35, berRagePhysRes = -35;
+	int32_t berCalmEd[3] = { 100, 125, 150 }, berRageEd[3] = { 200, 240, 280 };
 	int32_t berRageFrw[3] = { 50, 65, 80 }, berRageIas[3] = { 60, 75, 90 }, berRageAr[3] = { 50, 50, 50 };
 	// Marksman
 	int32_t mrkPhysRes = -35;
@@ -1513,7 +1513,7 @@ static bool LoadArchetypeBalanceConfig() noexcept {
 	auto bG = ExtractJsonBlock(raw, "global");
 	ParseJsonIntInBlock(bG, "player_scale_pct_per_extra", c.playerScalePctPerExtra);
 	ParseJsonIntInBlock(bG, "minion_scale_pct", c.minionScalePct);
-	ParseJsonInt3InBlock(bG, "ed_cap", c.edCap);
+	ParseJsonIntInBlock(bG, "superunique_hp_pct", c.superUniqueHpPct);
 	ParseJsonInt3InBlock(bG, "speed_cap", c.speedCap);
 	ParseJsonInt3InBlock(bG, "mastery", c.mastery);
 	ParseJsonInt3InBlock(bG, "elem_scale_pct", c.elemScalePct);
@@ -1669,7 +1669,33 @@ static std::atomic<uint8_t>   gCurrentGameDiff{ 0 };
 static std::atomic<bool>      gGameDiffResolved{ false };
 static std::atomic<uint32_t>  gUniqueLogCount{ 0 };
 
+static std::mutex gFatigueBandMutex;
+static std::unordered_map<uint32_t, uint8_t> gPlayerFatigueBand;
+
+static uint8_t ComputeFatigueBand(int32_t stamPct, uint8_t prevBand, bool bloodlust) noexcept {
+	if (bloodlust) return 0u;
+	// 3% upward hysteresis so hovering near 50% / 25% / 10% never ping-pongs FRW/IAS/FCR.
+	if (stamPct < 10) return 3u;
+	if (prevBand >= 3u && stamPct < 13) return 3u;
+	if (stamPct < 25) return 2u;
+	if (prevBand >= 2u && stamPct < 28) return 2u;
+	if (stamPct < 50) return 1u;
+	if (prevBand >= 1u && stamPct < 53) return 1u;
+	return 0u;
+}
+
+static uint8_t QueryPlayerFatigueBand(uint32_t guid) noexcept {
+	if (guid == 0) return 0u;
+	std::lock_guard<std::mutex> lk(gFatigueBandMutex);
+	auto it = gPlayerFatigueBand.find(guid);
+	return (it != gPlayerFatigueBand.end()) ? it->second : 0u;
+}
+
 static void ClearUniqueArchetypes() noexcept {
+	{
+		std::lock_guard<std::mutex> lk(gFatigueBandMutex);
+		gPlayerFatigueBand.clear();
+	}
 	std::lock_guard<std::mutex> lk(gUniqueArchMutex);
 	gUniqueArchMap.clear();
 	gEnragedBerserkers.clear();
@@ -1958,19 +1984,27 @@ static D2RL::Encounters::Result __cdecl OnCastaliaDecideAura(
 
 	// Apply spawn-time / enchant stats for both archetype slots (SuperUniques stack both transparently).
 	if (ctx && req->unit && gStatSvc && gStatSvc->setUnitStat && gStatSvc->readUnitStat) {
+		const bool isSuperUnique = (suIdx >= 0 && static_cast<size_t>(suIdx) < CastaliaUnique::kSuperUniqueTableCount);
 		const bool hasPlague = (arch == CastaliaUnique::Archetype::Plaguebearer || arch2 == CastaliaUnique::Archetype::Plaguebearer);
 		const bool hasRav    = (arch == CastaliaUnique::Archetype::Ravager      || arch2 == CastaliaUnique::Archetype::Ravager);
 		const bool hasMrk    = (arch == CastaliaUnique::Archetype::Marksman     || arch2 == CastaliaUnique::Archetype::Marksman);
+		int32_t spawnHpPct = 100;
+		if (isSuperUnique) {
+			spawnHpPct = (spawnHpPct * std::clamp(bal.superUniqueHpPct, 50, 300)) / 100;
+		}
 		if (hasPlague) {
 			// Poison Law (Venom's Tithe): reduced Max Life on spawn so HP bar starts cleanly full.
-			const int32_t hpPct = std::clamp(bal.bliSpawnHpPct, 40, 100);
+			spawnHpPct = (spawnHpPct * std::clamp(bal.bliSpawnHpPct, 40, 100)) / 100;
+		}
+		if (spawnHpPct != 100) {
 			int32_t baseMaxHp = 0, baseHp = 0;
 			if (gStatSvc->readUnitStat(ctx, req->unit, 7, 0, D2RL::Stats::ValueKind::Base, &baseMaxHp) == D2RL::Stats::Result::Success &&
 				baseMaxHp > 256) {
-				const int32_t newMaxHp = std::max(256, (baseMaxHp * hpPct) / 100);
+				const int32_t newMaxHp = std::max<int32_t>(256, static_cast<int32_t>((static_cast<int64_t>(baseMaxHp) * spawnHpPct) / 100));
 				gStatSvc->setUnitStat(ctx, req->unit, 7, 0, newMaxHp);
 				if (gStatSvc->readUnitStat(ctx, req->unit, 6, 0, D2RL::Stats::ValueKind::Base, &baseHp) == D2RL::Stats::Result::Success) {
-					gStatSvc->setUnitStat(ctx, req->unit, 6, 0, std::min(baseHp, newMaxHp));
+					const int32_t newHp = (spawnHpPct > 100) ? newMaxHp : std::min(baseHp, newMaxHp);
+					gStatSvc->setUnitStat(ctx, req->unit, 6, 0, newHp);
 				}
 			}
 		}
@@ -2513,7 +2547,10 @@ static void ComputeExpectedResSteps(const UniqueArchetypeState& st, bool enraged
 	if ((meta.flags & 4u) != 0) {
 		outSteps[0] = 0;
 	}
-	for (int i = 0; i < 6; ++i) outSteps[i] = std::clamp(outSteps[i], -2, 2);
+	// Cap Physical weakness at -1 tier (-35% delta) so dual-archetype busts (e.g. Cinderborn + Berserker Rage)
+	// never drop a monster to Weak: Phys-- (-70%). Elemental/Magic/Poison retain full [-2..+2].
+	outSteps[0] = std::clamp(outSteps[0], -1, 2);
+	for (int i = 1; i < 6; ++i) outSteps[i] = std::clamp(outSteps[i], -2, 2);
 }
 
 static bool ComputeLiveStepsFromUnit(
@@ -3585,6 +3622,15 @@ struct CastaliaBuffSyncPacket {
 	int32_t  frw;
 };
 
+struct CastaliaFatigueSyncPacket {
+	uint32_t guid;
+	uint8_t  band; // 0=Fresh (50-100%), 1=Winded (25-49%), 2=Fatigued (10-24%), 3=Exhausted (0-9%)
+	uint8_t  pad[3];
+};
+
+static void BroadcastFatigueBandToPeers(const D2RL::PluginContext* ctx, uint32_t guid, uint8_t band) noexcept;
+static void ApplyJoinerFatigueSync(const D2RL::PluginContext* ctx, const CastaliaFatigueSyncPacket& pkt) noexcept;
+
 static std::mutex gPeerTrackMutex;
 static std::unordered_map<D2RL::Network::PeerHandle, uint32_t> gConnectedPeers;
 static std::unordered_map<uint32_t, D2RL::Network::PeerHandle> gGuidToPeer;
@@ -4178,6 +4224,10 @@ static void __cdecl OnCoreNetClientMessage(
 		}
 	} else if (messageId == 9 && gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
 		gThreadSvc->runOnUiThread(ctx, &PlayArmorBreakSfxUiCb, nullptr);
+	} else if (messageId == 10 && data && size == sizeof(CastaliaFatigueSyncPacket)) {
+		CastaliaFatigueSyncPacket pkt{};
+		std::memcpy(&pkt, data, sizeof(pkt));
+		ApplyJoinerFatigueSync(ctx, pkt);
 	}
 }
 
@@ -4556,6 +4606,72 @@ static void __cdecl RefreshOnBlockStatsCb(const D2RL::PluginContext* ctx, void* 
 	SendBuffSyncToPeerIfRemote(ctx, task->guid);
 }
 
+static void BroadcastFatigueBandToPeers(const D2RL::PluginContext* ctx, uint32_t guid, uint8_t band) noexcept {
+	if (!ctx || guid == 0 || !gNetSvc || !gNetSvc->sendToClient ||
+		gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	std::vector<D2RL::Network::PeerHandle> peers;
+	{
+		std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+		if (gConnectedPeers.empty()) return;
+		peers.reserve(gConnectedPeers.size());
+		for (const auto& kv : gConnectedPeers) peers.push_back(kv.first);
+	}
+	CastaliaFatigueSyncPacket pkt{};
+	pkt.guid = guid;
+	pkt.band = band;
+	for (auto peer : peers) {
+		gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 10u, &pkt, static_cast<uint32_t>(sizeof(pkt)));
+	}
+}
+
+static void ApplyJoinerFatigueSync(const D2RL::PluginContext* ctx, const CastaliaFatigueSyncPacket& pkt) noexcept {
+	if (pkt.guid == 0) return;
+	const uint8_t clampedBand = std::min<uint8_t>(pkt.band, 3u);
+	{
+		std::lock_guard<std::mutex> lk(gFatigueBandMutex);
+		gPlayerFatigueBand[pkt.guid] = clampedBand;
+	}
+	if (ctx && gStatSvc && gStatSvc->refreshUnitStat) {
+		void* clientUnit = gLastClientPlayerUnit.load(std::memory_order_relaxed);
+		if (clientUnit) {
+			uint32_t clientGuid = 0;
+			if (SafeReadU32(reinterpret_cast<const uint8_t*>(clientUnit) + 0x08, &clientGuid) &&
+				clientGuid == pkt.guid) {
+				for (uint16_t sid : { static_cast<uint16_t>(96), static_cast<uint16_t>(93),
+				                      static_cast<uint16_t>(105), static_cast<uint16_t>(99),
+				                      static_cast<uint16_t>(102) }) {
+					gStatSvc->refreshUnitStat(ctx, static_cast<Unit*>(clientUnit), sid);
+				}
+			}
+		}
+	}
+}
+
+struct RefreshFatigueBandTask {
+	Game*    game;
+	uint32_t guid;
+	uint8_t  band;
+};
+
+static void __cdecl RefreshFatigueBandStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	std::unique_ptr<RefreshFatigueBandTask> task(static_cast<RefreshFatigueBandTask*>(userData));
+	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* player = findUnit(task->game, 0, task->guid);
+	if (player) {
+		RefreshUnitStatsBothSides(ctx, player, task->guid, { 96, 93, 105, 99, 102 });
+	}
+	BroadcastFatigueBandToPeers(ctx, task->guid, task->band);
+}
+
+static void QueueRefreshFatigueBandStats(Game* game, uint32_t guid, uint8_t band) {
+	if (!game || guid == 0 || !gCtx || !gThreadSvc || !gThreadSvc->runOnGameThread) return;
+	auto* task = new RefreshFatigueBandTask{ game, guid, band };
+	if (gThreadSvc->runOnGameThread(gCtx, &RefreshFatigueBandStatsCb, task) != D2RL::Threads::Result::Success) {
+		delete task;
+	}
+}
+
 static void __cdecl RefreshDashFatigueStatsCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
 	std::unique_ptr<RefreshOnBlockTask> task(static_cast<RefreshOnBlockTask*>(userData));
 	if (!task || !ctx || !task->game || task->game != gLastGame || !gBase || !gStatSvc || !gStatSvc->refreshUnitStat) return;
@@ -4824,10 +4940,8 @@ static void ApplyUniqueArchetypeStatRule(
 		applyOne(st.archetype2);
 	}
 
-	// Enforce dual-archetype stacking guardrails (ED cap, Speed cap, 99% Res cap)
-	if (ev->statId == 25 && addDelta > bal.edCap[d]) {
-		addDelta = bal.edCap[d];
-	} else if ((ev->statId == 67 || ev->statId == 68 || ev->statId == 69) && addDelta > bal.speedCap[d]) {
+	// Enforce dual-archetype speed cap (ED stacks uncapped so SuperUniques hit with full dual-archetype weight)
+	if ((ev->statId == 67 || ev->statId == 68 || ev->statId == 69) && addDelta > bal.speedCap[d]) {
 		addDelta = bal.speedCap[d];
 	}
 	// Clamp-first archetype resistance delta:
@@ -5027,19 +5141,26 @@ static void __cdecl OnCastaliaStatRule(
 			if (!isNonCombatant) {
 				const uint8_t d = ResolveMonsterDiff(ctx, ev->ownerUnit);
 				const int32_t diffBase = 5 + 10 * static_cast<int32_t>(d);
-				int32_t floorVal = diffBase - 70;
+				int32_t floorVal = (ev->statId == 36) ? (diffBase - 35) : (diffBase - 70);
 				if (ev->statId == 36) {
 					UniqueArchetypeState ast{};
 					const bool hasArch = LookupUniqueArchetype(ev->owner.id, ast);
 					if (!hasArch) {
 						ast.classId = cid;
 						// Snap Ghostly Champions' hardcoded +50% Physical Resistance onto Castalia's
-						// exact 35%-step grid (+50% -> +35% = +1 Tier, both before and after Armor Break).
-						if (ev->value < 100) {
+						// exact 35%-step grid (+50% -> +35% = +1 Tier, or +0% when already innate +2),
+						// guarded on !(flags & 4u) instead of ev->value < 100 so +1/+2 Phys Res
+						// Ghostly Champions never cross into Physical Immune in NM/Hell and always
+						// strip cleanly under Armor Break.
+						const bool isInnatePhysImmune = (cid < CastaliaUnique::kClassArchetypePoolCount) &&
+							((CastaliaUnique::kMonsterHudMeta[cid].flags & 4u) != 0);
+						if (!isInnatePhysImmune) {
 							int32_t rem = (ev->value - diffBase) % 35;
 							if (rem < 0) rem += 35;
 							if (rem == 15) {
-								ev->value -= 15;
+								const int innatePhysStep = (cid < CastaliaUnique::kClassArchetypePoolCount)
+									? CastaliaUnique::kMonsterHudMeta[cid].resSteps[0] : 0;
+								ev->value -= (innatePhysStep >= 2) ? 50 : 15;
 							}
 						}
 					}
@@ -5177,27 +5298,30 @@ static void __cdecl OnCastaliaStatRule(
 	int32_t delta = 0;
 
 	// 1. Stamina Fatigue speed penalties (Players only; Barbarian Bloodlust [skill_chillingarmor=168] exempt).
+	//    Uses server-authoritative discrete bands (synced to Co-Op peers via messageId=10) so client and
+	//    server always agree on FRW(96)/IAS(93)/FCR(105)/FHR(99)/FBR(102) without sprint or remote-player desync.
 	//    Exempt Charge/Shield Slam (dwMode == 18 SEQUENCE) from Fatigue FRW(96)/IAS(93) since they already
-	//    use their own smooth calc2 stamina curve — avoids the 50%-threshold velocity cliff & rubber-banding.
+	//    use their own smooth calc2 stamina curve.
 	if (ev->owner.type == D2RL::Lifecycle::UnitType::Player &&
 		(ev->statId == 96 || ev->statId == 93 || ev->statId == 105 || ev->statId == 99 || ev->statId == 102)) {
 		uint32_t unitMode = 0;
 		SafeReadU32(reinterpret_cast<const uint8_t*>(ev->ownerUnit) + 0x0C, &unitMode);
 		const bool skipDashFatigue = (unitMode == 18u) && (ev->statId == 96 || ev->statId == 93);
-		int32_t stam = 0, maxStam = 0, bloodlust = 0;
-		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 10, 0, D2RL::Stats::ValueKind::Effective, &stam);
-		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 11, 0, D2RL::Stats::ValueKind::Effective, &maxStam);
+		int32_t bloodlust = 0;
 		gStatSvc->readUnitStat(ctx, ev->ownerUnit, 168, 0, D2RL::Stats::ValueKind::Effective, &bloodlust);
-		if (!skipDashFatigue && maxStam >= 256 && bloodlust <= 0) {
-			const int32_t stamPct = std::clamp((stam * 100) / maxStam, 0, 100);
-			if (stamPct < 50) {
-				const int32_t e = std::clamp(1000 / (stamPct + 13) - 15, 0, 45);
+		if (!skipDashFatigue && bloodlust <= 0) {
+			const uint8_t band = QueryPlayerFatigueBand(ev->owner.id);
+			if (band >= 1u && band <= 3u) {
+				// Band 1: 25-49% (Winded), Band 2: 10-24% (Fatigued), Band 3: 0-9% (Exhausted)
+				static constexpr int32_t kFrwPen[4] = { 0, 10, 22, 35 };
+				static constexpr int32_t kActPen[4] = { 0,  8, 18, 30 };
+				static constexpr int32_t kRecPen[4] = { 0,  4, 10, 16 };
 				switch (ev->statId) {
-				case 96:  delta -= (e * 8) / 9; break; // item_fastermovevelocity
-				case 93:  delta -= (e * 3) / 4; break; // item_fasterattackrate
-				case 105: delta -= (e * 4) / 5; break; // item_fastercastrate
-				case 99:  delta -= (e * 2) / 5; break; // item_fastergethitrate
-				case 102: delta -= (e * 2) / 5; break; // item_fasterblockrate
+				case 96:  delta -= kFrwPen[band]; break; // item_fastermovevelocity
+				case 93:  delta -= kActPen[band]; break; // item_fasterattackrate
+				case 105: delta -= kActPen[band]; break; // item_fastercastrate
+				case 99:  delta -= kRecPen[band]; break; // item_fastergethitrate
+				case 102: delta -= kRecPen[band]; break; // item_fasterblockrate
 				default: break;
 				}
 			}
@@ -5680,6 +5804,28 @@ static void __fastcall ProcessPlayerCombatStaminaCb(Game* game, Unit* player, vo
 			gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &bMax) == D2RL::Stats::Result::Success &&
 			bMax >= 512 && bStam < 384) {
 			QueueCombatStamDelta(game, guid, 384 - bStam, false);
+		}
+	}
+
+	// Server-authoritative Stamina Fatigue band tracking (0=Fresh, 1=Winded, 2=Fatigued, 3=Exhausted).
+	// Refreshes FRW/IAS/FCR/FHR/FBR on both sides and broadcasts to all Co-Op peers only on band transition.
+	{
+		int32_t fStam = 0, fMax = 0;
+		uint8_t newBand = 0u;
+		const uint8_t prevBand = QueryPlayerFatigueBand(guid);
+		if (bloodlust <= 0 &&
+			gStatSvc->readUnitStat(gCtx, player, 10, 0, D2RL::Stats::ValueKind::Effective, &fStam) == D2RL::Stats::Result::Success &&
+			gStatSvc->readUnitStat(gCtx, player, 11, 0, D2RL::Stats::ValueKind::Effective, &fMax) == D2RL::Stats::Result::Success &&
+			fMax >= 256) {
+			const int32_t fPct = std::clamp((fStam * 100) / fMax, 0, 100);
+			newBand = ComputeFatigueBand(fPct, prevBand, false);
+		}
+		if (newBand != prevBand) {
+			{
+				std::lock_guard<std::mutex> lk(gFatigueBandMutex);
+				gPlayerFatigueBand[guid] = newBand;
+			}
+			QueueRefreshFatigueBandStats(game, guid, newBand);
 		}
 	}
 
@@ -6679,12 +6825,12 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				rule.priority        = 0;
 				rule.statId          = sid;
 				rule.unitMask        = (sid == 93) ? D2RL::Stats::RulePlayers : (D2RL::Stats::RulePlayers | D2RL::Stats::RuleMonsters);
-				rule.dependencyCount = 5;
+				rule.dependencyCount = 3;
 				rule.dependencies[0] = 173; // target0
 				rule.dependencies[1] = 84;  // unsentparam1
-				rule.dependencies[2] = 10;  // stamina
-				rule.dependencies[3] = 11;  // maxstamina
-				rule.dependencies[4] = 168; // skill_chillingarmor (Bloodlust)
+				rule.dependencies[2] = 168; // skill_chillingarmor (Bloodlust)
+				// Note: stamina (10) & maxstamina (11) removed — Fatigue uses server-authoritative
+				// discrete bands refreshed & synced explicitly on band transitions (zero sprint churn).
 				rule.callback        = &OnCastaliaStatRule;
 				rule.userData        = nullptr;
 				D2RL::Stats::RuleHandle rh = D2RL::Stats::InvalidHandle;

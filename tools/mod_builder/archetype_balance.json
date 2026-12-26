@@ -1,14 +1,14 @@
 {
   "_comment": "Castalia v1.2.0 Unique Archetype Balance Config — hot-reloaded on New Game or /reloadarchetypes (zero DLL rebuild!)",
   "global": {
-    "player_scale_pct_per_extra": 8,
+    "player_scale_pct_per_extra": 12,
     "minion_scale_pct": 50,
-    "ed_cap": [130, 180, 235],
+    "superunique_hp_pct": 120,
     "speed_cap": [80, 95, 110],
     "mastery": [25, 40, 60],
-    "elem_scale_pct": [100, 140, 180],
-    "ltng_scale_pct": [100, 140, 190],
-    "pois_scale_pct": [60, 90, 120]
+    "elem_scale_pct": [125, 175, 225],
+    "ltng_scale_pct": [125, 175, 235],
+    "pois_scale_pct": [75, 112, 150]
   },
   "cinderborn": {
     "phys_res_delta": -35,
@@ -35,7 +35,7 @@
   "juggernaut": {
     "phys_res_delta": 105,
     "def": [100, 100, 100],
-    "ed": [70, 100, 130],
+    "ed": [100, 135, 175],
     "cb": [10, 15, 25],
     "fhr": [50, 50, 50],
     "frw": [-15, -15, -15]
@@ -45,7 +45,7 @@
     "frw": [25, 35, 40],
     "ias": [20, 30, 35],
     "anim": [15, 20, 25],
-    "ed": [25, 40, 60],
+    "ed": [100, 125, 150],
     "ar": [40, 50, 65],
     "ow": [25, 25, 25],
     "def": [-25, -25, -25],
@@ -73,8 +73,8 @@
   "berserker": {
     "enrage_hp_pct": 50,
     "calm_phys_res_delta": 35,
-    "calm_ed": [20, 25, 30],
-    "rage_ed": [70, 100, 135],
+    "calm_ed": [100, 125, 150],
+    "rage_ed": [200, 240, 280],
     "rage_frw": [50, 65, 80],
     "rage_ias": [60, 75, 90],
     "rage_ar": [50, 50, 50],

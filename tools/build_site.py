@@ -708,7 +708,7 @@ def _build_monsters_tab_html() -> str:
 
     g = bal["global"]
     m_str = fmt3(g["mastery"])
-    ed_cap = fmt3(g["ed_cap"])
+    su_hp_pct = g.get("superunique_hp_pct", 120)
     spd_cap = fmt3(g["speed_cap"])
     p_scale = g["player_scale_pct_per_extra"]
     min_scale = g["minion_scale_pct"]
@@ -957,7 +957,7 @@ def _build_monsters_tab_html() -> str:
             st = round((v - 5) / 35) if v < 100 else 0
             if pair:
                 st += _arch_step(pair[0], code) + _arch_step(pair[1], code)
-            st = max(-2, min(2, st))
+            st = max(-1 if code == "Dm" else -2, min(2, st))
             col = elem_colors[lbl]
             if st == -2:   weak_spans.append(f'<b style="color:{col};">{lbl}--</b>')
             elif st == -1: weak_spans.append(f'<b style="color:{col};">{lbl}</b>')
@@ -1248,7 +1248,7 @@ def _build_monsters_tab_html() -> str:
         <div class="section-sub">Named Sanctuary champions combine 2 hand-curated archetypes transparently on the same grammar</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
-        Every SuperUnique stacks <b>2 curated archetypes</b> in canonical priority order with transparent boons, busts, and clamped 5-level resistances &mdash; for example, <i>Hephasto the Armorer</i> (<b>Cinderborn + Juggernaut</b>) combines Juggernaut's <code>+3 Tiers</code> Physical armor with Cinderborn's <code>-1 Tier</code> Fire Law for a clean <code>Res: Fire++, Phys++</code> forge brute. Stacking guardrails cap combined Enhanced Damage at <code>{ed_cap}</code>, combined Speed at <code>{spd_cap}</code>, and all Resistances at <code>Res++</code> (<code>75% / 85% / 95%</code>) &mdash; clamped <i>before</i> Armor Break so debuffs always strip cleanly.
+        Every SuperUnique stacks <b>2 curated archetypes</b> in canonical priority order with <b>+{su_hp_pct - 100}% Max HP</b>, uncapped combined Enhanced Damage, transparent boons, busts, and clamped 5-level resistances &mdash; for example, <i>Hephasto the Armorer</i> (<b>Cinderborn + Juggernaut</b>) combines Juggernaut's <code>+3 Tiers</code> Physical armor with Cinderborn's <code>-1 Tier</code> Fire Law for a clean <code>Res: Fire++, Phys++</code> forge brute. Guardrails cap combined Speed at <code>{spd_cap}</code>, Physical weakness at <code>-1 Tier</code> (<code>Weak: Phys</code>), and all Resistances at <code>Res++</code> (<code>75% / 85% / 95%</code>) &mdash; clamped <i>before</i> Armor Break so debuffs always strip cleanly.
       </div>
       <table width="100%" border="1" cellpadding="4" cellspacing="0" bordercolor="#5c4b32" class="arreat-table">
         <tr bgcolor="#1a140e" class="table-subhdr">
@@ -1467,7 +1467,7 @@ def _build_monsters_tab_html() -> str:
           </td>
           <td width="50%" valign="top" bgcolor="#0e0b08">
             <h3 class="d2-bright-gold" style="margin-top:0;">3. Asymmetric Tradeoffs &amp; Bounded Lethality</h3>
-            <p style="margin-top:0;">Grounded in <b>Overview Pillar 4</b> (<i>Non-Dominated Choices &amp; Kiss-Curse Tradeoffs</i>): vanilla's 3-mod stacking creates unintended multiplicative one-shot spikes (<code>~6&times;</code> physical damage) that punish melee builds disproportionately while giving no counterplay handle. Every Castalia archetype pairs a signature <b>Boon</b> with an explicit <b>Bust</b> (<i>Cinderborn / Hexweaver / Spellbreaker / Marksman</i> open <code>-35%</code> Physical DR; <i>Berserker</i> drops <code>-35%</code> Physical DR when Enraged; <i>Plaguebearer</i> spawns at <code>80%</code> Max HP; <i>Blooddrinker</i> is halted by Poison, Open Wounds, or Prevent Monster Heal), and SuperUnique pairs enforce hard <code>ed_cap</code>, <code>speed_cap</code>, and <code>95%</code> resist guardrails.</p>
+            <p style="margin-top:0;">Grounded in <b>Overview Pillar 4</b> (<i>Non-Dominated Choices &amp; Kiss-Curse Tradeoffs</i>): vanilla's 3-mod stacking creates unintended multiplicative one-shot spikes (<code>~6&times;</code> physical damage) that punish melee builds disproportionately while giving no counterplay handle. Every Castalia archetype pairs a signature <b>Boon</b> with an explicit <b>Bust</b> (<i>Cinderborn / Hexweaver / Spellbreaker / Marksman</i> open <code>-35%</code> Physical DR; <i>Berserker</i> drops <code>-35%</code> Physical DR when Enraged; <i>Plaguebearer</i> spawns at <code>80%</code> Max HP; <i>Blooddrinker</i> is halted by Poison, Open Wounds, or Prevent Monster Heal), while SuperUnique pairs enforce <code>speed_cap</code>, a <code>-1 Tier</code> Physical weakness floor, and <code>95%</code> resist guardrails.</p>
 
             <h3 class="d2-bright-gold">4. Learnable Mastery Across the Pilgrimage</h3>
             <p style="margin-bottom:0;">Grounded in <b>Overview Pillar 3</b> (<i>The Magic Circle &amp; Playthrough-First Design</i>): because all 66 SuperUniques carry <b>fixed, hand-curated Dual-Archetypes</b> across Normal, Nightmare, and Hell &mdash; and zone rosters never devolve into chaotic Act 5 guest-monster soup &mdash; players build real, transferable Sanctuary knowledge from Act 1 Normal all the way to Hell Baal.</p>

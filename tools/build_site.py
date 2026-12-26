@@ -1142,7 +1142,7 @@ def _build_monsters_tab_html() -> str:
         </div>
         <div style="border:1px solid #4a3c28;background:#14100b;padding:9px 12px;font-size:12.5px;line-height:1.55;color:#d8cbb8;">
           <b style="color:#c8d8e8;">3. Physical &ldquo;Armor Break&rdquo; (Stops at Neutral)</b><br>
-          <code>Taunt</code>, <code>War Cry</code> &amp; <code>Decrepify</code> (<b>1-Tier Break</b>) and <code>Amplify Damage</code> (<b>2-Tier Break</b>) pop <code>Res: Phys</code> / <code>Res: Phys++</code> right off the live HUD, stopping cleanly at Neutral &mdash; breaking armor walls without manufacturing artificial DPS multipliers on unarmored enemies.
+          <code>Taunt</code>, <code>War Cry</code> &amp; <code>Decrepify</code> (<b>1-Tier Break</b>) and <code>Wither Armor</code> (<b>2-Tier Break</b>) pop <code>Res: Phys</code> / <code>Res: Phys++</code> right off the live HUD, stopping cleanly at Neutral &mdash; breaking armor walls without manufacturing artificial DPS multipliers on unarmored enemies.
         </div>
       </div>
       <div style="font-size:12.5px;color:#b8aa96;border-top:1px solid #3a2e1f;padding-top:7px;">
@@ -1264,7 +1264,7 @@ def _build_monsters_tab_html() -> str:
     <a name="monsters-bosses"></a>
     <div class="section-block">
       <div class="section-title-bar">
-        <h2>4. THE 5 ACT BOSSES &mdash; APEX ENCOUNTERS <span style="font-size:11px;color:#c8a868;font-weight:normal;margin-left:6px;">(v1.2.1 Preview)</span></h2>
+        <h2>4. THE 5 ACT BOSSES &mdash; APEX ENCOUNTERS <span style="font-size:11px;color:#c8a868;font-weight:normal;margin-left:6px;">(Act Boss Rework Next Up)</span></h2>
         <div class="section-sub">Dual-Archetype apex kits with &lt;50% HP Phase 2 Enrages scaling smoothly from Solo P1 to Co-Op P8</div>
       </div>
       <div style="border:1px solid #4a3c28;background:#14100b;padding:10px 14px;margin:8px 0 12px 0;font-size:13px;line-height:1.6;color:#d8cbb8;">
@@ -2702,7 +2702,7 @@ def build_site() -> str:
             <p>White junk items are eliminated and overall drop volume is sharply curtailed so that nearly every item hitting the ground is worth inspecting, equipping, or crafting. A hidden <b>Vendor-vs-Field item split</b> keeps town vendor odds balanced while monster field drops receive a <b>200% quadratic boost</b> toward useful and top-tier affixes (including Light Radius, Stamina, and Half Freeze). Every monster displays its <span class="d2-gold">elemental vulnerability, resistance, and combat trait</span> directly beneath its health bar.</p>
 
             <h3 class="d2-bright-gold">3. An Unbroken Dungeon, Darkness &amp; Living Resources <sup>(2)(6)</sup></h3>
-            <p>Town Portals, Rejuvenation Potions, and universal <i>Teleport</i> do not exist. Potions heal steadily over time on a short cooldown, <img src="img/items/elixir.png" width="18" height="18" align="absmiddle"> <b>Preparation Elixirs</b> sustain long expeditions (without town pre-stacking), and dungeon <b>Wells</b> and <b>Shrines</b> become vital footholds. Spells and sustained prayers demand active <b>Mana</b> discipline, while martial combat runs on a unified <b>Stamina Engine</b>: swings and dashes spend breath, dropping below <b>50% Stamina</b> brings on <b>Stamina Fatigue</b> (gradual speed penalties and loss of Stun/Knockback), and pausing to catch your breath triggers <b>2&times; front-loaded recovery</b>. Optional <b>Heart of Darkness Ambience</b> (adapted from <a href="https://github.com/latedozer/Horror-mod" target="_blank" rel="noopener" style="color:#8cd0ff;">latedozer/Horror-mod</a>, MIT) deepens lighting and Act-specific storms as you push into each Act's climax &mdash; making <b>Light Radius</b> (including new <i>Luminous</i>/<i>Solar</i> and <i>of Radiance</i>/<i>of the Sun</i> rolls on Shields &amp; Body Armor) a genuine tactical stat.</p>
+            <p>Town Portals, Rejuvenation Potions, and universal <i>Teleport</i> do not exist. Potions heal steadily over time on a short cooldown, <img src="img/items/elixir.png" width="18" height="18" align="absmiddle"> <b>Preparation Elixirs</b> sustain long expeditions (without town pre-stacking), and dungeon <b>Wells</b> and <b>Shrines</b> become vital footholds. Spells and sustained prayers demand active <b>Mana</b> discipline, while martial combat runs on a unified <b>Stamina Engine</b>: swings and dashes spend breath, dropping below <b>50% Stamina</b> steps through <b>3 discrete Stamina Fatigue bands</b> (<i>Winded</i> / <i>Fatigued</i> / <i>Exhausted</i>, plus loss of Stun/Knockback), and pausing to catch your breath triggers <b>2&times; front-loaded recovery</b>. Optional <b>Heart of Darkness Ambience</b> (adapted from <a href="https://github.com/latedozer/Horror-mod" target="_blank" rel="noopener" style="color:#8cd0ff;">latedozer/Horror-mod</a>, MIT) deepens lighting and Act-specific storms as you push into each Act's climax &mdash; making <b>Light Radius</b> (including new <i>Luminous</i>/<i>Solar</i> and <i>of Radiance</i>/<i>of the Sun</i> rolls on Shields &amp; Body Armor) a genuine tactical stat.</p>
           </td>
           <td width="50%" valign="top" bgcolor="#0e0b08">
             <h3 class="d2-bright-gold" style="margin-top:0;">4. No Dominant Meta &mdash; Real Tradeoffs Everywhere <sup>(3)(5)</sup></h3>
@@ -2818,7 +2818,7 @@ def build_site() -> str:
           <a href="https://discord.gg/3mMNCnaze4" target="_blank" rel="noopener" style="display:inline-block;background:#1a1510;border:1px solid #5a4628;color:#a8b4ff;padding:8px 14px;text-decoration:none;border-radius:3px;">Join Co-Op Discord &#8599;</a>
         </div>
         <div style="border-left:3px solid #6db3f2;background:#0f1419;padding:8px 12px;margin:0 0 12px 0;font-size:12.5px;line-height:1.55;color:#cfe2f3;">
-          <b style="color:#8cd0ff;">D2RLoader 1.4.2-beta Recommended:</b> Fixes TCP/IP guest join refusals after a host plays a game, eliminates the manual Steam <code>.build.config</code> workaround, and resolves the RTX 50-series DLSS black-world bug. <b>Co-Op note:</b> All party members must upgrade to <code>1.4.2-beta</code> together (1.4.2 hosts and 1.4.1 guests cannot join each other).
+          <b style="color:#8cd0ff;">D2RLoader 1.4.2-beta Required:</b> Fixes TCP/IP guest join refusals after a host plays a game, eliminates the manual Steam <code>.build.config</code> workaround, and resolves the RTX 50-series DLSS black-world bug. <b>Co-Op note:</b> All party members must upgrade to <code>1.4.2-beta</code> together (1.4.2 hosts and 1.4.1 guests cannot join each other).
         </div>
         <details style="margin:0 0 14px 0;border:1px solid #3a2e1f;background:#0f0c08;padding:8px 12px;border-radius:3px;">
           <summary style="cursor:pointer;color:#d4af37;font-weight:bold;">Linux / Steam Deck Install Instructions (Proton / Wine)</summary>
@@ -2985,14 +2985,14 @@ def build_site() -> str:
             </td>
           </tr>
           <tr bgcolor="#17120c">
-            <td><b class="d2-bright-gold">v1.2.0</b><br><span class="d2-gold">The Co-Op Crucible</span></td>
-            <td><span style="display:inline-block;background:#3a2b14;border:1px solid #d4af37;color:#f5e1a4;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">NEXT UP</span></td>
+            <td><b class="d2-bright-gold">v1.2.x</b><br><span class="d2-gold">The Co-Op Crucible</span></td>
+            <td><span style="display:inline-block;background:#19301e;border:1px solid #4fa866;color:#9df0b2;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">LIVE (v1.2.5)</span></td>
             <td style="line-height:1.55;">
               <ul style="margin:0;padding-left:18px;">
-                <li style="margin-bottom:4px;"><b class="d2-gold">Player-Count-Aware Act Bosses &amp; Super Uniques:</b> All 5 Act Bosses scale tempo, extra sub-missiles, AoE, and elemental spells with party size (P2&ndash;P8) and unlock bespoke <b>&lt;50% HP Co-Op Enrage Phases</b>; Super Uniques scale linearly with party size.</li>
-                <li style="margin-bottom:4px;"><b class="d2-gold">Unique Archetype Director:</b> Replaces vanilla's 5-keyword affix wall on random Uniques with clean, aura-free tactical archetypes (<i>Juggernaut</i>, <i>Spellbreaker</i>, <i>Berserker</i>, <i>Blood-Drinker</i>, etc.) and a single readable HUD cue.</li>
-                <li style="margin-bottom:4px;"><b class="d2-gold">Proximity Co-Op Combat Bounty:</b> Teammates actively fighting together earn a scaling proximity <b>Magic Find (+15%/player) &amp; Gold Find (+20%/player)</b> bounty, rewarding combat gear over pure MF and preventing town leeching.</li>
-                <li style="margin-bottom:0;"><b class="d2-gold">Calibrated Co-Op Gem &amp; Rune Drops:</b> Tuned Boss/Champion pick &amp; NoDrop curves so 2&ndash;5 player parties scale Gems, Runes, and crafting bases cleanly without altering solo P1 averages.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Unique Archetype Director &amp; 66 Curated SuperUniques:</b> Replaces vanilla's 5-keyword affix wall with 11 aura-free semantic archetypes, dual-archetype SuperUniques (+20% HP, uncapped ED, +12%/player Co-Op scaling), and a live 5-tier 95%-capped resistance HUD.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Wither Armor &amp; Armor Break Feedback:</b> Splits player Armor Break into its own non-curse <i>Wither Armor</i> (custom curdled-blood visual &amp; shatter audio) plus conditional armor-shatter cues on <i>Taunt</i>, <i>War Cry</i>, and <i>Decrepify</i>.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Co-Op Synced Stamina Fatigue &amp; Element Conduits:</b> Server-authoritative discrete Fatigue bands eliminating sprint/Co-Op desync, Elemental Conduit Staves, and D2RLoader 1.4.2-beta enforcement.</li>
+                <li style="margin-bottom:0;"><b class="d2-gold">Next Up (Act Boss Reworks):</b> Bespoke multi-phase &lt;40% HP enrages and Co-Op encounter mechanics for Andariel, Duriel, Mephisto, Diablo, and Baal.</li>
               </ul>
             </td>
           </tr>
@@ -3023,7 +3023,7 @@ def build_site() -> str:
             <td><span style="display:inline-block;background:#1e1a14;border:1px solid #6b5839;color:#d4c3a3;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:3px;">DESIGN DRAFTED</span></td>
             <td style="line-height:1.55;">
               <ul style="margin:0;padding-left:18px;">
-                <li style="margin-bottom:4px;"><b class="d2-gold">Battlefield Puppeteer &amp; AI-Manipulation Curses:</b> Tactical positioning and crowd-control Curses (zero free elemental immunity breakers, reined-in <i>Amplify Damage</i> &amp; <i>Decrepify</i>) paired with <i>Death&rsquo;s Command</i> swarm targeting.</li>
+                <li style="margin-bottom:4px;"><b class="d2-gold">Battlefield Puppeteer &amp; AI-Manipulation Curses:</b> Tactical positioning and crowd-control Curses (<i>Wither Armor</i>, <i>Decrepify</i>, and tight-radius 1-Tier <i>Lower Resist</i> Magic Break capped at Neutral) paired with <i>Death&rsquo;s Command</i> swarm targeting.</li>
                 <li style="margin-bottom:4px;"><b class="d2-gold">Deterministic <code>Conduction</code> Trio:</b> Tight, co-op-readable armies featuring a deterministic elemental trio (<i>Frost Mage</i> / <i>Storm Mage</i> / <i>Fire Golem</i>) that hooks directly into party Conduction combos.</li>
                 <li style="margin-bottom:0;"><b class="d2-gold">Bone, Poison &amp; Diegetic Golem Crafting:</b> Intentional Bone/Poison/<i>Dark Pact</i> loops, re-tuned <i>Corpse Explosion</i>, and weapon-heft-scaled <i>Iron Golem</i> forging.</li>
               </ul>

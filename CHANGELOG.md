@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.6] - 2026-12-26
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Added /ping in-game chat command and automatic 30-second Co-Op Joiner RTT/jitter logging in castalia.log to benchmark direct vs relay Co-Op latency, plus Compendium and documentation sync for v1.2.5+.
+
 ## [v1.2.5] - 2026-12-26
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

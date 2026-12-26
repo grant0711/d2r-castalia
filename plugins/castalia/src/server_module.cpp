@@ -2753,12 +2753,15 @@ static void CloseUniqueSublinePanel(const D2RL::PluginContext* ctx) noexcept {
 	for (int i = 0; i < 6; ++i) gSublineLastSteps[i] = 99;
 }
 
+static void MaybeSendJoinerPingProbe(const D2RL::PluginContext* ctx) noexcept;
+
 static void __cdecl OnCastaliaOverlayFrame(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Overlay::Frame* /*frame*/,
 	void* /*userData*/
 ) noexcept {
 	// Pure UI-thread change detector driving our native D2R TextBoxWidget panel (zero ImGui text!)
+	MaybeSendJoinerPingProbe(ctx);
 	if (!ctx || !gBase || !gPanelSvc || !gWidgetSvc || gSublinePanel == 0) return;
 
 	// Silently pre-measure all exact D2R token widths once on game entry (~50ms, invisible)
@@ -3628,6 +3631,96 @@ struct CastaliaFatigueSyncPacket {
 	uint8_t  pad[3];
 };
 
+struct CastaliaPingPacket {
+	uint64_t clientSendMs;
+};
+
+struct CastaliaPingStats {
+	uint32_t lastRttMs     = 0;
+	uint32_t lastAvgMs     = 0;
+	uint32_t lastMinMs     = 0;
+	uint32_t lastMaxMs     = 0;
+	uint32_t lastJitterMs  = 0;
+	uint32_t winMinMs      = 0xFFFFFFFFu;
+	uint32_t winMaxMs      = 0;
+	uint64_t winSumMs      = 0;
+	uint64_t winJitterSum  = 0;
+	uint32_t winSamples    = 0;
+	uint32_t prevRttMs     = 0;
+	bool     hasPrev       = false;
+	uint64_t lastProbeMs   = 0;
+	uint64_t lastLogMs     = 0;
+};
+
+static std::mutex        gPingMutex;
+static CastaliaPingStats gPingStats{};
+
+static void ResetPingStats() noexcept {
+	std::lock_guard<std::mutex> lk(gPingMutex);
+	gPingStats = CastaliaPingStats{};
+}
+
+static void MaybeSendJoinerPingProbe(const D2RL::PluginContext* ctx) noexcept {
+	if (!ctx || !gCoreNetConnected.load(std::memory_order_relaxed)) return;
+	if (gLastGame != nullptr) return; // Host is local (0ms); only Joiners probe
+	if (!gNetSvc || !gNetSvc->sendToHost || gCoreNetChan == D2RL::Network::InvalidChannelHandle) return;
+	const uint64_t nowMs = GetTickCount64();
+	{
+		std::lock_guard<std::mutex> lk(gPingMutex);
+		if (gPingStats.lastProbeMs != 0 && (nowMs - gPingStats.lastProbeMs) < 2000u) return;
+		gPingStats.lastProbeMs = nowMs;
+	}
+	CastaliaPingPacket pkt{ nowMs };
+	gNetSvc->sendToHost(ctx, gCoreNetChan, 11u, &pkt, static_cast<uint32_t>(sizeof(pkt)));
+}
+
+static void HandleJoinerPingReply(const CastaliaPingPacket& pkt) noexcept {
+	const uint64_t nowMs = GetTickCount64();
+	const uint32_t rtt = static_cast<uint32_t>(std::min<uint64_t>(9999u, (nowMs >= pkt.clientSendMs) ? (nowMs - pkt.clientSendMs) : 0u));
+	bool shouldLog = false;
+	uint32_t logCur = rtt, logAvg = rtt, logMin = rtt, logMax = rtt, logJit = 0, logN = 0;
+	{
+		std::lock_guard<std::mutex> lk(gPingMutex);
+		if (gPingStats.hasPrev) {
+			const uint32_t j = (rtt >= gPingStats.prevRttMs) ? (rtt - gPingStats.prevRttMs) : (gPingStats.prevRttMs - rtt);
+			gPingStats.winJitterSum += j;
+		}
+		gPingStats.prevRttMs = rtt;
+		gPingStats.hasPrev   = true;
+		gPingStats.lastRttMs = rtt;
+		if (rtt < gPingStats.winMinMs) gPingStats.winMinMs = rtt;
+		if (rtt > gPingStats.winMaxMs) gPingStats.winMaxMs = rtt;
+		gPingStats.winSumMs += rtt;
+		gPingStats.winSamples++;
+		gPingStats.lastAvgMs    = static_cast<uint32_t>(gPingStats.winSumMs / gPingStats.winSamples);
+		gPingStats.lastMinMs    = gPingStats.winMinMs;
+		gPingStats.lastMaxMs    = gPingStats.winMaxMs;
+		gPingStats.lastJitterMs = (gPingStats.winSamples > 1)
+			? static_cast<uint32_t>(gPingStats.winJitterSum / (gPingStats.winSamples - 1)) : 0u;
+		if (gPingStats.lastLogMs == 0) {
+			gPingStats.lastLogMs = nowMs;
+		} else if ((nowMs - gPingStats.lastLogMs) >= 30000u && gPingStats.winSamples > 0) {
+			shouldLog = true;
+			logCur = gPingStats.lastRttMs;
+			logAvg = gPingStats.lastAvgMs;
+			logMin = gPingStats.lastMinMs;
+			logMax = gPingStats.lastMaxMs;
+			logJit = gPingStats.lastJitterMs;
+			logN   = gPingStats.winSamples;
+			gPingStats.winMinMs     = 0xFFFFFFFFu;
+			gPingStats.winMaxMs     = 0;
+			gPingStats.winSumMs     = 0;
+			gPingStats.winJitterSum = 0;
+			gPingStats.winSamples   = 0;
+			gPingStats.lastLogMs    = nowMs;
+		}
+	}
+	if (shouldLog) {
+		LogLine("[CastaliaPing] 30s RTT: cur=%ums avg=%ums min=%ums max=%ums jitter=%ums (n=%u)",
+			logCur, logAvg, logMin, logMax, logJit, logN);
+	}
+}
+
 static void BroadcastFatigueBandToPeers(const D2RL::PluginContext* ctx, uint32_t guid, uint8_t band) noexcept;
 static void ApplyJoinerFatigueSync(const D2RL::PluginContext* ctx, const CastaliaFatigueSyncPacket& pkt) noexcept;
 
@@ -3973,6 +4066,39 @@ static void __cdecl RefreshAllActiveArchetypeUnitsCb(const D2RL::PluginContext* 
 	}
 }
 
+static void __cdecl OnPingCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
+	if (!gChatCommands || !gChatCommands->reply) return;
+	if (gLastGame != nullptr) {
+		size_t peerCount = 0;
+		{
+			std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+			peerCount = gConnectedPeers.size();
+		}
+		char buf[160]{};
+		std::snprintf(buf, sizeof(buf), "[Castalia] You are the Host (0ms local). Connected Co-Op peers: %u",
+			static_cast<unsigned>(peerCount));
+		gChatCommands->reply(ctx, buf);
+		return;
+	}
+	if (!gCoreNetConnected.load(std::memory_order_relaxed)) {
+		gChatCommands->reply(ctx, "[Castalia] Not connected to a Co-Op host.");
+		return;
+	}
+	CastaliaPingStats snap{};
+	{
+		std::lock_guard<std::mutex> lk(gPingMutex);
+		snap = gPingStats;
+	}
+	if (!snap.hasPrev) {
+		gChatCommands->reply(ctx, "[Castalia] Measuring ping to host... try /ping again in 2s.");
+		return;
+	}
+	char buf[192]{};
+	std::snprintf(buf, sizeof(buf), "[Castalia] Ping: %ums (avg %ums, min %ums, max %ums, jitter %ums)",
+		snap.lastRttMs, snap.lastAvgMs, snap.lastMinMs, snap.lastMaxMs, snap.lastJitterMs);
+	gChatCommands->reply(ctx, buf);
+}
+
 static void __cdecl OnReloadArchetypesCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
 	const bool ok = LoadArchetypeBalanceConfig();
 	if (gThreadSvc && gThreadSvc->runOnGameThread) {
@@ -4105,7 +4231,7 @@ static auto __cdecl OnConsoleSortCommand(D2R::Game::Client* /*client*/, const D2
 }
 
 static void __cdecl OnCoreNetHostMessage(
-	const D2RL::PluginContext* /*ctx*/,
+	const D2RL::PluginContext* ctx,
 	D2RL::Network::ChannelHandle /*channel*/,
 	D2RL::Network::PeerHandle peer,
 	uint16_t messageId,
@@ -4113,6 +4239,12 @@ static void __cdecl OnCoreNetHostMessage(
 	uint32_t size,
 	void* /*userData*/
 ) noexcept {
+	if (messageId == 11 && data && size == sizeof(CastaliaPingPacket)) {
+		if (ctx && gNetSvc && gNetSvc->sendToClient && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+			gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 11u, data, size);
+		}
+		return;
+	}
 	if (messageId == 1) {
 		RegisterConnectedPeer(peer, 0);
 		LogLine("[CastaliaCore] Host received respawn rearm request from peer=%llu", (unsigned long long)peer);
@@ -4228,6 +4360,10 @@ static void __cdecl OnCoreNetClientMessage(
 		CastaliaFatigueSyncPacket pkt{};
 		std::memcpy(&pkt, data, sizeof(pkt));
 		ApplyJoinerFatigueSync(ctx, pkt);
+	} else if (messageId == 11 && data && size == sizeof(CastaliaPingPacket)) {
+		CastaliaPingPacket pkt{};
+		std::memcpy(&pkt, data, sizeof(pkt));
+		HandleJoinerPingReply(pkt);
 	}
 }
 
@@ -4260,6 +4396,7 @@ static void __cdecl OnCoreNetConnectionState(
 	if (!event) return;
 	const bool connected = (event->state == D2RL::Network::ConnectionState::Connected);
 	gCoreNetConnected.store(connected, std::memory_order_relaxed);
+	ResetPingStats();
 	gSortBtnNeedsRewire.store(true, std::memory_order_release);
 	LogLine("[CastaliaCore] Net channel state=%u reason=%u",
 		static_cast<unsigned>(event->state), static_cast<unsigned>(event->reason));
@@ -7043,8 +7180,9 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r3 = gChatCommands->registerCommand(gCtx, "sort", &OnSortCommand, nullptr);
 		const auto r4 = gChatCommands->registerCommand(gCtx, "uniques", &OnUniquesCommand, nullptr);
 		const auto r5 = gChatCommands->registerCommand(gCtx, "reloadarchetypes", &OnReloadArchetypesCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5));
+		const auto r6 = gChatCommands->registerCommand(gCtx, "ping", &OnPingCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -7203,6 +7341,7 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "sort");
 			gChatCommands->unregisterCommand(gCtx, "uniques");
 			gChatCommands->unregisterCommand(gCtx, "reloadarchetypes");
+			gChatCommands->unregisterCommand(gCtx, "ping");
 		}
 		gChatCommands = nullptr;
 	}

@@ -4632,8 +4632,11 @@ static void __cdecl PlayTotemBreakSfxUiCb(const D2RL::PluginContext* ctx, void* 
 	req.kind       = D2RL::Sounds::SoundKind::Name;
 	req.soundId    = 0u;
 	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
-	req.soundName  = "object_wood_break_1";
-	(void)gSoundSvc->playSound(ctx, &req);
+	req.name       = "object_wood_break_1";
+	req.source     = 0u;
+	req.volume     = 1.0f;
+	req.reserved   = 0u;
+	(void)gSoundSvc->playSound(ctx, &req, nullptr);
 }
 
 struct TotemDestroyMatch {

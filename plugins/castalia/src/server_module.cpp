@@ -4357,6 +4357,14 @@ static void __cdecl OnCoreNetHostMessage(
 
 static void __cdecl PlayArmorBreakSfxUiCb(const D2RL::PluginContext* ctx, void* userData) noexcept;
 
+struct CastaliaChargeSyncPacket {
+	uint32_t itemGuid;
+	int32_t  oldVal;
+	int32_t  newVal;
+};
+
+static void ScheduleClientChargeSync(const D2RL::PluginContext* ctx, const CastaliaChargeSyncPacket& pkt) noexcept;
+
 static void __cdecl OnCoreNetClientMessage(
 	const D2RL::PluginContext* ctx,
 	D2RL::Network::ChannelHandle /*channel*/,
@@ -4420,6 +4428,10 @@ static void __cdecl OnCoreNetClientMessage(
 		CastaliaPingPacket pkt{};
 		std::memcpy(&pkt, data, sizeof(pkt));
 		HandleJoinerPingReply(pkt);
+	} else if (messageId == 12 && data && size == sizeof(CastaliaChargeSyncPacket)) {
+		CastaliaChargeSyncPacket pkt{};
+		std::memcpy(&pkt, data, sizeof(pkt));
+		ScheduleClientChargeSync(ctx, pkt);
 	}
 }
 
@@ -6147,6 +6159,7 @@ struct ChargeIncrementBatch {
 	uint8_t              loc = 0;
 	uint32_t             intervalSec = 0;
 	int32_t              repRate = 0;
+	uint32_t             itemGuid = 0;
 	uint32_t             count = 0;
 	ChargeIncrementEntry entries[8]{};
 };
@@ -6178,6 +6191,10 @@ static int PatchChargeInStatArray(uintptr_t statListPtr, int32_t arrOff, const C
 static void __cdecl ApplyChargeIncrementCb(const D2RL::PluginContext* ctx, Unit* nativeItem, void* userData) noexcept {
 	if (!ctx || !nativeItem || !userData || !gStatProbed || gStatListOff < 0) return;
 	auto* batch = static_cast<ChargeIncrementBatch*>(userData);
+	uint32_t uGuid = 0;
+	if (SafeReadU32(reinterpret_cast<const uint8_t*>(nativeItem) + 0x08, &uGuid)) {
+		batch->itemGuid = uGuid;
+	}
 	uintptr_t slPtr = 0;
 	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(nativeItem) + gStatListOff, &slPtr) || slPtr <= 0x10000) {
 		return;
@@ -6260,7 +6277,195 @@ static void FillItemChargesToMax(D2RL::ItemHandle hItem) noexcept {
 	}
 }
 
-static void ReplenishEquippedChargesForPlayer(const D2RL::PluginContext* ctx, D2RL::PlayerHandle hPlayer) noexcept {
+static int32_t gClientInvOff      = -1;
+static int32_t gClientInvFirstOff = -1;
+static int32_t gClientItemNextOff = -1;
+
+static void PatchStatListAllNodesForCharge(
+	uintptr_t slPtr,
+	int32_t baseArrOff,
+	int32_t fullArrOff,
+	const ChargeIncrementEntry& e,
+	int* outFull,
+	int* outBase,
+	int* outSub
+) noexcept {
+	uintptr_t visited[48]{};
+	uint32_t  nVisited = 0;
+	auto addNode = [&](uintptr_t p) {
+		if (p <= 0x10000 || (p & 0x7) != 0 || p == slPtr || nVisited >= 48) return;
+		for (uint32_t k = 0; k < nVisited; ++k) {
+			if (visited[k] == p) return;
+		}
+		visited[nVisited++] = p;
+	};
+	for (int32_t pOff = 0x00; pOff <= 0x120; pOff += 0x08) {
+		if (pOff == baseArrOff || pOff == fullArrOff) continue;
+		uintptr_t subPtr = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(slPtr) + pOff, &subPtr)) {
+			addNode(subPtr);
+		}
+	}
+	const uint32_t firstWave = nVisited;
+	for (uint32_t idx = 0; idx < firstWave && nVisited < 48; ++idx) {
+		for (int32_t pOff = 0x40; pOff <= 0x70; pOff += 0x08) {
+			uintptr_t nextPtr = 0;
+			if (SafeReadPtr(reinterpret_cast<const uint8_t*>(visited[idx]) + pOff, &nextPtr)) {
+				addNode(nextPtr);
+			}
+		}
+	}
+	const int nFull = PatchChargeInStatArray(slPtr, fullArrOff, e);
+	const int nBase = PatchChargeInStatArray(slPtr, baseArrOff, e);
+	int nSub = 0;
+	for (uint32_t k = 0; k < nVisited; ++k) {
+		nSub += PatchChargeInStatArray(visited[k], baseArrOff, e);
+		nSub += PatchChargeInStatArray(visited[k], fullArrOff, e);
+	}
+	if (outFull) *outFull = nFull;
+	if (outBase) *outBase = nBase;
+	if (outSub)  *outSub  = nSub;
+}
+
+static void __cdecl PatchClientItemChargesUiCb(const D2RL::PluginContext* ctx, void* userData) noexcept {
+	auto* task = static_cast<CastaliaChargeSyncPacket*>(userData);
+	if (!task) return;
+	CastaliaChargeSyncPacket pkt = *task;
+	delete task;
+
+	if (!ctx || pkt.itemGuid == 0) return;
+	void* clientPlayer = gLastClientPlayerUnit.load(std::memory_order_relaxed);
+	if (!clientPlayer) return;
+
+	// Use dynamically probed StatList offsets when available, or verified D2R x64 defaults for pure Joiners.
+	const int32_t slOff   = (gStatProbed && gStatListOff >= 0) ? gStatListOff : 0x88;
+	const int32_t baseOff = (gStatProbed && gBaseStatArrOff >= 0) ? gBaseStatArrOff : 0x30;
+	const int32_t fullOff = (gStatProbed && gFullStatArrOff >= 0) ? gFullStatArrOff : 0xA8;
+
+	// 1. Locate pInventory on clientPlayer via D2InventoryStrc::dwSignature == 0x01020304.
+	uintptr_t invPtr = 0;
+	if (gClientInvOff >= 0) {
+		uintptr_t cand = 0;
+		uint32_t sig = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(clientPlayer) + gClientInvOff, &cand) &&
+			cand > 0x10000 && SafeReadU32(reinterpret_cast<const uint8_t*>(cand), &sig) && sig == 0x01020304u) {
+			invPtr = cand;
+		}
+	}
+	if (invPtr == 0) {
+		for (int32_t off = 0x70; off <= 0xC0; off += 0x08) {
+			uintptr_t cand = 0;
+			uint32_t sig = 0;
+			if (SafeReadPtr(reinterpret_cast<const uint8_t*>(clientPlayer) + off, &cand) &&
+				cand > 0x10000 && (cand & 0x7) == 0 &&
+				SafeReadU32(reinterpret_cast<const uint8_t*>(cand), &sig) && sig == 0x01020304u) {
+				invPtr = cand;
+				gClientInvOff = off;
+				break;
+			}
+		}
+	}
+	if (invPtr == 0) {
+		LogLine("[Castalia] ClientChargeSync: failed to locate client pInventory (sig 0x01020304)");
+		return;
+	}
+
+	// 2. Locate pFirstItem inside D2InventoryStrc (pointer to UNIT_ITEM == 4).
+	uintptr_t firstItem = 0;
+	auto isItemUnit = [](uintptr_t p) noexcept -> bool {
+		if (p <= 0x10000 || (p & 0x7) != 0) return false;
+		uint32_t uType = 0, uGuid = 0;
+		uintptr_t itemData = 0;
+		if (!SafeReadU32(reinterpret_cast<const uint8_t*>(p) + 0x00, &uType) || uType != 4u) return false;
+		if (!SafeReadU32(reinterpret_cast<const uint8_t*>(p) + 0x08, &uGuid) || uGuid == 0) return false;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(p) + 0x10, &itemData) || itemData <= 0x10000) return false;
+		return true;
+	};
+	if (gClientInvFirstOff >= 0) {
+		uintptr_t cand = 0;
+		if (SafeReadPtr(reinterpret_cast<const uint8_t*>(invPtr) + gClientInvFirstOff, &cand) && isItemUnit(cand)) {
+			firstItem = cand;
+		}
+	}
+	if (firstItem == 0) {
+		for (int32_t off = 0x18; off <= 0x48; off += 0x08) {
+			uintptr_t cand = 0;
+			if (SafeReadPtr(reinterpret_cast<const uint8_t*>(invPtr) + off, &cand) && isItemUnit(cand)) {
+				firstItem = cand;
+				gClientInvFirstOff = off;
+				break;
+			}
+		}
+	}
+	if (firstItem == 0) return;
+
+	// 3. Walk the inventory item linked list to find itemGuid (self-discovering pNextInvItem in D2ItemDataStrc).
+	uintptr_t targetItem = 0;
+	uintptr_t cur = firstItem;
+	for (uint32_t step = 0; step < 512 && isItemUnit(cur); ++step) {
+		uint32_t uGuid = 0;
+		if (SafeReadU32(reinterpret_cast<const uint8_t*>(cur) + 0x08, &uGuid) && uGuid == pkt.itemGuid) {
+			targetItem = cur;
+			break;
+		}
+		uintptr_t itemData = 0;
+		if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(cur) + 0x10, &itemData) || itemData <= 0x10000) break;
+		uintptr_t nextItem = 0;
+		if (gClientItemNextOff >= 0) {
+			SafeReadPtr(reinterpret_cast<const uint8_t*>(itemData) + gClientItemNextOff, &nextItem);
+		} else {
+			// Probe pNextInvItem inside D2ItemDataStrc (offsets 0x40..0x88): first pointer to another valid UNIT_ITEM.
+			for (int32_t noff = 0x40; noff <= 0x88; noff += 0x08) {
+				uintptr_t cand = 0;
+				if (SafeReadPtr(reinterpret_cast<const uint8_t*>(itemData) + noff, &cand) && cand != cur && isItemUnit(cand)) {
+					nextItem = cand;
+					gClientItemNextOff = noff;
+					break;
+				}
+			}
+		}
+		if (nextItem == 0 || nextItem == cur) break;
+		cur = nextItem;
+	}
+	if (targetItem == 0) {
+		LogLine("[Castalia] ClientChargeSync: itemGuid=%u not found in client inventory (invOff=+0x%x firstOff=+0x%x nextOff=+0x%x)",
+			pkt.itemGuid, gClientInvOff, gClientInvFirstOff, gClientItemNextOff);
+		return;
+	}
+
+	uintptr_t slPtr = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(targetItem) + slOff, &slPtr) || slPtr <= 0x10000) return;
+
+	ChargeIncrementEntry e{};
+	e.oldVal = pkt.oldVal;
+	e.newVal = pkt.newVal;
+	e.oldCur = pkt.oldVal & 0xFF;
+	e.maxChg = (pkt.newVal >> 8) & 0xFF;
+	int nFull = 0, nBase = 0, nSub = 0;
+	PatchStatListAllNodesForCharge(slPtr, baseOff, fullOff, e, &nFull, &nBase, &nSub);
+	if (gStatSvc && gStatSvc->refreshUnitStat) {
+		gStatSvc->refreshUnitStat(ctx, reinterpret_cast<Unit*>(targetItem), 204);
+	}
+	LogLine("[Castalia] ClientChargeSync: itemGuid=%u %d->%d/%d patched(full=%d base=%d sub=%d inv=+0x%x first=+0x%x next=+0x%x)",
+		pkt.itemGuid, e.oldCur, e.newVal & 0xFF, e.maxChg, nFull, nBase, nSub,
+		gClientInvOff, gClientInvFirstOff, gClientItemNextOff);
+}
+
+static void ScheduleClientChargeSync(const D2RL::PluginContext* ctx, const CastaliaChargeSyncPacket& pkt) noexcept {
+	if (!ctx || !gThreadSvc || !gThreadSvc->runOnUiThread || pkt.itemGuid == 0) return;
+	auto* task = new (std::nothrow) CastaliaChargeSyncPacket(pkt);
+	if (!task) return;
+	if (gThreadSvc->runOnUiThread(ctx, &PatchClientItemChargesUiCb, task) != D2RL::Thread::Result::Success) {
+		delete task;
+	}
+}
+
+static void ReplenishEquippedChargesForPlayer(
+	const D2RL::PluginContext* ctx,
+	D2RL::PlayerHandle hPlayer,
+	bool isLocal,
+	D2RL::Network::PeerHandle peer
+) noexcept {
 	// Scan all 12 equipped slots (1=Head .. 10=Gloves, plus 11=Swap Right Arm & 12=Swap Left Arm;
 	// excludes Inventory/Cube/Stash so items must be equipped in an active or swap slot to replenish).
 	for (uint8_t loc = 1; loc <= 12; ++loc) {
@@ -6311,6 +6516,19 @@ static void ReplenishEquippedChargesForPlayer(const D2RL::PluginContext* ctx, D2
 		if (elapsed >= intervalSec) {
 			elapsed = 0;
 			gItemSvc->editNativeItem(ctx, hItem, &ApplyChargeIncrementCb, &batch);
+			if (batch.itemGuid != 0) {
+				for (uint32_t i = 0; i < batch.count; ++i) {
+					CastaliaChargeSyncPacket pkt{};
+					pkt.itemGuid = batch.itemGuid;
+					pkt.oldVal   = batch.entries[i].oldVal;
+					pkt.newVal   = batch.entries[i].newVal;
+					if (isLocal) {
+						ScheduleClientChargeSync(ctx, pkt);
+					} else if (gNetSvc && gNetSvc->sendToClient && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+						gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 12, &pkt, static_cast<uint32_t>(sizeof(pkt)));
+					}
+				}
+			}
 		}
 	}
 }
@@ -6322,7 +6540,7 @@ static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, v
 	D2RL::PlayerHandle hLocal = D2RL::InvalidPlayerHandle;
 	if (gInvSvc->getLocalPlayer(ctx, &hLocal) == D2RL::Inventory::Result::Success &&
 		hLocal != D2RL::InvalidPlayerHandle) {
-		ReplenishEquippedChargesForPlayer(ctx, hLocal);
+		ReplenishEquippedChargesForPlayer(ctx, hLocal, true, D2RL::Network::InvalidPeerHandle);
 	}
 
 	if (gNetSvc && gNetSvc->getPeerPlayer && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
@@ -6336,7 +6554,7 @@ static void __cdecl ReplenishEquippedChargesCb(const D2RL::PluginContext* ctx, v
 			D2RL::PlayerHandle hPeer = D2RL::InvalidPlayerHandle;
 			if (gNetSvc->getPeerPlayer(ctx, gCoreNetChan, peer, &hPeer) == D2RL::Network::Result::Success &&
 				hPeer != D2RL::InvalidPlayerHandle && hPeer != hLocal) {
-				ReplenishEquippedChargesForPlayer(ctx, hPeer);
+				ReplenishEquippedChargesForPlayer(ctx, hPeer, false, peer);
 			}
 		}
 	}

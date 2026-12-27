@@ -338,6 +338,7 @@ def generate_unique_archetype_header() -> str:
         "",
         "inline constexpr uint8_t  kArchetypeCount          = 11u;",
         "inline constexpr uint32_t kAmplifyDamageSkillId    = 66u;",
+        "inline constexpr uint32_t kWitherArmorSkillId      = 460u;",
         f"inline constexpr uint32_t kWitherArmorStateId      = {wither_state_id}u;",
         f"inline constexpr uint32_t kBarWarCryDebuffStateId  = {warcry_debuff_state_id}u;",
         f"inline constexpr uint32_t kMonLowerResistSkillId   = {mon_lr_id}u;",

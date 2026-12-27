@@ -2196,8 +2196,9 @@ class CastaliaHub:
             for fn in os.listdir(cache_cfg):
                 src_p = os.path.join(cache_cfg, fn)
                 dst_p = os.path.join(dst_cfg, fn)
-                # Always refresh Castalia's mod-local d2rloader.toml; preserve user-toggled configs
-                if os.path.isfile(src_p) and (fn == "d2rloader.toml" or not os.path.isfile(dst_p)):
+                # Always refresh Castalia's mod-managed configs (d2rloader.toml & castalia-archetypes.json);
+                # preserve user-toggled configs (castalia_plugin.json, horror-night.toml, etc.).
+                if os.path.isfile(src_p) and (fn in ("d2rloader.toml", "castalia-archetypes.json") or not os.path.isfile(dst_p)):
                     shutil.copy2(src_p, dst_p)
             old_vr_cfg = os.path.join(dst_cfg, "ruffneckk-vendor-stock-refresh.toml")
             if os.path.isfile(old_vr_cfg):

@@ -590,6 +590,30 @@ print(json.dumps(digests, sort_keys=True))
             f"Non-deterministic affix build between PYTHONHASHSEED=1 and 42:\n  seed1={results[0]}\n  seed42={results[2]}",
         )
 
+    def test_lockboxes_exclude_internal_cores_and_summoning_stone(self):
+        """Lockboxes must NEVER contain Castalia Core I-IV (cc1..cc4), Merc Core I-III (mc1..mc3),
+        or Expedition Summoning Stone (est)."""
+        from mod_builder.lockboxes import get_lockbox_registry
+
+        forbidden_codes = {"cc1", "cc2", "cc3", "cc4", "mc1", "mc2", "mc3", "est"}
+        forbidden_names = {
+            "Castalia Core I", "Castalia Core II", "Castalia Core III", "Castalia Core IV",
+            "Merc Core I", "Merc Core II", "Merc Core III",
+            "Summoning Stone",
+        }
+        reg = get_lockbox_registry()
+        for entry in reg:
+            self.assertNotIn(
+                entry["base_code"],
+                forbidden_codes,
+                f"Lockbox {entry['code']} contains forbidden internal base_code {entry['base_code']!r} ({entry['index']})",
+            )
+            self.assertNotIn(
+                entry["index"],
+                forbidden_names,
+                f"Lockbox {entry['code']} contains forbidden internal item {entry['index']!r}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

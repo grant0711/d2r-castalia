@@ -173,6 +173,10 @@ def get_lockbox_registry() -> List[Dict[str, object]]:
     skip_base_codes = {
         "cm1", "cm2", "cm3", "cs2",
         "vip", "hst", "msf", "bks", "bkd", "hfh", "qf1", "qf2",
+        # Castalia internal event/aura cores & Expedition Summoning Stone (provisioned by C++ only)
+        "cc1", "cc2", "cc3", "cc4",
+        "mc1", "mc2", "mc3",
+        "est",
     }
 
     u_rows = _read_mod_or_vanilla_tsv("uniqueitems.txt")

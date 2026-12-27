@@ -30,6 +30,8 @@ export VKD3D_SHADER_CACHE_PATH="${HOME}/.cache/castalia-vkd3d"
 mkdir -p "${VKD3D_SHADER_CACHE_PATH}" 2>/dev/null || true
 export VKD3D_DEBUG=err
 export WINE_LARGE_ADDRESS_AWARE=1
+# Prevent intermittent PipeWire/PulseAudio xrun crackles under Proton
+export PULSE_LATENCY_MSEC=60
 
 # Run via umu-run (SteamLinuxRuntime container) if unprivileged user namespaces are allowed,
 # or fall back automatically to direct GE-Proton execution with steamrt4's library paths appended.

@@ -3119,10 +3119,11 @@ static D2RL::Inventory::IterationAction __cdecl CollectStarterPresenceCb(
 }
 
 static void RearmCastaliaCoreCharmsForPlayer(D2RL::PlayerHandle player, const char* source);
+static void FillItemChargesToMax(D2RL::ItemHandle hItem) noexcept;
 
-static bool SpawnOneStarterItem(D2RL::PlayerHandle player, const StarterItemSpec& s) {
+static bool SpawnOneStarterItem(D2RL::PlayerHandle player, const StarterItemSpec& s, D2RL::ItemHandle* outCreated = nullptr) {
 	if (!gCtx || !gItemSvc || !gItemSvc->createItem) return false;
-	auto tryCreate = [&](D2RL::Items::ItemContainer cont, D2RL::Items::Placement plc, uint32_t x, uint32_t y) -> D2RL::Items::Result {
+	auto tryCreate = [&](D2RL::Items::ItemContainer cont, D2RL::Items::Placement plc, uint32_t x, uint32_t y, D2RL::ItemHandle* hOut) -> D2RL::Items::Result {
 		D2RL::Items::ItemCreateSpec spec{};
 		spec.structSize      = D2RL::Items::ItemCreateSpecSize;
 		spec.flags           = D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::StartItem);
@@ -3147,21 +3148,33 @@ static bool SpawnOneStarterItem(D2RL::PlayerHandle player, const StarterItemSpec
 		spec.destination.x          = x;
 		spec.destination.y          = y;
 		D2RL::ItemHandle outHandle = D2RL::InvalidItemHandle;
-		return gItemSvc->createItem(gCtx, player, &spec, &outHandle);
+		auto res = gItemSvc->createItem(gCtx, player, &spec, &outHandle);
+		if (res == D2RL::Items::Result::Success && hOut) *hOut = outHandle;
+		return res;
 	};
 
+	const uint32_t estCode = D2RL::Items::MakeItemCode("est");
+	D2RL::ItemHandle created = D2RL::InvalidItemHandle;
 	const bool hasExact = (s.x >= 0 && s.y >= 0);
 	const auto plc = hasExact ? D2RL::Items::Placement::Exact : D2RL::Items::Placement::Automatic;
-	auto rc = tryCreate(s.container, plc, hasExact ? static_cast<uint32_t>(s.x) : 0u, hasExact ? static_cast<uint32_t>(s.y) : 0u);
-	if (rc == D2RL::Items::Result::Success) return true;
+	auto rc = tryCreate(s.container, plc, hasExact ? static_cast<uint32_t>(s.x) : 0u, hasExact ? static_cast<uint32_t>(s.y) : 0u, &created);
+	if (rc == D2RL::Items::Result::Success) {
+		if (s.code == estCode) FillItemChargesToMax(created);
+		if (outCreated) *outCreated = created;
+		return true;
+	}
 
 	// If Belt or Exact placement failed (e.g. Belt unsupported by SDK or cell occupied), fall back to Inventory Automatic.
 	if (s.container == D2RL::Items::ItemContainer::Belt || hasExact) {
 		const auto fbCont = (s.container == D2RL::Items::ItemContainer::PersonalStash)
 			? D2RL::Items::ItemContainer::PersonalStash
 			: D2RL::Items::ItemContainer::Inventory;
-		auto rc2 = tryCreate(fbCont, D2RL::Items::Placement::Automatic, 0u, 0u);
-		if (rc2 == D2RL::Items::Result::Success) return true;
+		auto rc2 = tryCreate(fbCont, D2RL::Items::Placement::Automatic, 0u, 0u, &created);
+		if (rc2 == D2RL::Items::Result::Success) {
+			if (s.code == estCode) FillItemChargesToMax(created);
+			if (outCreated) *outCreated = created;
+			return true;
+		}
 		LogLine("[CastaliaStarter] createItem code=0x%08X cont=%u failed rc=%u fb_rc=%u",
 			s.code, static_cast<unsigned>(s.container), static_cast<unsigned>(rc), static_cast<unsigned>(rc2));
 		return false;
@@ -6166,8 +6179,41 @@ static void __cdecl ApplyChargeIncrementCb(const D2RL::PluginContext* ctx, Unit*
 			gStatSvc->refreshUnitStat(ctx, nativeItem, 204);
 		}
 		LogLine("[Castalia] ChargeReplenish: loc=%u layer=%u %d->%d/%d (rep=%d every %us) patched(full=%d base=%d sub=%d nodes=%u)",
-			static_cast<unsigned>(batch->loc), e.layer, e.oldCur, e.oldCur + 1, e.maxChg,
+			static_cast<unsigned>(batch->loc), e.layer, e.oldCur, e.newVal & 0xFF, e.maxChg,
 			batch->repRate, batch->intervalSec, nFull, nBase, nSub, nVisited);
+	}
+}
+
+static void FillItemChargesToMax(D2RL::ItemHandle hItem) noexcept {
+	if (!gCtx || !gItemSvc || !gItemSvc->getItemDetails || !gItemSvc->editNativeItem) return;
+	if (hItem == D2RL::InvalidItemHandle) return;
+	D2RL::Items::ItemDetails details{};
+	details.structSize = D2RL::Items::ItemDetailsSize;
+	D2RL::Items::ItemStatValue statsBuf[64]{};
+	if (gItemSvc->getItemDetails(gCtx, hItem, &details, statsBuf, 64) != D2RL::Items::Result::Success ||
+		details.statCount == 0) {
+		return;
+	}
+	const uint32_t nStats = std::min<uint32_t>(details.statCount, 64);
+	ChargeIncrementBatch batch{};
+	batch.loc = 0;
+	for (uint32_t i = 0; i < nStats; ++i) {
+		const auto& sv = statsBuf[i];
+		if (sv.statId == 204 && batch.count < 8) { // item_charged_skill (Encode=3: low byte=cur, next byte=max)
+			const int32_t cur = sv.value & 0xFF;
+			const int32_t mx  = (sv.value >> 8) & 0xFF;
+			if (mx > 0 && cur < mx) {
+				auto& e = batch.entries[batch.count++];
+				e.layer  = sv.layer;
+				e.oldVal = sv.value;
+				e.oldCur = cur;
+				e.maxChg = mx;
+				e.newVal = (mx << 8) | mx;
+			}
+		}
+	}
+	if (batch.count > 0) {
+		gItemSvc->editNativeItem(gCtx, hItem, &ApplyChargeIncrementCb, &batch);
 	}
 }
 

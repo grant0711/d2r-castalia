@@ -249,13 +249,30 @@ def get_lockbox_registry() -> List[Dict[str, object]]:
     return registry
 
 
-def _decode_and_remove_black_bg(src_path: str, width: int, height: int, solid_interior: bool = True) -> bytes:
+def _decode_and_remove_black_bg(
+    src_path: str,
+    width: int,
+    height: int,
+    solid_interior: bool = True,
+    rotate_deg: float = 0.0,
+) -> bytes:
     """
     Decode src_path scaled to (width, height) using ffmpeg (lanczos) into RGBA8888.
     When solid_interior=True (used for Lockboxes), only pixels outside the outer
     row/column silhouette boundary of the box are made transparent—guaranteeing 100%
     opacity (alpha=255) for every pixel inside the box's edges.
+    When rotate_deg != 0, trims excess margins, tilts diagonally, and fits cleanly inside (width, height).
     """
+    if rotate_deg:
+        rad = f"({rotate_deg})*PI/180"
+        vf = (
+            f"crop=iw*0.80:ih*0.92,"
+            f"rotate={rad}:fillcolor=black:ow=rotw({rad}):oh=roth({rad}),"
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"
+        )
+    else:
+        vf = f"scale={width}:{height}:flags=lanczos"
     raw = bytearray(
         subprocess.check_output(
             [
@@ -265,7 +282,7 @@ def _decode_and_remove_black_bg(src_path: str, width: int, height: int, solid_in
                 "-i",
                 src_path,
                 "-vf",
-                f"scale={width}:{height}:flags=lanczos",
+                vf,
                 "-f",
                 "rawvideo",
                 "-pix_fmt",
@@ -360,13 +377,22 @@ def _decode_and_remove_black_bg(src_path: str, width: int, height: int, solid_in
     return bytes(raw)
 
 
-def _write_d2r_sprite(src_path: str, out_path: str, width: int, height: int, solid_interior: bool = True) -> None:
+def _write_d2r_sprite(
+    src_path: str,
+    out_path: str,
+    width: int,
+    height: int,
+    solid_interior: bool = True,
+    rotate_deg: float = 0.0,
+) -> None:
     from mod_builder.common import is_asset_fresh
 
     if is_asset_fresh(out_path, [src_path, __file__]):
         return
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    raw_bytes = _decode_and_remove_black_bg(src_path, width, height, solid_interior=solid_interior)
+    raw_bytes = _decode_and_remove_black_bg(
+        src_path, width, height, solid_interior=solid_interior, rotate_deg=rotate_deg
+    )
     stream_size = width * height * 4
     header = struct.pack(
         "<4sHHIIIIIIII",
@@ -420,11 +446,11 @@ def build_lockbox_sprites() -> List[str]:
         written.append(f"{elx_base}.sprite")
 
     for tcode, tinfo in TOTEM_SPRITE_INFO.items():
-        # 4. 1x2 Vodun Soul Totem field-revival sprites (98x196 HD, 49x98 lowend)
+        # 4. 1x2 Vodun Soul Totem field-revival sprites (98x196 HD, 49x98 lowend), tilted 12 deg
         tot_src = os.path.join(ASSETS_DIR, tinfo["img"])
         tot_base = os.path.join(ui_misc_root, tinfo["asset"])
-        _write_d2r_sprite(tot_src, f"{tot_base}.sprite", 98, 196, solid_interior=False)
-        _write_d2r_sprite(tot_src, f"{tot_base}.lowend.sprite", 49, 98, solid_interior=False)
+        _write_d2r_sprite(tot_src, f"{tot_base}.sprite", 98, 196, solid_interior=False, rotate_deg=12.0)
+        _write_d2r_sprite(tot_src, f"{tot_base}.lowend.sprite", 49, 98, solid_interior=False, rotate_deg=12.0)
         written.append(f"{tot_base}.sprite")
 
     return written

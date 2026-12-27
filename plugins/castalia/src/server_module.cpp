@@ -4625,6 +4625,8 @@ static MercReviveResult ReviveMercInField(Game* game, Unit* player, int maxMercL
 	return MercReviveResult::Success;
 }
 
+static void __cdecl PlayArmorBreakSfxUiCb(const D2RL::PluginContext* ctx, void* userData) noexcept;
+
 static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 	const D2RL::PluginContext* ctx,
 	const D2RL::Network::ClientCommandRequest* req,
@@ -4691,7 +4693,14 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 		if (gChatCommands && gChatCommands->postLocalLine && owner == mctx.first) {
 			gChatCommands->postLocalLine(ctx, "[Castalia] Your mercenary has been revived in the field!");
 		}
-		// Let vanilla pSpell=5 consume the totem, play item_gem SFX, and sync inventory removal to client!
+		// Play the visceral Armor Break crack sound on Soul Totem consumption!
+		if (gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+			gThreadSvc->runOnUiThread(ctx, &PlayArmorBreakSfxUiCb, nullptr);
+		}
+		if (gNetSvc && gNetSvc->broadcastToClients && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+			gNetSvc->broadcastToClients(ctx, gCoreNetChan, 9, nullptr, 0);
+		}
+		// Let vanilla pSpell=6 consume the totem and sync inventory removal to client!
 		if (req->callNext) (void)req->callNext(req);
 		return D2RL::Network::ClientCommandOutcome::PassThrough;
 	}

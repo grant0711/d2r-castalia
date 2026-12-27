@@ -563,12 +563,12 @@ def build_misc(cfg: dict) -> str:
     # ── 3-Tier Vodun Soul Totems (me1 / me2 / me3) — In-Field Mercenary Revival ─
     # 1x2 non-belt consumables permanently stocked by act healers/healer-vendors.
     # Right-click intercepted server-side in castalia.dll (OnWrapUseItem0x26) -> ReviveMercInField.
-    # Vendor buy price is 2x misc.txt cost: 3750->7,500g, 15000->30,000g, 30000->60,000g.
+    # Vendor buy price is 1.0x misc.txt cost (minus 10% Act 1 Cain discount at Akara).
     totem_vendors = ("Akara", "Drognan", "Ormus", "Jamella", "Malah")
     totem_specs = [
-        ("me1", "Lesser Soul Totem",  "3750",  "1",  "invqll", "flpqll", "ModMercTotemDesc1"),
-        ("me2", "Soul Totem",         "15000", "31", "invsol", "flpsol", "ModMercTotemDesc2"),
-        ("me3", "Greater Soul Totem", "30000", "61", "invrvl", "flprvl", "ModMercTotemDesc3"),
+        ("me1", "Lesser Soul Totem",  "7500",  "1",  "invqll", "flpqll", "ModMercTotemDesc1"),
+        ("me2", "Soul Totem",         "30000", "31", "invsol", "flpsol", "ModMercTotemDesc2"),
+        ("me3", "Greater Soul Totem", "60000", "61", "invrvl", "flprvl", "ModMercTotemDesc3"),
     ]
     for t_code, t_name, t_cost, t_lvl, t_inv, t_flip, t_desc in totem_specs:
         trow = dict(rows_by_code["yps"])
@@ -586,16 +586,18 @@ def build_misc(cfg: dict) -> str:
         trow["nodurability"] = "1"
         trow["cost"] = t_cost
         trow["useable"] = "1"
-        trow["pSpell"] = "5"
+        trow["pSpell"] = "6"
         trow["belt"] = "0"
         trow["UICatOverride"] = ""
-        trow["stat1"] = ""
-        trow["calc1"] = ""
+        # pSpell=6 requires a non-empty stat1/len to unconditionally consume the item on right-click;
+        # +1% stamina recovery for 1s (no state icon) is imperceptible and guarantees clean consumption.
+        trow["stat1"] = "staminarecoverybonus"
+        trow["calc1"] = "1"
         trow["stat2"] = ""
         trow["calc2"] = ""
         trow["stat3"] = ""
         trow["calc3"] = ""
-        trow["len"] = ""
+        trow["len"] = "25"
         trow["state"] = ""
         trow["cstate1"] = ""
         trow["cstate2"] = ""
@@ -605,8 +607,8 @@ def build_misc(cfg: dict) -> str:
         trow["invheight"] = "2"
         trow["invfile"] = t_inv
         trow["flippyfile"] = t_flip
-        trow["dropsound"] = "item_gem"
-        trow["usesound"] = "item_gem"
+        trow["dropsound"] = "item_lightarmor"
+        trow["usesound"] = "item_lightarmor"
         trow["PermStoreItem"] = "1"
         trow["NightmareUpgrade"] = "xxx"
         trow["HellUpgrade"] = "xxx"

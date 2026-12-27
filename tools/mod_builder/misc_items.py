@@ -560,12 +560,74 @@ def build_misc(cfg: dict) -> str:
             row["code"] = "uq1"
             row["spawnable"] = "0"
 
+    # ── 3-Tier Vodun Soul Totems (me1 / me2 / me3) — In-Field Mercenary Revival ─
+    # 1x2 non-belt consumables permanently stocked by act healers/healer-vendors.
+    # Right-click intercepted server-side in castalia.dll (OnWrapUseItem0x26) -> ReviveMercInField.
+    # Vendor buy price is 2x misc.txt cost: 3750->7,500g, 15000->30,000g, 30000->60,000g.
+    totem_vendors = ("Akara", "Drognan", "Ormus", "Jamella", "Malah")
+    totem_specs = [
+        ("me1", "Lesser Soul Totem",  "3750",  "1",  "invqll", "flpqll", "ModMercTotemDesc1"),
+        ("me2", "Soul Totem",         "15000", "31", "invsol", "flpsol", "ModMercTotemDesc2"),
+        ("me3", "Greater Soul Totem", "30000", "61", "invrvl", "flprvl", "ModMercTotemDesc3"),
+    ]
+    for t_code, t_name, t_cost, t_lvl, t_inv, t_flip, t_desc in totem_specs:
+        trow = dict(rows_by_code["yps"])
+        _clear_vendors(trow)
+        trow["name"] = t_name
+        trow["code"] = t_code
+        trow["namestr"] = t_code
+        trow["type"] = "poti"
+        trow["version"] = "100"
+        trow["compactsave"] = "1"
+        trow["rarity"] = "0"
+        trow["spawnable"] = "1"
+        trow["level"] = t_lvl
+        trow["levelreq"] = "0"
+        trow["nodurability"] = "1"
+        trow["cost"] = t_cost
+        trow["useable"] = "1"
+        trow["pSpell"] = "5"
+        trow["belt"] = "0"
+        trow["UICatOverride"] = ""
+        trow["stat1"] = ""
+        trow["calc1"] = ""
+        trow["stat2"] = ""
+        trow["calc2"] = ""
+        trow["stat3"] = ""
+        trow["calc3"] = ""
+        trow["len"] = ""
+        trow["state"] = ""
+        trow["cstate1"] = ""
+        trow["cstate2"] = ""
+        trow["quest"] = ""
+        trow["questdiffcheck"] = ""
+        trow["invwidth"] = "1"
+        trow["invheight"] = "2"
+        trow["invfile"] = t_inv
+        trow["flippyfile"] = t_flip
+        trow["dropsound"] = "item_gem"
+        trow["usesound"] = "item_gem"
+        trow["PermStoreItem"] = "1"
+        trow["NightmareUpgrade"] = "xxx"
+        trow["HellUpgrade"] = "xxx"
+        trow["spelldesc"] = "1"
+        trow["spelldescstr"] = t_desc
+        trow["spelldesccolor"] = "0"
+        _set_vendor_stock(trow, totem_vendors, "1", "1")
+        new_rows.append(trow)
+
     rows.extend(new_rows)
     return write_excel_tsv("misc.txt", headers, rows)
 
 
 def build_hd_items_json(cfg: dict) -> str:
-    from mod_builder.lockboxes import ELIXIR_SPRITE_INFO, LOCKBOX_TIER_INFO, build_lockbox_sprites, get_lockbox_registry
+    from mod_builder.lockboxes import (
+        ELIXIR_SPRITE_INFO,
+        LOCKBOX_TIER_INFO,
+        TOTEM_SPRITE_INFO,
+        build_lockbox_sprites,
+        get_lockbox_registry,
+    )
 
     additions = [
         ("h1a", "potion/lesser_healing_potion"),
@@ -607,6 +669,10 @@ def build_hd_items_json(cfg: dict) -> str:
         ("mc3", "ring/ring"),
         # Expedition Mode Summoning Stone (always shipped so toggling Expedition never leaves an invisible sprite)
         ("est", "charm/charm_medium"),
+        # 3-Tier Vodun Soul Totems (in-field Mercenary revival)
+        ("me1", TOTEM_SPRITE_INFO["me1"]["asset"]),
+        ("me2", TOTEM_SPRITE_INFO["me2"]["asset"]),
+        ("me3", TOTEM_SPRITE_INFO["me3"]["asset"]),
     ]
     for entry in get_lockbox_registry():
         additions.append((str(entry["code"]), str(entry["box_asset"])))
@@ -623,6 +689,9 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
         (0, "wms", "Minor Thawing Elixir"),
         (60001, "wm2", "Greater Thawing Elixir"),
         (60002, "wm3", "Supreme Thawing Elixir"),
+        (63560, "me1", "Lesser Soul Totem"),
+        (63561, "me2", "Soul Totem"),
+        (63562, "me3", "Greater Soul Totem"),
         (0, "yps", "Minor Antidote Elixir"),
         (60003, "yp2", "Greater Antidote Elixir"),
         (60004, "yp3", "Supreme Antidote Elixir"),
@@ -707,6 +776,9 @@ def build_misc_strings(cfg: dict) -> Tuple[str, str]:
             "ÿc0Bind Summon Ally to your skill bar to cast.\n"
             "ÿc5Opens a one-way passage from town to draw allies back to the front.",
         ),
+        (63563, "ModMercTotemDesc1", "Right-click to revive a fallen Mercenary (Lv 1-30) in the field"),
+        (63564, "ModMercTotemDesc2", "Right-click to revive a fallen Mercenary (Lv 1-60) in the field"),
+        (63565, "ModMercTotemDesc3", "Right-click to revive any fallen Mercenary in the field"),
         (60021, "ModKeyDesc1", "Unlocks Crude Wooden Lockbox"),
         (60022, "ModKeyDesc2", "Unlocks Reinforced Iron Lockbox"),
         (60023, "ModKeyDesc3", "Unlocks Ornate Gilded Lockbox"),

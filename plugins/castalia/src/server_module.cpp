@@ -4495,10 +4495,89 @@ enum class MercReviveResult {
 	Success,
 	AlreadyAlive,
 	NoMerc,
+	TooWeak,
 	InvalidState,
 };
 
-static MercReviveResult ReviveMercInField(Game* game, Unit* player, int* outMercLvl = nullptr) noexcept {
+static uint32_t gTotemTxtFileNo[3] = { 0u, 0u, 0u }; // me1, me2, me3
+static D2RL::Network::ClientCommandWrapperHandle gUseItem0x26Handle = D2RL::Network::InvalidClientCommandWrapperHandle;
+
+static uint32_t CountCodedTsvRows(const std::string& path, const char* findCode, uint32_t* outIndex) {
+	std::ifstream ifs(path);
+	if (!ifs.is_open()) return 0u;
+	std::string header;
+	if (!std::getline(ifs, header)) return 0u;
+	// Locate the "code" column index
+	int codeCol = -1;
+	{
+		size_t start = 0;
+		int col = 0;
+		while (start <= header.size()) {
+			size_t tab = header.find('\t', start);
+			std::string field = (tab == std::string::npos) ? header.substr(start) : header.substr(start, tab - start);
+			while (!field.empty() && (field.back() == '\r' || field.back() == '\n' || field.back() == ' ')) field.pop_back();
+			if (field == "code") { codeCol = col; break; }
+			if (tab == std::string::npos) break;
+			start = tab + 1;
+			++col;
+		}
+	}
+	if (codeCol < 0) return 0u;
+	uint32_t count = 0u;
+	std::string line;
+	while (std::getline(ifs, line)) {
+		if (line.empty()) continue;
+		size_t start = 0;
+		int col = 0;
+		std::string codeVal;
+		while (start <= line.size()) {
+			size_t tab = line.find('\t', start);
+			if (col == codeCol) {
+				codeVal = (tab == std::string::npos) ? line.substr(start) : line.substr(start, tab - start);
+				while (!codeVal.empty() && (codeVal.back() == '\r' || codeVal.back() == '\n' || codeVal.back() == ' ')) codeVal.pop_back();
+				break;
+			}
+			if (tab == std::string::npos) break;
+			start = tab + 1;
+			++col;
+		}
+		if (codeVal.empty()) continue;
+		if (findCode && outIndex && codeVal == findCode) {
+			*outIndex = count;
+		}
+		++count;
+	}
+	return count;
+}
+
+static void ResolveSoulTotemTxtFileNos() {
+	// Derive mods/<modName>/<modName>.mpq/data/global/excel/ from GetModD2RLoaderDir()
+	std::string dir = castalia::GetModD2RLoaderDir();
+	for (char& ch : dir) if (ch == '\\') ch = '/';
+	while (!dir.empty() && dir.back() == '/') dir.pop_back();
+	const size_t slash = dir.rfind('/');
+	if (slash == std::string::npos) return;
+	const std::string modDir = dir.substr(0, slash); // .../mods/<modName>
+	const size_t slash2 = modDir.rfind('/');
+	if (slash2 == std::string::npos) return;
+	const std::string modName = modDir.substr(slash2 + 1);
+	const std::string excelDir = modDir + "/" + modName + ".mpq/data/global/excel/";
+
+	const uint32_t wCnt = CountCodedTsvRows(excelDir + "weapons.txt", nullptr, nullptr);
+	const uint32_t aCnt = CountCodedTsvRows(excelDir + "armor.txt", nullptr, nullptr);
+	uint32_t i1 = 0xFFFFFFFFu, i2 = 0xFFFFFFFFu, i3 = 0xFFFFFFFFu;
+	CountCodedTsvRows(excelDir + "misc.txt", "me1", &i1);
+	CountCodedTsvRows(excelDir + "misc.txt", "me2", &i2);
+	CountCodedTsvRows(excelDir + "misc.txt", "me3", &i3);
+	const uint32_t base = wCnt + aCnt;
+	gTotemTxtFileNo[0] = (i1 != 0xFFFFFFFFu) ? (base + i1) : 0u;
+	gTotemTxtFileNo[1] = (i2 != 0xFFFFFFFFu) ? (base + i2) : 0u;
+	gTotemTxtFileNo[2] = (i3 != 0xFFFFFFFFu) ? (base + i3) : 0u;
+	LogLine("[MercRevive] Resolved Soul Totem txtFileNo: me1=%u me2=%u me3=%u (w=%u a=%u)",
+		gTotemTxtFileNo[0], gTotemTxtFileNo[1], gTotemTxtFileNo[2], wCnt, aCnt);
+}
+
+static MercReviveResult ReviveMercInField(Game* game, Unit* player, int maxMercLvl, int* outMercLvl = nullptr) noexcept {
 	if (!game || !player || !gBase) return MercReviveResult::InvalidState;
 	using FindPetFn          = Unit*   (__fastcall*)(Game*, Unit*, uint32_t, uint32_t);
 	using SetUnitFlagFn      = void    (__fastcall*)(Unit*, uint32_t, uint32_t);
@@ -4522,11 +4601,16 @@ static MercReviveResult ReviveMercInField(Game* game, Unit* player, int* outMerc
 	Unit* deadMerc = findPet(game, player, 7u, 1u);
 	if (!deadMerc) return MercReviveResult::NoMerc;
 
-	if (outMercLvl && gStatSvc && gStatSvc->readUnitStat && gCtx) {
+	int mercLvl = 1;
+	if (gStatSvc && gStatSvc->readUnitStat && gCtx) {
 		int32_t lvl = 0;
-		if (gStatSvc->readUnitStat(gCtx, deadMerc, 12u, 0u, D2RL::Stats::ValueKind::Base, &lvl) == D2RL::Stats::Result::Success) {
-			*outMercLvl = lvl;
+		if (gStatSvc->readUnitStat(gCtx, deadMerc, 12u, 0u, D2RL::Stats::ValueKind::Base, &lvl) == D2RL::Stats::Result::Success && lvl > 0) {
+			mercLvl = static_cast<int>(lvl);
 		}
+	}
+	if (outMercLvl) *outMercLvl = mercLvl;
+	if (maxMercLvl > 0 && mercLvl > maxMercLvl) {
+		return MercReviveResult::TooWeak;
 	}
 
 	setUnitFlag(deadMerc, 0x10000u, 0u);              // clear UNITFLAG_DEAD
@@ -4537,34 +4621,97 @@ static MercReviveResult ReviveMercInField(Game* game, Unit* player, int* outMerc
 	if (void* pClient = getPlayerClient(player)) {
 		sendMercRefresh(pClient, 0xFFFFu, 0u);        // refresh client merc portrait/UI
 	}
-	LogLine("[MercRevive] Revived deadMerc=%p for player=%p (maxHp=%d)", deadMerc, player, maxHp);
+	LogLine("[MercRevive] Revived deadMerc=%p (lvl=%d) for player=%p (maxHp=%d)", deadMerc, mercLvl, player, maxHp);
 	return MercReviveResult::Success;
 }
 
-static void __cdecl TestReviveOnGameThreadCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
-	if (!gLastGame || !gBase) return;
+static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Network::ClientCommandRequest* req,
+	void*) noexcept
+{
+	if (!ctx || !req || !req->bytes || req->size < 14u || !gLastGame || !gBase || gTotemTxtFileNo[0] == 0u) {
+		if (req && req->callNext) (void)req->callNext(req);
+		return D2RL::Network::ClientCommandOutcome::PassThrough;
+	}
+	uint32_t itemGuid = 0;
+	std::memcpy(&itemGuid, req->bytes + 10, sizeof(itemGuid));
+	if (itemGuid == 0u) {
+		if (req->callNext) (void)req->callNext(req);
+		return D2RL::Network::ClientCommandOutcome::PassThrough;
+	}
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* item = findUnit(gLastGame, 4u /*UNIT_ITEM*/, itemGuid);
+	if (!item) {
+		if (req->callNext) (void)req->callNext(req);
+		return D2RL::Network::ClientCommandOutcome::PassThrough;
+	}
+	uint32_t txtFileNo = 0;
+	SafeReadU32(reinterpret_cast<const uint8_t*>(item) + 0x04, &txtFileNo);
+	int tier = 0;
+	if (txtFileNo == gTotemTxtFileNo[0]) tier = 1;
+	else if (txtFileNo == gTotemTxtFileNo[1]) tier = 2;
+	else if (txtFileNo == gTotemTxtFileNo[2]) tier = 3;
+	if (tier == 0) {
+		if (req->callNext) (void)req->callNext(req);
+		return D2RL::Network::ClientCommandOutcome::PassThrough;
+	}
+
+	// Find the exact owning player (supports Solo Host + all Co-Op Joiners via clientId)
 	auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
-	struct FindLocalCtx { Unit* player = nullptr; } fctx{};
+	using GetPlayerClientFn = void* (__fastcall*)(Unit*);
+	struct MatchPlayerCtx {
+		uint32_t          wantClientId;
+		GetPlayerClientFn getClient;
+		Unit*             matched  = nullptr;
+		Unit*             first    = nullptr;
+		int               total    = 0;
+	} mctx{ req->clientId, reinterpret_cast<GetPlayerClientFn>(gBase + kRvaGetPlayerClient) };
 	iterPlayers(gLastGame, [](Game*, Unit* p, void* ud) {
-		auto* c = static_cast<FindLocalCtx*>(ud);
-		if (!c->player && p) c->player = p;
-	}, &fctx);
-	const auto res = ReviveMercInField(gLastGame, fctx.player);
-	if (gChatCommands && gChatCommands->postLocalLine) {
-		const char* msg = "[Castalia] Mercenary revived in the field!";
-		if (res == MercReviveResult::AlreadyAlive) msg = "[Castalia] Your mercenary is already alive.";
-		else if (res == MercReviveResult::NoMerc)  msg = "[Castalia] You have no fallen mercenary to revive.";
-		else if (res == MercReviveResult::InvalidState) msg = "[Castalia] Field revival unavailable right now.";
+		auto* c = static_cast<MatchPlayerCtx*>(ud);
+		if (!p) return;
+		++c->total;
+		if (!c->first) c->first = p;
+		if (!c->matched && c->wantClientId != D2RL::Network::InvalidClientCommandClientId && c->getClient) {
+			if (void* pc = c->getClient(p)) {
+				uint32_t cid = 0xFFFFFFFFu;
+				if (SafeReadU32(pc, &cid) && cid == c->wantClientId) {
+					c->matched = p;
+				}
+			}
+		}
+	}, &mctx);
+	Unit* owner = mctx.matched ? mctx.matched : ((mctx.total == 1) ? mctx.first : nullptr);
+	static constexpr int kTierMaxLvl[4] = { 0, 30, 60, 99 };
+	int mercLvl = 0;
+	const auto res = ReviveMercInField(gLastGame, owner, kTierMaxLvl[tier], &mercLvl);
+
+	if (res == MercReviveResult::Success) {
+		LogLine("[MercRevive] Soul Totem tier=%d consumed by clientId=%u (mercLvl=%d)", tier, req->clientId, mercLvl);
+		if (gChatCommands && gChatCommands->postLocalLine && owner == mctx.first) {
+			gChatCommands->postLocalLine(ctx, "[Castalia] Your mercenary has been revived in the field!");
+		}
+		// Let vanilla pSpell=5 consume the totem, play item_gem SFX, and sync inventory removal to client!
+		if (req->callNext) (void)req->callNext(req);
+		return D2RL::Network::ClientCommandOutcome::PassThrough;
+	}
+
+	// Refuse without consuming the Soul Totem
+	if (gChatCommands && gChatCommands->postLocalLine && owner == mctx.first) {
+		char msg[160];
+		if (res == MercReviveResult::AlreadyAlive) {
+			std::snprintf(msg, sizeof(msg), "[Castalia] Your mercenary is already alive.");
+		} else if (res == MercReviveResult::NoMerc) {
+			std::snprintf(msg, sizeof(msg), "[Castalia] You have no fallen mercenary to revive.");
+		} else if (res == MercReviveResult::TooWeak) {
+			std::snprintf(msg, sizeof(msg), "[Castalia] This Soul Totem is too weak for a Level %d mercenary (max Lv %d).",
+				mercLvl, kTierMaxLvl[tier]);
+		} else {
+			std::snprintf(msg, sizeof(msg), "[Castalia] Cannot revive mercenary right now.");
+		}
 		gChatCommands->postLocalLine(ctx, msg);
 	}
-}
-
-static void __cdecl OnTestReviveCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
-	if (gThreadSvc && gThreadSvc->runOnGameThread) {
-		gThreadSvc->runOnGameThread(ctx, &TestReviveOnGameThreadCb, nullptr);
-	} else if (gChatCommands && gChatCommands->reply) {
-		gChatCommands->reply(ctx, "[Castalia] ThreadService unavailable.");
-	}
+	return D2RL::Network::ClientCommandOutcome::Done;
 }
 
 static void __cdecl OnReloadArchetypesCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
@@ -7921,6 +8068,16 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 			LogLine("[CastaliaCore] registerChannel rc=%u chan=%llu",
 				static_cast<uint32_t>(cr), (unsigned long long)gCoreNetChan);
 		}
+		ResolveSoulTotemTxtFileNos();
+		if (gNetSvc && gNetSvc->wrapClientCommand) {
+			D2RL::Network::ClientCommandWrapperRegistration wreg{};
+			wreg.structSize = sizeof(wreg);
+			wreg.opcode     = 0x26u;
+			wreg.callback   = &OnWrapUseItem0x26;
+			const auto wr = gNetSvc->wrapClientCommand(gCtx, &wreg, &gUseItem0x26Handle);
+			LogLine("[MercRevive] wrapClientCommand(0x26) res=%u handle=%llu",
+				static_cast<unsigned>(wr), static_cast<unsigned long long>(gUseItem0x26Handle));
+		}
 		if (gLifeSvc && gLifeSvc->registerGameplayEventListener) {
 			static constexpr D2RL::Lifecycle::GameplayEventKind kKinds[5] = {
 				D2RL::Lifecycle::GameplayEventKind::LocalPlayerReady,
@@ -7978,9 +8135,8 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r6 = gChatCommands->registerCommand(gCtx, "ping", &OnPingCommand, nullptr);
 		const auto r7 = gChatCommands->registerCommand(gCtx, "merc", &OnMercCommand, nullptr);
 		const auto r8 = gChatCommands->registerCommand(gCtx, "probemerc", &OnProbeMercCommand, nullptr);
-		const auto r9 = gChatCommands->registerCommand(gCtx, "testrevive", &OnTestReviveCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u, /merc=%u, /probemerc=%u, /testrevive=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6), static_cast<unsigned>(r7), static_cast<unsigned>(r8), static_cast<unsigned>(r9));
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u, /merc=%u, /probemerc=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6), static_cast<unsigned>(r7), static_cast<unsigned>(r8));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -8132,6 +8288,12 @@ static void ShutdownPlugin() {
 		gSortAction = 0;
 		gInputSvc = nullptr;
 	}
+	if (gNetSvc && gCtx && gUseItem0x26Handle != D2RL::Network::InvalidClientCommandWrapperHandle) {
+		if (gNetSvc->unwrapClientCommand) {
+			gNetSvc->unwrapClientCommand(gCtx, gUseItem0x26Handle);
+		}
+		gUseItem0x26Handle = D2RL::Network::InvalidClientCommandWrapperHandle;
+	}
 	if (gNetSvc && gCtx && gMercProbe0x52Handle != D2RL::Network::InvalidClientCommandWrapperHandle) {
 		if (gNetSvc->unwrapClientCommand) {
 			gNetSvc->unwrapClientCommand(gCtx, gMercProbe0x52Handle);
@@ -8148,7 +8310,6 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "ping");
 			gChatCommands->unregisterCommand(gCtx, "merc");
 			gChatCommands->unregisterCommand(gCtx, "probemerc");
-			gChatCommands->unregisterCommand(gCtx, "testrevive");
 		}
 		gChatCommands = nullptr;
 	}

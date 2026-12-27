@@ -75,6 +75,13 @@ ELIXIR_SPRITE_INFO = {
     "vp3": {"asset": "potion/rejuv_potion", "img": "elixir_stamina_hell.jpg"},
 }
 
+# 1x2 Vodun Soul Totem field-revival consumables (98x196 HD, 49x98 lowend)
+TOTEM_SPRITE_INFO = {
+    "me1": {"asset": "body_part/quill", "img": "soul_totem_lesser.jpg"},
+    "me2": {"asset": "body_part/soul", "img": "soul_totem.jpg"},
+    "me3": {"asset": "potion/full_rejuv_potion", "img": "soul_totem_greater.jpg"},
+}
+
 ACT_LEVEL_BANDS: List[Tuple[str, int, int, int]] = [
     # (act_prefix, tier, min_lvl, max_lvl)
     ("Act 1", 1, 1, 11),
@@ -173,10 +180,11 @@ def get_lockbox_registry() -> List[Dict[str, object]]:
     skip_base_codes = {
         "cm1", "cm2", "cm3", "cs2",
         "vip", "hst", "msf", "bks", "bkd", "hfh", "qf1", "qf2",
-        # Castalia internal event/aura cores & Expedition Summoning Stone (provisioned by C++ only)
+        # Castalia internal event/aura cores, Expedition Summoning Stone & Soul Totems
         "cc1", "cc2", "cc3", "cc4",
         "mc1", "mc2", "mc3",
         "est",
+        "me1", "me2", "me3",
     }
 
     u_rows = _read_mod_or_vanilla_tsv("uniqueitems.txt")
@@ -410,5 +418,13 @@ def build_lockbox_sprites() -> List[str]:
         _write_d2r_sprite(elx_src, f"{elx_base}.sprite", 98, 98, solid_interior=False)
         _write_d2r_sprite(elx_src, f"{elx_base}.lowend.sprite", 49, 49, solid_interior=False)
         written.append(f"{elx_base}.sprite")
+
+    for tcode, tinfo in TOTEM_SPRITE_INFO.items():
+        # 4. 1x2 Vodun Soul Totem field-revival sprites (98x196 HD, 49x98 lowend)
+        tot_src = os.path.join(ASSETS_DIR, tinfo["img"])
+        tot_base = os.path.join(ui_misc_root, tinfo["asset"])
+        _write_d2r_sprite(tot_src, f"{tot_base}.sprite", 98, 196, solid_interior=False)
+        _write_d2r_sprite(tot_src, f"{tot_base}.lowend.sprite", 49, 98, solid_interior=False)
+        written.append(f"{tot_base}.sprite")
 
     return written

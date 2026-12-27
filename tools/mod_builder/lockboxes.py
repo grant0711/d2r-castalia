@@ -264,13 +264,53 @@ def _decode_and_remove_black_bg(
     When rotate_deg != 0, trims excess margins, tilts diagonally, and fits cleanly inside (width, height).
     """
     if rotate_deg:
+        # 1. Decode & rotate at high resolution (392x784) on black canvas, then find exact tight
+        #    non-black bounding box so the tilted totem fills ~94% of the 1x2 slot with zero dead margin.
         rad = f"({rotate_deg})*PI/180"
-        vf = (
-            f"crop=iw*0.80:ih*0.92,"
-            f"rotate={rad}:fillcolor=black:ow=rotw({rad}):oh=roth({rad}),"
-            f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"
+        hi_w, hi_h = 392, 784
+        hi_raw = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                src_path,
+                "-vf",
+                f"rotate={rad}:fillcolor=black:ow=rotw({rad}):oh=roth({rad}),scale={hi_w}:{hi_h}:force_original_aspect_ratio=decrease:flags=lanczos,pad={hi_w}:{hi_h}:(ow-iw)/2:(oh-ih)/2:color=black",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgba",
+                "-",
+            ]
         )
+        min_x, min_y, max_x, max_y = hi_w, hi_h, 0, 0
+        for y in range(hi_h):
+            row_off = y * hi_w * 4
+            for x in range(hi_w):
+                idx = row_off + x * 4
+                if max(hi_raw[idx], hi_raw[idx + 1], hi_raw[idx + 2]) > 18:
+                    if x < min_x: min_x = x
+                    if x > max_x: max_x = x
+                    if y < min_y: min_y = y
+                    if y > max_y: max_y = y
+        if max_x > min_x and max_y > min_y:
+            pad_px = 12
+            cx0 = max(0, min_x - pad_px)
+            cy0 = max(0, min_y - pad_px)
+            cx1 = min(hi_w - 1, max_x + pad_px)
+            cy1 = min(hi_h - 1, max_y + pad_px)
+            cw, ch = cx1 - cx0 + 1, cy1 - cy0 + 1
+            vf = (
+                f"rotate={rad}:fillcolor=black:ow=rotw({rad}):oh=roth({rad}),"
+                f"scale={hi_w}:{hi_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={hi_w}:{hi_h}:(ow-iw)/2:(oh-ih)/2:color=black,"
+                f"crop={cw}:{ch}:{cx0}:{cy0},"
+                f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"
+            )
+        else:
+            vf = f"scale={width}:{height}:flags=lanczos"
     else:
         vf = f"scale={width}:{height}:flags=lanczos"
     raw = bytearray(
@@ -347,12 +387,13 @@ def _decode_and_remove_black_bg(
                     bg[y][x] = True
                     q.append((x, y))
 
+        flood_thresh = 8 if rotate_deg else 14
         while q:
             cx, cy = q.popleft()
             for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
                 if 0 <= nx < w and 0 <= ny < h and not visited[ny][nx]:
                     visited[ny][nx] = True
-                    if _px_brightness(nx, ny) <= 14:
+                    if _px_brightness(nx, ny) <= flood_thresh:
                         bg[ny][nx] = True
                         q.append((nx, ny))
 

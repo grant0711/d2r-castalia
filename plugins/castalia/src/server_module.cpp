@@ -4359,6 +4359,7 @@ static void __cdecl PlayArmorBreakSfxUiCb(const D2RL::PluginContext* ctx, void* 
 
 struct CastaliaChargeSyncPacket {
 	uint32_t itemGuid;
+	uint32_t layer;
 	int32_t  oldVal;
 	int32_t  newVal;
 };
@@ -6450,6 +6451,51 @@ static void __cdecl PatchClientItemChargesUiCb(const D2RL::PluginContext* ctx, v
 	LogLine("[Castalia] ClientChargeSync: itemGuid=%u %d->%d/%d patched(full=%d base=%d sub=%d inv=+0x%x first=+0x%x next=+0x%x)",
 		pkt.itemGuid, e.oldCur, e.newVal & 0xFF, e.maxChg, nFull, nBase, nSub,
 		gClientInvOff, gClientInvFirstOff, gClientItemNextOff);
+
+	// 4. Also patch the matching charged D2SkillStrc node in clientPlayer->pInfo so the
+	//    skill hotbar & skill tooltip update immediately without swapping weapons.
+	const uint16_t targetSkillId = static_cast<uint16_t>(pkt.layer >> 6);
+	const uint32_t oldCurU = static_cast<uint32_t>(e.oldCur);
+	const uint32_t newCurU = static_cast<uint32_t>(e.newVal & 0xFF);
+	const int32_t  infoOff = (gInfoProbed && gInfoOff >= 0) ? gInfoOff : 0x100;
+	uintptr_t infoPtr = 0;
+	uintptr_t skillNode = 0;
+	if (targetSkillId > 0 &&
+		SafeReadPtr(reinterpret_cast<const uint8_t*>(clientPlayer) + infoOff, &infoPtr) && infoPtr > 0x10000 &&
+		SafeReadPtr(reinterpret_cast<const uint8_t*>(infoPtr) + 0x00, &skillNode) && skillNode > 0x10000) {
+		for (int step = 0; step < 256 && skillNode > 0x10000; ++step) {
+			uint16_t sid = 0;
+			if (ReadSkillNodeId(skillNode, &sid) && sid == targetSkillId) {
+				// Triple-validate: skillId matches, itemGuid (dwOwnerGUID) is in [0x10..0x50], and oldCur is in [0x10..0x50].
+				int guidOff = -1;
+				for (int off = 0x10; off <= 0x50; off += 4) {
+					uint32_t v = 0;
+					if (SafeReadU32(reinterpret_cast<const uint8_t*>(skillNode) + off, &v) && v == pkt.itemGuid) {
+						guidOff = off;
+						break;
+					}
+				}
+				if (guidOff >= 0) {
+					int chgOff = -1;
+					for (int off = 0x10; off <= 0x50; off += 4) {
+						if (off == guidOff) continue;
+						uint32_t v = 0;
+						if (SafeReadU32(reinterpret_cast<const uint8_t*>(skillNode) + off, &v) && v == oldCurU) {
+							*reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(skillNode) + off) = newCurU;
+							chgOff = off;
+							break;
+						}
+					}
+					LogLine("[Castalia] ClientSkillChargeSync: skill=%u itemGuid=%u %u->%u (guidOff=+0x%x chgOff=+0x%x)",
+						static_cast<unsigned>(targetSkillId), pkt.itemGuid, oldCurU, newCurU, guidOff, chgOff);
+					break;
+				}
+			}
+			uintptr_t nxt = 0;
+			if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(skillNode) + 0x08, &nxt) || nxt == skillNode) break;
+			skillNode = nxt;
+		}
+	}
 }
 
 static void ScheduleClientChargeSync(const D2RL::PluginContext* ctx, const CastaliaChargeSyncPacket& pkt) noexcept {
@@ -6521,6 +6567,7 @@ static void ReplenishEquippedChargesForPlayer(
 				for (uint32_t i = 0; i < batch.count; ++i) {
 					CastaliaChargeSyncPacket pkt{};
 					pkt.itemGuid = batch.itemGuid;
+					pkt.layer    = batch.entries[i].layer;
 					pkt.oldVal   = batch.entries[i].oldVal;
 					pkt.newVal   = batch.entries[i].newVal;
 					if (isLocal) {

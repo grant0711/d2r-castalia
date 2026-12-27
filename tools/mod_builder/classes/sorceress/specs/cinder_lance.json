@@ -112,7 +112,7 @@
             "EMaxLev3": "18",
             "EMaxLev4": "62",
             "EMaxLev5": "116",
-            "EDmgSymPerCalc": "(stat('maxstamina'.accr)==0)?((skill('Fire Ball'.lvl)+skill('Inferno'.lvl))*10):((skill('Fire Ball'.blvl)+skill('Inferno'.blvl))*10)"
+            "EDmgSymPerCalc": "(stat('maxstamina'.accr)==0)?(lvl*20):((skill('Fire Ball'.blvl)+skill('Inferno'.blvl))*10)"
           }
         },
         "skilldesc.txt": {

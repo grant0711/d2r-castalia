@@ -165,7 +165,7 @@
             "ELevLen2": "6",
             "ELevLen3": "4",
             "ELenSymPerCalc": "stat('conversion_maxhp'.accr) / 2",
-            "EDmgSymPerCalc": "(stat('maxstamina'.accr)==0)?((skill('Ice Bolt'.lvl)+skill('Frost Nova'.lvl))*7):((skill('Ice Bolt'.blvl)+skill('Frost Nova'.blvl)+skill('Frozen Orb'.blvl))*7)"
+            "EDmgSymPerCalc": "(stat('maxstamina'.accr)==0)?(lvl*14):((skill('Ice Bolt'.blvl)+skill('Frost Nova'.blvl)+skill('Frozen Orb'.blvl))*7)"
           }
         },
         "skilldesc.txt": {

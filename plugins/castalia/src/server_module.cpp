@@ -4260,11 +4260,30 @@ static int32_t QueryAndUpdateMercBond(
 	uintptr_t monData = 0;
 	uint16_t nameSeed = 0;
 	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(mercUnit) + 0x10, &monData) || monData <= 0x10000) return 0;
+
+	// One-time diagnostic dump of MonsterData (+0x08..+0x58) on a live hireling to verify wMercNameId offset in D2R x64
+	static bool sDumpedMercData = false;
+	if (!sDumpedMercData && mercLvl >= 2) {
+		sDumpedMercData = true;
+		char hexBuf[320];
+		int pos = std::snprintf(hexBuf, sizeof(hexBuf), "[CastaliaMercBond] monData dump (cls=%u lvl=%d):", classId, mercLvl);
+		for (int off = 0x18; off <= 0x58 && pos < 290; off += 2) {
+			uint16_t v = 0;
+			if (SafeReadU16(reinterpret_cast<const uint8_t*>(monData) + off, &v) && v != 0) {
+				pos += std::snprintf(hexBuf + pos, sizeof(hexBuf) - pos, " +0x%x=%u", off, static_cast<unsigned>(v));
+			}
+		}
+		LogLine("%s", hexBuf);
+	}
 	if (!SafeReadU16(reinterpret_cast<const uint8_t*>(monData) + 0x18, &nameSeed)) return 0;
 
 	std::lock_guard<std::mutex> lk(gMercBondMutex);
+	// Wait until the local player's character name has been discovered (never create a bogus "default" key)
+	// and ignore transient lvl=1 initialization frames before the merc's real level loads.
+	if (gActiveCharNameLower.empty() || mercLvl <= 1) return 0;
+
 	LoadMercBondsLocked();
-	const std::string owner = gActiveCharNameLower.empty() ? "default" : gActiveCharNameLower;
+	const std::string& owner = gActiveCharNameLower;
 	char keyBuf[128];
 	std::snprintf(keyBuf, sizeof(keyBuf), "%s:%u:%u", owner.c_str(), classId, static_cast<unsigned>(nameSeed));
 	const std::string key(keyBuf);
@@ -4278,15 +4297,16 @@ static int32_t QueryAndUpdateMercBond(
 		it = gMercBondMap.emplace(key, e).first;
 		dirty = true;
 		LogLine("[CastaliaMercBond] Registered merc %s at lvl=%d (bond=0/60)", key.c_str(), mercLvl);
-	} else if (mercLvl > it->second.lastLvl) {
-		const int32_t delta = std::min<int32_t>(mercLvl - it->second.lastLvl, 5);
-		it->second.bond    = std::min<int32_t>(60, it->second.bond + delta);
+	} else if (mercLvl == it->second.lastLvl + 1) {
+		// Strict +1 level-up guard prevents transient spawn jumps (e.g. 1 -> 79) from awarding fake bond levels.
+		it->second.bond    = std::min<int32_t>(60, it->second.bond + 1);
 		it->second.lastLvl = mercLvl;
 		dirty = true;
 		LogLine("[CastaliaMercBond] Level-up! %s lvl=%d -> bond=%d/60 (+%d%% Life, +%d%% Def, +%d%% ED, +%d%% Elem, +%d AllSkills)",
 			key.c_str(), mercLvl, it->second.bond,
 			it->second.bond / 2, it->second.bond * 2, it->second.bond * 2, it->second.bond / 2, it->second.bond / 10);
-	} else if (mercLvl < it->second.lastLvl) {
+	} else if (mercLvl != it->second.lastLvl) {
+		// Re-hired at a different level (or jumped >1 lvl outside normal XP): preserve existing bond, resync lastLvl.
 		it->second.lastLvl = mercLvl;
 		dirty = true;
 	}

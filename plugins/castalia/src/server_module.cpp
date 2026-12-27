@@ -7888,8 +7888,8 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r5 = gChatCommands->registerCommand(gCtx, "reloadarchetypes", &OnReloadArchetypesCommand, nullptr);
 		const auto r6 = gChatCommands->registerCommand(gCtx, "ping", &OnPingCommand, nullptr);
 		const auto r7 = gChatCommands->registerCommand(gCtx, "merc", &OnMercCommand, nullptr);
-		const auto r8 = gChatCommands->registerCommand(gCtx, "probe-merc", &OnProbeMercCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u, /merc=%u, /probe-merc=%u)",
+		const auto r8 = gChatCommands->registerCommand(gCtx, "probemerc", &OnProbeMercCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u, /merc=%u, /probemerc=%u)",
 			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6), static_cast<unsigned>(r7), static_cast<unsigned>(r8));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
@@ -8057,7 +8057,7 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "reloadarchetypes");
 			gChatCommands->unregisterCommand(gCtx, "ping");
 			gChatCommands->unregisterCommand(gCtx, "merc");
-			gChatCommands->unregisterCommand(gCtx, "probe-merc");
+			gChatCommands->unregisterCommand(gCtx, "probemerc");
 		}
 		gChatCommands = nullptr;
 	}

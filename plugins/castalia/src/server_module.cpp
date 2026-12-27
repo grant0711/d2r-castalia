@@ -6414,8 +6414,9 @@ static void __cdecl PatchClientItemChargesUiCb(const D2RL::PluginContext* ctx, v
 		if (gClientItemNextOff >= 0) {
 			SafeReadPtr(reinterpret_cast<const uint8_t*>(itemData) + gClientItemNextOff, &nextItem);
 		} else {
-			// Probe pNextInvItem inside D2ItemDataStrc (offsets 0x40..0x88): first pointer to another valid UNIT_ITEM.
-			for (int32_t noff = 0x40; noff <= 0x88; noff += 0x08) {
+			// Probe pNextInvItem inside D2ItemDataStrc (offsets 0x10..0x140): on pFirstItem,
+			// pPrevInvItem is NULL so the first valid UNIT_ITEM pointer != cur is pNextInvItem.
+			for (int32_t noff = 0x10; noff <= 0x140; noff += 0x08) {
 				uintptr_t cand = 0;
 				if (SafeReadPtr(reinterpret_cast<const uint8_t*>(itemData) + noff, &cand) && cand != cur && isItemUnit(cand)) {
 					nextItem = cand;

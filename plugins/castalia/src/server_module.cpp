@@ -4697,8 +4697,15 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 		if (gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
 			gThreadSvc->runOnUiThread(ctx, &PlayArmorBreakSfxUiCb, nullptr);
 		}
-		if (gNetSvc && gNetSvc->broadcastToClients && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
-			gNetSvc->broadcastToClients(ctx, gCoreNetChan, 9, nullptr, 0);
+		if (gNetSvc && gNetSvc->sendToClient && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+			std::vector<D2RL::Network::PeerHandle> peers;
+			{
+				std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+				for (const auto& kv : gConnectedPeers) peers.push_back(kv.first);
+			}
+			for (auto peer : peers) {
+				gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 9, nullptr, 0);
+			}
 		}
 		// Let vanilla pSpell=6 consume the totem and sync inventory removal to client!
 		if (req->callNext) (void)req->callNext(req);

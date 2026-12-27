@@ -5656,7 +5656,7 @@ static void __cdecl OnCastaliaStatRule(
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
 	if (gMercProbe0x52Active.load(std::memory_order_relaxed)) {
-		CaptureMerc0x52Backtrace(ev->statId, static_cast<uint32_t>(ev->owner.type), ev->owner.unitId);
+		CaptureMerc0x52Backtrace(ev->statId, static_cast<uint32_t>(ev->owner.type), ev->owner.id);
 	}
 
 	if (ev->owner.type == D2RL::Lifecycle::UnitType::Monster) {

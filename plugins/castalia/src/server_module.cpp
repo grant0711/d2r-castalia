@@ -4458,6 +4458,8 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapMercProbe0x52(
 }
 
 static void __cdecl OnProbeMercCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
+	// Dump tail of verified D2Game::ResurrectMerc (0x53eef0) covering 0x53f040..0x53f180
+	MercProbeDumpHexRva("ResMercTail", 0x53f040u, 0x140u);
 	bool armed = false;
 	if (gNetSvc && gNetSvc->wrapClientCommand && gMercProbe0x52Handle == D2RL::Network::InvalidClientCommandWrapperHandle) {
 		D2RL::Network::ClientCommandWrapperRegistration wreg{};

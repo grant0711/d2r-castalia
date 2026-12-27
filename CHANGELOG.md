@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.7] - 2026-12-27
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Lock deterministic magicprefix.txt and magicsuffix.txt row ordering across builds so saved Magic/Rare/Crafted items never shift affix names or Required Levels across releases.
+
 ## [v1.2.6] - 2026-12-26
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

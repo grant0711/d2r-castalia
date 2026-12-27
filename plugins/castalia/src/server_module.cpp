@@ -3123,10 +3123,16 @@ static void FillItemChargesToMax(D2RL::ItemHandle hItem) noexcept;
 
 static bool SpawnOneStarterItem(D2RL::PlayerHandle player, const StarterItemSpec& s, D2RL::ItemHandle* outCreated = nullptr) {
 	if (!gCtx || !gItemSvc || !gItemSvc->createItem) return false;
+	const uint32_t estCode = D2RL::Items::MakeItemCode("est");
 	auto tryCreate = [&](D2RL::Items::ItemContainer cont, D2RL::Items::Placement plc, uint32_t x, uint32_t y, D2RL::ItemHandle* hOut) -> D2RL::Items::Result {
 		D2RL::Items::ItemCreateSpec spec{};
 		spec.structSize      = D2RL::Items::ItemCreateSpecSize;
-		spec.flags           = D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::StartItem);
+		// CRITICAL: NEVER set ItemCreateFlag::StartItem (IFLAG_STARTITEM) on Summoning Stone (`est`)!
+		// D2R's ITEMS_CalculateTransactionCost hardcodes BOTH sell value AND charge repair cost to 1 gold
+		// for any item carrying IFLAG_STARTITEM.
+		spec.flags           = (s.code == estCode)
+			? 0u
+			: D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::StartItem);
 		if (s.quality == D2RL::Items::Quality::Unique) {
 			spec.flags |= D2RL::Items::ItemCreateFlagBit(D2RL::Items::ItemCreateFlag::AllowDuplicateUnique);
 		}
@@ -3153,13 +3159,50 @@ static bool SpawnOneStarterItem(D2RL::PlayerHandle player, const StarterItemSpec
 		return res;
 	};
 
-	const uint32_t estCode = D2RL::Items::MakeItemCode("est");
+	auto syncEstToClient = [&](D2RL::ItemHandle hEst, D2RL::Items::ItemContainer targetCont, bool wantExact, uint32_t tx, uint32_t ty) {
+		FillItemChargesToMax(hEst);
+		if (!gItemSvc->executeExistingItemTransaction) return;
+		// Move `est` via ExistingItemTransaction so D2R sends a fresh item packet with 7/7 charges to the client.
+		D2RL::Items::ExistingItemOperation op{};
+		op.structSize                   = D2RL::Items::ExistingItemOperationSize;
+		op.kind                         = D2RL::Items::ExistingItemOperationKind::Move;
+		op.flags                        = 0;
+		op.item                         = hEst;
+		op.move.destination.structSize  = D2RL::Items::ItemDestinationSize;
+		op.move.destination.flags       = 0;
+		op.move.destination.container   = targetCont;
+		op.move.destination.placement   = wantExact ? D2RL::Items::Placement::Exact : D2RL::Items::Placement::Automatic;
+		op.move.destination.x           = wantExact ? tx : 0u;
+		op.move.destination.y           = wantExact ? ty : 0u;
+		D2RL::Items::ExistingItemTransaction txReq{};
+		txReq.structSize     = D2RL::Items::ExistingItemTransactionSize;
+		txReq.flags          = 0;
+		txReq.player         = player;
+		txReq.operationCount = 1;
+		txReq.operations     = &op;
+		D2RL::Items::ExistingItemTransactionResult txRes{};
+		txRes.structSize = D2RL::Items::ExistingItemTransactionResultSize;
+		gItemSvc->executeExistingItemTransaction(gCtx, &txReq, &txRes);
+	};
+
 	D2RL::ItemHandle created = D2RL::InvalidItemHandle;
 	const bool hasExact = (s.x >= 0 && s.y >= 0);
-	const auto plc = hasExact ? D2RL::Items::Placement::Exact : D2RL::Items::Placement::Automatic;
-	auto rc = tryCreate(s.container, plc, hasExact ? static_cast<uint32_t>(s.x) : 0u, hasExact ? static_cast<uint32_t>(s.y) : 0u, &created);
+	// For `est` with an exact target slot, spawn Automatic first then Move to Exact after topping up 7/7
+	// so the client immediately receives the 7/7 tooltip packet.
+	const auto initPlc = (s.code == estCode && hasExact)
+		? D2RL::Items::Placement::Automatic
+		: (hasExact ? D2RL::Items::Placement::Exact : D2RL::Items::Placement::Automatic);
+	auto rc = tryCreate(
+		s.container,
+		initPlc,
+		(initPlc == D2RL::Items::Placement::Exact) ? static_cast<uint32_t>(s.x) : 0u,
+		(initPlc == D2RL::Items::Placement::Exact) ? static_cast<uint32_t>(s.y) : 0u,
+		&created
+	);
 	if (rc == D2RL::Items::Result::Success) {
-		if (s.code == estCode) FillItemChargesToMax(created);
+		if (s.code == estCode) {
+			syncEstToClient(created, s.container, hasExact, hasExact ? static_cast<uint32_t>(s.x) : 0u, hasExact ? static_cast<uint32_t>(s.y) : 0u);
+		}
 		if (outCreated) *outCreated = created;
 		return true;
 	}
@@ -3171,7 +3214,7 @@ static bool SpawnOneStarterItem(D2RL::PlayerHandle player, const StarterItemSpec
 			: D2RL::Items::ItemContainer::Inventory;
 		auto rc2 = tryCreate(fbCont, D2RL::Items::Placement::Automatic, 0u, 0u, &created);
 		if (rc2 == D2RL::Items::Result::Success) {
-			if (s.code == estCode) FillItemChargesToMax(created);
+			if (s.code == estCode) syncEstToClient(created, fbCont, false, 0u, 0u);
 			if (outCreated) *outCreated = created;
 			return true;
 		}

@@ -5969,7 +5969,7 @@ static void __cdecl OnAmpDamageProcCast(
 	void* /*userData*/
 ) noexcept {
 	if (!ev || ev->result != D2RL::Combat::ProcResult::Pending) return;
-	if (ev->skillId != CastaliaUnique::kAmplifyDamageSkillId || !ev->targetUnit) return;
+	if ((ev->skillId != CastaliaUnique::kWitherArmorSkillId && ev->skillId != CastaliaUnique::kAmplifyDamageSkillId) || !ev->targetUnit) return;
 	if (ev->target.type != D2RL::Lifecycle::UnitType::Monster) return;
 	// Cancel the entire item proc cast (no flash, no sound, no curse overlay) on non-Phys-resistant monsters.
 	if (!IsMonsterPhysResistant(ctx, ev->target.id, ev->targetUnit, 0xFFu)) {

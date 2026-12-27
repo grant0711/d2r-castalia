@@ -8,6 +8,12 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.8] - 2026-12-27
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+Exclude internal Castalia/Merc Cores and Summoning Stone from Lockboxes; always refresh castalia-archetypes.json on Launcher updates; fix Summoning Stone 7/7 spawn and 3,500g/charge repair cost; sync equipped Charge Replenish live to client item tooltips and skill hotbars (Solo/Host + Co-Op Joiners).
+
 ## [v1.2.7] - 2026-12-27
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

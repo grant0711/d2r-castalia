@@ -21,9 +21,6 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 - **Act 1 & Act 5 Focus:** Act 1 Rogues drop curses for Inner Sight, Slow Missiles, and Critical Strike; Act 5 Barbarians drop Battle Orders and Iron Skin for focused 2H/1H combat and offensive auras.
 - **Ravager Amplify Damage vs. Wither Armor:** Ravager and Cursed monsters now apply classic red Amplify Damage (-50% Physical Resist on players), cleanly separated from player Wither Armor's silver Armor Break overlay (-70% Physical Resist).
 
-### 🐛 Bug Fixes & Polish
-- **Inventory Auto-Sort:** Soul Totems now sort cleanly by tier alongside Tomes, Scrolls, and Keys.
-
 ## [v1.2.9] - 2026-12-27
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

@@ -4799,7 +4799,7 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 	if (owner && gBase) {
 		auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
 		auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
-		if (void* rm = unitRoom(owner)) {
+		if (Room* rm = unitRoom(owner)) {
 			inTown = IsTownLevelId(roomLevel(rm));
 		}
 	}

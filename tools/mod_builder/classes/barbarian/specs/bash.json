@@ -11,7 +11,7 @@
           "Bash": {
             "minmana": "0",
             "mana": "0",
-            "calc1": "(((par1+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*par2/20)+skill('Concentrate'.blvl)*par8)*(100+((stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))))/200",
+            "calc1": "(((par1+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*par2/20)+skill('Concentrate'.blvl)*par8)*(100+((stat('maxstamina'.accr)==0)?100:(stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))))/200",
             "calc2": "(par3+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*par4/20)",
             "Param1": "70",
             "Param2": "11",

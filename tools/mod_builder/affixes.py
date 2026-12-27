@@ -1817,6 +1817,13 @@ def build_magicsuffix(cfg: dict) -> str:
     boost_pct = float(cfg.get("economy", {}).get("field_affix_boost_pct", 0))
     _apply_field_affix_boost(rows, boost_pct)
 
+    # Point Wither Armor proc/charged suffixes to dedicated Wither Armor skill (ID 460)
+    # so vanilla skill 66 (Amplify Damage) remains exclusively the -50% Ravager monster curse.
+    for row in rows:
+        if (row.get("Name") or "").strip() in ("of Amplify Damage", "of Damage Amplification"):
+            if (row.get("mod1param") or "").strip() in ("66", "Amplify Damage"):
+                row["mod1param"] = "Wither Armor"
+
     _apply_diegetic_affix_colors(rows)
     return write_excel_tsv("magicsuffix.txt", headers, rows)
 

@@ -75,6 +75,13 @@ ELIXIR_SPRITE_INFO = {
     "vp3": {"asset": "potion/rejuv_potion", "img": "elixir_stamina_hell.jpg"},
 }
 
+# 1x2 Vodun Soul Totem field-revival consumables (98x196 HD, 49x98 lowend)
+TOTEM_SPRITE_INFO = {
+    "me1": {"asset": "body_part/quill", "img": "soul_totem_lesser.jpg"},
+    "me2": {"asset": "body_part/soul", "img": "soul_totem.jpg"},
+    "me3": {"asset": "potion/full_rejuv_potion", "img": "soul_totem_greater.jpg"},
+}
+
 ACT_LEVEL_BANDS: List[Tuple[str, int, int, int]] = [
     # (act_prefix, tier, min_lvl, max_lvl)
     ("Act 1", 1, 1, 11),
@@ -173,10 +180,11 @@ def get_lockbox_registry() -> List[Dict[str, object]]:
     skip_base_codes = {
         "cm1", "cm2", "cm3", "cs2",
         "vip", "hst", "msf", "bks", "bkd", "hfh", "qf1", "qf2",
-        # Castalia internal event/aura cores & Expedition Summoning Stone (provisioned by C++ only)
+        # Castalia internal event/aura cores, Expedition Summoning Stone & Soul Totems
         "cc1", "cc2", "cc3", "cc4",
         "mc1", "mc2", "mc3",
         "est",
+        "me1", "me2", "me3",
     }
 
     u_rows = _read_mod_or_vanilla_tsv("uniqueitems.txt")
@@ -241,13 +249,70 @@ def get_lockbox_registry() -> List[Dict[str, object]]:
     return registry
 
 
-def _decode_and_remove_black_bg(src_path: str, width: int, height: int, solid_interior: bool = True) -> bytes:
+def _decode_and_remove_black_bg(
+    src_path: str,
+    width: int,
+    height: int,
+    solid_interior: bool = True,
+    rotate_deg: float = 0.0,
+) -> bytes:
     """
     Decode src_path scaled to (width, height) using ffmpeg (lanczos) into RGBA8888.
     When solid_interior=True (used for Lockboxes), only pixels outside the outer
     row/column silhouette boundary of the box are made transparent—guaranteeing 100%
     opacity (alpha=255) for every pixel inside the box's edges.
+    When rotate_deg != 0, trims excess margins, tilts diagonally, and fits cleanly inside (width, height).
     """
+    if rotate_deg:
+        # 1. Decode & rotate at high resolution (392x784) on black canvas, then find exact tight
+        #    non-black bounding box so the tilted totem fills ~94% of the 1x2 slot with zero dead margin.
+        rad = f"({rotate_deg})*PI/180"
+        hi_w, hi_h = 392, 784
+        hi_raw = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                src_path,
+                "-vf",
+                f"rotate={rad}:fillcolor=black:ow=rotw({rad}):oh=roth({rad}),scale={hi_w}:{hi_h}:force_original_aspect_ratio=decrease:flags=lanczos,pad={hi_w}:{hi_h}:(ow-iw)/2:(oh-ih)/2:color=black",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgba",
+                "-",
+            ]
+        )
+        min_x, min_y, max_x, max_y = hi_w, hi_h, 0, 0
+        for y in range(hi_h):
+            row_off = y * hi_w * 4
+            for x in range(hi_w):
+                idx = row_off + x * 4
+                if max(hi_raw[idx], hi_raw[idx + 1], hi_raw[idx + 2]) > 18:
+                    if x < min_x: min_x = x
+                    if x > max_x: max_x = x
+                    if y < min_y: min_y = y
+                    if y > max_y: max_y = y
+        if max_x > min_x and max_y > min_y:
+            pad_px = 12
+            cx0 = max(0, min_x - pad_px)
+            cy0 = max(0, min_y - pad_px)
+            cx1 = min(hi_w - 1, max_x + pad_px)
+            cy1 = min(hi_h - 1, max_y + pad_px)
+            cw, ch = cx1 - cx0 + 1, cy1 - cy0 + 1
+            vf = (
+                f"rotate={rad}:fillcolor=black:ow=rotw({rad}):oh=roth({rad}),"
+                f"scale={hi_w}:{hi_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={hi_w}:{hi_h}:(ow-iw)/2:(oh-ih)/2:color=black,"
+                f"crop={cw}:{ch}:{cx0}:{cy0},"
+                f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"
+            )
+        else:
+            vf = f"scale={width}:{height}:flags=lanczos"
+    else:
+        vf = f"scale={width}:{height}:flags=lanczos"
     raw = bytearray(
         subprocess.check_output(
             [
@@ -257,7 +322,7 @@ def _decode_and_remove_black_bg(src_path: str, width: int, height: int, solid_in
                 "-i",
                 src_path,
                 "-vf",
-                f"scale={width}:{height}:flags=lanczos",
+                vf,
                 "-f",
                 "rawvideo",
                 "-pix_fmt",
@@ -322,12 +387,13 @@ def _decode_and_remove_black_bg(src_path: str, width: int, height: int, solid_in
                     bg[y][x] = True
                     q.append((x, y))
 
+        flood_thresh = 8 if rotate_deg else 14
         while q:
             cx, cy = q.popleft()
             for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
                 if 0 <= nx < w and 0 <= ny < h and not visited[ny][nx]:
                     visited[ny][nx] = True
-                    if _px_brightness(nx, ny) <= 14:
+                    if _px_brightness(nx, ny) <= flood_thresh:
                         bg[ny][nx] = True
                         q.append((nx, ny))
 
@@ -352,13 +418,22 @@ def _decode_and_remove_black_bg(src_path: str, width: int, height: int, solid_in
     return bytes(raw)
 
 
-def _write_d2r_sprite(src_path: str, out_path: str, width: int, height: int, solid_interior: bool = True) -> None:
+def _write_d2r_sprite(
+    src_path: str,
+    out_path: str,
+    width: int,
+    height: int,
+    solid_interior: bool = True,
+    rotate_deg: float = 0.0,
+) -> None:
     from mod_builder.common import is_asset_fresh
 
     if is_asset_fresh(out_path, [src_path, __file__]):
         return
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    raw_bytes = _decode_and_remove_black_bg(src_path, width, height, solid_interior=solid_interior)
+    raw_bytes = _decode_and_remove_black_bg(
+        src_path, width, height, solid_interior=solid_interior, rotate_deg=rotate_deg
+    )
     stream_size = width * height * 4
     header = struct.pack(
         "<4sHHIIIIIIII",
@@ -410,5 +485,97 @@ def build_lockbox_sprites() -> List[str]:
         _write_d2r_sprite(elx_src, f"{elx_base}.sprite", 98, 98, solid_interior=False)
         _write_d2r_sprite(elx_src, f"{elx_base}.lowend.sprite", 49, 49, solid_interior=False)
         written.append(f"{elx_base}.sprite")
+
+    for tcode, tinfo in TOTEM_SPRITE_INFO.items():
+        # 4. 1x2 Vodun Soul Totem field-revival sprites (98x196 HD, 49x98 lowend), tilted 12 deg
+        tot_src = os.path.join(ASSETS_DIR, tinfo["img"])
+        tot_base = os.path.join(ui_misc_root, tinfo["asset"])
+        _write_d2r_sprite(tot_src, f"{tot_base}.sprite", 98, 196, solid_interior=False, rotate_deg=12.0)
+        _write_d2r_sprite(tot_src, f"{tot_base}.lowend.sprite", 49, 98, solid_interior=False, rotate_deg=12.0)
+        written.append(f"{tot_base}.sprite")
+
+        # Override the 3D ground-drop model to use the Ghost Wand (yew_wand) skeletal wooden stick
+        # so dropped Soul Totems never look like potions or vanilla quills on the ground.
+        asset_name = tinfo["asset"].split("/")[-1]
+        model_json_path = os.path.join(MOD_ROOT, "data/hd/items/misc", f"{tinfo['asset']}.json")
+        os.makedirs(os.path.dirname(model_json_path), exist_ok=True)
+        totem_unit_def = {
+            "dependencies": {
+                "particles": [],
+                "models": [{"path": "data/hd/items/weapon/wand/yew_wand/yew_wand.model"}],
+                "skeletons": [{"path": "data/hd/items/weapon/wand/yew_wand/skeleton/yew_wand.skeleton"}],
+                "animations": [],
+                "textures": [
+                    {"path": "data/hd/items/weapon/wand/yew_wand/weapon_yew_wand_ALB.texture"},
+                    {"path": "data/hd/items/weapon/wand/yew_wand/weapon_yew_wand_NRM.texture"},
+                    {"path": "data/hd/items/weapon/wand/yew_wand/weapon_yew_wand_ORM.texture"},
+                    {"path": "data/hd/items/weapon/wand/yew_wand/yew_wand_mask.texture"},
+                ],
+                "physics": [],
+                "json": [{"path": "data/hd/items/dropped_items/dropped_items_nw_left.json"}],
+                "variantdata": [],
+                "objecteffects": [],
+                "other": [],
+            },
+            "type": "UnitDefinition",
+            "name": asset_name,
+            "entities": [
+                {
+                    "type": "Entity",
+                    "name": "entity_root",
+                    "id": 2632101819,
+                    "components": [
+                        {
+                            "type": "UnitRootComponent",
+                            "name": "component_root",
+                            "state_machine_filename": "data/hd/items/dropped_items/dropped_items_nw_left.json",
+                            "doNotInheritRotation": False,
+                            "rotationOverride": {"x": 0.0, "y": 0.3826834, "z": 0.0, "w": 0.9238795},
+                            "doNotUseHDHeight": False,
+                            "hideAllMeshWhenInOpenedMode": False,
+                            "onCreateEventName": "",
+                            "animations": [],
+                        },
+                        {
+                            "type": "SkeletonDefinitionComponent",
+                            "name": "component_skeleton",
+                            "filename": "data/hd/items/weapon/wand/yew_wand/skeleton/yew_wand.skeleton",
+                            "enableWeaponAttachInertialization": False,
+                        },
+                        {
+                            "type": "TransformDefinitionComponent",
+                            "name": "entity_root_TransformDefinition",
+                            "position": {"x": 0.0, "y": 0.0, "z": 0.0},
+                            "orientation": {"x": 0.0, "y": -0.173648179, "z": 0.0, "w": 0.9848077},
+                            "scale": {"x": 1.0, "y": 1.0, "z": 1.0},
+                            "inheritOnlyPosition": False,
+                        },
+                    ],
+                },
+                {
+                    "type": "Entity",
+                    "name": "entity_model",
+                    "id": 420889141,
+                    "components": [
+                        {
+                            "type": "ModelDefinitionComponent",
+                            "name": "component_model_yew_wand",
+                            "filename": "data/hd/items/weapon/wand/yew_wand/yew_wand.model",
+                            "visibleLayers": 1,
+                            "lightMask": 19,
+                            "shadowMask": 3,
+                            "ghostShadows": False,
+                            "floorModel": False,
+                            "terrainBlendEnableYUpBlend": False,
+                            "terrainBlendMode": 1,
+                        }
+                    ],
+                },
+            ],
+        }
+        import json as _json
+        with open(model_json_path, "w", encoding="utf-8") as mf:
+            _json.dump(totem_unit_def, mf, separators=(",", ":"))
+        written.append(model_json_path)
 
     return written

@@ -8,6 +8,19 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.10] - 2026-12-27
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+### ✨ Highlights
+- **Mercenary Rework (All 4 Acts):** Overhauled every mercenary across Acts 1, 2, 3, and 5 with distinct roles, custom skill icons, and full synergy scaling—including Fire, Cold, and Lightning Iron Wolves with 3-spell rotations and Act 2 Desert Mercenaries gaining Dodge alongside refreshed aura pools.
+- **Veteran Bond Loyalty:** Mercenaries raised alongside you grow permanently stronger—up to 60 shared levels for up to +30% Life, +120% Defense, +120% Physical Damage, +30% Elemental Damage, and +6 All Skills (check anytime with `/merc`).
+- **Soul Totems (Field Revival):** Act healers now stock 3 tiers of Vodun-inspired Soul Totems (*Lesser*, *Standard*, and *Greater*) with custom art and ritual audio to revive a fallen mercenary in the field.
+
+### ⚖️ Balance & Gameplay
+- **Act 1 & Act 5 Focus:** Act 1 Rogues drop curses for Inner Sight, Slow Missiles, and Critical Strike; Act 5 Barbarians drop Battle Orders and Iron Skin for focused 2H/1H combat and offensive auras.
+- **Ravager Amplify Damage vs. Wither Armor:** Ravager and Cursed monsters now apply classic red Amplify Damage (-50% Physical Resist on players), cleanly separated from player Wither Armor's silver Armor Break overlay (-70% Physical Resist).
+
 ## [v1.2.9] - 2026-12-27
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

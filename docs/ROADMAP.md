@@ -1,10 +1,10 @@
 # Castalia — Project Status & Next-Phase Roadmap
 
-Single source of truth for what is shipped in **`v1.2.5`** and the staged roadmap (`v1.2.x` → `v1.5`) on `master`.
+Single source of truth for what is shipped in **`v1.2.10`** and the staged roadmap (`v1.2.x` → `v1.5`) on `master`.
 
 ---
 
-## 1. Shipped & Live (`v1.2.5`)
+## 1. Shipped & Live (`v1.2.10`)
 
 ### Core Systems, Economy & Itemization
 - **Zero-White / Field-First Loot & Crafting:** 7 Gem/Skull families (Shared Stash Gems tab ordered `Ruby → Sapphire → Topaz → Emerald → Diamond → Amethyst → Skull`, matching the 6-color elemental grammar) + 33 Semantic Runes + **7 Horadric Cube Recipes** (~394k rows; Runewords & NPC Gambling permanently disabled; zero player elemental/sunder pierce).
@@ -15,7 +15,11 @@ Single source of truth for what is shipped in **`v1.2.5`** and the staged roadma
 - **Biomes of Sanctuary, Unique Archetype Director & 66 Curated SuperUniques (`v1.2.0`–`v1.2.5`):**
   - Curated 5-Act monster rosters (`mon == nmon`, Terror Zones & Heralds disabled) on a strict **5-tier 95%-capped resistance grid** (`5% / 15% / 25%` N/NM/H baseline; `±35% / ±70%` steps; `-1` Tier Physical weakness floor; Ghostly Champions snapped cleanly onto the grid; Incorporeal Wraiths/Swarms `150%` Phys Immune).
   - **11 Semantic Unique Archetypes** (`castalia-archetypes.json` hot-reloadable, `+12%/player` Co-Op scaling, uncapped SuperUnique ED, `+20%` SuperUnique Max HP) + **66 Curated Dual-Archetype SuperUniques** + **Minion Inheritance** (`50%` scaling boons, 1-step toned-down major resists `+3→+2` / `+2→+1` with intact `+1` resists & busts, Ravager minion Cursed), rendered on a unified live Host + Joiner Active Monster HUD (`Fire → Cold → Ltng → Pois → Phys → Mag`).
-  - **Wither Armor & Conditional Armor Break Feedback (`v1.2.4`):** Split player Armor Break out of monster `Amplify Damage` into non-curse **`Wither Armor`** (`states.txt` ID `237`, curdled-blood `wither_armor` HD overlay, custom shatter audio, cancels silently on non-Phys-resistant foes). `Taunt`, `War Cry`, and `Decrepify` play a pure heavy armor-shatter SFX (synced to Co-Op joiners via `messageId = 9`) on OFF→ON breaks, stopping cleanly at Neutral.
+  - **Wither Armor & Conditional Armor Break Feedback (`v1.2.4` / `v1.2.10`):** Player/item 2-tier Armor Break uses dedicated **`Wither Armor`** (Skill `460`, `-70%` PDR, `states.txt` ID `237`, silver `defense_curse` overlay, custom shatter audio, cancels silently on non-Phys-resistant foes), cleanly decoupled from Ravager/Cursed monster **`Amplify Damage`** (Skill `66`, vanilla red overlay, exact `-50%` Physical Resist strip). `Taunt`, `War Cry`, and `Decrepify` play a heavy armor-shatter SFX on OFF→ON breaks, stopping cleanly at Neutral.
+- **Mercenary Rework, Veteran Bond & Vodun Soul Totems (`v1.2.10`):**
+  - Full 4-Act mercenary skill & synergy overhaul: curse-free Act 1 Rogues (`Inner Sight`/`Fire`/`Exploding`, `Slow Missiles`/`Cold`/`Freezing`, `Multiple Shot`/`Strafe`/`Critical Strike`), Act 2 Desert Mercs (`Normal: Prayer/Defiance/Blessed Aim`, `NM: Cleansing/Holy Freeze/Vigor`, `Hell: Thorns/Salvation/Redemption` + `Dodge` passive), Act 3 Iron Wolves (`50/33/17` cast weights with full synergy scaling via `maxstamina==0`), and Act 5 Barbarians (2H `Strike/Concentrate` vs. 1H `Frenzy/Flurry` with `Might`/`Concentration`/`Fanaticism`).
+  - **Veteran Bond (`castalia.dll`, `/merc`):** Name-keyed loyalty progression (`char:classId:nameSeed` in `merc_bonds.json`, up to 60 levels raised together) granting up to `+30%` Life, `+120%` Def, `+120%` Phys ED, `+30%` Elem Dmg, and `+6` All Skills.
+  - **3-Tier Vodun Soul Totems (`me1`/`me2`/`me3`):** `1×2` consumables (`7.5k / 30k / 60k` gold, Lv `1–30 / 1–60 / 1–99`) sold by Act healers with custom tilted Vodun sprites, Ghost Wand 3D ground models, diegetic `"I can't"` class voice in town/invalid states, and custom reversed-soul + wood-snap audio on in-field mercenary revival.
 - **Inventory Auto-Sort, Expedition Mode & Heart of Darkness:** Atomic `10×4` Inventory auto-sorter (`Alt+S` / `/sort` / satchel button), optional **Expedition Mode** (no field WPs + 7-charge 15s Summoning Stone), and client-only **Heart of Darkness Ambience** (`d2rl-horror-night.dll`, MIT).
 - **Castalia Launcher, Campaign Hub & D2RLoader `1.4.2-beta` (`PluginSDK 0.6.0`):** Windows `CastaliaLauncher-Setup.exe` + Cloudflare Worker/D1 + Discord `#lfg-sessions`/`#announcements`, **🏆 Pilgrimage**, **⚔️ Open Party**, **Solo Play**, Host TCP Guard (`4000 → 4001`), `/ping` Co-Op RTT/jitter monitor (`messageId = 11`), 1-click Mod Updates, Save Schema v2, and 93 automated invariant tests.
 

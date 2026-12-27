@@ -422,19 +422,20 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
     # leaving Castalia Core charms (cc1..cc4), Merc Core slots (mc1..mc3), and Summon sumskill slots
     # 100% free for parallel srvdofunc auras (e.g. Pal Corpse Reap on cc1) and combat itemevents.
 
-    # Physical resistance strip alignment with Castalia's ±35%/±70% resistance grid:
-    # Wither Armor (internal skill 66 `Amplify Damage`) = 2-tier Armor Break (-70% PDR) with distinct
-    # `witherarmor` state, `defense_curse` overlay, `curseweaken` silver ring, and custom shatter audio
-    # (leaving states.txt ID 9 `amplifydamage` untouched for Ravager monsters cursing players).
-    # Decrepify = 1-tier Armor Break (-35% PDR/Slow/Dmg).
+    # Physical resistance strip alignment:
+    # - Skill 66 (`Amplify Damage`): Monster Cursed/Ravager curse — keeps vanilla `amplifydamage`
+    #   red overhead visual and strips exact -50% Physical Resist on players.
+    # - Dedicated `Wither Armor` skill (ID 460, appended below): Player/item 2-tier Armor Break
+    #   (-70% PDR) with distinct `witherarmor` state, `defense_curse` overlay, `curseweaken` silver
+    #   ring, and custom shatter audio.
+    # - Decrepify = 1-tier Armor Break (-35% PDR/Slow/Dmg).
+    amp_tpl = None
     for _r in s_rows:
         sk_name = (_r.get("skill") or "").strip()
         if sk_name == "Amplify Damage":
-            _r["Param5"] = "70"
-            _r["auratargetstate"] = "witherarmor"
-            _r["cltmissilea"] = "curseweaken"
-            # Leave ItemCastSound empty so armor-shatter audio (states.txt onsound) only plays on OFF -> ON transition
-            _r["ItemCastSound"] = ""
+            amp_tpl = dict(_r)
+            _r["Param5"] = "50"
+            _r["auratargetstate"] = "amplifydamage"
         elif sk_name == "Decrepify":
             _r["Param5"] = "-35"
     for _dr in d_rows:
@@ -536,6 +537,25 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         mr["*eol"] = "0"
         s_rows.append(mr)
         _existing_skills.add(mon_name)
+
+    if amp_tpl is not None and "Wither Armor" not in _existing_skills:
+        max_sid = max(int(r["*Id"]) for r in s_rows if (r.get("*Id") or "").strip().isdigit())
+        wa = dict(amp_tpl)
+        wa["skill"] = "Wither Armor"
+        wa["*Id"] = str(max_sid + 1)
+        wa["charclass"] = ""
+        wa["reqlevel"] = ""
+        wa["reqskill1"] = ""
+        wa["reqskill2"] = ""
+        wa["reqskill3"] = ""
+        wa["skilldesc"] = "amplify damage"
+        wa["Param5"] = "70"
+        wa["auratargetstate"] = "witherarmor"
+        wa["cltmissilea"] = "curseweaken"
+        wa["ItemCastSound"] = ""
+        wa["*eol"] = "0"
+        s_rows.append(wa)
+        _existing_skills.add("Wither Armor")
 
     p_skills = write_excel_tsv("skills.txt", s_headers, s_rows)
     p_desc = write_excel_tsv("skilldesc.txt", d_headers, d_rows)

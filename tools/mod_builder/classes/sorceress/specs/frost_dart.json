@@ -119,7 +119,7 @@
             "ELevLen2": "10",
             "ELevLen3": "8",
             "ELenSymPerCalc": "stat('conversion_maxhp'.accr) / 2",
-            "EDmgSymPerCalc": "(skill('Frost Nova'.blvl) + skill('Glacial Spike'.blvl) + skill('Frozen Orb'.blvl)) * 8"
+            "EDmgSymPerCalc": "(stat('maxstamina'.accr)==0)?(lvl*16):((skill('Frost Nova'.blvl)+skill('Glacial Spike'.blvl)+skill('Frozen Orb'.blvl))*8)"
           }
         },
         "skilldesc.txt": {

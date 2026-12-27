@@ -60,6 +60,15 @@ static constexpr uint32_t kRvaDetachUnit  = 0x4a5800;
 static constexpr uint32_t kRvaRoomForget  = 0x2ef4d0;
 static constexpr uint32_t kRvaRemoveUnit  = 0x48faa0;
 static constexpr uint32_t kRvaHoverData   = 0x2a41630; // D2RHoverData { uint8_t isHovered; pad[3]; uint32_t unitType; uint32_t unitId; }
+// Verified D2R 3.4.95032 Mercenary Revival RVAs (all derived directly from D2Game::ResurrectMerc @ 0x53eef0 via /probemerc)
+static constexpr uint32_t kRvaFindPet          = 0x4ff1a0; // Unit* (Game*, Unit* player, uint32_t petType=7, uint32_t dead=0/1)
+static constexpr uint32_t kRvaSetUnitFlag      = 0x34e190; // void  (Unit*, uint32_t flag, uint32_t set)
+static constexpr uint32_t kRvaSetUnitMode      = 0x34e5f0; // void  (Unit*, uint32_t mode)
+static constexpr uint32_t kRvaGetMaxHp         = 0x2f4d20; // int32_t (Unit*)
+static constexpr uint32_t kRvaSetUnitStat      = 0x2f7d10; // void  (Unit*, uint32_t statId, int32_t val, uint16_t layer)
+static constexpr uint32_t kRvaPlaceRevivedMerc = 0x53bf30; // void  (Game*, Unit* player, Unit* deadMerc)
+static constexpr uint32_t kRvaGetPlayerClient  = 0x48fde0; // void* (Unit* player)
+static constexpr uint32_t kRvaSendMercRefresh  = 0x478a50; // void  (void* pClient, uint16_t arg=0xFFFF, uint32_t arg2=0)
 
 static constexpr int32_t  kRoomUnitFirstOff     = 0xa8;
 static constexpr int32_t  kUnitRoomNextOff      = 0x160;
@@ -2953,6 +2962,8 @@ static std::string ToLowerAscii(const std::string& s) {
 	return out;
 }
 
+static void SetActiveMercOwnerName(const std::string& pName);
+
 static std::string ReadPlayerNameSafe(Unit* player) {
 	if (!player) return {};
 	uintptr_t pData = 0;
@@ -3402,6 +3413,7 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 					if (!gLocalStarterCheckedThisGame) {
 						gLocalStarterCheckedThisGame = true;
 						const std::string pName = ReadPlayerNameSafe(player);
+						if (!pName.empty()) SetActiveMercOwnerName(pName);
 						const bool isExpZero = (!pools.hasExp && pools.level <= 1) || (pools.hasExp && pools.exp == 0);
 						{
 							std::lock_guard<std::mutex> slk(gStarterMutex);
@@ -4155,6 +4167,672 @@ static void __cdecl OnPingCommand(const D2RL::PluginContext* ctx, const char* /*
 	gChatCommands->reply(ctx, buf);
 }
 
+// ── Castalia Mercenary Veteran Bond (Name-Keyed, Zero New RVAs) ─────────────
+struct MercBondEntry {
+	int32_t bond    = 0; // 0..60 levels raised together
+	int32_t lastLvl = 0;
+};
+
+struct ActiveMercBondSnapshot {
+	std::string key;
+	uint32_t    classId  = 0;
+	uint16_t    nameSeed = 0;
+	int32_t     level    = 0;
+	int32_t     bond     = 0;
+};
+
+static std::mutex                                     gMercBondMutex;
+static std::unordered_map<std::string, MercBondEntry> gMercBondMap;
+static bool                                           gMercBondsLoaded = false;
+static std::string                                    gActiveCharNameLower;
+static ActiveMercBondSnapshot                         gLastActiveMercBond;
+
+static void SetActiveMercOwnerName(const std::string& pName) {
+	std::string low = pName;
+	for (char& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+	std::lock_guard<std::mutex> lk(gMercBondMutex);
+	gActiveCharNameLower = low;
+}
+
+static bool IsHirelingClassId(uint32_t classId) noexcept {
+	return classId == 271u || classId == 338u || classId == 359u || classId == 560u || classId == 561u;
+}
+
+static std::string MercBondsPath() {
+	return castalia::GetModD2RLoaderDir() + "/config/merc_bonds.json";
+}
+
+static void LoadMercBondsLocked() {
+	if (gMercBondsLoaded) return;
+	gMercBondsLoaded = true;
+	gMercBondMap.clear();
+	std::ifstream ifs(MercBondsPath());
+	if (!ifs.is_open()) return;
+	std::string text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	// Parse entries of form: "key": {"bond": 14, "last_lvl": 28}
+	size_t pos = 0;
+	while ((pos = text.find('"', pos)) != std::string::npos) {
+		size_t endK = text.find('"', pos + 1);
+		if (endK == std::string::npos) break;
+		std::string key = text.substr(pos + 1, endK - pos - 1);
+		size_t brace = text.find('{', endK);
+		if (brace == std::string::npos) break;
+		size_t closeB = text.find('}', brace);
+		if (closeB == std::string::npos) break;
+		std::string obj = text.substr(brace, closeB - brace + 1);
+		auto extractInt = [&](const char* field, int32_t defVal) -> int32_t {
+			size_t fp = obj.find(field);
+			if (fp == std::string::npos) return defVal;
+			size_t col = obj.find(':', fp);
+			if (col == std::string::npos) return defVal;
+			return static_cast<int32_t>(std::strtol(obj.c_str() + col + 1, nullptr, 10));
+		};
+		if (key.find(':') != std::string::npos) {
+			MercBondEntry e{};
+			e.bond    = std::clamp(extractInt("\"bond\"", 0), 0, 60);
+			e.lastLvl = std::clamp(extractInt("\"last_lvl\"", 0), 0, 99);
+			gMercBondMap[key] = e;
+		}
+		pos = closeB + 1;
+	}
+	LogLine("[CastaliaMercBond] Loaded %zu merc bond records from merc_bonds.json", gMercBondMap.size());
+}
+
+static void SaveMercBondsLocked() {
+	const std::string path = MercBondsPath();
+	std::ofstream ofs(path, std::ios::trunc);
+	if (!ofs.is_open()) return;
+	ofs << "{\n";
+	size_t idx = 0;
+	for (const auto& kv : gMercBondMap) {
+		ofs << "  \"" << kv.first << "\": {\"bond\": " << kv.second.bond
+		    << ", \"last_lvl\": " << kv.second.lastLvl << "}";
+		if (++idx < gMercBondMap.size()) ofs << ",";
+		ofs << "\n";
+	}
+	ofs << "}\n";
+}
+
+static int32_t QueryAndUpdateMercBond(
+	const D2RL::PluginContext* ctx,
+	void* mercUnit,
+	uint32_t classId
+) noexcept {
+	if (!ctx || !mercUnit || !gStatSvc || !gStatSvc->readUnitStat || !IsHirelingClassId(classId)) return 0;
+
+	int32_t mercLvl = 0;
+	if (gStatSvc->readUnitStat(ctx, static_cast<Unit*>(mercUnit), 12, 0, D2RL::Stats::ValueKind::Effective, &mercLvl) != D2RL::Stats::Result::Success ||
+		mercLvl <= 0 || mercLvl > 99) {
+		return 0;
+	}
+
+	uintptr_t monData = 0;
+	uint16_t nameSeed = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(mercUnit) + 0x10, &monData) || monData <= 0x10000) return 0;
+	// Verified in D2R x64: D2MonsterDataStrc hireling identifier/name slot sits at +0x20 (not +0x18).
+	if (!SafeReadU16(reinterpret_cast<const uint8_t*>(monData) + 0x20, &nameSeed)) return 0;
+
+	std::lock_guard<std::mutex> lk(gMercBondMutex);
+	// Wait until the local player's character name has been discovered (never create a bogus "default" key)
+	// and ignore transient lvl=1 initialization frames before the merc's real level loads.
+	if (gActiveCharNameLower.empty() || mercLvl <= 1) return 0;
+
+	LoadMercBondsLocked();
+	const std::string& owner = gActiveCharNameLower;
+	char keyBuf[128];
+	std::snprintf(keyBuf, sizeof(keyBuf), "%s:%u:%u", owner.c_str(), classId, static_cast<unsigned>(nameSeed));
+	const std::string key(keyBuf);
+
+	auto it = gMercBondMap.find(key);
+	bool dirty = false;
+	if (it == gMercBondMap.end()) {
+		MercBondEntry e{};
+		e.bond    = 0;
+		e.lastLvl = mercLvl;
+		it = gMercBondMap.emplace(key, e).first;
+		dirty = true;
+		LogLine("[CastaliaMercBond] Registered merc %s at lvl=%d (bond=0/60)", key.c_str(), mercLvl);
+	} else if (mercLvl == it->second.lastLvl + 1) {
+		// Strict +1 level-up guard prevents transient spawn jumps (e.g. 1 -> 79) from awarding fake bond levels.
+		it->second.bond    = std::min<int32_t>(60, it->second.bond + 1);
+		it->second.lastLvl = mercLvl;
+		dirty = true;
+		LogLine("[CastaliaMercBond] Level-up! %s lvl=%d -> bond=%d/60 (+%d%% Life, +%d%% Def, +%d%% ED, +%d%% Elem, +%d AllSkills)",
+			key.c_str(), mercLvl, it->second.bond,
+			it->second.bond / 2, it->second.bond * 2, it->second.bond * 2, it->second.bond / 2, it->second.bond / 10);
+	} else if (mercLvl != it->second.lastLvl) {
+		// Re-hired at a different level (or jumped >1 lvl outside normal XP): preserve existing bond, resync lastLvl.
+		it->second.lastLvl = mercLvl;
+		dirty = true;
+	}
+	if (dirty) SaveMercBondsLocked();
+
+	gLastActiveMercBond.key      = key;
+	gLastActiveMercBond.classId  = classId;
+	gLastActiveMercBond.nameSeed = nameSeed;
+	gLastActiveMercBond.level    = mercLvl;
+	gLastActiveMercBond.bond     = it->second.bond;
+	return it->second.bond;
+}
+
+static void __cdecl OnMercCommand(
+	const D2RL::PluginContext* ctx,
+	const char* /*args*/,
+	void* /*userData*/
+) noexcept {
+	if (!ctx || !gChatCommands || !gChatCommands->reply) return;
+	ActiveMercBondSnapshot snap{};
+	{
+		std::lock_guard<std::mutex> lk(gMercBondMutex);
+		snap = gLastActiveMercBond;
+	}
+	if (snap.level <= 0) {
+		gChatCommands->reply(ctx, "[Castalia] No active mercenary detected yet.");
+		return;
+	}
+	char buf[224];
+	std::snprintf(buf, sizeof(buf),
+		"[Castalia] Veteran Bond %d/60 (Lvl %d, id=%u:%u): +%d%% Life, +%d%% Def, +%d%% ED, +%d%% Elem Dmg, +%d All Skills",
+		snap.bond, snap.level, snap.classId, static_cast<unsigned>(snap.nameSeed),
+		snap.bond / 2, snap.bond * 2, snap.bond * 2, snap.bond / 2, snap.bond / 10);
+	gChatCommands->reply(ctx, buf);
+}
+
+// ── Guided Mercenary Revive RVA Probe (/probemerc) ──────────────────────────
+// Dormant until the user types /probemerc (for RVA discovery & post-patch verification).
+// Wraps C2S 0x52 (ResurrectMerc) and captures live D2R.exe call stacks from synchronous
+// StatService callbacks fired inside C2S_0x52 -> ResurrectMerc during req->callNext(req).
+static D2RL::Network::ClientCommandWrapperHandle gMercProbe0x52Handle = D2RL::Network::InvalidClientCommandWrapperHandle;
+static std::atomic<bool>     gMercProbe0x52Active{ false };
+static std::atomic<uint32_t> gMercProbeStacksLogged{ 0 };
+static std::mutex            gMercProbeRvaMutex;
+static std::vector<uint32_t> gMercProbeCapturedRvas;
+
+static void MercProbeDumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
+	if (!gBase) return;
+	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
+	for (uint32_t off = 0; off < len; off += 32) {
+		char line[160] = {};
+		size_t pos = 0;
+		const uint32_t n = std::min<uint32_t>(32u, len - off);
+		for (uint32_t i = 0; i < n; ++i) {
+			uint8_t b = 0;
+			SafeReadU8(p + startRva + off + i, &b);
+			pos += static_cast<size_t>(std::snprintf(line + pos, sizeof(line) - pos, "%02x ", b));
+		}
+		LogLine("[MercProbe] %s +0x%06x: %s", label, startRva + off, line);
+	}
+}
+
+static uint32_t MercProbeFindFuncStart(uint32_t retRva) {
+	if (!gBase || retRva < 0x1000u) return retRva;
+	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
+	for (uint32_t back = 1; back <= 0x240u && retRva > back + 2; ++back) {
+		uint8_t c0 = 0, c1 = 0;
+		if (SafeReadU8(p + retRva - back - 1, &c0) && SafeReadU8(p + retRva - back - 2, &c1) &&
+			c0 == 0xCCu && c1 == 0xCCu) {
+			return retRva - back;
+		}
+	}
+	return (retRva > 0x60u) ? (retRva - 0x60u) : retRva;
+}
+
+static void CaptureMerc0x52Backtrace(uint32_t statId, uint32_t unitType, uint32_t unitId) noexcept {
+	const uint32_t seq = gMercProbeStacksLogged.fetch_add(1, std::memory_order_relaxed);
+	if (seq >= 6u || !gBase) return;
+	void* frames[24] = {};
+	const USHORT cnt = CaptureStackBackTrace(0, 24, frames, nullptr);
+	char stk[512] = {};
+	size_t sp = 0;
+	std::vector<uint32_t> d2rRvas;
+	for (USHORT i = 0; i < cnt && sp + 24 < sizeof(stk); ++i) {
+		const uintptr_t addr = reinterpret_cast<uintptr_t>(frames[i]);
+		if (addr >= gBase && addr < gBase + 0x2800000ULL) {
+			const uint32_t rva = static_cast<uint32_t>(addr - gBase);
+			sp += static_cast<size_t>(std::snprintf(stk + sp, sizeof(stk) - sp, "D2R+0x%x ", rva));
+			if (rva >= 0x100000u && rva < 0x15db000u) d2rRvas.push_back(rva);
+		} else {
+			sp += static_cast<size_t>(std::snprintf(stk + sp, sizeof(stk) - sp, "0x%llx ", (unsigned long long)addr));
+		}
+	}
+	LogLine("[MercProbe] Stack #%u (stat=%u type=%u id=%u): %s", seq, statId, unitType, unitId, stk);
+	if (!d2rRvas.empty()) {
+		std::lock_guard<std::mutex> lk(gMercProbeRvaMutex);
+		for (uint32_t r : d2rRvas) {
+			if (std::find(gMercProbeCapturedRvas.begin(), gMercProbeCapturedRvas.end(), r) == gMercProbeCapturedRvas.end()) {
+				gMercProbeCapturedRvas.push_back(r);
+			}
+		}
+	}
+}
+
+static D2RL::Network::ClientCommandOutcome __cdecl OnWrapMercProbe0x52(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Network::ClientCommandRequest* req,
+	void*) noexcept
+{
+	if (req && req->bytes && req->size >= 1) {
+		char hex[96] = {};
+		size_t pos = 0;
+		const uint32_t n = std::min<uint32_t>(req->size, 24u);
+		for (uint32_t i = 0; i < n && pos + 4 < sizeof(hex); ++i) {
+			pos += static_cast<size_t>(std::snprintf(hex + pos, sizeof(hex) - pos, "%02x ", req->bytes[i]));
+		}
+		uint32_t npcGuid = 0, mercId = 0, mercSeed = 0;
+		if (req->size >= 5)  std::memcpy(&npcGuid,  req->bytes + 1, 4);
+		if (req->size >= 9)  std::memcpy(&mercId,   req->bytes + 5, 4);
+		if (req->size >= 13) std::memcpy(&mercSeed, req->bytes + 9, 4);
+		uint32_t npcClass = 0;
+		if (gLastGame && gBase && npcGuid != 0) {
+			auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+			void* npc = findUnit(gLastGame, 1u, npcGuid);
+			if (npc) SafeReadU32(reinterpret_cast<const uint8_t*>(npc) + 0x04, &npcClass);
+		}
+		LogLine("[MercProbe] LIVE C2S 0x52 size=%u npcGuid=%u(class=%u) mercId=%u mercSeed=0x%08x bytes=[%s]",
+			req->size, npcGuid, npcClass, mercId, mercSeed, hex);
+	}
+	{
+		std::lock_guard<std::mutex> lk(gMercProbeRvaMutex);
+		gMercProbeCapturedRvas.clear();
+	}
+	gMercProbeStacksLogged.store(0, std::memory_order_relaxed);
+	gMercProbe0x52Active.store(true, std::memory_order_release);
+	if (req && req->callNext) (void)req->callNext(req);
+	gMercProbe0x52Active.store(false, std::memory_order_release);
+
+	// Dump function starts & hex for up to 5 unique D2Game return RVAs captured inside 0x52
+	std::vector<uint32_t> rvas;
+	{
+		std::lock_guard<std::mutex> lk(gMercProbeRvaMutex);
+		rvas = gMercProbeCapturedRvas;
+	}
+	uint32_t dumped = 0;
+	for (uint32_t retRva : rvas) {
+		if (retRva == 0x51a1c8u) continue; // known outer packet dispatcher
+		const uint32_t fStart = MercProbeFindFuncStart(retRva);
+		LogLine("[MercProbe] Frame#%u ret=D2R+0x%06x -> funcStart=D2R+0x%06x", dumped, retRva, fStart);
+		char lbl[32];
+		std::snprintf(lbl, sizeof(lbl), "Fn%u", dumped);
+		MercProbeDumpHexRva(lbl, fStart, 0x160u);
+		if (++dumped >= 5u) break;
+	}
+	if (gChatCommands && gChatCommands->postLocalLine) {
+		char msg[180];
+		std::snprintf(msg, sizeof(msg),
+			"[Castalia Probe] Captured C2S 0x52 (%u stat stacks, %u D2Game funcs dumped)! Ready to read log.",
+			gMercProbeStacksLogged.load(std::memory_order_relaxed), dumped);
+		gChatCommands->postLocalLine(ctx, msg);
+	}
+	return D2RL::Network::ClientCommandOutcome::PassThrough;
+}
+
+static void __cdecl OnProbeMercCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
+	// Dump tail of verified D2Game::ResurrectMerc (0x53eef0) covering 0x53f040..0x53f180
+	MercProbeDumpHexRva("ResMercTail", 0x53f040u, 0x140u);
+	bool armed = false;
+	if (gNetSvc && gNetSvc->wrapClientCommand && gMercProbe0x52Handle == D2RL::Network::InvalidClientCommandWrapperHandle) {
+		D2RL::Network::ClientCommandWrapperRegistration wreg{};
+		wreg.structSize = sizeof(wreg);
+		wreg.opcode     = 0x52u;
+		wreg.callback   = &OnWrapMercProbe0x52;
+		const auto wr = gNetSvc->wrapClientCommand(ctx, &wreg, &gMercProbe0x52Handle);
+		armed = (wr == D2RL::Network::Result::Success);
+		LogLine("[MercProbe] wrapClientCommand(0x52) res=%u handle=%llu",
+			static_cast<unsigned>(wr), static_cast<unsigned long long>(gMercProbe0x52Handle));
+	} else if (gMercProbe0x52Handle != D2RL::Network::InvalidClientCommandWrapperHandle) {
+		armed = true;
+	}
+	if (gChatCommands && gChatCommands->reply) {
+		char msg[200];
+		std::snprintf(msg, sizeof(msg),
+			"[Castalia Probe] C2S 0x52 call-stack trap %s. Click RESURRECT on your merc at Kashya/Greiz now!",
+			armed ? "ARMED" : "UNAVAILABLE");
+		gChatCommands->reply(ctx, msg);
+	}
+}
+
+enum class MercReviveResult {
+	Success,
+	AlreadyAlive,
+	NoMerc,
+	TooWeak,
+	InvalidState,
+};
+
+static uint32_t gTotemTxtFileNo[3] = { 0u, 0u, 0u }; // me1, me2, me3
+static D2RL::Network::ClientCommandWrapperHandle gUseItem0x26Handle = D2RL::Network::InvalidClientCommandWrapperHandle;
+
+static uint32_t CountCodedTsvRows(const std::string& path, const char* findCode, uint32_t* outIndex) {
+	std::ifstream ifs(path);
+	if (!ifs.is_open()) return 0u;
+	std::string header;
+	if (!std::getline(ifs, header)) return 0u;
+	// Locate the "code" column index
+	int codeCol = -1;
+	{
+		size_t start = 0;
+		int col = 0;
+		while (start <= header.size()) {
+			size_t tab = header.find('\t', start);
+			std::string field = (tab == std::string::npos) ? header.substr(start) : header.substr(start, tab - start);
+			while (!field.empty() && (field.back() == '\r' || field.back() == '\n' || field.back() == ' ')) field.pop_back();
+			if (field == "code") { codeCol = col; break; }
+			if (tab == std::string::npos) break;
+			start = tab + 1;
+			++col;
+		}
+	}
+	if (codeCol < 0) return 0u;
+	uint32_t count = 0u;
+	std::string line;
+	while (std::getline(ifs, line)) {
+		if (line.empty()) continue;
+		size_t start = 0;
+		int col = 0;
+		std::string codeVal;
+		while (start <= line.size()) {
+			size_t tab = line.find('\t', start);
+			if (col == codeCol) {
+				codeVal = (tab == std::string::npos) ? line.substr(start) : line.substr(start, tab - start);
+				while (!codeVal.empty() && (codeVal.back() == '\r' || codeVal.back() == '\n' || codeVal.back() == ' ')) codeVal.pop_back();
+				break;
+			}
+			if (tab == std::string::npos) break;
+			start = tab + 1;
+			++col;
+		}
+		if (codeVal.empty()) continue;
+		if (findCode && outIndex && codeVal == findCode) {
+			*outIndex = count;
+		}
+		++count;
+	}
+	return count;
+}
+
+static void ResolveSoulTotemTxtFileNos() {
+	// Derive mods/<modName>/<modName>.mpq/data/global/excel/ from GetModD2RLoaderDir()
+	std::string dir = castalia::GetModD2RLoaderDir();
+	for (char& ch : dir) if (ch == '\\') ch = '/';
+	while (!dir.empty() && dir.back() == '/') dir.pop_back();
+	const size_t slash = dir.rfind('/');
+	if (slash == std::string::npos) return;
+	const std::string modDir = dir.substr(0, slash); // .../mods/<modName>
+	const size_t slash2 = modDir.rfind('/');
+	if (slash2 == std::string::npos) return;
+	const std::string modName = modDir.substr(slash2 + 1);
+	const std::string excelDir = modDir + "/" + modName + ".mpq/data/global/excel/";
+
+	const uint32_t wCnt = CountCodedTsvRows(excelDir + "weapons.txt", nullptr, nullptr);
+	const uint32_t aCnt = CountCodedTsvRows(excelDir + "armor.txt", nullptr, nullptr);
+	uint32_t i1 = 0xFFFFFFFFu, i2 = 0xFFFFFFFFu, i3 = 0xFFFFFFFFu;
+	CountCodedTsvRows(excelDir + "misc.txt", "me1", &i1);
+	CountCodedTsvRows(excelDir + "misc.txt", "me2", &i2);
+	CountCodedTsvRows(excelDir + "misc.txt", "me3", &i3);
+	const uint32_t base = wCnt + aCnt;
+	gTotemTxtFileNo[0] = (i1 != 0xFFFFFFFFu) ? (base + i1) : 0u;
+	gTotemTxtFileNo[1] = (i2 != 0xFFFFFFFFu) ? (base + i2) : 0u;
+	gTotemTxtFileNo[2] = (i3 != 0xFFFFFFFFu) ? (base + i3) : 0u;
+	LogLine("[MercRevive] Resolved Soul Totem txtFileNo: me1=%u me2=%u me3=%u (w=%u a=%u)",
+		gTotemTxtFileNo[0], gTotemTxtFileNo[1], gTotemTxtFileNo[2], wCnt, aCnt);
+}
+
+static MercReviveResult ReviveMercInField(Game* game, Unit* player, int maxMercLvl, int* outMercLvl = nullptr) noexcept {
+	if (!game || !player || !gBase) return MercReviveResult::InvalidState;
+	using FindPetFn          = Unit*   (__fastcall*)(Game*, Unit*, uint32_t, uint32_t);
+	using SetUnitFlagFn      = void    (__fastcall*)(Unit*, uint32_t, uint32_t);
+	using SetUnitModeFn      = void    (__fastcall*)(Unit*, uint32_t);
+	using GetMaxHpFn         = int32_t (__fastcall*)(Unit*);
+	using SetUnitStatFn      = void    (__fastcall*)(Unit*, uint32_t, int32_t, uint16_t);
+	using PlaceRevivedMercFn = void    (__fastcall*)(Game*, Unit*, Unit*);
+	using GetPlayerClientFn  = void*   (__fastcall*)(Unit*);
+	using SendMercRefreshFn  = void    (__fastcall*)(void*, uint16_t, uint32_t);
+
+	auto findPet          = reinterpret_cast<FindPetFn>(gBase + kRvaFindPet);
+	auto setUnitFlag      = reinterpret_cast<SetUnitFlagFn>(gBase + kRvaSetUnitFlag);
+	auto setUnitMode      = reinterpret_cast<SetUnitModeFn>(gBase + kRvaSetUnitMode);
+	auto getMaxHp         = reinterpret_cast<GetMaxHpFn>(gBase + kRvaGetMaxHp);
+	auto setUnitStat      = reinterpret_cast<SetUnitStatFn>(gBase + kRvaSetUnitStat);
+	auto placeRevivedMerc = reinterpret_cast<PlaceRevivedMercFn>(gBase + kRvaPlaceRevivedMerc);
+	auto getPlayerClient  = reinterpret_cast<GetPlayerClientFn>(gBase + kRvaGetPlayerClient);
+	auto sendMercRefresh  = reinterpret_cast<SendMercRefreshFn>(gBase + kRvaSendMercRefresh);
+
+	if (findPet(game, player, 7u, 0u) != nullptr) return MercReviveResult::AlreadyAlive;
+	Unit* deadMerc = findPet(game, player, 7u, 1u);
+	if (!deadMerc) return MercReviveResult::NoMerc;
+
+	int mercLvl = 1;
+	if (gStatSvc && gStatSvc->readUnitStat && gCtx) {
+		int32_t lvl = 0;
+		if (gStatSvc->readUnitStat(gCtx, deadMerc, 12u, 0u, D2RL::Stats::ValueKind::Base, &lvl) == D2RL::Stats::Result::Success && lvl > 0) {
+			mercLvl = static_cast<int>(lvl);
+		}
+	}
+	if (outMercLvl) *outMercLvl = mercLvl;
+	if (maxMercLvl > 0 && mercLvl > maxMercLvl) {
+		return MercReviveResult::TooWeak;
+	}
+
+	setUnitFlag(deadMerc, 0x10000u, 0u);              // clear UNITFLAG_DEAD
+	setUnitMode(deadMerc, 1u);                        // MONMODE_NEUTRAL
+	const int32_t maxHp = getMaxHp(deadMerc);
+	setUnitStat(deadMerc, 6u, maxHp, 0u);             // STAT_HITPOINTS = maxHp
+	placeRevivedMerc(game, player, deadMerc);         // spawn at player's room & attach pet
+	if (void* pClient = getPlayerClient(player)) {
+		sendMercRefresh(pClient, 0xFFFFu, 0u);        // refresh client merc portrait/UI
+	}
+	LogLine("[MercRevive] Revived deadMerc=%p (lvl=%d) for player=%p (maxHp=%d)", deadMerc, mercLvl, player, maxHp);
+	return MercReviveResult::Success;
+}
+
+static void __cdecl PlayTotemBreakSfxUiCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!ctx || !gSoundSvc || !gSoundSvc->playSound) return;
+	D2RL::Sounds::SoundRequest req{};
+	req.structSize = D2RL::Sounds::SoundRequestSize;
+	req.kind       = D2RL::Sounds::SoundKind::Name;
+	req.soundId    = 0u;
+	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
+	req.name       = "castalia_soul_totem";
+	req.source     = 0u;
+	req.volume     = 1.0f;
+	req.reserved   = 0u;
+	(void)gSoundSvc->playSound(ctx, &req, nullptr);
+}
+
+static void __cdecl PlayTotemImpossibleVoiceUiCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!ctx || !gSoundSvc || !gSoundSvc->playSound) return;
+	D2RL::Sounds::SoundRequest req{};
+	req.structSize = D2RL::Sounds::SoundRequestSize;
+	req.kind       = D2RL::Sounds::SoundKind::ClassVoice;
+	req.soundId    = 0u;
+	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
+	req.name       = nullptr;
+	req.source     = 0u;
+	req.volume     = 1.0f;
+	req.reserved   = 0u;
+	(void)gSoundSvc->playSound(ctx, &req, nullptr);
+}
+
+static bool IsTownLevelId(int lvl) noexcept {
+	return lvl == 1 || lvl == 40 || lvl == 75 || lvl == 103 || lvl == 109;
+}
+
+struct TotemDestroyMatch {
+	uint32_t         wantGuid   = 0u;
+	uint32_t         wantCode   = 0u;
+	D2RL::ItemHandle found      = D2RL::InvalidItemHandle;
+};
+
+static D2RL::Inventory::IterationAction __cdecl FindTotemByGuidCb(
+	const D2RL::PluginContext* /*ctx*/,
+	const D2RL::Items::ItemInfo* info,
+	void* userData
+) noexcept {
+	if (!info || !userData) return D2RL::Inventory::IterationAction::Continue;
+	auto* m = static_cast<TotemDestroyMatch*>(userData);
+	if (info->handle != D2RL::InvalidItemHandle &&
+		info->code == m->wantCode &&
+		info->runtimeId == m->wantGuid) {
+		m->found = info->handle;
+		return D2RL::Inventory::IterationAction::Stop;
+	}
+	return D2RL::Inventory::IterationAction::Continue;
+}
+
+static bool DestroyConsumedTotem(const D2RL::PluginContext* ctx, uint32_t itemGuid, uint32_t wantCode) noexcept {
+	if (!ctx || !gInvSvc || !gInvSvc->forEachInventoryItem || !gItemSvc || !gItemSvc->destroyItem) return false;
+	auto tryPlayer = [&](D2RL::PlayerHandle hPlayer) -> bool {
+		if (hPlayer == D2RL::InvalidPlayerHandle) return false;
+		TotemDestroyMatch m{ itemGuid, wantCode, D2RL::InvalidItemHandle };
+		gInvSvc->forEachInventoryItem(ctx, hPlayer, nullptr, &FindTotemByGuidCb, &m);
+		if (m.found != D2RL::InvalidItemHandle) {
+			const auto rc = gItemSvc->destroyItem(ctx, hPlayer, m.found, D2RL::Items::SocketedItemPolicy::DestroyContents);
+			LogLine("[MercRevive] destroyItem(guid=%u, handle=%llu) rc=%u",
+				itemGuid, (unsigned long long)m.found, static_cast<unsigned>(rc));
+			return rc == D2RL::Items::Result::Success;
+		}
+		return false;
+	};
+	if (gInvSvc->getLocalPlayer) {
+		D2RL::PlayerHandle hLocal = D2RL::InvalidPlayerHandle;
+		if (gInvSvc->getLocalPlayer(ctx, &hLocal) == D2RL::Inventory::Result::Success && tryPlayer(hLocal)) {
+			return true;
+		}
+	}
+	if (gNetSvc && gNetSvc->getPeerPlayer && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+		std::vector<D2RL::Network::PeerHandle> peers;
+		{
+			std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+			for (const auto& kv : gConnectedPeers) peers.push_back(kv.first);
+		}
+		for (auto peer : peers) {
+			D2RL::PlayerHandle hPeer = D2RL::InvalidPlayerHandle;
+			if (gNetSvc->getPeerPlayer(ctx, gCoreNetChan, peer, &hPeer) == D2RL::Network::Result::Success && tryPlayer(hPeer)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Network::ClientCommandRequest* req,
+	void*) noexcept
+{
+	if (!ctx || !req || !req->bytes || req->size < 14u || !gLastGame || !gBase || gTotemTxtFileNo[0] == 0u) {
+		if (req && req->callNext) (void)req->callNext(req);
+		return D2RL::Network::ClientCommandOutcome::PassThrough;
+	}
+	uint32_t itemGuid = 0;
+	std::memcpy(&itemGuid, req->bytes + 10, sizeof(itemGuid));
+	if (itemGuid == 0u) {
+		if (req->callNext) (void)req->callNext(req);
+		return D2RL::Network::ClientCommandOutcome::PassThrough;
+	}
+	auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+	Unit* item = findUnit(gLastGame, 4u /*UNIT_ITEM*/, itemGuid);
+	if (!item) {
+		if (req->callNext) (void)req->callNext(req);
+		return D2RL::Network::ClientCommandOutcome::PassThrough;
+	}
+	uint32_t txtFileNo = 0;
+	SafeReadU32(reinterpret_cast<const uint8_t*>(item) + 0x04, &txtFileNo);
+	int tier = 0;
+	if (txtFileNo == gTotemTxtFileNo[0]) tier = 1;
+	else if (txtFileNo == gTotemTxtFileNo[1]) tier = 2;
+	else if (txtFileNo == gTotemTxtFileNo[2]) tier = 3;
+	if (tier == 0) {
+		if (req->callNext) (void)req->callNext(req);
+		return D2RL::Network::ClientCommandOutcome::PassThrough;
+	}
+
+	// Find the exact owning player (supports Solo Host + all Co-Op Joiners via clientId)
+	auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
+	using GetPlayerClientFn = void* (__fastcall*)(Unit*);
+	struct MatchPlayerCtx {
+		uint32_t          wantClientId;
+		GetPlayerClientFn getClient;
+		Unit*             matched  = nullptr;
+		Unit*             first    = nullptr;
+		int               total    = 0;
+	} mctx{ req->clientId, reinterpret_cast<GetPlayerClientFn>(gBase + kRvaGetPlayerClient) };
+	iterPlayers(gLastGame, [](Game*, Unit* p, void* ud) {
+		auto* c = static_cast<MatchPlayerCtx*>(ud);
+		if (!p) return;
+		++c->total;
+		if (!c->first) c->first = p;
+		if (!c->matched && c->wantClientId != D2RL::Network::InvalidClientCommandClientId && c->getClient) {
+			if (void* pc = c->getClient(p)) {
+				uint32_t cid = 0xFFFFFFFFu;
+				if (SafeReadU32(pc, &cid) && cid == c->wantClientId) {
+					c->matched = p;
+				}
+			}
+		}
+	}, &mctx);
+	Unit* owner = mctx.matched ? mctx.matched : ((mctx.total == 1) ? mctx.first : nullptr);
+	static constexpr int kTierMaxLvl[4] = { 0, 30, 60, 99 };
+	bool inTown = false;
+	if (owner && gBase) {
+		auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+		auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+		if (Room* rm = unitRoom(owner)) {
+			inTown = IsTownLevelId(roomLevel(rm));
+		}
+	}
+	int mercLvl = 0;
+	const auto res = inTown ? MercReviveResult::InvalidState : ReviveMercInField(gLastGame, owner, kTierMaxLvl[tier], &mercLvl);
+
+	if (res == MercReviveResult::Success) {
+		static constexpr uint32_t kTotemCodes[4] = {
+			0u,
+			D2RL::Items::MakeItemCode("me1"),
+			D2RL::Items::MakeItemCode("me2"),
+			D2RL::Items::MakeItemCode("me3"),
+		};
+		const bool destroyed = DestroyConsumedTotem(ctx, itemGuid, kTotemCodes[tier]);
+		LogLine("[MercRevive] Soul Totem tier=%d consumed=%d by clientId=%u (mercLvl=%d)",
+			tier, destroyed ? 1 : 0, req->clientId, mercLvl);
+		// Play crisp wood snap (0.80 vol) layered with Redemption soul chime (+200ms)
+		if (gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+			gThreadSvc->runOnUiThread(ctx, &PlayTotemBreakSfxUiCb, nullptr);
+		}
+		if (gNetSvc && gNetSvc->sendToClient && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+			std::vector<D2RL::Network::PeerHandle> peers;
+			{
+				std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+				for (const auto& kv : gConnectedPeers) peers.push_back(kv.first);
+			}
+			for (auto peer : peers) {
+				gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 13, nullptr, 0);
+			}
+		}
+		return D2RL::Network::ClientCommandOutcome::Done;
+	}
+
+	// Refuse without consuming the Soul Totem: diegetic "I can't" class voice line, zero chat spam.
+	if (owner == mctx.first) {
+		if (gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+			gThreadSvc->runOnUiThread(ctx, &PlayTotemImpossibleVoiceUiCb, nullptr);
+		}
+	} else if (owner && gNetSvc && gNetSvc->sendToClient && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+		uint32_t ownerGuid = 0;
+		SafeReadU32(reinterpret_cast<const uint8_t*>(owner) + 0x08, &ownerGuid);
+		D2RL::Network::PeerHandle targetPeer = D2RL::Network::InvalidPeerHandle;
+		{
+			std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+			for (const auto& kv : gConnectedPeers) {
+				if (kv.second == ownerGuid && ownerGuid != 0u) { targetPeer = kv.first; break; }
+			}
+		}
+		if (targetPeer != D2RL::Network::InvalidPeerHandle) {
+			gNetSvc->sendToClient(ctx, gCoreNetChan, targetPeer, 14, nullptr, 0);
+		}
+	}
+	return D2RL::Network::ClientCommandOutcome::Done;
+}
+
 static void __cdecl OnReloadArchetypesCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
 	const bool ok = LoadArchetypeBalanceConfig();
 	if (gThreadSvc && gThreadSvc->runOnGameThread) {
@@ -4433,6 +5111,10 @@ static void __cdecl OnCoreNetClientMessage(
 		CastaliaChargeSyncPacket pkt{};
 		std::memcpy(&pkt, data, sizeof(pkt));
 		ScheduleClientChargeSync(ctx, pkt);
+	} else if (messageId == 13 && gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+		gThreadSvc->runOnUiThread(ctx, &PlayTotemBreakSfxUiCb, nullptr);
+	} else if (messageId == 14 && gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+		gThreadSvc->runOnUiThread(ctx, &PlayTotemImpossibleVoiceUiCb, nullptr);
 	}
 }
 
@@ -5316,7 +5998,7 @@ static void __cdecl OnAmpDamageProcCast(
 	void* /*userData*/
 ) noexcept {
 	if (!ev || ev->result != D2RL::Combat::ProcResult::Pending) return;
-	if (ev->skillId != CastaliaUnique::kAmplifyDamageSkillId || !ev->targetUnit) return;
+	if ((ev->skillId != CastaliaUnique::kWitherArmorSkillId && ev->skillId != CastaliaUnique::kAmplifyDamageSkillId) || !ev->targetUnit) return;
 	if (ev->target.type != D2RL::Lifecycle::UnitType::Monster) return;
 	// Cancel the entire item proc cast (no flash, no sound, no curse overlay) on non-Phys-resistant monsters.
 	if (!IsMonsterPhysResistant(ctx, ev->target.id, ev->targetUnit, 0xFFu)) {
@@ -5330,6 +6012,9 @@ static void __cdecl OnCastaliaStatRule(
 	void* /*userData*/
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
+	if (gMercProbe0x52Active.load(std::memory_order_relaxed)) {
+		CaptureMerc0x52Backtrace(ev->statId, static_cast<uint32_t>(ev->owner.type), ev->owner.id);
+	}
 
 	if (ev->owner.type == D2RL::Lifecycle::UnitType::Monster) {
 		ApplyUniqueArchetypeStatRule(ctx, ev);
@@ -5499,6 +6184,30 @@ static void __cdecl OnCastaliaStatRule(
 			if (firstHitDr > 0) ev->value += firstHitDr;
 		}
 		return;
+	}
+
+	// 0g. Mercenary Veteran Bond (Monsters with Hireling ClassId 271/338/359/560/561):
+	//     Linear per-level bonus up to 60 levels raised together (keyed by char:classId:nameSeed):
+	//     +0.5%/lvl Life (76), +2%/lvl Def (171), +2%/lvl Phys ED (25), +0.5%/lvl Elem Mastery (329..331), +1 All Skills per 10 lvls (127).
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Monster && IsHirelingClassId(ev->owner.classId)) {
+		const int32_t bond = QueryAndUpdateMercBond(ctx, ev->ownerUnit, ev->owner.classId);
+		if (bond > 0) {
+			switch (ev->statId) {
+			case 76:  ev->value += bond / 2;  break; // item_maxhp_percent (+0.5%/lvl, max +30%)
+			case 171: ev->value += bond * 2;  break; // skill_armor_percent (+2%/lvl, max +120%)
+			case 25:  ev->value += bond * 2;  break; // damagepercent (+2%/lvl, max +120%)
+			case 329: // passive_fire_mastery (+0.5%/lvl, max +30%)
+			case 330: // passive_ltng_mastery
+			case 331: // passive_cold_mastery
+				ev->value += bond / 2;
+				break;
+			case 127: ev->value += bond / 10; break; // item_allskills (+1 per 10 lvls, max +6)
+			default: break;
+			}
+		}
+		if (ev->statId == 76 || ev->statId == 171 || ev->statId == 127) {
+			return;
+		}
 	}
 
 	int32_t delta = 0;
@@ -7436,7 +8145,8 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				54, 55, 56, 57, 58, 59,            // cold/poison min/max/length
 				60, 62,                            // lifedrainmindam, manadrainmindam
 				25, 67, 68, 69, 119, 135, 136,     // damagepercent, frw, ias, animrate, ar%, ow, cb
-				332, 357                           // passive_pois_mastery, passive_mag_mastery
+				332, 357,                          // passive_pois_mastery, passive_mag_mastery
+				76, 171, 127                       // Mercenary Veteran Bond: item_maxhp_percent, skill_armor_percent, item_allskills
 			};
 			uint32_t monOk = 0;
 			for (uint32_t sid : kUniqueMonStats) {
@@ -7480,6 +8190,16 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 			auto cr = gNetSvc->registerChannel(gCtx, &reg, &gCoreNetChan);
 			LogLine("[CastaliaCore] registerChannel rc=%u chan=%llu",
 				static_cast<uint32_t>(cr), (unsigned long long)gCoreNetChan);
+		}
+		ResolveSoulTotemTxtFileNos();
+		if (gNetSvc && gNetSvc->wrapClientCommand) {
+			D2RL::Network::ClientCommandWrapperRegistration wreg{};
+			wreg.structSize = sizeof(wreg);
+			wreg.opcode     = 0x26u;
+			wreg.callback   = &OnWrapUseItem0x26;
+			const auto wr = gNetSvc->wrapClientCommand(gCtx, &wreg, &gUseItem0x26Handle);
+			LogLine("[MercRevive] wrapClientCommand(0x26) res=%u handle=%llu",
+				static_cast<unsigned>(wr), static_cast<unsigned long long>(gUseItem0x26Handle));
 		}
 		if (gLifeSvc && gLifeSvc->registerGameplayEventListener) {
 			static constexpr D2RL::Lifecycle::GameplayEventKind kKinds[5] = {
@@ -7536,8 +8256,10 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r4 = gChatCommands->registerCommand(gCtx, "uniques", &OnUniquesCommand, nullptr);
 		const auto r5 = gChatCommands->registerCommand(gCtx, "reloadarchetypes", &OnReloadArchetypesCommand, nullptr);
 		const auto r6 = gChatCommands->registerCommand(gCtx, "ping", &OnPingCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6));
+		const auto r7 = gChatCommands->registerCommand(gCtx, "merc", &OnMercCommand, nullptr);
+		const auto r8 = gChatCommands->registerCommand(gCtx, "probemerc", &OnProbeMercCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u, /merc=%u, /probemerc=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6), static_cast<unsigned>(r7), static_cast<unsigned>(r8));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -7689,6 +8411,18 @@ static void ShutdownPlugin() {
 		gSortAction = 0;
 		gInputSvc = nullptr;
 	}
+	if (gNetSvc && gCtx && gUseItem0x26Handle != D2RL::Network::InvalidClientCommandWrapperHandle) {
+		if (gNetSvc->unwrapClientCommand) {
+			gNetSvc->unwrapClientCommand(gCtx, gUseItem0x26Handle);
+		}
+		gUseItem0x26Handle = D2RL::Network::InvalidClientCommandWrapperHandle;
+	}
+	if (gNetSvc && gCtx && gMercProbe0x52Handle != D2RL::Network::InvalidClientCommandWrapperHandle) {
+		if (gNetSvc->unwrapClientCommand) {
+			gNetSvc->unwrapClientCommand(gCtx, gMercProbe0x52Handle);
+		}
+		gMercProbe0x52Handle = D2RL::Network::InvalidClientCommandWrapperHandle;
+	}
 	if (gChatCommands && gCtx) {
 		if (gChatCommands->unregisterCommand) {
 			gChatCommands->unregisterCommand(gCtx, "n");
@@ -7697,6 +8431,8 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "uniques");
 			gChatCommands->unregisterCommand(gCtx, "reloadarchetypes");
 			gChatCommands->unregisterCommand(gCtx, "ping");
+			gChatCommands->unregisterCommand(gCtx, "merc");
+			gChatCommands->unregisterCommand(gCtx, "probemerc");
 		}
 		gChatCommands = nullptr;
 	}

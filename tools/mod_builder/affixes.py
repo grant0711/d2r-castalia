@@ -2044,7 +2044,10 @@ def _apply_smart_maxlevel_cutoffs(
             by_grp.setdefault(r.get("group", ""), []).append(r)
 
     split_rows: List[Dict[str, str]] = []
-    for grp in cutoff_groups:
+    # CRITICAL: Sort deterministically! D2R .d2s saves store magicprefix/magicsuffix
+    # affixes as 11-bit row indices — iterating an unsorted set shuffles split_rows
+    # across Python PYTHONHASHSEED values and mutates saved item levelreq/names!
+    for grp in sorted(cutoff_groups, key=lambda g: (int(g) if g.isdigit() else 999999, g)):
         gr = by_grp.get(grp, [])
         if len(gr) < 2:
             continue

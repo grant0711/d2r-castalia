@@ -494,4 +494,88 @@ def build_lockbox_sprites() -> List[str]:
         _write_d2r_sprite(tot_src, f"{tot_base}.lowend.sprite", 49, 98, solid_interior=False, rotate_deg=12.0)
         written.append(f"{tot_base}.sprite")
 
+        # Override the 3D ground-drop model to use the Ghost Wand (yew_wand) skeletal wooden stick
+        # so dropped Soul Totems never look like potions or vanilla quills on the ground.
+        asset_name = tinfo["asset"].split("/")[-1]
+        model_json_path = os.path.join(MOD_ROOT, "data/hd/items/misc", f"{tinfo['asset']}.json")
+        os.makedirs(os.path.dirname(model_json_path), exist_ok=True)
+        totem_unit_def = {
+            "dependencies": {
+                "particles": [],
+                "models": [{"path": "data/hd/items/weapon/wand/yew_wand/yew_wand.model"}],
+                "skeletons": [{"path": "data/hd/items/weapon/wand/yew_wand/skeleton/yew_wand.skeleton"}],
+                "animations": [],
+                "textures": [
+                    {"path": "data/hd/items/weapon/wand/yew_wand/weapon_yew_wand_ALB.texture"},
+                    {"path": "data/hd/items/weapon/wand/yew_wand/weapon_yew_wand_NRM.texture"},
+                    {"path": "data/hd/items/weapon/wand/yew_wand/weapon_yew_wand_ORM.texture"},
+                    {"path": "data/hd/items/weapon/wand/yew_wand/yew_wand_mask.texture"},
+                ],
+                "physics": [],
+                "json": [{"path": "data/hd/items/dropped_items/dropped_items_nw_left.json"}],
+                "variantdata": [],
+                "objecteffects": [],
+                "other": [],
+            },
+            "type": "UnitDefinition",
+            "name": asset_name,
+            "entities": [
+                {
+                    "type": "Entity",
+                    "name": "entity_root",
+                    "id": 2632101819,
+                    "components": [
+                        {
+                            "type": "UnitRootComponent",
+                            "name": "component_root",
+                            "state_machine_filename": "data/hd/items/dropped_items/dropped_items_nw_left.json",
+                            "doNotInheritRotation": False,
+                            "rotationOverride": {"x": 0.0, "y": 0.3826834, "z": 0.0, "w": 0.9238795},
+                            "doNotUseHDHeight": False,
+                            "hideAllMeshWhenInOpenedMode": False,
+                            "onCreateEventName": "",
+                            "animations": [],
+                        },
+                        {
+                            "type": "SkeletonDefinitionComponent",
+                            "name": "component_skeleton",
+                            "filename": "data/hd/items/weapon/wand/yew_wand/skeleton/yew_wand.skeleton",
+                            "enableWeaponAttachInertialization": False,
+                        },
+                        {
+                            "type": "TransformDefinitionComponent",
+                            "name": "entity_root_TransformDefinition",
+                            "position": {"x": 0.0, "y": 0.0, "z": 0.0},
+                            "orientation": {"x": 0.0, "y": -0.173648179, "z": 0.0, "w": 0.9848077},
+                            "scale": {"x": 1.0, "y": 1.0, "z": 1.0},
+                            "inheritOnlyPosition": False,
+                        },
+                    ],
+                },
+                {
+                    "type": "Entity",
+                    "name": "entity_model",
+                    "id": 420889141,
+                    "components": [
+                        {
+                            "type": "ModelDefinitionComponent",
+                            "name": "component_model_yew_wand",
+                            "filename": "data/hd/items/weapon/wand/yew_wand/yew_wand.model",
+                            "visibleLayers": 1,
+                            "lightMask": 19,
+                            "shadowMask": 3,
+                            "ghostShadows": False,
+                            "floorModel": False,
+                            "terrainBlendEnableYUpBlend": False,
+                            "terrainBlendMode": 1,
+                        }
+                    ],
+                },
+            ],
+        }
+        import json as _json
+        with open(model_json_path, "w", encoding="utf-8") as mf:
+            _json.dump(totem_unit_def, mf, separators=(",", ":"))
+        written.append(model_json_path)
+
     return written

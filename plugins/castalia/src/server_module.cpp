@@ -4625,6 +4625,20 @@ static MercReviveResult ReviveMercInField(Game* game, Unit* player, int maxMercL
 	return MercReviveResult::Success;
 }
 
+static void __cdecl PlayTotemSoulChimeUiCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!ctx || !gSoundSvc || !gSoundSvc->playSound) return;
+	D2RL::Sounds::SoundRequest req{};
+	req.structSize = D2RL::Sounds::SoundRequestSize;
+	req.kind       = D2RL::Sounds::SoundKind::Name;
+	req.soundId    = 0u;
+	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
+	req.name       = "paladin_redeemed_soul";
+	req.source     = 0u;
+	req.volume     = 1.0f;
+	req.reserved   = 0u;
+	(void)gSoundSvc->playSound(ctx, &req, nullptr);
+}
+
 static void __cdecl PlayTotemBreakSfxUiCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
 	if (!ctx || !gSoundSvc || !gSoundSvc->playSound) return;
 	D2RL::Sounds::SoundRequest req{};
@@ -4634,9 +4648,35 @@ static void __cdecl PlayTotemBreakSfxUiCb(const D2RL::PluginContext* ctx, void* 
 	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
 	req.name       = "object_wood_break_1";
 	req.source     = 0u;
+	req.volume     = 0.80f;
+	req.reserved   = 0u;
+	(void)gSoundSvc->playSound(ctx, &req, nullptr);
+	// Layer Redemption corpse-clear soul chime ~200ms after the totem snaps
+	std::thread([]() {
+		Sleep(200);
+		if (gWatchdogRunning.load(std::memory_order_relaxed) &&
+			gCtx && gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+			gThreadSvc->runOnUiThread(gCtx, &PlayTotemSoulChimeUiCb, nullptr);
+		}
+	}).detach();
+}
+
+static void __cdecl PlayTotemImpossibleVoiceUiCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!ctx || !gSoundSvc || !gSoundSvc->playSound) return;
+	D2RL::Sounds::SoundRequest req{};
+	req.structSize = D2RL::Sounds::SoundRequestSize;
+	req.kind       = D2RL::Sounds::SoundKind::ClassVoice;
+	req.soundId    = 0u;
+	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
+	req.name       = nullptr;
+	req.source     = 0u;
 	req.volume     = 1.0f;
 	req.reserved   = 0u;
 	(void)gSoundSvc->playSound(ctx, &req, nullptr);
+}
+
+static bool IsTownLevelId(int lvl) noexcept {
+	return lvl == 1 || lvl == 40 || lvl == 75 || lvl == 103 || lvl == 109;
 }
 
 struct TotemDestroyMatch {
@@ -4755,8 +4795,16 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 	}, &mctx);
 	Unit* owner = mctx.matched ? mctx.matched : ((mctx.total == 1) ? mctx.first : nullptr);
 	static constexpr int kTierMaxLvl[4] = { 0, 30, 60, 99 };
+	bool inTown = false;
+	if (owner && gBase) {
+		auto unitRoom  = reinterpret_cast<UnitRoomFn>(gBase + kRvaUnitRoom);
+		auto roomLevel = reinterpret_cast<RoomLevelFn>(gBase + kRvaRoomLevel);
+		if (void* rm = unitRoom(owner)) {
+			inTown = IsTownLevelId(roomLevel(rm));
+		}
+	}
 	int mercLvl = 0;
-	const auto res = ReviveMercInField(gLastGame, owner, kTierMaxLvl[tier], &mercLvl);
+	const auto res = inTown ? MercReviveResult::InvalidState : ReviveMercInField(gLastGame, owner, kTierMaxLvl[tier], &mercLvl);
 
 	if (res == MercReviveResult::Success) {
 		static constexpr uint32_t kTotemCodes[4] = {
@@ -4768,10 +4816,7 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 		const bool destroyed = DestroyConsumedTotem(ctx, itemGuid, kTotemCodes[tier]);
 		LogLine("[MercRevive] Soul Totem tier=%d consumed=%d by clientId=%u (mercLvl=%d)",
 			tier, destroyed ? 1 : 0, req->clientId, mercLvl);
-		if (gChatCommands && gChatCommands->postLocalLine && owner == mctx.first) {
-			gChatCommands->postLocalLine(ctx, "[Castalia] Your mercenary has been revived in the field!");
-		}
-		// Play a crisp wood/stick-breaking sound on Soul Totem consumption!
+		// Play crisp wood snap (0.80 vol) layered with Redemption soul chime (+200ms)
 		if (gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
 			gThreadSvc->runOnUiThread(ctx, &PlayTotemBreakSfxUiCb, nullptr);
 		}
@@ -4788,20 +4833,24 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 		return D2RL::Network::ClientCommandOutcome::Done;
 	}
 
-	// Refuse without consuming the Soul Totem
-	if (gChatCommands && gChatCommands->postLocalLine && owner == mctx.first) {
-		char msg[160];
-		if (res == MercReviveResult::AlreadyAlive) {
-			std::snprintf(msg, sizeof(msg), "[Castalia] Your mercenary is already alive.");
-		} else if (res == MercReviveResult::NoMerc) {
-			std::snprintf(msg, sizeof(msg), "[Castalia] You have no fallen mercenary to revive.");
-		} else if (res == MercReviveResult::TooWeak) {
-			std::snprintf(msg, sizeof(msg), "[Castalia] This Soul Totem is too weak for a Level %d mercenary (max Lv %d).",
-				mercLvl, kTierMaxLvl[tier]);
-		} else {
-			std::snprintf(msg, sizeof(msg), "[Castalia] Cannot revive mercenary right now.");
+	// Refuse without consuming the Soul Totem: diegetic "I can't" class voice line, zero chat spam.
+	if (owner == mctx.first) {
+		if (gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+			gThreadSvc->runOnUiThread(ctx, &PlayTotemImpossibleVoiceUiCb, nullptr);
 		}
-		gChatCommands->postLocalLine(ctx, msg);
+	} else if (owner && gNetSvc && gNetSvc->sendToClient && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+		uint32_t ownerGuid = 0;
+		SafeReadU32(reinterpret_cast<const uint8_t*>(owner) + 0x08, &ownerGuid);
+		D2RL::Network::PeerHandle targetPeer = D2RL::Network::InvalidPeerHandle;
+		{
+			std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+			for (const auto& kv : gConnectedPeers) {
+				if (kv.second == ownerGuid && ownerGuid != 0u) { targetPeer = kv.first; break; }
+			}
+		}
+		if (targetPeer != D2RL::Network::InvalidPeerHandle) {
+			gNetSvc->sendToClient(ctx, gCoreNetChan, targetPeer, 14, nullptr, 0);
+		}
 	}
 	return D2RL::Network::ClientCommandOutcome::Done;
 }
@@ -5086,6 +5135,8 @@ static void __cdecl OnCoreNetClientMessage(
 		ScheduleClientChargeSync(ctx, pkt);
 	} else if (messageId == 13 && gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
 		gThreadSvc->runOnUiThread(ctx, &PlayTotemBreakSfxUiCb, nullptr);
+	} else if (messageId == 14 && gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+		gThreadSvc->runOnUiThread(ctx, &PlayTotemImpossibleVoiceUiCb, nullptr);
 	}
 }
 

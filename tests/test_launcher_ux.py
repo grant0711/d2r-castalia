@@ -444,6 +444,64 @@ class TestLauncherUXAndHostToolkit(unittest.TestCase):
         self.assertEqual(CastaliaHub.check_d2rloader_compat("1.5.0"), "too_new")
         self.assertIn("1.4.2-beta", CastaliaHub.D2RLOADER_DOWNLOAD_URL)
 
+    def test_release_notes_validator_and_discord_truncation(self):
+        from castalia_hub.release_notes import (
+            compute_delta_releases,
+            truncate_for_discord,
+            validate_release_notes,
+        )
+
+        good = (
+            "### 🐛 Bug Fixes & Polish\n"
+            "- **Live Skill Charge Display:** Equipped Self-Repair items update tooltips live.\n"
+            "### 🖥️ Launcher & Co-Op\n"
+            "- **Delta Release Notes:** Shows only the versions between your old and new install."
+        )
+        errs, warns = validate_release_notes(good)
+        self.assertEqual(errs, [])
+        self.assertEqual(warns, [])
+
+        # Non-canonical heading rejected
+        bad_hdr, _ = validate_release_notes("### Random Stuff\n- **Thing:** Broken.")
+        self.assertTrue(any("Non-canonical section heading" in e for e in bad_hdr))
+
+        # Internal jargon rejected unless allow_technical=True
+        jargon = "### 🐛 Bug Fixes & Polish\n- Fixed IFLAG_STARTITEM in server_module.cpp (a1b2c3d)."
+        bad_jargon, _ = validate_release_notes(jargon)
+        self.assertTrue(len(bad_jargon) >= 2)
+        ok_override, _ = validate_release_notes(jargon, allow_technical=True)
+        self.assertEqual(ok_override, [])
+
+        # Hard length cap (1800 chars) rejected
+        too_long = "### ✨ Highlights\n" + ("- **Item:** " + ("x" * 100) + "\n") * 20
+        bad_len, _ = validate_release_notes(too_long)
+        self.assertTrue(any("1800" in e for e in bad_len))
+
+        # Discord smart truncation preserves line boundaries and adds URL
+        big_body = "\n".join(f"- **Bullet {i}:** " + ("a" * 80) for i in range(60))
+        clipped = truncate_for_discord(big_body, "https://example.com/v1.2.9", max_chars=3500)
+        self.assertLessEqual(len(clipped), 3500)
+        self.assertIn("https://example.com/v1.2.9", clipped)
+        self.assertNotIn("…", clipped.splitlines()[0])
+
+        # Delta release selector returns strictly (from_ver, to_ver] newest-first
+        rels = [
+            {"version": "1.2.9", "body": "n9"},
+            {"version": "1.2.8", "body": "n8"},
+            {"version": "1.2.7", "body": "n7"},
+            {"version": "1.2.5", "body": "n5"},
+            {"version": "1.2.4", "body": "n4"},
+        ]
+        delta = compute_delta_releases(rels, from_ver="1.2.4", to_ver="1.2.8")
+        self.assertEqual([r["version"] for r in delta], ["1.2.8", "1.2.7", "1.2.5"])
+        single = compute_delta_releases(rels, from_ver=None, to_ver="1.2.8")
+        self.assertEqual([r["version"] for r in single], ["1.2.8"])
+
+    def test_mark_notes_seen_persists_to_config(self):
+        res = self.hub.mark_notes_seen("v1.2.8")
+        self.assertEqual(res["last_seen_notes_version"], "1.2.8")
+        self.assertEqual(self.hub.get_config().get("last_seen_notes_version"), "1.2.8")
+
 
 if __name__ == "__main__":
     unittest.main()

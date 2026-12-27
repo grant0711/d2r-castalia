@@ -32,6 +32,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 from castalia_hub.mod_manifest import MANIFEST_FILENAME, build_mod_manifest
+from castalia_hub.release_notes import CANONICAL_SECTIONS, validate_release_notes
 MOD_CONFIG_PATH = os.path.join(REPO_ROOT, "tools", "mod_builder", "mod_config.json")
 CHANGELOG_PATH = os.path.join(REPO_ROOT, "CHANGELOG.md")
 CASTALIA_DIR = os.path.join(REPO_ROOT, "castalia")
@@ -363,12 +364,29 @@ def cmd_prepare(args):
             print(f"[d2r-release] ERROR: New version v{new_version} must be > release branch v{rel_v}.", file=sys.stderr)
             sys.exit(1)
         compat = args.compat or ("breaking" if args.bump == "major" else ("respec" if args.bump == "minor" else "compatible"))
+        notes_input = (args.notes or "").strip()
+        if getattr(args, "notes_file", None):
+            with open(args.notes_file, "r", encoding="utf-8") as nf_in:
+                notes_input = nf_in.read().strip()
+        if notes_input:
+            rn_errors, rn_warnings = validate_release_notes(
+                notes_input,
+                allow_technical=bool(getattr(args, "allow_technical", False)),
+            )
+            for w in rn_warnings:
+                print(f"[d2r-release] WARNING: {w}")
+            if rn_errors:
+                print("[d2r-release] ERROR: Release notes failed validation:", file=sys.stderr)
+                for err in rn_errors:
+                    print(f"  - {err}", file=sys.stderr)
+                print("  Canonical sections: " + ", ".join(CANONICAL_SECTIONS), file=sys.stderr)
+                sys.exit(1)
         cfg["version"] = new_version
         cfg["save_compat"] = compat
         if compat == "breaking":
             cfg["save_schema"] = int(cfg.get("save_schema", 1)) + 1
         save_mod_config(cfg)
-        prepend_changelog(new_version, compat, args.notes or "")
+        prepend_changelog(new_version, compat, notes_input)
         print(f"[d2r-release] Bumped version -> v{new_version} ({compat})")
 
     tag = f"v{new_version}"
@@ -492,7 +510,9 @@ def main():
     p_prep.add_argument("bump", nargs="?", help="patch | minor | major | X.Y.Z")
     p_prep.add_argument("--refresh", action="store_true", help="Refresh existing staged release after PR fixes")
     p_prep.add_argument("--compat", choices=["compatible", "respec", "breaking"], help="Override save compatibility")
-    p_prep.add_argument("--notes", help="Optional release highlights for CHANGELOG.md")
+    p_prep.add_argument("--notes", help="Player-facing release notes (canonical ### sections, <=1800 chars)")
+    p_prep.add_argument("--notes-file", help="Path to Markdown file containing player-facing release notes")
+    p_prep.add_argument("--allow-technical", action="store_true", help="Bypass internal technical jargon lint on release notes")
     p_prep.add_argument("--dry-run", action="store_true", help="Build & package zip locally without pushing or creating PR")
 
     args = parser.parse_args()

@@ -106,9 +106,14 @@ def make_ui_handler(hub: CastaliaHub):
                         "tokens": list(hub.load_tokens().keys()),
                         "launcher_update": hub.get_launcher_update_info(),
                         "pending_feedback": hub.get_pending_feedback(),
+                        "dev_mode": bool(getattr(hub, "is_dev_mode", False)),
                     })
                 if p == "/local/versions":
                     return self._send_json(200, hub.list_github_releases())
+                if p == "/local/release-notes":
+                    from_v = qs.get("from", [None])[0]
+                    to_v = qs.get("to", [None])[0]
+                    return self._send_json(200, hub.get_release_notes_delta(from_ver=from_v, to_ver=to_v))
                 if p == "/local/campaigns":
                     ruleset = qs.get("ruleset", [None])[0]
                     open_only = qs.get("open_seats", ["false"])[0].lower() == "true"
@@ -245,6 +250,9 @@ def make_ui_handler(hub: CastaliaHub):
                     return self._send_json(200, res)
                 if p == "/local/dismiss-schema-notice":
                     res = hub.dismiss_schema_notice()
+                    return self._send_json(200, res)
+                if p == "/local/notes-seen":
+                    res = hub.mark_notes_seen(str(body.get("version") or ""))
                     return self._send_json(200, res)
                 if p == "/local/heartbeat":
                     self.server.client_connected = True

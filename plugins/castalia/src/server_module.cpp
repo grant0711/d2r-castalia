@@ -60,6 +60,15 @@ static constexpr uint32_t kRvaDetachUnit  = 0x4a5800;
 static constexpr uint32_t kRvaRoomForget  = 0x2ef4d0;
 static constexpr uint32_t kRvaRemoveUnit  = 0x48faa0;
 static constexpr uint32_t kRvaHoverData   = 0x2a41630; // D2RHoverData { uint8_t isHovered; pad[3]; uint32_t unitType; uint32_t unitId; }
+// Verified D2R 3.4.95032 Mercenary Revival RVAs (all derived directly from D2Game::ResurrectMerc @ 0x53eef0 via /probemerc)
+static constexpr uint32_t kRvaFindPet          = 0x4ff1a0; // Unit* (Game*, Unit* player, uint32_t petType=7, uint32_t dead=0/1)
+static constexpr uint32_t kRvaSetUnitFlag      = 0x34e190; // void  (Unit*, uint32_t flag, uint32_t set)
+static constexpr uint32_t kRvaSetUnitMode      = 0x34e5f0; // void  (Unit*, uint32_t mode)
+static constexpr uint32_t kRvaGetMaxHp         = 0x2f4d20; // int32_t (Unit*)
+static constexpr uint32_t kRvaSetUnitStat      = 0x2f7d10; // void  (Unit*, uint32_t statId, int32_t val, uint16_t layer)
+static constexpr uint32_t kRvaPlaceRevivedMerc = 0x53bf30; // void  (Game*, Unit* player, Unit* deadMerc)
+static constexpr uint32_t kRvaGetPlayerClient  = 0x48fde0; // void* (Unit* player)
+static constexpr uint32_t kRvaSendMercRefresh  = 0x478a50; // void  (void* pClient, uint16_t arg=0xFFFF, uint32_t arg2=0)
 
 static constexpr int32_t  kRoomUnitFirstOff     = 0xa8;
 static constexpr int32_t  kUnitRoomNextOff      = 0x160;
@@ -4482,6 +4491,83 @@ static void __cdecl OnProbeMercCommand(const D2RL::PluginContext* ctx, const cha
 	}
 }
 
+enum class MercReviveResult {
+	Success,
+	AlreadyAlive,
+	NoMerc,
+	InvalidState,
+};
+
+static MercReviveResult ReviveMercInField(Game* game, Unit* player, int* outMercLvl = nullptr) noexcept {
+	if (!game || !player || !gBase) return MercReviveResult::InvalidState;
+	using FindPetFn          = Unit*   (__fastcall*)(Game*, Unit*, uint32_t, uint32_t);
+	using SetUnitFlagFn      = void    (__fastcall*)(Unit*, uint32_t, uint32_t);
+	using SetUnitModeFn      = void    (__fastcall*)(Unit*, uint32_t);
+	using GetMaxHpFn         = int32_t (__fastcall*)(Unit*);
+	using SetUnitStatFn      = void    (__fastcall*)(Unit*, uint32_t, int32_t, uint16_t);
+	using PlaceRevivedMercFn = void    (__fastcall*)(Game*, Unit*, Unit*);
+	using GetPlayerClientFn  = void*   (__fastcall*)(Unit*);
+	using SendMercRefreshFn  = void    (__fastcall*)(void*, uint16_t, uint32_t);
+
+	auto findPet          = reinterpret_cast<FindPetFn>(gBase + kRvaFindPet);
+	auto setUnitFlag      = reinterpret_cast<SetUnitFlagFn>(gBase + kRvaSetUnitFlag);
+	auto setUnitMode      = reinterpret_cast<SetUnitModeFn>(gBase + kRvaSetUnitMode);
+	auto getMaxHp         = reinterpret_cast<GetMaxHpFn>(gBase + kRvaGetMaxHp);
+	auto setUnitStat      = reinterpret_cast<SetUnitStatFn>(gBase + kRvaSetUnitStat);
+	auto placeRevivedMerc = reinterpret_cast<PlaceRevivedMercFn>(gBase + kRvaPlaceRevivedMerc);
+	auto getPlayerClient  = reinterpret_cast<GetPlayerClientFn>(gBase + kRvaGetPlayerClient);
+	auto sendMercRefresh  = reinterpret_cast<SendMercRefreshFn>(gBase + kRvaSendMercRefresh);
+
+	if (findPet(game, player, 7u, 0u) != nullptr) return MercReviveResult::AlreadyAlive;
+	Unit* deadMerc = findPet(game, player, 7u, 1u);
+	if (!deadMerc) return MercReviveResult::NoMerc;
+
+	if (outMercLvl && gStatSvc && gStatSvc->readUnitStat && gCtx) {
+		int32_t lvl = 0;
+		if (gStatSvc->readUnitStat(gCtx, deadMerc, 12u, 0u, &lvl) == D2RL::Stats::Result::Success) {
+			*outMercLvl = lvl;
+		}
+	}
+
+	setUnitFlag(deadMerc, 0x10000u, 0u);              // clear UNITFLAG_DEAD
+	setUnitMode(deadMerc, 1u);                        // MONMODE_NEUTRAL
+	const int32_t maxHp = getMaxHp(deadMerc);
+	setUnitStat(deadMerc, 6u, maxHp, 0u);             // STAT_HITPOINTS = maxHp
+	placeRevivedMerc(game, player, deadMerc);         // spawn at player's room & attach pet
+	if (void* pClient = getPlayerClient(player)) {
+		sendMercRefresh(pClient, 0xFFFFu, 0u);        // refresh client merc portrait/UI
+	}
+	LogLine("[MercRevive] Revived deadMerc=%p for player=%p (maxHp=%d)", deadMerc, player, maxHp);
+	return MercReviveResult::Success;
+}
+
+static void __cdecl TestReviveOnGameThreadCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!gLastGame || !gBase) return;
+	auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
+	struct FindLocalCtx { Unit* player = nullptr; } fctx{};
+	iterPlayers(gLastGame, [](Game*, Unit* p, void* ud) -> int {
+		auto* c = static_cast<FindLocalCtx*>(ud);
+		if (!c->player && p) c->player = p;
+		return 1;
+	}, &fctx);
+	const auto res = ReviveMercInField(gLastGame, fctx.player);
+	if (gChatCommands && gChatCommands->postLocalLine) {
+		const char* msg = "[Castalia] Mercenary revived in the field!";
+		if (res == MercReviveResult::AlreadyAlive) msg = "[Castalia] Your mercenary is already alive.";
+		else if (res == MercReviveResult::NoMerc)  msg = "[Castalia] You have no fallen mercenary to revive.";
+		else if (res == MercReviveResult::InvalidState) msg = "[Castalia] Field revival unavailable right now.";
+		gChatCommands->postLocalLine(ctx, msg);
+	}
+}
+
+static void __cdecl OnTestReviveCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
+	if (gThreadSvc && gThreadSvc->runOnGameThread) {
+		gThreadSvc->runOnGameThread(ctx, &TestReviveOnGameThreadCb, nullptr);
+	} else if (gChatCommands && gChatCommands->reply) {
+		gChatCommands->reply(ctx, "[Castalia] ThreadService unavailable.");
+	}
+}
+
 static void __cdecl OnReloadArchetypesCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
 	const bool ok = LoadArchetypeBalanceConfig();
 	if (gThreadSvc && gThreadSvc->runOnGameThread) {
@@ -7893,8 +7979,9 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r6 = gChatCommands->registerCommand(gCtx, "ping", &OnPingCommand, nullptr);
 		const auto r7 = gChatCommands->registerCommand(gCtx, "merc", &OnMercCommand, nullptr);
 		const auto r8 = gChatCommands->registerCommand(gCtx, "probemerc", &OnProbeMercCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u, /merc=%u, /probemerc=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6), static_cast<unsigned>(r7), static_cast<unsigned>(r8));
+		const auto r9 = gChatCommands->registerCommand(gCtx, "testrevive", &OnTestReviveCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u, /merc=%u, /probemerc=%u, /testrevive=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6), static_cast<unsigned>(r7), static_cast<unsigned>(r8), static_cast<unsigned>(r9));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -8062,6 +8149,7 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "ping");
 			gChatCommands->unregisterCommand(gCtx, "merc");
 			gChatCommands->unregisterCommand(gCtx, "probemerc");
+			gChatCommands->unregisterCommand(gCtx, "testrevive");
 		}
 		gChatCommands = nullptr;
 	}

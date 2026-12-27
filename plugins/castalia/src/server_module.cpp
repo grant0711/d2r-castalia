@@ -2953,6 +2953,8 @@ static std::string ToLowerAscii(const std::string& s) {
 	return out;
 }
 
+static void SetActiveMercOwnerName(const std::string& pName);
+
 static std::string ReadPlayerNameSafe(Unit* player) {
 	if (!player) return {};
 	uintptr_t pData = 0;
@@ -3402,12 +3404,7 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 					if (!gLocalStarterCheckedThisGame) {
 						gLocalStarterCheckedThisGame = true;
 						const std::string pName = ReadPlayerNameSafe(player);
-						if (!pName.empty()) {
-							std::string low = pName;
-							for (char& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-							std::lock_guard<std::mutex> lk(gMercBondMutex);
-							gActiveCharNameLower = low;
-						}
+						if (!pName.empty()) SetActiveMercOwnerName(pName);
 						const bool isExpZero = (!pools.hasExp && pools.level <= 1) || (pools.hasExp && pools.exp == 0);
 						{
 							std::lock_guard<std::mutex> slk(gStarterMutex);
@@ -4181,6 +4178,13 @@ static bool                                           gMercBondsLoaded = false;
 static std::string                                    gActiveCharNameLower;
 static ActiveMercBondSnapshot                         gLastActiveMercBond;
 
+static void SetActiveMercOwnerName(const std::string& pName) {
+	std::string low = pName;
+	for (char& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+	std::lock_guard<std::mutex> lk(gMercBondMutex);
+	gActiveCharNameLower = low;
+}
+
 static bool IsHirelingClassId(uint32_t classId) noexcept {
 	return classId == 271u || classId == 338u || classId == 359u || classId == 560u || classId == 561u;
 }
@@ -4248,7 +4252,7 @@ static int32_t QueryAndUpdateMercBond(
 	if (!ctx || !mercUnit || !gStatSvc || !gStatSvc->readUnitStat || !IsHirelingClassId(classId)) return 0;
 
 	int32_t mercLvl = 0;
-	if (gStatSvc->readUnitStat(ctx, mercUnit, 12, 0, D2RL::Stats::ValueKind::Effective, &mercLvl) != D2RL::Stats::Result::Success ||
+	if (gStatSvc->readUnitStat(ctx, static_cast<Unit*>(mercUnit), 12, 0, D2RL::Stats::ValueKind::Effective, &mercLvl) != D2RL::Stats::Result::Success ||
 		mercLvl <= 0 || mercLvl > 99) {
 		return 0;
 	}

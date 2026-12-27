@@ -8,6 +8,15 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.9] - 2026-12-27
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+### 🖥️ Launcher & Co-Op
+- **In-App Delta "What's New" Release Notes:** The Castalia Launcher now displays player-facing patch notes directly inside the app — showing only the exact versions between your previous install and the new update (both as a pre-update preview and once automatically after updating).
+- **Clickable Version History & Discord Link:** Click your installed version in the Launcher sidebar anytime to browse recent release notes or jump straight into the Castalia Discord for feedback and Co-Op parties.
+- **Cleaner Release Announcements:** Standardized release note formatting across GitHub, Discord, Nexus Mods, and the Launcher so patch notes stay concise and never clip mid-sentence.
+
 ## [v1.2.8] - 2026-12-27
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

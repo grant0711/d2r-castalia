@@ -539,6 +539,57 @@ class TestItemInvariants(unittest.TestCase):
                     if p in skill_props:
                         self.assertNotIn(par, teleport_refs, f"gems.txt ({gname}): Teleport forbidden")
 
+    def test_affix_row_order_deterministic_across_hash_seeds(self):
+        """magicprefix.txt and magicsuffix.txt MUST be byte-for-byte identical across
+        different PYTHONHASHSEED values. D2R .d2s saves encode Magic/Rare/Crafted affixes
+        as 11-bit row indices, so any unsorted set iteration silently mutates saved items'
+        affix names and Required Levels across releases."""
+        import os
+        import subprocess
+        import sys
+
+        probe = """
+import hashlib, json, sys
+sys.path.insert(0, 'tools')
+import mod_builder.affixes as af
+from mod_builder.common import load_config
+
+digests = {}
+def _cap(name, headers, rows):
+    h = hashlib.sha256()
+    h.update(('\\t'.join(headers) + '\\n').encode())
+    for r in rows:
+        h.update(('\\t'.join(r.get(c, '') for c in headers) + '\\n').encode())
+    digests[name] = h.hexdigest()
+    return name
+
+af.write_excel_tsv = _cap
+cfg = load_config()
+af.build_magicprefix(cfg)
+af.build_magicsuffix(cfg)
+print(json.dumps(digests, sort_keys=True))
+"""
+        results = []
+        for seed in ("1", "2", "42"):
+            env = dict(os.environ, PYTHONHASHSEED=seed)
+            out = subprocess.check_output(
+                [sys.executable, "-c", probe],
+                cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                env=env,
+                text=True,
+            ).strip()
+            results.append(out)
+        self.assertEqual(
+            results[0],
+            results[1],
+            f"Non-deterministic affix build between PYTHONHASHSEED=1 and 2:\n  seed1={results[0]}\n  seed2={results[1]}",
+        )
+        self.assertEqual(
+            results[0],
+            results[2],
+            f"Non-deterministic affix build between PYTHONHASHSEED=1 and 42:\n  seed1={results[0]}\n  seed42={results[2]}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

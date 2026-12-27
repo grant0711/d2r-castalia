@@ -4524,7 +4524,7 @@ static MercReviveResult ReviveMercInField(Game* game, Unit* player, int* outMerc
 
 	if (outMercLvl && gStatSvc && gStatSvc->readUnitStat && gCtx) {
 		int32_t lvl = 0;
-		if (gStatSvc->readUnitStat(gCtx, deadMerc, 12u, 0u, &lvl) == D2RL::Stats::Result::Success) {
+		if (gStatSvc->readUnitStat(gCtx, deadMerc, 12u, 0u, D2RL::Stats::ValueKind::Base, &lvl) == D2RL::Stats::Result::Success) {
 			*outMercLvl = lvl;
 		}
 	}
@@ -4545,10 +4545,9 @@ static void __cdecl TestReviveOnGameThreadCb(const D2RL::PluginContext* ctx, voi
 	if (!gLastGame || !gBase) return;
 	auto iterPlayers = reinterpret_cast<IterPlayersFn>(gBase + kRvaIterPlayers);
 	struct FindLocalCtx { Unit* player = nullptr; } fctx{};
-	iterPlayers(gLastGame, [](Game*, Unit* p, void* ud) -> int {
+	iterPlayers(gLastGame, [](Game*, Unit* p, void* ud) {
 		auto* c = static_cast<FindLocalCtx*>(ud);
 		if (!c->player && p) c->player = p;
-		return 1;
 	}, &fctx);
 	const auto res = ReviveMercInField(gLastGame, fctx.player);
 	if (gChatCommands && gChatCommands->postLocalLine) {

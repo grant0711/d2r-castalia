@@ -98,7 +98,7 @@ inline constexpr SortItemMeta kSortItemTable[] = {
     { 0x2031637Au, 2u, 2u, static_cast<SortCategory>(2u), 41u }, // zc1
     { 0x20316476u, 2u, 3u, static_cast<SortCategory>(9u), 100u }, // vd1
     { 0x2031647Au, 2u, 2u, static_cast<SortCategory>(2u), 43u }, // zd1
-    { 0x2031656Du, 1u, 2u, static_cast<SortCategory>(9u), 500u }, // me1
+    { 0x2031656Du, 1u, 2u, static_cast<SortCategory>(2u), 35u }, // me1
     { 0x2031656Eu, 2u, 2u, static_cast<SortCategory>(9u), 100u }, // ne1
     { 0x20316576u, 2u, 3u, static_cast<SortCategory>(9u), 100u }, // ve1
     { 0x2031657Au, 2u, 2u, static_cast<SortCategory>(2u), 41u }, // ze1
@@ -157,7 +157,7 @@ inline constexpr SortItemMeta kSortItemTable[] = {
     { 0x2032637Au, 2u, 2u, static_cast<SortCategory>(2u), 41u }, // zc2
     { 0x20326476u, 2u, 3u, static_cast<SortCategory>(9u), 100u }, // vd2
     { 0x2032647Au, 2u, 2u, static_cast<SortCategory>(2u), 42u }, // zd2
-    { 0x2032656Du, 1u, 2u, static_cast<SortCategory>(9u), 500u }, // me2
+    { 0x2032656Du, 1u, 2u, static_cast<SortCategory>(2u), 36u }, // me2
     { 0x2032656Eu, 2u, 2u, static_cast<SortCategory>(9u), 100u }, // ne2
     { 0x20326576u, 2u, 3u, static_cast<SortCategory>(9u), 100u }, // ve2
     { 0x2032657Au, 2u, 2u, static_cast<SortCategory>(2u), 41u }, // ze2
@@ -221,7 +221,7 @@ inline constexpr SortItemMeta kSortItemTable[] = {
     { 0x2033637Au, 2u, 2u, static_cast<SortCategory>(2u), 41u }, // zc3
     { 0x20336476u, 2u, 4u, static_cast<SortCategory>(9u), 100u }, // vd3
     { 0x2033647Au, 2u, 2u, static_cast<SortCategory>(2u), 43u }, // zd3
-    { 0x2033656Du, 1u, 2u, static_cast<SortCategory>(9u), 500u }, // me3
+    { 0x2033656Du, 1u, 2u, static_cast<SortCategory>(2u), 37u }, // me3
     { 0x2033656Eu, 2u, 2u, static_cast<SortCategory>(9u), 100u }, // ne3
     { 0x20336576u, 2u, 3u, static_cast<SortCategory>(9u), 100u }, // ve3
     { 0x2033657Au, 2u, 2u, static_cast<SortCategory>(2u), 43u }, // ze3

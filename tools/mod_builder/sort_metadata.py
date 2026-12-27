@@ -101,6 +101,8 @@ def classify_misc(code: str, itype: str, name: str) -> tuple[int, int]:
     if itype in ("jewl", "ring", "amul") or code in ("jew", "rin", "amu"):
         rank = 1 if (itype == "jewl" or code == "jew") else (2 if (itype == "rin" or code == "ring" or code == "rin") else 3)
         return (CAT_JEWELRY, rank)
+    if code in ("me1", "me2", "me3"):
+        return (CAT_TOMES_KEYS, 34 + int(code[2]))
     if code in TOME_KEY_ORDER or itype in ("book", "scro", "key", "ques"):
         if "lockbox" in name.lower():
             tier = 1 if "crude" in name.lower() else (2 if "reinforced" in name.lower() else 3)

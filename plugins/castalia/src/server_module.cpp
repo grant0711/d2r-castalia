@@ -4329,9 +4329,15 @@ static void __cdecl OnMercCommand(
 	gChatCommands->reply(ctx, buf);
 }
 
-// ── Guided Mercenary Revive RVA Probe (/probe-merc) ─────────────────────────
-// Dormant until the user types /probe-merc (for RVA discovery & post-patch verification).
+// ── Guided Mercenary Revive RVA Probe (/probemerc) ──────────────────────────
+// Dormant until the user types /probemerc (for RVA discovery & post-patch verification).
+// Wraps C2S 0x52 (ResurrectMerc) and captures live D2R.exe call stacks from synchronous
+// StatService callbacks fired inside C2S_0x52 -> ResurrectMerc during req->callNext(req).
 static D2RL::Network::ClientCommandWrapperHandle gMercProbe0x52Handle = D2RL::Network::InvalidClientCommandWrapperHandle;
+static std::atomic<bool>     gMercProbe0x52Active{ false };
+static std::atomic<uint32_t> gMercProbeStacksLogged{ 0 };
+static std::mutex            gMercProbeRvaMutex;
+static std::vector<uint32_t> gMercProbeCapturedRvas;
 
 static void MercProbeDumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
 	if (!gBase) return;
@@ -4349,80 +4355,46 @@ static void MercProbeDumpHexRva(const char* label, uint32_t startRva, uint32_t l
 	}
 }
 
-static int ScanMercResurrectHandlers() {
-	if (!gBase) return 0;
+static uint32_t MercProbeFindFuncStart(uint32_t retRva) {
+	if (!gBase || retRva < 0x1000u) return retRva;
 	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
-	// Scan D2Game .text (0x200000..0x650000) for calls to kRvaFindUnit (0x48fe80)
-	// inside functions that read packed C2S packet offsets +1 AND (+5 or +9).
-	int hits = 0;
-	uint32_t lastFuncStart = 0;
-	for (uint32_t rva = 0x200000u; rva < 0x650000u; ++rva) {
-		uint8_t op = 0;
-		if (!SafeReadU8(p + rva, &op) || op != 0xE8u) continue;
-		uint32_t relU = 0;
-		if (!SafeReadU32(p + rva + 1, &relU)) continue;
-		const int64_t tgt = static_cast<int64_t>(rva) + 5 + static_cast<int32_t>(relU);
-		if (tgt != static_cast<int64_t>(kRvaFindUnit)) continue;
-
-		// Check [-120 .. +160] around CALL FindUnit for unaligned disp8 loads at +1 and (+5 or +9)
-		bool has1 = false, has5 = false, has9 = false;
-		for (int32_t k = -120; k < 160; ++k) {
-			const uint32_t a = static_cast<uint32_t>(static_cast<int64_t>(rva) + k);
-			uint8_t b0 = 0, b1 = 0, b2 = 0;
-			if (!SafeReadU8(p + a, &b0) || b0 != 0x8Bu) continue;
-			if (!SafeReadU8(p + a + 1, &b1) || !SafeReadU8(p + a + 2, &b2)) continue;
-			// ModRM mod==01 (disp8) and rm!=4 (no SIB byte)
-			if ((b1 & 0xC0u) != 0x40u || (b1 & 0x07u) == 0x04u) continue;
-			if (b2 == 0x01u) has1 = true;
-			else if (b2 == 0x05u) has5 = true;
-			else if (b2 == 0x09u) has9 = true;
+	for (uint32_t back = 1; back <= 0x240u && retRva > back + 2; ++back) {
+		uint8_t c0 = 0, c1 = 0;
+		if (SafeReadU8(p + retRva - back - 1, &c0) && SafeReadU8(p + retRva - back - 2, &c1) &&
+			c0 == 0xCCu && c1 == 0xCCu) {
+			return retRva - back;
 		}
-		if (!has1 || (!has5 && !has9)) continue;
-
-		// Walk back up to 0xC0 bytes to find CC CC padding (function boundary)
-		uint32_t funcStart = (rva > 0x40u) ? (rva - 0x40u) : rva;
-		for (uint32_t back = 1; back <= 0xC0u && rva > back + 2; ++back) {
-			uint8_t c0 = 0, c1 = 0;
-			if (SafeReadU8(p + rva - back - 1, &c0) && SafeReadU8(p + rva - back - 2, &c1) &&
-				c0 == 0xCCu && c1 == 0xCCu) {
-				funcStart = rva - back;
-				break;
-			}
-		}
-		if (funcStart == lastFuncStart) continue;
-		lastFuncStart = funcStart;
-		++hits;
-
-		// Collect E8 call targets inside [funcStart .. funcStart + 0x1A0]
-		char calls[256] = {};
-		size_t cpos = 0;
-		for (uint32_t off = 0; off < 0x1A0u; ++off) {
-			uint8_t cop = 0;
-			if (!SafeReadU8(p + funcStart + off, &cop)) break;
-			if (off > 0x20u && cop == 0xCCu) {
-				uint8_t cnext = 0;
-				if (SafeReadU8(p + funcStart + off + 1, &cnext) && cnext == 0xCCu) break;
-			}
-			if (cop != 0xE8u) continue;
-			uint32_t crel = 0;
-			if (!SafeReadU32(p + funcStart + off + 1, &crel)) continue;
-			const int64_t ctgt = static_cast<int64_t>(funcStart + off) + 5 + static_cast<int32_t>(crel);
-			if (ctgt >= 0x1000 && ctgt < 0x15db000 && cpos + 20 < sizeof(calls)) {
-				cpos += static_cast<size_t>(std::snprintf(calls + cpos, sizeof(calls) - cpos,
-					"+0x%x->0x%llx ", off, (unsigned long long)ctgt));
-			}
-		}
-		LogLine("[MercProbe] Candidate #%d func=D2R+0x%06x callFindUnit=0x%06x (+1=%d +5=%d +9=%d) calls=[%s]",
-			hits, funcStart, rva, has1 ? 1 : 0, has5 ? 1 : 0, has9 ? 1 : 0, calls);
-		if (hits <= 8) {
-			char lbl[32];
-			std::snprintf(lbl, sizeof(lbl), "Cand%d", hits);
-			MercProbeDumpHexRva(lbl, funcStart, (has5 && has9) ? 0x180u : 0xA0u);
-		}
-		if (hits >= 16) break;
 	}
-	LogLine("[MercProbe] ScanMercResurrectHandlers done: hits=%d", hits);
-	return hits;
+	return (retRva > 0x60u) ? (retRva - 0x60u) : retRva;
+}
+
+static void CaptureMerc0x52Backtrace(uint32_t statId, uint32_t unitType, uint32_t unitId) noexcept {
+	const uint32_t seq = gMercProbeStacksLogged.fetch_add(1, std::memory_order_relaxed);
+	if (seq >= 6u || !gBase) return;
+	void* frames[24] = {};
+	const USHORT cnt = CaptureStackBackTrace(0, 24, frames, nullptr);
+	char stk[512] = {};
+	size_t sp = 0;
+	std::vector<uint32_t> d2rRvas;
+	for (USHORT i = 0; i < cnt && sp + 24 < sizeof(stk); ++i) {
+		const uintptr_t addr = reinterpret_cast<uintptr_t>(frames[i]);
+		if (addr >= gBase && addr < gBase + 0x2800000ULL) {
+			const uint32_t rva = static_cast<uint32_t>(addr - gBase);
+			sp += static_cast<size_t>(std::snprintf(stk + sp, sizeof(stk) - sp, "D2R+0x%x ", rva));
+			if (rva >= 0x100000u && rva < 0x15db000u) d2rRvas.push_back(rva);
+		} else {
+			sp += static_cast<size_t>(std::snprintf(stk + sp, sizeof(stk) - sp, "0x%llx ", (unsigned long long)addr));
+		}
+	}
+	LogLine("[MercProbe] Stack #%u (stat=%u type=%u id=%u): %s", seq, statId, unitType, unitId, stk);
+	if (!d2rRvas.empty()) {
+		std::lock_guard<std::mutex> lk(gMercProbeRvaMutex);
+		for (uint32_t r : d2rRvas) {
+			if (std::find(gMercProbeCapturedRvas.begin(), gMercProbeCapturedRvas.end(), r) == gMercProbeCapturedRvas.end()) {
+				gMercProbeCapturedRvas.push_back(r);
+			}
+		}
+	}
 }
 
 static D2RL::Network::ClientCommandOutcome __cdecl OnWrapMercProbe0x52(
@@ -4449,16 +4421,43 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapMercProbe0x52(
 		}
 		LogLine("[MercProbe] LIVE C2S 0x52 size=%u npcGuid=%u(class=%u) mercId=%u mercSeed=0x%08x bytes=[%s]",
 			req->size, npcGuid, npcClass, mercId, mercSeed, hex);
-		if (gChatCommands && gChatCommands->postLocalLine) {
-			gChatCommands->postLocalLine(ctx, "[Castalia Probe] Captured live C2S 0x52! Ready to read castalia-expedition.log.");
-		}
 	}
+	{
+		std::lock_guard<std::mutex> lk(gMercProbeRvaMutex);
+		gMercProbeCapturedRvas.clear();
+	}
+	gMercProbeStacksLogged.store(0, std::memory_order_relaxed);
+	gMercProbe0x52Active.store(true, std::memory_order_release);
 	if (req && req->callNext) (void)req->callNext(req);
+	gMercProbe0x52Active.store(false, std::memory_order_release);
+
+	// Dump function starts & hex for up to 5 unique D2Game return RVAs captured inside 0x52
+	std::vector<uint32_t> rvas;
+	{
+		std::lock_guard<std::mutex> lk(gMercProbeRvaMutex);
+		rvas = gMercProbeCapturedRvas;
+	}
+	uint32_t dumped = 0;
+	for (uint32_t retRva : rvas) {
+		if (retRva == 0x51a1c8u) continue; // known outer packet dispatcher
+		const uint32_t fStart = MercProbeFindFuncStart(retRva);
+		LogLine("[MercProbe] Frame#%u ret=D2R+0x%06x -> funcStart=D2R+0x%06x", dumped, retRva, fStart);
+		char lbl[32];
+		std::snprintf(lbl, sizeof(lbl), "Fn%u", dumped);
+		MercProbeDumpHexRva(lbl, fStart, 0x160u);
+		if (++dumped >= 5u) break;
+	}
+	if (gChatCommands && gChatCommands->postLocalLine) {
+		char msg[180];
+		std::snprintf(msg, sizeof(msg),
+			"[Castalia Probe] Captured C2S 0x52 (%u stat stacks, %u D2Game funcs dumped)! Ready to read log.",
+			gMercProbeStacksLogged.load(std::memory_order_relaxed), dumped);
+		gChatCommands->postLocalLine(ctx, msg);
+	}
 	return D2RL::Network::ClientCommandOutcome::PassThrough;
 }
 
 static void __cdecl OnProbeMercCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
-	const int hits = ScanMercResurrectHandlers();
 	bool armed = false;
 	if (gNetSvc && gNetSvc->wrapClientCommand && gMercProbe0x52Handle == D2RL::Network::InvalidClientCommandWrapperHandle) {
 		D2RL::Network::ClientCommandWrapperRegistration wreg{};
@@ -4473,10 +4472,10 @@ static void __cdecl OnProbeMercCommand(const D2RL::PluginContext* ctx, const cha
 		armed = true;
 	}
 	if (gChatCommands && gChatCommands->reply) {
-		char msg[224];
+		char msg[200];
 		std::snprintf(msg, sizeof(msg),
-			"[Castalia Probe] Logged %d FindUnit+pkt candidates. C2S 0x52 capture=%s. Click RESURRECT at Kashya/Greiz to log live packet!",
-			hits, armed ? "ARMED" : "UNAVAILABLE");
+			"[Castalia Probe] C2S 0x52 call-stack trap %s. Click RESURRECT on your merc at Kashya/Greiz now!",
+			armed ? "ARMED" : "UNAVAILABLE");
 		gChatCommands->reply(ctx, msg);
 	}
 }
@@ -5656,6 +5655,9 @@ static void __cdecl OnCastaliaStatRule(
 	void* /*userData*/
 ) noexcept {
 	if (!ev || !ev->ownerUnit || ev->layer != 0 || !gStatSvc || !gStatSvc->readUnitStat) return;
+	if (gMercProbe0x52Active.load(std::memory_order_relaxed)) {
+		CaptureMerc0x52Backtrace(ev->statId, static_cast<uint32_t>(ev->owner.type), ev->owner.unitId);
+	}
 
 	if (ev->owner.type == D2RL::Lifecycle::UnitType::Monster) {
 		ApplyUniqueArchetypeStatRule(ctx, ev);

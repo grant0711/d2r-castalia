@@ -4625,7 +4625,74 @@ static MercReviveResult ReviveMercInField(Game* game, Unit* player, int maxMercL
 	return MercReviveResult::Success;
 }
 
-static void __cdecl PlayArmorBreakSfxUiCb(const D2RL::PluginContext* ctx, void* userData) noexcept;
+static void __cdecl PlayTotemBreakSfxUiCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
+	if (!ctx || !gSoundSvc || !gSoundSvc->playSound) return;
+	D2RL::Sounds::SoundRequest req{};
+	req.structSize = D2RL::Sounds::SoundRequestSize;
+	req.kind       = D2RL::Sounds::SoundKind::Name;
+	req.soundId    = 0u;
+	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
+	req.soundName  = "object_wood_break_1";
+	(void)gSoundSvc->playSound(ctx, &req);
+}
+
+struct TotemDestroyMatch {
+	uint32_t         wantGuid   = 0u;
+	uint32_t         wantCode   = 0u;
+	D2RL::ItemHandle found      = D2RL::InvalidItemHandle;
+};
+
+static D2RL::Inventory::IterationAction __cdecl FindTotemByGuidCb(
+	const D2RL::PluginContext* /*ctx*/,
+	const D2RL::Items::ItemInfo* info,
+	void* userData
+) noexcept {
+	if (!info || !userData) return D2RL::Inventory::IterationAction::Continue;
+	auto* m = static_cast<TotemDestroyMatch*>(userData);
+	if (info->handle != D2RL::InvalidItemHandle &&
+		info->code == m->wantCode &&
+		info->runtimeId == m->wantGuid) {
+		m->found = info->handle;
+		return D2RL::Inventory::IterationAction::Stop;
+	}
+	return D2RL::Inventory::IterationAction::Continue;
+}
+
+static bool DestroyConsumedTotem(const D2RL::PluginContext* ctx, uint32_t itemGuid, uint32_t wantCode) noexcept {
+	if (!ctx || !gInvSvc || !gInvSvc->forEachInventoryItem || !gItemSvc || !gItemSvc->destroyItem) return false;
+	auto tryPlayer = [&](D2RL::PlayerHandle hPlayer) -> bool {
+		if (hPlayer == D2RL::InvalidPlayerHandle) return false;
+		TotemDestroyMatch m{ itemGuid, wantCode, D2RL::InvalidItemHandle };
+		gInvSvc->forEachInventoryItem(ctx, hPlayer, nullptr, &FindTotemByGuidCb, &m);
+		if (m.found != D2RL::InvalidItemHandle) {
+			const auto rc = gItemSvc->destroyItem(ctx, hPlayer, m.found, D2RL::Items::SocketedItemPolicy::DestroyContents);
+			LogLine("[MercRevive] destroyItem(guid=%u, handle=%llu) rc=%u",
+				itemGuid, (unsigned long long)m.found, static_cast<unsigned>(rc));
+			return rc == D2RL::Items::Result::Success;
+		}
+		return false;
+	};
+	if (gInvSvc->getLocalPlayer) {
+		D2RL::PlayerHandle hLocal = D2RL::InvalidPlayerHandle;
+		if (gInvSvc->getLocalPlayer(ctx, &hLocal) == D2RL::Inventory::Result::Success && tryPlayer(hLocal)) {
+			return true;
+		}
+	}
+	if (gNetSvc && gNetSvc->getPeerPlayer && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
+		std::vector<D2RL::Network::PeerHandle> peers;
+		{
+			std::lock_guard<std::mutex> lk(gPeerTrackMutex);
+			for (const auto& kv : gConnectedPeers) peers.push_back(kv.first);
+		}
+		for (auto peer : peers) {
+			D2RL::PlayerHandle hPeer = D2RL::InvalidPlayerHandle;
+			if (gNetSvc->getPeerPlayer(ctx, gCoreNetChan, peer, &hPeer) == D2RL::Network::Result::Success && tryPlayer(hPeer)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
 
 static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 	const D2RL::PluginContext* ctx,
@@ -4689,13 +4756,21 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 	const auto res = ReviveMercInField(gLastGame, owner, kTierMaxLvl[tier], &mercLvl);
 
 	if (res == MercReviveResult::Success) {
-		LogLine("[MercRevive] Soul Totem tier=%d consumed by clientId=%u (mercLvl=%d)", tier, req->clientId, mercLvl);
+		static constexpr uint32_t kTotemCodes[4] = {
+			0u,
+			D2RL::Items::MakeItemCode("me1"),
+			D2RL::Items::MakeItemCode("me2"),
+			D2RL::Items::MakeItemCode("me3"),
+		};
+		const bool destroyed = DestroyConsumedTotem(ctx, itemGuid, kTotemCodes[tier]);
+		LogLine("[MercRevive] Soul Totem tier=%d consumed=%d by clientId=%u (mercLvl=%d)",
+			tier, destroyed ? 1 : 0, req->clientId, mercLvl);
 		if (gChatCommands && gChatCommands->postLocalLine && owner == mctx.first) {
 			gChatCommands->postLocalLine(ctx, "[Castalia] Your mercenary has been revived in the field!");
 		}
-		// Play the visceral Armor Break crack sound on Soul Totem consumption!
+		// Play a crisp wood/stick-breaking sound on Soul Totem consumption!
 		if (gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
-			gThreadSvc->runOnUiThread(ctx, &PlayArmorBreakSfxUiCb, nullptr);
+			gThreadSvc->runOnUiThread(ctx, &PlayTotemBreakSfxUiCb, nullptr);
 		}
 		if (gNetSvc && gNetSvc->sendToClient && gCoreNetChan != D2RL::Network::InvalidChannelHandle) {
 			std::vector<D2RL::Network::PeerHandle> peers;
@@ -4704,12 +4779,10 @@ static D2RL::Network::ClientCommandOutcome __cdecl OnWrapUseItem0x26(
 				for (const auto& kv : gConnectedPeers) peers.push_back(kv.first);
 			}
 			for (auto peer : peers) {
-				gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 9, nullptr, 0);
+				gNetSvc->sendToClient(ctx, gCoreNetChan, peer, 13, nullptr, 0);
 			}
 		}
-		// Let vanilla pSpell=6 consume the totem and sync inventory removal to client!
-		if (req->callNext) (void)req->callNext(req);
-		return D2RL::Network::ClientCommandOutcome::PassThrough;
+		return D2RL::Network::ClientCommandOutcome::Done;
 	}
 
 	// Refuse without consuming the Soul Totem
@@ -5008,6 +5081,8 @@ static void __cdecl OnCoreNetClientMessage(
 		CastaliaChargeSyncPacket pkt{};
 		std::memcpy(&pkt, data, sizeof(pkt));
 		ScheduleClientChargeSync(ctx, pkt);
+	} else if (messageId == 13 && gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
+		gThreadSvc->runOnUiThread(ctx, &PlayTotemBreakSfxUiCb, nullptr);
 	}
 }
 

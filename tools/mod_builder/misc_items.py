@@ -607,8 +607,8 @@ def build_misc(cfg: dict) -> str:
         trow["invheight"] = "2"
         trow["invfile"] = t_inv
         trow["flippyfile"] = t_flip
-        trow["dropsound"] = "item_lightarmor"
-        trow["usesound"] = "item_lightarmor"
+        trow["dropsound"] = "item_staff"
+        trow["usesound"] = ""
         trow["PermStoreItem"] = "1"
         trow["NightmareUpgrade"] = "xxx"
         trow["HellUpgrade"] = "xxx"

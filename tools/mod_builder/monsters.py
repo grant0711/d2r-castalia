@@ -2630,11 +2630,11 @@ def build_hireling(cfg: dict) -> str:
         set_skill(row, idx, "", "", "", "", "", "")
 
     # Act 2 9-Aura Matrix mapped by Hireling Id:
-    #   Normal (Diff 1):    Id 6 = Thorns,     Id 7 = Defiance,    Id 8 = Blessed Aim
+    #   Normal (Diff 1):    Id 6 = Prayer,     Id 7 = Defiance,    Id 8 = Blessed Aim
     #   Nightmare (Diff 2): Id 9/30 = Cleansing, Id 10/31 = Holy Freeze, Id 11/32 = Vigor
-    #   Hell (Diff 3):      Id 12/33 = Meditation, Id 13/34 = Salvation, Id 14/35 = Redemption
+    #   Hell (Diff 3):      Id 12/33 = Thorns,   Id 13/34 = Salvation, Id 14/35 = Redemption
     act2_by_id = {
-        "6":  ("Thorns",      "skillname103", "Thorns-Normal"),
+        "6":  ("Prayer",      "skillname99",  "Prayer-Normal"),
         "7":  ("Defiance",    "skillname104", "Defiance-Normal"),
         "8":  ("Blessed Aim", "skillname108", "BlessedAim-Normal"),
         "9":  ("Cleansing",   "skillname109", "Cleansing-Nightmare"),
@@ -2643,8 +2643,8 @@ def build_hireling(cfg: dict) -> str:
         "31": ("Holy Freeze", "skillname114", "HolyFreeze-Nightmare"),
         "11": ("Vigor",       "skillname115", "Vigor-Nightmare"),
         "32": ("Vigor",       "skillname115", "Vigor-Nightmare"),
-        "12": ("Meditation",  "skillname120", "Meditation-Hell"),
-        "33": ("Meditation",  "skillname120", "Meditation-Hell"),
+        "12": ("Thorns",      "skillname103", "Thorns-Hell"),
+        "33": ("Thorns",      "skillname103", "Thorns-Hell"),
         "13": ("Salvation",   "skillname125", "Salvation-Hell"),
         "34": ("Salvation",   "skillname125", "Salvation-Hell"),
         "14": ("Redemption",  "skillname124", "Redemption-Hell"),
@@ -2690,18 +2690,20 @@ def build_hireling(cfg: dict) -> str:
             clear_skill(row, 4)
             clear_skill(row, 5)
 
-        # 2. Act 2 Desert Mercenaries: 9 Distinct Utility/Defensive Auras (3 per Difficulty)
-        #    Uniform Jab & Aura skill-level curves across all duplicate NM/Hell ID pairs.
+        # 2. Act 2 Desert Mercenaries: 9 Distinct Utility/Defensive Auras (3 per Difficulty) + Dodge Passive
+        #    Uniform Jab, Aura & Dodge skill-level curves across all duplicate NM/Hell ID pairs.
         elif act == "2":
             aura, hdesc, new_sub = act2_by_id.get(hid, ("Prayer", "skillname99", sub))
             jab_lvl = "4" if lvl_base < 35 else ("14" if lvl_base < 65 else "24")
             aura_lvl = "4" if lvl_base < 35 else ("11" if lvl_base < 65 else "18")
             aura_lpl = "7" if lvl_base < 65 else "0"
+            dodge_lvl = "4" if lvl_base < 35 else ("8" if lvl_base < 65 else "12")
+            dodge_lpl = "4" if lvl_base < 65 else "0"
             set_skill(row, 1, "Jab", "14", "70", "4", jab_lvl, "10")
             row["*SubType"] = new_sub
             row["HireDesc"] = hdesc
             set_skill(row, 2, aura, "1", "100", "0", aura_lvl, aura_lpl)
-            clear_skill(row, 3)
+            set_skill(row, 3, "Dodge", "5", "0", "0", dodge_lvl, dodge_lpl)
             clear_skill(row, 4)
             clear_skill(row, 5)
 
@@ -2736,22 +2738,22 @@ def build_hireling(cfg: dict) -> str:
             aura_lvl = "5" if lvl_base < 45 else ("10" if lvl_base < 68 else "15")
             aura_lpl = "6" if lvl_base < 68 else "0"
             if hid in ("24", "25", "26", "27", "28", "29"):
-                # 2H Barbarian: Strike (S1) + Concentrate (S2) + Might (N) / Concentration (NM/H) (S3) + Iron Skin (S4 Passive)
+                # 2H Barbarian: Strike (S1) + Concentrate (S2) + Might (N) / Concentration (NM/H) (S3)
                 aura, hdesc = ("Might", "skillname98") if diff == "1" else ("Concentration", "skillname113")
                 row["HireDesc"] = hdesc
                 set_skill(row, 1, "Bash", "4", "55", "0", atk_lvl, atk_lpl)
                 set_skill(row, 2, "Concentrate", "4", "45", "0", atk_lvl, atk_lpl)
                 set_skill(row, 3, aura, "1", "100", "0", aura_lvl, aura_lpl)
-                set_skill(row, 4, "Iron Skin", "5", "0", "0", aura_lvl, aura_lpl)
+                clear_skill(row, 4)
                 clear_skill(row, 5)
             elif hid in ("36", "37", "38"):
-                # 1H Frenzy Barbarian: Frenzy (S1) + Flurry (S2) + Might (N) / Fanaticism (NM/H) (S3) + Iron Skin (S4 Passive)
+                # 1H Frenzy Barbarian: Frenzy (S1) + Flurry (S2) + Might (N) / Fanaticism (NM/H) (S3)
                 aura, hdesc = ("Might", "skillname98") if diff == "1" else ("Fanaticism", "skillname122")
                 row["HireDesc"] = hdesc
                 set_skill(row, 1, "Frenzy", "4", "55", "0", atk_lvl, atk_lpl)
                 set_skill(row, 2, "Double Swing", "4", "45", "0", atk_lvl, atk_lpl)
                 set_skill(row, 3, aura, "1", "100", "0", aura_lvl, aura_lpl)
-                set_skill(row, 4, "Iron Skin", "5", "0", "0", aura_lvl, aura_lpl)
+                clear_skill(row, 4)
                 clear_skill(row, 5)
 
     # Append Physical Bowazon Act 1 Rogue Scout rows (Id 39, 40, 41 for N, NM, H — pure physical DPS, zero curses)

@@ -327,6 +327,7 @@ CUSTOM_MERC_SKILL_ICONS = (
     (57, "nova",              "sorceress",   "soskillicon", 24),
     (58, "chain lightning",   "sorceress",   "soskillicon", 34),
     (59, "concentrate",       "barbarian",   "baskillicon", 36),
+    (60, "dodge",             "amazon",      "amskillicon", 14),
 )
 
 

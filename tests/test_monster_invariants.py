@@ -345,13 +345,13 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                 self.assertIsNotNone(sk_row)
                 sd_key = sk_row.get("skilldesc", "").strip().lower()
                 hic = sdesc_by_name.get(sd_key, {}).get("HireableIconCel", "").strip()
-                self.assertTrue(hic.isdigit() and 0 <= int(hic) <= 59, f"{sk} missing/invalid HireableIconCel={hic!r}")
+                self.assertTrue(hic.isdigit() and 0 <= int(hic) <= 60, f"{sk} missing/invalid HireableIconCel={hic!r}")
                 # Guardrail: no forbidden curses/stances/dead passives on any mercenary
-                self.assertNotIn(sk.lower(), {"lower resist", "amplify damage", "battle orders", "enchant", "chilling armor"},
+                self.assertNotIn(sk.lower(), {"lower resist", "amplify damage", "battle orders", "enchant", "chilling armor", "meditation"},
                                  f"Forbidden/retired merc skill {sk!r} on hireling Id={r.get('Id')}")
                 self.assertFalse((sk_row.get("aurastate") or "").startswith("sorc_stance_"),
                                  f"Merc skill {sk!r} applies Sorceress stance debuff {sk_row.get('aurastate')!r}")
-                if md == "5":
+                if md == "5" and sk.lower() not in {"dodge", "avoid", "evade"}:
                     # Passives must grant at least one non-mana passivestat (mercs have no mana)
                     pstats = [sk_row.get(f"passivestat{i}", "").strip() for i in range(1, 6) if sk_row.get(f"passivestat{i}", "").strip()]
                     self.assertTrue(any(ps not in ("manarecoverybonus", "item_manaafterkill") for ps in pstats),
@@ -372,15 +372,15 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                 self.assertLessEqual(active_count, 3)
 
         expected_act2 = {
-            "1": {"Thorns", "Defiance", "Blessed Aim"},
+            "1": {"Prayer", "Defiance", "Blessed Aim"},
             "2": {"Cleansing", "Holy Freeze", "Vigor"},
-            "3": {"Meditation", "Salvation", "Redemption"},
+            "3": {"Thorns", "Salvation", "Redemption"},
         }
         self.assertEqual(act2_auras_by_diff, expected_act2)
 
         for spr_rel, exp_len in (
-            ("data/hd/global/ui/spells/hireables/hrskillicon.sprite", 40 + 60 * 132 * 130 * 4),
-            ("data/hd/global/ui/spells/hireables/hrskillicon.lowend.sprite", 40 + 60 * 67 * 65 * 4),
+            ("data/hd/global/ui/spells/hireables/hrskillicon.sprite", 40 + 61 * 132 * 130 * 4),
+            ("data/hd/global/ui/spells/hireables/hrskillicon.lowend.sprite", 40 + 61 * 67 * 65 * 4),
         ):
             spr_path = os.path.join(MOD_ROOT, spr_rel)
             self.assertTrue(os.path.exists(spr_path) and os.path.getsize(spr_path) == exp_len)

@@ -57,14 +57,15 @@
 ### Act 2 — Desert Mercenaries (`Id 6–14` & `30–35`) — 9-Aura Matrix With `Redemption`
 **Identity:** Frontline spear/polearm utility & defensive aura anchors. All reworked Paladin auras already guard `(stat('maxmana') == 0) ? 100 : ...`, so mercs cleanly get 100% aura strength & radius.
 
-**Proposed 9-Aura Matrix (Swapping Hell `Sanctuary` → `Redemption`):**
-- **Normal (`Id 6 / 7 / 8`):** `Thorns` | `Defiance` | `Blessed Aim`
+**Proposed 9-Aura Matrix + `Dodge` Passive:**
+- **Normal (`Id 6 / 7 / 8`):** **`Prayer`** | `Defiance` | `Blessed Aim`
 - **Nightmare (`Id 9,30 / 10,31 / 11,32`):** `Cleansing` | `Holy Freeze` | `Vigor`
-- **Hell (`Id 12,33 / 13,34 / 14,35`):** `Meditation` *(Mana Regen)* | `Salvation` *(All Res)* | **`Redemption`** *(Party-wide `srvdo=65` `+Life After Each Kill`!)*
+- **Hell (`Id 12,33 / 13,34 / 14,35`):** **`Thorns`** | `Salvation` | **`Redemption`** *(Meditation removed from Act 2 pool)*
 
 **Unified Skill Level Curve (Fixes Duplicate NM/Hell ID Drift):**
 - `Jab` (`Skill1`): `4+10/32` (`L9`) → `14+10/32` (`L43`) → `24+10/32` (`L75`) (`7 / 14 / 24 / 27`)
 - `Aura` (`Skill2`): `4+7/32` (`L9`) → `11+7/32` (`L43`) → `18+0/32` (`L75`) (`6 / 11 / 18 / 18`, plus up to **`+6`** from Veteran Bond → **`slvl 24`**!)
+- `Dodge` (`Skill3`, Passive): `4+4/32` (`L9`) → `8+4/32` (`L43`) → `12+0/32` (`L75`) (`5 / 8 / 12 / 12`, plus up to **`+6`** from Veteran Bond → **`slvl 18`**!)
 
 *(Note: Let me know if you prefer swapping a different aura instead of `Sanctuary` for `Redemption`.)*
 
@@ -97,9 +98,9 @@
      - **`Strike` & `Concentrate`:** `maxstamina == 0` → treat as `100%` stamina (fixes the 50% damage nerf on 2H Barbarians!).
      - **`Flurry` & `Frenzy`:** `maxstamina == 0` → treat as `50%` stamina (fixes the permanent `+411% ED` empty-stamina desperation bug on 1H Frenzy Barbarians!).
    - *Zero impact on Barbarian players* (players always have `maxstamina > 0`).
-2. **Remove `Battle Orders` from 2H Barbarian (`Id 24–29`):**
-   - **2H Barbarian (`Id 24–29`):** `Strike` (`6→18`) + **`Concentrate`** (`6→18`, armored uninterruptible swing) + `Might` (N) / `Concentration` (NM/H) (`5→15`) + **`Iron Skin`** (`5→15`, Passive).
-   - **1H Frenzy Barbarian (`Id 36–38`):** `Frenzy` (`6→18`) + `Flurry` (`6→18`) + `Might` (N) / `Fanaticism` (NM/H) (`5→15`) + **`Iron Skin`** (`5→15`, Passive).
+2. **Remove `Battle Orders` & `Iron Skin` from Act 5 Barbarians:**
+   - **2H Barbarian (`Id 24–29`):** `Strike` (`6→18`) + **`Concentrate`** (`6→18`, armored uninterruptible swing) + `Might` (N) / `Concentration` (NM/H) (`5→15`).
+   - **1H Frenzy Barbarian (`Id 36–38`):** `Frenzy` (`6→18`) + `Flurry` (`6→18`) + `Might` (N) / `Fanaticism` (NM/H) (`5→15`).
    - *(With Veteran Bond's `+6 to All Skills`, Act 5 mercs scale up to `slvl 24` attacks and `slvl 21` auras!)*
 
 ---

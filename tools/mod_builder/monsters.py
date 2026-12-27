@@ -809,6 +809,7 @@ def build_levels(cfg: dict) -> str:
     _custom_sfx_specs = [
         ("castalia_wither_armor", "castalia_wither_armor_hd", "castalia_wither_armor_hd.flac"),
         ("castalia_armor_break",  "castalia_armor_break_hd",  "castalia_armor_break_hd.flac"),
+        ("castalia_soul_totem",   "castalia_soul_totem_hd",   "castalia_soul_totem_hd.flac"),
     ]
     import os as _os_sfx
     import shutil as _shutil_sfx

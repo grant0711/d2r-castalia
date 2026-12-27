@@ -4625,20 +4625,6 @@ static MercReviveResult ReviveMercInField(Game* game, Unit* player, int maxMercL
 	return MercReviveResult::Success;
 }
 
-static void __cdecl PlayTotemSoulChimeUiCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
-	if (!ctx || !gSoundSvc || !gSoundSvc->playSound) return;
-	D2RL::Sounds::SoundRequest req{};
-	req.structSize = D2RL::Sounds::SoundRequestSize;
-	req.kind       = D2RL::Sounds::SoundKind::Name;
-	req.soundId    = 0u;
-	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
-	req.name       = "paladin_redeemed_soul";
-	req.source     = 0u;
-	req.volume     = 1.0f;
-	req.reserved   = 0u;
-	(void)gSoundSvc->playSound(ctx, &req, nullptr);
-}
-
 static void __cdecl PlayTotemBreakSfxUiCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {
 	if (!ctx || !gSoundSvc || !gSoundSvc->playSound) return;
 	D2RL::Sounds::SoundRequest req{};
@@ -4646,19 +4632,11 @@ static void __cdecl PlayTotemBreakSfxUiCb(const D2RL::PluginContext* ctx, void* 
 	req.kind       = D2RL::Sounds::SoundKind::Name;
 	req.soundId    = 0u;
 	req.voice      = D2RL::Sounds::ClassVoice::Impossible;
-	req.name       = "object_wood_break_1";
+	req.name       = "castalia_soul_totem";
 	req.source     = 0u;
-	req.volume     = 0.80f;
+	req.volume     = 1.0f;
 	req.reserved   = 0u;
 	(void)gSoundSvc->playSound(ctx, &req, nullptr);
-	// Layer Redemption corpse-clear soul chime ~200ms after the totem snaps
-	std::thread([]() {
-		Sleep(200);
-		if (gWatchdogRunning.load(std::memory_order_relaxed) &&
-			gCtx && gSoundSvc && gSoundSvc->playSound && gThreadSvc && gThreadSvc->runOnUiThread) {
-			gThreadSvc->runOnUiThread(gCtx, &PlayTotemSoulChimeUiCb, nullptr);
-		}
-	}).detach();
 }
 
 static void __cdecl PlayTotemImpossibleVoiceUiCb(const D2RL::PluginContext* ctx, void* /*userData*/) noexcept {

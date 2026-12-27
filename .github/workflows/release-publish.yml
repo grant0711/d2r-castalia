@@ -260,11 +260,22 @@ jobs:
               else f"🔥 Castalia {tag} Released"
           )
           embed_color = 0xD94B38 if compat == "breaking" else 0xC89B3C
+          desc = f"Castalia {tag} is now live!"
+          if body:
+              if len(body) <= 3500:
+                  desc = body
+              else:
+                  suffix = f"\n\n… [Read full release notes →]({release_url})" if release_url else "\n\n…"
+                  cut = body[: 3500 - len(suffix)]
+                  last_nl = cut.rfind("\n")
+                  if last_nl > len(cut) // 2:
+                      cut = cut[:last_nl]
+                  desc = cut.rstrip() + suffix
           payload = {
               "embeds": [{
                   "title": embed_title,
                   "url": release_url,
-                  "description": body[:3600] if body else f"Castalia {tag} is now live!",
+                  "description": desc,
                   "color": embed_color,
                   "fields": fields,
               }]

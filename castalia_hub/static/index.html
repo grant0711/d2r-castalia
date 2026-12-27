@@ -113,6 +113,21 @@
     width: 540px; max-width: 94vw; max-height: 90vh; overflow-y: auto;
     background: var(--panel); border: 2px solid var(--border-hi); padding: 18px 20px;
   }
+  .rn-card {
+    background: #141210; border: 1px solid var(--border); padding: 10px 12px; margin-bottom: 10px;
+  }
+  .rn-card-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid #2a241d; padding-bottom: 6px; margin-bottom: 6px;
+  }
+  .rn-ver { color: var(--gold); font-weight: bold; font-size: 13px; }
+  .rn-date { color: var(--muted); font-size: 11px; }
+  .rn-body { font-size: 12px; line-height: 1.5; color: #ddd2c0; }
+  .rn-body h4 { margin: 8px 0 4px; font-size: 12px; color: #e8c474; }
+  .rn-body ul { margin: 2px 0 6px; padding-left: 18px; }
+  .rn-body li { margin-bottom: 3px; }
+  .rn-body code { background: #241f18; padding: 1px 4px; border-radius: 2px; font-size: 11px; color: #f0d7a0; }
+  .rn-compat { font-size: 11px; color: #a7d49b; margin-bottom: 4px; }
   .toast {
     position: fixed; bottom: 16px; right: 18px; background: #241c10; border: 1px solid var(--border-hi);
     color: var(--gold); padding: 10px 14px; font-size: 12px; display: none; z-index: 80;
@@ -142,6 +157,27 @@
     <div class="status-box" id="status-box">Loading environment...</div>
   </div>
   <div class="main" id="main"></div>
+</div>
+
+<!-- RELEASE NOTES ("WHAT'S NEW") MODAL -->
+<div class="modal-backdrop" id="modal-release-notes">
+  <div class="modal" style="width:620px;">
+    <div class="space-between" style="margin-bottom:8px;">
+      <div class="row" style="gap:8px;align-items:center;">
+        <h3 style="margin:0;">&#10024; What's New in Castalia</h3>
+        <span id="rn-range-badge" style="font-size:11px;color:var(--gold);background:#251f15;border:1px solid var(--border-hi);padding:2px 7px;"></span>
+      </div>
+      <button class="btn ghost" onclick="closeReleaseNotesModal()">X</button>
+    </div>
+    <div id="rn-content" style="max-height:56vh;overflow-y:auto;padding-right:4px;"></div>
+    <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+      <div style="font-size:11.5px;color:var(--muted);">
+        Feedback or looking for a Co-Op group?
+        <a href="https://discord.gg/3mMNCnaze4" target="_blank" rel="noopener" style="color:var(--gold);">Join the Castalia Discord &#8599;</a>
+      </div>
+      <div class="row" id="rn-footer-actions" style="gap:8px;"></div>
+    </div>
+  </div>
 </div>
 
 <!-- HOST CO-OP MODAL -->
@@ -341,11 +377,13 @@ async function refreshState() {
   STATE.env = s.env;
   STATE.launcherUpdate = s.launcher_update || {};
   STATE.pendingFeedback = s.pending_feedback || null;
+  STATE.devMode = Boolean(s.dev_mode);
   STATE.versions = await api("/local/versions");
   const e = STATE.env;
   const lu = STATE.launcherUpdate;
   const latestRel = (STATE.versions || []).find(v => v && v.zip_url);
   const needsUpdate = Boolean(latestRel && latestRel.version && _isNewerSemver(latestRel.version, e.installed_mod_version));
+  const pendingDelta = needsUpdate ? _computeDeltaReleases(STATE.versions, e.installed_mod_version, latestRel.version) : [];
   const loaderUrl = esc(e.d2rloader_download_url || "https://github.com/D2RLoader/D2RLoader/releases/download/v1.4.2-beta/D2RLoader-1.4.2-beta.zip");
   const loaderCompat = e.d2rloader_compat || (e.d2rloader_outdated ? "too_old" : "ok");
   const loaderStatusHtml = !e.d2rloader_found
@@ -357,14 +395,16 @@ async function refreshState() {
         : `<span class="ok">Ready &#10003;${e.d2rloader_version ? ` (${esc(e.d2rloader_version)})` : ""}</span>`;
   document.getElementById("status-box").innerHTML =
     `<div>D2RLoader: ${loaderStatusHtml}</div>` +
-    `<div>Installed: <b>v${esc(e.installed_mod_version || "none")}</b></div>` +
+    `<div>Installed: <a href="#" onclick="openReleaseNotesModal({mode:'browse'});return false;" style="color:var(--gold);text-decoration:underline;" title="View Release Notes"><b>v${esc(e.installed_mod_version || "none")}</b></a></div>` +
     `<div>Name: <b>${esc(STATE.config.display_name || "Wanderer")}</b></div>` +
     (e.d2rloader_outdated ? `<a class="btn primary" href="${loaderUrl}" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;width:100%;box-sizing:border-box;margin-top:8px;font-size:11px;background:#8c2d19;border-color:#e06c50;">&#11015; Download D2RLoader 1.4.2-beta</a>` : "") +
     (lu && lu.available ? `<button class="btn primary" style="width:100%;margin-top:8px;font-size:11px;background:#7a4e12;border-color:#d49a3a;" onclick="updateLauncherApp('${esc(lu.latest_version)}')">&#11015; Update Launcher to v${esc(lu.latest_version)}</button>` : "") +
     (needsUpdate ? `<button class="btn primary" style="width:100%;margin-top:8px;font-size:11px;" onclick="installModVersion('${esc(latestRel.version)}')">&#11015; Update Mod to v${esc(latestRel.version)}</button>` : "") +
+    (needsUpdate && pendingDelta.length ? `<button class="btn ghost" style="width:100%;margin-top:4px;font-size:11px;color:var(--gold);" onclick="openReleaseNotesModal({fromVer:'${esc(e.installed_mod_version || "")}',toVer:'${esc(latestRel.version)}',mode:'pre-update'})">&#10024; What's New (${pendingDelta.length} ${pendingDelta.length === 1 ? "update" : "updates"})</button>` : "") +
     `<button id="btn-quit-launcher" class="btn" style="width:100%;margin-top:8px;font-size:11px;opacity:0.8;" onclick="quitLauncher()">Quit Launcher</button>`;
   renderSchemaNotice();
   renderFeedbackBanner();
+  maybeAutoShowReleaseNotes();
 }
 
 async function updateLauncherApp(ver) {
@@ -452,14 +492,152 @@ window.addEventListener("focus", _sendHeartbeat);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) _sendHeartbeat(); });
 
 async function installModVersion(ver) {
+  const prevVer = (STATE.env && STATE.env.installed_mod_version) ? String(STATE.env.installed_mod_version) : "";
+  closeModal("modal-release-notes");
   toast(`Downloading Castalia v${ver}...`);
   try {
     await api("/local/install-version", { method: "POST", body: { version: ver } });
     await refreshState();
     if (STATE.currentTab === "solo") renderSolo();
     toast(`Updated Castalia to v${ver}!`);
+    if (prevVer && _isNewerSemver(ver, prevVer)) {
+      openReleaseNotesModal({ fromVer: prevVer, toVer: ver, mode: "post-update" });
+    }
   } catch (e) {
     toast("Update failed: " + e.message);
+  }
+}
+
+function _computeDeltaReleases(versions, fromVer, toVer) {
+  const list = (versions || []).filter(v => v && v.version && v.published_at !== "local-dev");
+  const out = list.filter(v => {
+    if (toVer && _isNewerSemver(v.version, toVer)) return false;
+    if (fromVer) return _isNewerSemver(v.version, fromVer);
+    return true;
+  });
+  return fromVer ? out : out.slice(0, 5);
+}
+
+function _renderReleaseMarkdown(md) {
+  const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+  let html = "";
+  let inList = false;
+  const fmtInline = (s) => esc(s)
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+  for (const raw of lines) {
+    const ln = raw.trim();
+    if (!ln) {
+      if (inList) { html += "</ul>"; inList = false; }
+      continue;
+    }
+    if (ln.startsWith("## [")) continue; // already shown in card header
+    if (ln.startsWith("**Save Compatibility:**")) {
+      if (inList) { html += "</ul>"; inList = false; }
+      html += `<div class="rn-compat">${fmtInline(ln)}</div>`;
+      continue;
+    }
+    if (ln.startsWith("### ")) {
+      if (inList) { html += "</ul>"; inList = false; }
+      html += `<h4>${fmtInline(ln.slice(4))}</h4>`;
+      continue;
+    }
+    if (ln.startsWith("- ")) {
+      if (!inList) { html += "<ul>"; inList = true; }
+      html += `<li>${fmtInline(ln.slice(2))}</li>`;
+      continue;
+    }
+    if (inList) { html += "</ul>"; inList = false; }
+    html += `<div style="margin:4px 0;">${fmtInline(ln)}</div>`;
+  }
+  if (inList) html += "</ul>";
+  return html || `<div style="color:var(--muted);">No detailed notes for this version.</div>`;
+}
+
+let _rnPendingMarkSeenVer = "";
+
+function openReleaseNotesModal(opts = {}) {
+  const mode = opts.mode || "browse";
+  const fromVer = (opts.fromVer || "").replace(/^v/, "");
+  const toVer = (opts.toVer || (STATE.env && STATE.env.installed_mod_version) || "").replace(/^v/, "");
+  const rels = mode === "browse"
+    ? _computeDeltaReleases(STATE.versions, "", "")
+    : _computeDeltaReleases(STATE.versions, fromVer, toVer);
+
+  const badge = document.getElementById("rn-range-badge");
+  const content = document.getElementById("rn-content");
+  const actions = document.getElementById("rn-footer-actions");
+  if (!badge || !content || !actions) return;
+
+  if (mode === "browse") {
+    badge.textContent = `Recent Releases (${rels.length})`;
+  } else if (fromVer && toVer && fromVer !== toVer) {
+    badge.textContent = `v${fromVer} → v${toVer} · ${rels.length} ${rels.length === 1 ? "update" : "updates"}`;
+  } else {
+    badge.textContent = toVer ? `v${toVer}` : "Latest";
+  }
+
+  const renderCard = (r) => {
+    const dt = (r.published_at || "").slice(0, 10);
+    const link = r.html_url ? `<a href="${esc(r.html_url)}" target="_blank" rel="noopener" style="font-size:11px;color:var(--muted);">GitHub &#8599;</a>` : "";
+    return `<div class="rn-card">` +
+      `<div class="rn-card-hdr"><span class="rn-ver">v${esc(r.version)}</span><span class="rn-date">${esc(dt)} ${link}</span></div>` +
+      `<div class="rn-body">${_renderReleaseMarkdown(r.body)}</div>` +
+      `</div>`;
+  };
+
+  if (!rels.length) {
+    content.innerHTML = `<div style="color:var(--muted);font-size:12px;padding:12px 0;">Release notes are unavailable offline. <a href="https://github.com/grant0711/d2r-castalia/releases" target="_blank" rel="noopener">View on GitHub &#8599;</a></div>`;
+  } else if (rels.length > 5) {
+    const top5 = rels.slice(0, 5).map(renderCard).join("");
+    const rest = rels.slice(5).map(renderCard).join("");
+    content.innerHTML = top5 +
+      `<details style="margin-top:6px;"><summary style="cursor:pointer;color:var(--gold);font-size:12px;padding:4px 0;">Show ${rels.length - 5} earlier ${rels.length - 5 === 1 ? "update" : "updates"}...</summary><div style="margin-top:8px;">${rest}</div></details>`;
+  } else {
+    content.innerHTML = rels.map(renderCard).join("");
+  }
+
+  _rnPendingMarkSeenVer = (mode === "post-update" && toVer) ? toVer : "";
+  if (mode === "pre-update" && toVer) {
+    actions.innerHTML =
+      `<button class="btn ghost" onclick="closeReleaseNotesModal()">Later</button>` +
+      `<button class="btn primary" onclick="installModVersion('${esc(toVer)}')">&#11015; Update to v${esc(toVer)}</button>`;
+  } else {
+    actions.innerHTML = `<button class="btn primary" onclick="closeReleaseNotesModal()">Got it</button>`;
+  }
+  openModal("modal-release-notes");
+}
+
+function closeReleaseNotesModal() {
+  closeModal("modal-release-notes");
+  if (_rnPendingMarkSeenVer) {
+    const v = _rnPendingMarkSeenVer;
+    _rnPendingMarkSeenVer = "";
+    STATE.config.last_seen_notes_version = v;
+    api("/local/notes-seen", { method: "POST", body: { version: v } }).catch(() => {});
+  }
+}
+
+function maybeAutoShowReleaseNotes() {
+  if (STATE._rnAutoChecked || STATE.devMode) return;
+  const installed = (STATE.env && STATE.env.installed_mod_version) ? String(STATE.env.installed_mod_version).replace(/^v/, "") : "";
+  if (!installed || !/^\d+\.\d+\.\d+/.test(installed)) return;
+  const lastSeen = (STATE.config && STATE.config.last_seen_notes_version) ? String(STATE.config.last_seen_notes_version).replace(/^v/, "") : "";
+  STATE._rnAutoChecked = true;
+  if (!lastSeen) {
+    // Brand-new install (or first launch after adding this feature): seed silently so we don't spam 30 old versions.
+    STATE.config.last_seen_notes_version = installed;
+    api("/local/notes-seen", { method: "POST", body: { version: installed } }).catch(() => {});
+    return;
+  }
+  if (_isNewerSemver(installed, lastSeen)) {
+    const delta = _computeDeltaReleases(STATE.versions, lastSeen, installed);
+    if (delta.some(r => r.body)) {
+      openReleaseNotesModal({ fromVer: lastSeen, toVer: installed, mode: "post-update" });
+    } else {
+      STATE.config.last_seen_notes_version = installed;
+      api("/local/notes-seen", { method: "POST", body: { version: installed } }).catch(() => {});
+    }
   }
 }
 

@@ -1895,7 +1895,7 @@ class CastaliaHub:
         cached = getattr(self, "_releases_cache", None)
         if not force_refresh and cached and (now - cached[0]) < 300:
             return cached[1]
-        url = f"https://api.github.com/repos/{GITHUB_REPO}/releases"
+        url = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=50"
         req = urllib.request.Request(url, headers={"User-Agent": "CastaliaHub/1.0", "Accept": "application/vnd.github+json"})
         releases: List[Dict[str, Any]] = []
         try:
@@ -1923,6 +1923,8 @@ class CastaliaHub:
                         "version": ver,
                         "tag": tag,
                         "published_at": rel.get("published_at", ""),
+                        "body": (rel.get("body") or "").strip(),
+                        "html_url": rel.get("html_url", ""),
                         "zip_url": zip_url,
                         "sha_url": sha_url,
                         "launcher_zip_url": launcher_zip_url,
@@ -1940,6 +1942,8 @@ class CastaliaHub:
                 "version": local_ver,
                 "tag": f"v{local_ver}",
                 "published_at": "local-dev",
+                "body": "",
+                "html_url": f"https://github.com/{GITHUB_REPO}/releases",
                 "zip_url": None,
                 "sha_url": None,
                 "cached": True,
@@ -1947,6 +1951,28 @@ class CastaliaHub:
         if releases:
             self._releases_cache = (now, releases)
         return releases
+
+    def mark_notes_seen(self, version: str) -> Dict[str, Any]:
+        ver = str(version or "").strip().lstrip("v")
+        if ver:
+            self.config["last_seen_notes_version"] = ver
+            self._save_json(self.config_path, self.config)
+        return {"ok": True, "last_seen_notes_version": self.config.get("last_seen_notes_version", "")}
+
+    def get_release_notes_delta(
+        self,
+        from_ver: Optional[str] = None,
+        to_ver: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        from .release_notes import compute_delta_releases
+        releases = self.list_github_releases()
+        delta = compute_delta_releases(releases, from_ver=from_ver, to_ver=to_ver)
+        return {
+            "from_version": (from_ver or "").lstrip("v"),
+            "to_version": (to_ver or "").lstrip("v"),
+            "count": len(delta),
+            "releases": delta,
+        }
 
     def delete_cached_version(self, version: str) -> bool:
         tag = f"v{version.lstrip('v')}"

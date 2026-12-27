@@ -81,4 +81,9 @@ If the user does not specify a character name (e.g., *"Create a lvl 55 paladin a
 - **Zero Player Elemental / Sunder Pierce:** Player skills and summons must never grant `passive_*_pierce` or `item_pierce_*_immunity`.
 - **Controlled Vanilla Sync (`bin/d2r-vanilla-sync`):** After any Blizzard D2R patch, never blindly overwrite `vanilla-reference/` with `d2r-extract-txt`. Always run `bin/d2r-vanilla-sync stage` → `audit` → selective `apply` (`schema-only` / `accept` / `keep`).
 - **Release PRs Are Strictly User-Merged:** Agents may prepare, stage, refresh, and update release PRs (`bin/d2r-release prepare`), but **NEVER** merge a release PR (`gh pr merge` on `release`). Always leave the final review and merge to the user.
+- **Canonical Player-Facing Release Notes (`bin/d2r-release prepare --notes-file`):** Every release cascades identically to GitHub Releases, Discord, Nexus Mods, and the Launcher's Delta "What's New" modal. Enforced automatically by `castalia_hub/release_notes.py`:
+  - **Hard cap:** `<= 1,800` chars (aim for `<= 1,400` chars).
+  - **Canonical `###` sections ONLY** (omit empty sections): `### ✨ Highlights`, `### ⚖️ Balance & Gameplay`, `### 🐛 Bug Fixes & Polish`, `### 🖥️ Launcher & Co-Op`.
+  - **Bullet style:** `- **Bold Topic:** 1–2 crisp player-facing sentences.`
+  - **Zero internal jargon:** Never put source/data filenames (`.cpp`, `.py`, `.txt`, `.json`, `.dll`), `IFLAG_*`, `messageId=`, internal item codes (`cc1..cc4`, `mc1..mc3`), or raw commit hashes in release notes — keep those in `git log` / PR bodies.
 - **Additional Fast-Path CLIs:** `bin/d2r-balance` (skill DPS/mana benchmarking), `bin/d2r-launcher` (desktop Campaign & Solo Launcher), `bin/d2r-campaign` (Campaign Hub CLI), `bin/d2r-release` (gated release packaging & PR pipeline).

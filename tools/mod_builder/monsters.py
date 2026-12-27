@@ -2632,7 +2632,7 @@ def build_hireling(cfg: dict) -> str:
     # Act 2 9-Aura Matrix mapped by Hireling Id:
     #   Normal (Diff 1):    Id 6 = Thorns,     Id 7 = Defiance,    Id 8 = Blessed Aim
     #   Nightmare (Diff 2): Id 9/30 = Cleansing, Id 10/31 = Holy Freeze, Id 11/32 = Vigor
-    #   Hell (Diff 3):      Id 12/33 = Meditation, Id 13/34 = Salvation, Id 14/35 = Sanctuary
+    #   Hell (Diff 3):      Id 12/33 = Meditation, Id 13/34 = Salvation, Id 14/35 = Redemption
     act2_by_id = {
         "6":  ("Thorns",      "skillname103", "Thorns-Normal"),
         "7":  ("Defiance",    "skillname104", "Defiance-Normal"),
@@ -2647,8 +2647,8 @@ def build_hireling(cfg: dict) -> str:
         "33": ("Meditation",  "skillname120", "Meditation-Hell"),
         "13": ("Salvation",   "skillname125", "Salvation-Hell"),
         "34": ("Salvation",   "skillname125", "Salvation-Hell"),
-        "14": ("Sanctuary",   "skillname119", "Sanctuary-Hell"),
-        "35": ("Sanctuary",   "skillname119", "Sanctuary-Hell"),
+        "14": ("Redemption",  "skillname124", "Redemption-Hell"),
+        "35": ("Redemption",  "skillname124", "Redemption-Hell"),
     }
 
     phys_rogue_templates = []
@@ -2671,112 +2671,109 @@ def build_hireling(cfg: dict) -> str:
             row[res_col] = base_res
             row[f"{res_col}/Lvl"] = "3"
 
-        # 1. Act 1 Rogue Scouts: Strictly 3 Active Skills (Curse/Debuff + 2 Elemental Arrows, dropping S4 Inner Sight)
+        # 1. Act 1 Rogue Scouts: Clean, curse-free Amazon kits
+        #    - Fire (Id 0/2/4): Inner Sight + Fire Arrow + Exploding Arrow
+        #    - Ice  (Id 1/3/5): Slow Missiles + Cold Arrow + Freezing Arrow (smooth monotonic curve)
         if act == "1":
-            orig_s1_lvl = str(max(4, parse_int(row.get("Level1", "4"), 4)))
-            orig_s1_lpl = row.get("LvlPerLvl1", "10") or "10"
+            s1_lvl = "4" if lvl_base < 30 else ("12" if lvl_base < 60 else "22")
+            s3_lvl = "4" if lvl_base < 30 else ("7" if lvl_base < 60 else "12")
             if hid in ("0", "2", "4") or "Fire" in sub:
                 if ver == "100":
                     phys_rogue_templates.append(dict(row))
-                curse = {"1": "Weaken", "2": "Life Tap", "3": "Lower Resist"}.get(diff, "Weaken")
-                set_skill(row, 1, curse, "4", "15", "0", orig_s1_lvl, orig_s1_lpl)
+                set_skill(row, 1, "Inner Sight", "4", "15", "0", s1_lvl, "10")
+                set_skill(row, 2, "Fire Arrow", "4", "55", "0", s1_lvl, "10")
+                set_skill(row, 3, "Exploding Arrow", "4", "30", "0", s3_lvl, "5")
             elif hid in ("1", "3", "5") or "Ice" in sub or "Cold" in sub:
-                curse = {"1": "Dim Vision", "2": "Slow Missiles", "3": "Decrepify"}.get(diff, "Decrepify")
-                set_skill(row, 1, curse, "4", "15", "0", orig_s1_lvl, orig_s1_lpl)
-            for s_idx in (2, 3):
-                if row.get(f"Skill{s_idx}", "").strip():
-                    row[f"Level{s_idx}"] = str(max(4, parse_int(row.get(f"Level{s_idx}", "4"), 4)))
-                    row[f"Chance{s_idx}"] = str(max(15, parse_int(row.get(f"Chance{s_idx}", "15"), 15)))
+                set_skill(row, 1, "Slow Missiles", "4", "15", "0", s1_lvl, "10")
+                set_skill(row, 2, "Cold Arrow", "4", "55", "0", s1_lvl, "10")
+                set_skill(row, 3, "Freezing Arrow", "4", "30", "0", s3_lvl, "5")
             clear_skill(row, 4)
             clear_skill(row, 5)
 
         # 2. Act 2 Desert Mercenaries: 9 Distinct Utility/Defensive Auras (3 per Difficulty)
+        #    Uniform Jab & Aura skill-level curves across all duplicate NM/Hell ID pairs.
         elif act == "2":
             aura, hdesc, new_sub = act2_by_id.get(hid, ("Prayer", "skillname99", sub))
-            if row.get("Skill1", "").strip():
-                row["Level1"] = str(max(4, parse_int(row.get("Level1", "4"), 4)))
-            orig_lvl2 = str(max(4, parse_int(row.get("Level2", "4"), 4)))
-            orig_lpl2 = row.get("LvlPerLvl2", "7") or "7"
+            jab_lvl = "4" if lvl_base < 35 else ("14" if lvl_base < 65 else "24")
+            aura_lvl = "4" if lvl_base < 35 else ("11" if lvl_base < 65 else "18")
+            aura_lpl = "7" if lvl_base < 65 else "0"
+            set_skill(row, 1, "Jab", "14", "70", "4", jab_lvl, "10")
             row["*SubType"] = new_sub
             row["HireDesc"] = hdesc
-            set_skill(row, 2, aura, "1", "100", "0", orig_lvl2, orig_lpl2)
+            set_skill(row, 2, aura, "1", "100", "0", aura_lvl, aura_lpl)
             clear_skill(row, 3)
             clear_skill(row, 4)
             clear_skill(row, 5)
 
-        # 3. Act 3 Iron Wolves: 3 Active Spells (Skill1..3, Mode=7) + 1 Passive Elemental Mastery (Skill4, Mode=5)
+        # 3. Act 3 Iron Wolves: Mutually-synergizing 3-spell triangles (50 / 33 / 17 weights, zero hidden mastery)
+        #    Sorceress specs read .lvl synergies automatically when maxstamina == 0 (mercenaries).
         elif act == "3":
             row["HP"] = scale_int(row["HP"], 1.15)
             row["Defense"] = scale_int(row["Defense"], 1.20)
-            for s_idx in (1, 2, 3):
-                if row.get(f"Skill{s_idx}", "").strip():
-                    row[f"Level{s_idx}"] = str(max(4, parse_int(row.get(f"Level{s_idx}", "4"), 4)))
-                    row[f"Chance{s_idx}"] = str(max(15, parse_int(row.get(f"Chance{s_idx}", "15"), 15)))
-            s1_lvl = str(max(4, parse_int(row.get("Level1", "4"), 4)))
+            row["DefaultChance"] = "1"
+            s1_lvl = "5" if lvl_base < 40 else ("15" if lvl_base < 68 else "24")
+            s2_lvl = "4" if lvl_base < 40 else ("13" if lvl_base < 68 else "22")
+            s3_lvl = "4" if lvl_base < 40 else ("12" if lvl_base < 68 else "20")
             if hid in ("15", "18", "21") or "Fire" in sub:
-                set_skill(row, 4, "Fire Mastery", "5", "0", "0", s1_lvl, "8")
+                set_skill(row, 1, "Fire Bolt", "7", "50", "0", s1_lvl, "9")
+                set_skill(row, 2, "Fire Ball", "7", "33", "0", s2_lvl, "8")
+                set_skill(row, 3, "Inferno", "7", "17", "0", s3_lvl, "8")
             elif hid in ("16", "19", "22") or "Cold" in sub:
-                set_skill(row, 4, "Cold Mastery", "5", "0", "0", s1_lvl, "8")
+                set_skill(row, 1, "Ice Bolt", "7", "50", "0", s1_lvl, "9")
+                set_skill(row, 2, "Frost Nova", "7", "33", "0", s2_lvl, "8")
+                set_skill(row, 3, "Glacial Spike", "7", "17", "0", s3_lvl, "8")
             elif hid in ("17", "20", "23") or "Ltng" in sub:
-                set_skill(row, 4, "Lightning Mastery", "5", "0", "0", s1_lvl, "8")
+                set_skill(row, 1, "Lightning", "7", "50", "0", s1_lvl, "9")
+                set_skill(row, 2, "Nova", "7", "33", "0", s2_lvl, "8")
+                set_skill(row, 3, "Chain Lightning", "7", "17", "0", s3_lvl, "8")
+            clear_skill(row, 4)
             clear_skill(row, 5)
 
-        # 4. Act 5 Barbarian Warriors: 3 Active/Aura Skills in Skill1..3 + Optional Passive in Skill4
+        # 4. Act 5 Barbarian Warriors: Heavy melee bruisers (no Battle Orders; uniform 2H & 1H curves)
         elif act == "5":
-            s1_lvl = str(max(5, parse_int(row.get("Level1", "5"), 5)))
-            s1_lpl = row.get("LvlPerLvl1", "7") or "7"
-            s1_ch = str(max(15, parse_int(row.get("Chance1", "22"), 22)))
-            s1_cpl = row.get("ChancePerLvl1", "0") or "0"
-            s2_lvl = str(max(5, parse_int(row.get("Level2", "5"), 5)))
-            s2_lpl = row.get("LvlPerLvl2", "8") or "8"
-            s2_ch = str(max(15, parse_int(row.get("Chance2", "15"), 15)))
-            s2_cpl = row.get("ChancePerLvl2", "0") or "0"
+            atk_lvl = "6" if lvl_base < 45 else ("12" if lvl_base < 68 else "18")
+            atk_lpl = "8" if lvl_base < 68 else "0"
+            aura_lvl = "5" if lvl_base < 45 else ("10" if lvl_base < 68 else "15")
+            aura_lpl = "6" if lvl_base < 68 else "0"
             if hid in ("24", "25", "26", "27", "28", "29"):
-                # 2H Barbarian: Bash (S1) + Battle Orders (S2) + Might (N) / Concentration (NM/H) (S3)
+                # 2H Barbarian: Strike (S1) + Concentrate (S2) + Might (N) / Concentration (NM/H) (S3) + Iron Skin (S4 Passive)
                 aura, hdesc = ("Might", "skillname98") if diff == "1" else ("Concentration", "skillname113")
                 row["HireDesc"] = hdesc
-                set_skill(row, 1, "Bash", "4", s2_ch, s2_cpl, s2_lvl, s2_lpl)
-                set_skill(row, 2, "Battle Orders", "4", "15", "0", s2_lvl, "5")
-                set_skill(row, 3, aura, "1", "100", "0", s2_lvl, "6")
-                clear_skill(row, 4)
+                set_skill(row, 1, "Bash", "4", "55", "0", atk_lvl, atk_lpl)
+                set_skill(row, 2, "Concentrate", "4", "45", "0", atk_lvl, atk_lpl)
+                set_skill(row, 3, aura, "1", "100", "0", aura_lvl, aura_lpl)
+                set_skill(row, 4, "Iron Skin", "5", "0", "0", aura_lvl, aura_lpl)
                 clear_skill(row, 5)
             elif hid in ("36", "37", "38"):
-                # 1H Frenzy Barbarian: Frenzy (S1) + Double Swing (S2) + Might (N) / Fanaticism (NM/H) (S3) + Iron Skin (S4 Passive)
+                # 1H Frenzy Barbarian: Frenzy (S1) + Flurry (S2) + Might (N) / Fanaticism (NM/H) (S3) + Iron Skin (S4 Passive)
                 aura, hdesc = ("Might", "skillname98") if diff == "1" else ("Fanaticism", "skillname122")
                 row["HireDesc"] = hdesc
-                set_skill(row, 1, "Frenzy", "4", s1_ch, s1_cpl, s1_lvl, s1_lpl)
-                set_skill(row, 2, "Double Swing", "4", "35", "0", s1_lvl, "7")
-                set_skill(row, 3, aura, "1", "100", "0", s2_lvl, "6")
-                set_skill(row, 4, "Iron Skin", "5", "0", "0", s2_lvl, "6")
+                set_skill(row, 1, "Frenzy", "4", "55", "0", atk_lvl, atk_lpl)
+                set_skill(row, 2, "Double Swing", "4", "45", "0", atk_lvl, atk_lpl)
+                set_skill(row, 3, aura, "1", "100", "0", aura_lvl, aura_lpl)
+                set_skill(row, 4, "Iron Skin", "5", "0", "0", aura_lvl, aura_lpl)
                 clear_skill(row, 5)
 
-    # Append Physical Bowazon Act 1 Rogue Scout rows (Id 39, 40, 41 for N, NM, H across all Version=100 level brackets)
+    # Append Physical Bowazon Act 1 Rogue Scout rows (Id 39, 40, 41 for N, NM, H — pure physical DPS, zero curses)
     diff_info = {
-        "1": ("39", "Normal", "Inner Sight"),
-        "2": ("40", "Nightmare", "Cloak of Shadows"),
-        "3": ("41", "Hell", "Amplify Damage"),
+        "1": ("39", "Normal"),
+        "2": ("40", "Nightmare"),
+        "3": ("41", "Hell"),
     }
     for tmpl in phys_rogue_templates:
         diff = tmpl["Difficulty"].strip()
-        new_id, diff_name, support_skill = diff_info.get(diff, ("39", "Normal", "Inner Sight"))
+        new_id, diff_name = diff_info.get(diff, ("39", "Normal"))
         nr = dict(tmpl)
         nr["Id"] = new_id
         nr["*SubType"] = f"PhysBow - {diff_name}"
         nr["HireDesc"] = "skillname12"
-        s1_lvl = str(max(4, parse_int(tmpl.get("Level1", "4"), 4)))
-        s1_lpl = tmpl.get("LvlPerLvl1", "10") or "10"
-        s2_ch = str(max(15, parse_int(tmpl.get("Chance2", "25"), 25)))
-        s2_cpl = tmpl.get("ChancePerLvl2", "5") or "5"
-        s2_lvl = str(max(4, parse_int(tmpl.get("Level2", "4"), 4)))
-        s2_lpl = tmpl.get("LvlPerLvl2", "10") or "10"
-        s3_ch = str(max(15, parse_int(tmpl.get("Chance3", "15"), 15)))
-        s3_cpl = tmpl.get("ChancePerLvl3", "4") or "4"
-        s3_lvl = str(max(4, parse_int(tmpl.get("Level3", "4"), 4)))
-        s3_lpl = tmpl.get("LvlPerLvl3", "5") or "5"
-        set_skill(nr, 1, support_skill, "4", "15", "0", s1_lvl, s1_lpl)
-        set_skill(nr, 2, "Multiple Shot", "4", s2_ch, s2_cpl, s2_lvl, s2_lpl)
-        set_skill(nr, 3, "Strafe", "4", s3_ch, s3_cpl, s3_lvl, s3_lpl)
-        set_skill(nr, 4, "Critical Strike", "5", "0", "0", s3_lvl, s3_lpl)
+        lvl_base = parse_int(tmpl.get("Level", "1"), 1)
+        s1_lvl = "4" if lvl_base < 30 else ("12" if lvl_base < 60 else "22")
+        s2_lvl = "4" if lvl_base < 30 else ("7" if lvl_base < 60 else "12")
+        set_skill(nr, 1, "Multiple Shot", "4", "55", "0", s1_lvl, "10")
+        set_skill(nr, 2, "Strafe", "4", "45", "0", s2_lvl, "5")
+        set_skill(nr, 3, "Critical Strike", "5", "0", "0", s2_lvl, "5")
+        clear_skill(nr, 4)
         clear_skill(nr, 5)
         rows.append(nr)
 

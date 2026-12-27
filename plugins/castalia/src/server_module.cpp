@@ -3402,6 +3402,12 @@ static void ProcessPlayerRoom(Game* game, Unit* player, void* /*ctx*/) {
 					if (!gLocalStarterCheckedThisGame) {
 						gLocalStarterCheckedThisGame = true;
 						const std::string pName = ReadPlayerNameSafe(player);
+						if (!pName.empty()) {
+							std::string low = pName;
+							for (char& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+							std::lock_guard<std::mutex> lk(gMercBondMutex);
+							gActiveCharNameLower = low;
+						}
 						const bool isExpZero = (!pools.hasExp && pools.level <= 1) || (pools.hasExp && pools.exp == 0);
 						{
 							std::lock_guard<std::mutex> slk(gStarterMutex);
@@ -4152,6 +4158,164 @@ static void __cdecl OnPingCommand(const D2RL::PluginContext* ctx, const char* /*
 	char buf[192]{};
 	std::snprintf(buf, sizeof(buf), "[Castalia] Ping: %ums (avg %ums, min %ums, max %ums, jitter %ums)",
 		snap.lastRttMs, snap.lastAvgMs, snap.lastMinMs, snap.lastMaxMs, snap.lastJitterMs);
+	gChatCommands->reply(ctx, buf);
+}
+
+// ── Castalia Mercenary Veteran Bond (Name-Keyed, Zero New RVAs) ─────────────
+struct MercBondEntry {
+	int32_t bond    = 0; // 0..60 levels raised together
+	int32_t lastLvl = 0;
+};
+
+struct ActiveMercBondSnapshot {
+	std::string key;
+	uint32_t    classId  = 0;
+	uint16_t    nameSeed = 0;
+	int32_t     level    = 0;
+	int32_t     bond     = 0;
+};
+
+static std::mutex                                     gMercBondMutex;
+static std::unordered_map<std::string, MercBondEntry> gMercBondMap;
+static bool                                           gMercBondsLoaded = false;
+static std::string                                    gActiveCharNameLower;
+static ActiveMercBondSnapshot                         gLastActiveMercBond;
+
+static bool IsHirelingClassId(uint32_t classId) noexcept {
+	return classId == 271u || classId == 338u || classId == 359u || classId == 560u || classId == 561u;
+}
+
+static std::string MercBondsPath() {
+	return castalia::GetModD2RLoaderDir() + "/config/merc_bonds.json";
+}
+
+static void LoadMercBondsLocked() {
+	if (gMercBondsLoaded) return;
+	gMercBondsLoaded = true;
+	gMercBondMap.clear();
+	std::ifstream ifs(MercBondsPath());
+	if (!ifs.is_open()) return;
+	std::string text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	// Parse entries of form: "key": {"bond": 14, "last_lvl": 28}
+	size_t pos = 0;
+	while ((pos = text.find('"', pos)) != std::string::npos) {
+		size_t endK = text.find('"', pos + 1);
+		if (endK == std::string::npos) break;
+		std::string key = text.substr(pos + 1, endK - pos - 1);
+		size_t brace = text.find('{', endK);
+		if (brace == std::string::npos) break;
+		size_t closeB = text.find('}', brace);
+		if (closeB == std::string::npos) break;
+		std::string obj = text.substr(brace, closeB - brace + 1);
+		auto extractInt = [&](const char* field, int32_t defVal) -> int32_t {
+			size_t fp = obj.find(field);
+			if (fp == std::string::npos) return defVal;
+			size_t col = obj.find(':', fp);
+			if (col == std::string::npos) return defVal;
+			return static_cast<int32_t>(std::strtol(obj.c_str() + col + 1, nullptr, 10));
+		};
+		if (key.find(':') != std::string::npos) {
+			MercBondEntry e{};
+			e.bond    = std::clamp(extractInt("\"bond\"", 0), 0, 60);
+			e.lastLvl = std::clamp(extractInt("\"last_lvl\"", 0), 0, 99);
+			gMercBondMap[key] = e;
+		}
+		pos = closeB + 1;
+	}
+	LogLine("[CastaliaMercBond] Loaded %zu merc bond records from merc_bonds.json", gMercBondMap.size());
+}
+
+static void SaveMercBondsLocked() {
+	const std::string path = MercBondsPath();
+	std::ofstream ofs(path, std::ios::trunc);
+	if (!ofs.is_open()) return;
+	ofs << "{\n";
+	size_t idx = 0;
+	for (const auto& kv : gMercBondMap) {
+		ofs << "  \"" << kv.first << "\": {\"bond\": " << kv.second.bond
+		    << ", \"last_lvl\": " << kv.second.lastLvl << "}";
+		if (++idx < gMercBondMap.size()) ofs << ",";
+		ofs << "\n";
+	}
+	ofs << "}\n";
+}
+
+static int32_t QueryAndUpdateMercBond(
+	const D2RL::PluginContext* ctx,
+	void* mercUnit,
+	uint32_t classId
+) noexcept {
+	if (!ctx || !mercUnit || !gStatSvc || !gStatSvc->readUnitStat || !IsHirelingClassId(classId)) return 0;
+
+	int32_t mercLvl = 0;
+	if (gStatSvc->readUnitStat(ctx, mercUnit, 12, 0, D2RL::Stats::ValueKind::Effective, &mercLvl) != D2RL::Stats::Result::Success ||
+		mercLvl <= 0 || mercLvl > 99) {
+		return 0;
+	}
+
+	uintptr_t monData = 0;
+	uint16_t nameSeed = 0;
+	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(mercUnit) + 0x10, &monData) || monData <= 0x10000) return 0;
+	if (!SafeReadU16(reinterpret_cast<const uint8_t*>(monData) + 0x18, &nameSeed)) return 0;
+
+	std::lock_guard<std::mutex> lk(gMercBondMutex);
+	LoadMercBondsLocked();
+	const std::string owner = gActiveCharNameLower.empty() ? "default" : gActiveCharNameLower;
+	char keyBuf[128];
+	std::snprintf(keyBuf, sizeof(keyBuf), "%s:%u:%u", owner.c_str(), classId, static_cast<unsigned>(nameSeed));
+	const std::string key(keyBuf);
+
+	auto it = gMercBondMap.find(key);
+	bool dirty = false;
+	if (it == gMercBondMap.end()) {
+		MercBondEntry e{};
+		e.bond    = 0;
+		e.lastLvl = mercLvl;
+		it = gMercBondMap.emplace(key, e).first;
+		dirty = true;
+		LogLine("[CastaliaMercBond] Registered merc %s at lvl=%d (bond=0/60)", key.c_str(), mercLvl);
+	} else if (mercLvl > it->second.lastLvl) {
+		const int32_t delta = std::min<int32_t>(mercLvl - it->second.lastLvl, 5);
+		it->second.bond    = std::min<int32_t>(60, it->second.bond + delta);
+		it->second.lastLvl = mercLvl;
+		dirty = true;
+		LogLine("[CastaliaMercBond] Level-up! %s lvl=%d -> bond=%d/60 (+%d%% Life, +%d%% Def, +%d%% ED, +%d%% Elem, +%d AllSkills)",
+			key.c_str(), mercLvl, it->second.bond,
+			it->second.bond / 2, it->second.bond * 2, it->second.bond * 2, it->second.bond / 2, it->second.bond / 10);
+	} else if (mercLvl < it->second.lastLvl) {
+		it->second.lastLvl = mercLvl;
+		dirty = true;
+	}
+	if (dirty) SaveMercBondsLocked();
+
+	gLastActiveMercBond.key      = key;
+	gLastActiveMercBond.classId  = classId;
+	gLastActiveMercBond.nameSeed = nameSeed;
+	gLastActiveMercBond.level    = mercLvl;
+	gLastActiveMercBond.bond     = it->second.bond;
+	return it->second.bond;
+}
+
+static void __cdecl OnMercCommand(
+	const D2RL::PluginContext* ctx,
+	const char* /*args*/,
+	void* /*userData*/
+) noexcept {
+	if (!ctx || !gChatCommands || !gChatCommands->reply) return;
+	ActiveMercBondSnapshot snap{};
+	{
+		std::lock_guard<std::mutex> lk(gMercBondMutex);
+		snap = gLastActiveMercBond;
+	}
+	if (snap.level <= 0) {
+		gChatCommands->reply(ctx, "[Castalia] No active mercenary detected yet.");
+		return;
+	}
+	char buf[224];
+	std::snprintf(buf, sizeof(buf),
+		"[Castalia] Veteran Bond %d/60 (Lvl %d, id=%u:%u): +%d%% Life, +%d%% Def, +%d%% ED, +%d%% Elem Dmg, +%d All Skills",
+		snap.bond, snap.level, snap.classId, static_cast<unsigned>(snap.nameSeed),
+		snap.bond / 2, snap.bond * 2, snap.bond * 2, snap.bond / 2, snap.bond / 10);
 	gChatCommands->reply(ctx, buf);
 }
 
@@ -5499,6 +5663,30 @@ static void __cdecl OnCastaliaStatRule(
 			if (firstHitDr > 0) ev->value += firstHitDr;
 		}
 		return;
+	}
+
+	// 0g. Mercenary Veteran Bond (Monsters with Hireling ClassId 271/338/359/560/561):
+	//     Linear per-level bonus up to 60 levels raised together (keyed by char:classId:nameSeed):
+	//     +0.5%/lvl Life (76), +2%/lvl Def (171), +2%/lvl Phys ED (25), +0.5%/lvl Elem Mastery (329..331), +1 All Skills per 10 lvls (127).
+	if (ev->owner.type == D2RL::Lifecycle::UnitType::Monster && IsHirelingClassId(ev->owner.classId)) {
+		const int32_t bond = QueryAndUpdateMercBond(ctx, ev->ownerUnit, ev->owner.classId);
+		if (bond > 0) {
+			switch (ev->statId) {
+			case 76:  ev->value += bond / 2;  break; // item_maxhp_percent (+0.5%/lvl, max +30%)
+			case 171: ev->value += bond * 2;  break; // skill_armor_percent (+2%/lvl, max +120%)
+			case 25:  ev->value += bond * 2;  break; // damagepercent (+2%/lvl, max +120%)
+			case 329: // passive_fire_mastery (+0.5%/lvl, max +30%)
+			case 330: // passive_ltng_mastery
+			case 331: // passive_cold_mastery
+				ev->value += bond / 2;
+				break;
+			case 127: ev->value += bond / 10; break; // item_allskills (+1 per 10 lvls, max +6)
+			default: break;
+			}
+		}
+		if (ev->statId == 76 || ev->statId == 171 || ev->statId == 127) {
+			return;
+		}
 	}
 
 	int32_t delta = 0;
@@ -7436,7 +7624,8 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 				54, 55, 56, 57, 58, 59,            // cold/poison min/max/length
 				60, 62,                            // lifedrainmindam, manadrainmindam
 				25, 67, 68, 69, 119, 135, 136,     // damagepercent, frw, ias, animrate, ar%, ow, cb
-				332, 357                           // passive_pois_mastery, passive_mag_mastery
+				332, 357,                          // passive_pois_mastery, passive_mag_mastery
+				76, 171, 127                       // Mercenary Veteran Bond: item_maxhp_percent, skill_armor_percent, item_allskills
 			};
 			uint32_t monOk = 0;
 			for (uint32_t sid : kUniqueMonStats) {
@@ -7536,8 +7725,9 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r4 = gChatCommands->registerCommand(gCtx, "uniques", &OnUniquesCommand, nullptr);
 		const auto r5 = gChatCommands->registerCommand(gCtx, "reloadarchetypes", &OnReloadArchetypesCommand, nullptr);
 		const auto r6 = gChatCommands->registerCommand(gCtx, "ping", &OnPingCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6));
+		const auto r7 = gChatCommands->registerCommand(gCtx, "merc", &OnMercCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u, /merc=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6), static_cast<unsigned>(r7));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}

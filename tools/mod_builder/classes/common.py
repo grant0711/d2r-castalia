@@ -322,6 +322,11 @@ CUSTOM_MERC_SKILL_ICONS = (
     (52, "lightning mastery", "sorceress",   "soskillicon", 54),
     (53, "battle orders",     "barbarian",   "baskillicon", 46),
     (54, "double swing",      "barbarian",   "baskillicon", 14),
+    (55, "ice bolt",          "sorceress",   "soskillicon", 6),
+    (56, "frost nova",        "sorceress",   "soskillicon", 16),
+    (57, "nova",              "sorceress",   "soskillicon", 24),
+    (58, "chain lightning",   "sorceress",   "soskillicon", 34),
+    (59, "concentrate",       "barbarian",   "baskillicon", 36),
 )
 
 

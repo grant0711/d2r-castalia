@@ -345,7 +345,23 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
                 self.assertIsNotNone(sk_row)
                 sd_key = sk_row.get("skilldesc", "").strip().lower()
                 hic = sdesc_by_name.get(sd_key, {}).get("HireableIconCel", "").strip()
-                self.assertTrue(hic.isdigit() and 0 <= int(hic) <= 54)
+                self.assertTrue(hic.isdigit() and 0 <= int(hic) <= 59, f"{sk} missing/invalid HireableIconCel={hic!r}")
+                # Guardrail: no forbidden curses/stances/dead passives on any mercenary
+                self.assertNotIn(sk.lower(), {"lower resist", "amplify damage", "battle orders", "enchant", "chilling armor"},
+                                 f"Forbidden/retired merc skill {sk!r} on hireling Id={r.get('Id')}")
+                self.assertFalse((sk_row.get("aurastate") or "").startswith("sorc_stance_"),
+                                 f"Merc skill {sk!r} applies Sorceress stance debuff {sk_row.get('aurastate')!r}")
+                if md == "5":
+                    # Passives must grant at least one non-mana passivestat (mercs have no mana)
+                    pstats = [sk_row.get(f"passivestat{i}", "").strip() for i in range(1, 6) if sk_row.get(f"passivestat{i}", "").strip()]
+                    self.assertTrue(any(ps not in ("manarecoverybonus", "item_manaafterkill") for ps in pstats),
+                                    f"Merc passive {sk!r} has no usable non-mana passivestat: {pstats}")
+                # Guardrail: merc skills referencing stamina/mana in calc must guard maxstamina==0 / maxmana==0
+                for ccol in ("calc1", "aurastatcalc1"):
+                    cexpr = sk_row.get(ccol, "")
+                    if "stat('stamina'" in cexpr:
+                        self.assertIn("maxstamina", cexpr, f"Merc skill {sk}.{ccol} reads stamina without maxstamina==0 guard")
+                        self.assertIn("==0", cexpr.replace(" ", ""), f"Merc skill {sk}.{ccol} reads stamina without maxstamina==0 guard")
                 if ver == "100":
                     self.assertGreaterEqual(slvl, 4)
                     if md != "5":
@@ -358,13 +374,13 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
         expected_act2 = {
             "1": {"Thorns", "Defiance", "Blessed Aim"},
             "2": {"Cleansing", "Holy Freeze", "Vigor"},
-            "3": {"Meditation", "Salvation", "Sanctuary"},
+            "3": {"Meditation", "Salvation", "Redemption"},
         }
         self.assertEqual(act2_auras_by_diff, expected_act2)
 
         for spr_rel, exp_len in (
-            ("data/hd/global/ui/spells/hireables/hrskillicon.sprite", 40 + 55 * 132 * 130 * 4),
-            ("data/hd/global/ui/spells/hireables/hrskillicon.lowend.sprite", 40 + 55 * 67 * 65 * 4),
+            ("data/hd/global/ui/spells/hireables/hrskillicon.sprite", 40 + 60 * 132 * 130 * 4),
+            ("data/hd/global/ui/spells/hireables/hrskillicon.lowend.sprite", 40 + 60 * 67 * 65 * 4),
         ):
             spr_path = os.path.join(MOD_ROOT, spr_rel)
             self.assertTrue(os.path.exists(spr_path) and os.path.getsize(spr_path) == exp_len)

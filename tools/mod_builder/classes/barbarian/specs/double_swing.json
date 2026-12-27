@@ -11,7 +11,7 @@
           "Double Swing": {
             "mana": "0",
             "lvlmana": "0",
-            "calc1": "clc5+(((100-(stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr))))*clc6)/100",
+            "calc1": "clc5+(((100-((stat('maxstamina'.accr)==0)?50:(stat('stamina'.accr)*100)/max(256,stat('maxstamina'.accr)))))*clc6)/100",
             "calc5": "(par3+(10*(lvl-1)+5*max(0,lvl-5)+8*max(0,lvl-10)+7*max(0,lvl-15))*par4/20)",
             "*calc5 desc": "Base Damage % at Full Stamina",
             "calc6": "30+(lvl-1)*6+skill('Double Throw'.blvl)*par8+((stat('skill_chillingarmor'.accr)>0)?skill('Grim Ward'.clc1):0)",

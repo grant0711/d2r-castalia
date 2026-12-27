@@ -4260,22 +4260,8 @@ static int32_t QueryAndUpdateMercBond(
 	uintptr_t monData = 0;
 	uint16_t nameSeed = 0;
 	if (!SafeReadPtr(reinterpret_cast<const uint8_t*>(mercUnit) + 0x10, &monData) || monData <= 0x10000) return 0;
-
-	// One-time diagnostic dump of MonsterData (+0x08..+0x58) on a live hireling to verify wMercNameId offset in D2R x64
-	static bool sDumpedMercData = false;
-	if (!sDumpedMercData && mercLvl >= 2) {
-		sDumpedMercData = true;
-		char hexBuf[320];
-		int pos = std::snprintf(hexBuf, sizeof(hexBuf), "[CastaliaMercBond] monData dump (cls=%u lvl=%d):", classId, mercLvl);
-		for (int off = 0x18; off <= 0x58 && pos < 290; off += 2) {
-			uint16_t v = 0;
-			if (SafeReadU16(reinterpret_cast<const uint8_t*>(monData) + off, &v) && v != 0) {
-				pos += std::snprintf(hexBuf + pos, sizeof(hexBuf) - pos, " +0x%x=%u", off, static_cast<unsigned>(v));
-			}
-		}
-		LogLine("%s", hexBuf);
-	}
-	if (!SafeReadU16(reinterpret_cast<const uint8_t*>(monData) + 0x18, &nameSeed)) return 0;
+	// Verified in D2R x64: D2MonsterDataStrc hireling identifier/name slot sits at +0x20 (not +0x18).
+	if (!SafeReadU16(reinterpret_cast<const uint8_t*>(monData) + 0x20, &nameSeed)) return 0;
 
 	std::lock_guard<std::mutex> lk(gMercBondMutex);
 	// Wait until the local player's character name has been discovered (never create a bogus "default" key)

@@ -4329,6 +4329,158 @@ static void __cdecl OnMercCommand(
 	gChatCommands->reply(ctx, buf);
 }
 
+// ── Guided Mercenary Revive RVA Probe (/probe-merc) ─────────────────────────
+// Dormant until the user types /probe-merc (for RVA discovery & post-patch verification).
+static D2RL::Network::ClientCommandWrapperHandle gMercProbe0x52Handle = D2RL::Network::InvalidClientCommandWrapperHandle;
+
+static void MercProbeDumpHexRva(const char* label, uint32_t startRva, uint32_t len) {
+	if (!gBase) return;
+	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
+	for (uint32_t off = 0; off < len; off += 32) {
+		char line[160] = {};
+		size_t pos = 0;
+		const uint32_t n = std::min<uint32_t>(32u, len - off);
+		for (uint32_t i = 0; i < n; ++i) {
+			uint8_t b = 0;
+			SafeReadU8(p + startRva + off + i, &b);
+			pos += static_cast<size_t>(std::snprintf(line + pos, sizeof(line) - pos, "%02x ", b));
+		}
+		LogLine("[MercProbe] %s +0x%06x: %s", label, startRva + off, line);
+	}
+}
+
+static int ScanMercResurrectHandlers() {
+	if (!gBase) return 0;
+	const uint8_t* p = reinterpret_cast<const uint8_t*>(gBase);
+	// Scan D2Game .text (0x200000..0x650000) for calls to kRvaFindUnit (0x48fe80)
+	// inside functions that read packed C2S packet offsets +1 AND (+5 or +9).
+	int hits = 0;
+	uint32_t lastFuncStart = 0;
+	for (uint32_t rva = 0x200000u; rva < 0x650000u; ++rva) {
+		uint8_t op = 0;
+		if (!SafeReadU8(p + rva, &op) || op != 0xE8u) continue;
+		uint32_t relU = 0;
+		if (!SafeReadU32(p + rva + 1, &relU)) continue;
+		const int64_t tgt = static_cast<int64_t>(rva) + 5 + static_cast<int32_t>(relU);
+		if (tgt != static_cast<int64_t>(kRvaFindUnit)) continue;
+
+		// Check [-120 .. +160] around CALL FindUnit for unaligned disp8 loads at +1 and (+5 or +9)
+		bool has1 = false, has5 = false, has9 = false;
+		for (int32_t k = -120; k < 160; ++k) {
+			const uint32_t a = static_cast<uint32_t>(static_cast<int64_t>(rva) + k);
+			uint8_t b0 = 0, b1 = 0, b2 = 0;
+			if (!SafeReadU8(p + a, &b0) || b0 != 0x8Bu) continue;
+			if (!SafeReadU8(p + a + 1, &b1) || !SafeReadU8(p + a + 2, &b2)) continue;
+			// ModRM mod==01 (disp8) and rm!=4 (no SIB byte)
+			if ((b1 & 0xC0u) != 0x40u || (b1 & 0x07u) == 0x04u) continue;
+			if (b2 == 0x01u) has1 = true;
+			else if (b2 == 0x05u) has5 = true;
+			else if (b2 == 0x09u) has9 = true;
+		}
+		if (!has1 || (!has5 && !has9)) continue;
+
+		// Walk back up to 0xC0 bytes to find CC CC padding (function boundary)
+		uint32_t funcStart = (rva > 0x40u) ? (rva - 0x40u) : rva;
+		for (uint32_t back = 1; back <= 0xC0u && rva > back + 2; ++back) {
+			uint8_t c0 = 0, c1 = 0;
+			if (SafeReadU8(p + rva - back - 1, &c0) && SafeReadU8(p + rva - back - 2, &c1) &&
+				c0 == 0xCCu && c1 == 0xCCu) {
+				funcStart = rva - back;
+				break;
+			}
+		}
+		if (funcStart == lastFuncStart) continue;
+		lastFuncStart = funcStart;
+		++hits;
+
+		// Collect E8 call targets inside [funcStart .. funcStart + 0x1A0]
+		char calls[256] = {};
+		size_t cpos = 0;
+		for (uint32_t off = 0; off < 0x1A0u; ++off) {
+			uint8_t cop = 0;
+			if (!SafeReadU8(p + funcStart + off, &cop)) break;
+			if (off > 0x20u && cop == 0xCCu) {
+				uint8_t cnext = 0;
+				if (SafeReadU8(p + funcStart + off + 1, &cnext) && cnext == 0xCCu) break;
+			}
+			if (cop != 0xE8u) continue;
+			uint32_t crel = 0;
+			if (!SafeReadU32(p + funcStart + off + 1, &crel)) continue;
+			const int64_t ctgt = static_cast<int64_t>(funcStart + off) + 5 + static_cast<int32_t>(crel);
+			if (ctgt >= 0x1000 && ctgt < 0x15db000 && cpos + 20 < sizeof(calls)) {
+				cpos += static_cast<size_t>(std::snprintf(calls + cpos, sizeof(calls) - cpos,
+					"+0x%x->0x%llx ", off, (unsigned long long)ctgt));
+			}
+		}
+		LogLine("[MercProbe] Candidate #%d func=D2R+0x%06x callFindUnit=0x%06x (+1=%d +5=%d +9=%d) calls=[%s]",
+			hits, funcStart, rva, has1 ? 1 : 0, has5 ? 1 : 0, has9 ? 1 : 0, calls);
+		if (hits <= 8) {
+			char lbl[32];
+			std::snprintf(lbl, sizeof(lbl), "Cand%d", hits);
+			MercProbeDumpHexRva(lbl, funcStart, (has5 && has9) ? 0x180u : 0xA0u);
+		}
+		if (hits >= 16) break;
+	}
+	LogLine("[MercProbe] ScanMercResurrectHandlers done: hits=%d", hits);
+	return hits;
+}
+
+static D2RL::Network::ClientCommandOutcome __cdecl OnWrapMercProbe0x52(
+	const D2RL::PluginContext* ctx,
+	const D2RL::Network::ClientCommandRequest* req,
+	void*) noexcept
+{
+	if (req && req->bytes && req->size >= 1) {
+		char hex[96] = {};
+		size_t pos = 0;
+		const uint32_t n = std::min<uint32_t>(req->size, 24u);
+		for (uint32_t i = 0; i < n && pos + 4 < sizeof(hex); ++i) {
+			pos += static_cast<size_t>(std::snprintf(hex + pos, sizeof(hex) - pos, "%02x ", req->bytes[i]));
+		}
+		uint32_t npcGuid = 0, mercId = 0, mercSeed = 0;
+		if (req->size >= 5)  std::memcpy(&npcGuid,  req->bytes + 1, 4);
+		if (req->size >= 9)  std::memcpy(&mercId,   req->bytes + 5, 4);
+		if (req->size >= 13) std::memcpy(&mercSeed, req->bytes + 9, 4);
+		uint32_t npcClass = 0;
+		if (gLastGame && gBase && npcGuid != 0) {
+			auto findUnit = reinterpret_cast<FindUnitFn>(gBase + kRvaFindUnit);
+			void* npc = findUnit(gLastGame, 1u, npcGuid);
+			if (npc) SafeReadU32(reinterpret_cast<const uint8_t*>(npc) + 0x04, &npcClass);
+		}
+		LogLine("[MercProbe] LIVE C2S 0x52 size=%u npcGuid=%u(class=%u) mercId=%u mercSeed=0x%08x bytes=[%s]",
+			req->size, npcGuid, npcClass, mercId, mercSeed, hex);
+		if (gChatCommands && gChatCommands->postLocalLine) {
+			gChatCommands->postLocalLine(ctx, "[Castalia Probe] Captured live C2S 0x52! Ready to read castalia-expedition.log.");
+		}
+	}
+	if (req && req->callNext) (void)req->callNext(req);
+	return D2RL::Network::ClientCommandOutcome::PassThrough;
+}
+
+static void __cdecl OnProbeMercCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
+	const int hits = ScanMercResurrectHandlers();
+	bool armed = false;
+	if (gNetSvc && gNetSvc->wrapClientCommand && gMercProbe0x52Handle == D2RL::Network::InvalidClientCommandWrapperHandle) {
+		D2RL::Network::ClientCommandWrapperRegistration wreg{};
+		wreg.structSize = sizeof(wreg);
+		wreg.opcode     = 0x52u;
+		wreg.callback   = &OnWrapMercProbe0x52;
+		const auto wr = gNetSvc->wrapClientCommand(ctx, &wreg, &gMercProbe0x52Handle);
+		armed = (wr == D2RL::Network::Result::Success);
+		LogLine("[MercProbe] wrapClientCommand(0x52) res=%u handle=%llu",
+			static_cast<unsigned>(wr), static_cast<unsigned long long>(gMercProbe0x52Handle));
+	} else if (gMercProbe0x52Handle != D2RL::Network::InvalidClientCommandWrapperHandle) {
+		armed = true;
+	}
+	if (gChatCommands && gChatCommands->reply) {
+		char msg[224];
+		std::snprintf(msg, sizeof(msg),
+			"[Castalia Probe] Logged %d FindUnit+pkt candidates. C2S 0x52 capture=%s. Click RESURRECT at Kashya/Greiz to log live packet!",
+			hits, armed ? "ARMED" : "UNAVAILABLE");
+		gChatCommands->reply(ctx, msg);
+	}
+}
+
 static void __cdecl OnReloadArchetypesCommand(const D2RL::PluginContext* ctx, const char* /*arguments*/, void* /*userData*/) noexcept {
 	const bool ok = LoadArchetypeBalanceConfig();
 	if (gThreadSvc && gThreadSvc->runOnGameThread) {
@@ -7736,8 +7888,9 @@ static bool InitPlugin(const D2RL::PluginContext* ctx, bool expeditionEnabled) {
 		const auto r5 = gChatCommands->registerCommand(gCtx, "reloadarchetypes", &OnReloadArchetypesCommand, nullptr);
 		const auto r6 = gChatCommands->registerCommand(gCtx, "ping", &OnPingCommand, nullptr);
 		const auto r7 = gChatCommands->registerCommand(gCtx, "merc", &OnMercCommand, nullptr);
-		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u, /merc=%u)",
-			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6), static_cast<unsigned>(r7));
+		const auto r8 = gChatCommands->registerCommand(gCtx, "probe-merc", &OnProbeMercCommand, nullptr);
+		LogLine("[Castalia] Playtest chat commands registered (/n=%u, /note=%u, /sort=%u, /uniques=%u, /reloadarchetypes=%u, /ping=%u, /merc=%u, /probe-merc=%u)",
+			static_cast<unsigned>(r1), static_cast<unsigned>(r2), static_cast<unsigned>(r3), static_cast<unsigned>(r4), static_cast<unsigned>(r5), static_cast<unsigned>(r6), static_cast<unsigned>(r7), static_cast<unsigned>(r8));
 	} else {
 		LogLine("[Castalia] ChatCommandService unavailable (1.3.1-beta); using console `n` + live-context.json.");
 	}
@@ -7889,6 +8042,12 @@ static void ShutdownPlugin() {
 		gSortAction = 0;
 		gInputSvc = nullptr;
 	}
+	if (gNetSvc && gCtx && gMercProbe0x52Handle != D2RL::Network::InvalidClientCommandWrapperHandle) {
+		if (gNetSvc->unwrapClientCommand) {
+			gNetSvc->unwrapClientCommand(gCtx, gMercProbe0x52Handle);
+		}
+		gMercProbe0x52Handle = D2RL::Network::InvalidClientCommandWrapperHandle;
+	}
 	if (gChatCommands && gCtx) {
 		if (gChatCommands->unregisterCommand) {
 			gChatCommands->unregisterCommand(gCtx, "n");
@@ -7897,6 +8056,8 @@ static void ShutdownPlugin() {
 			gChatCommands->unregisterCommand(gCtx, "uniques");
 			gChatCommands->unregisterCommand(gCtx, "reloadarchetypes");
 			gChatCommands->unregisterCommand(gCtx, "ping");
+			gChatCommands->unregisterCommand(gCtx, "merc");
+			gChatCommands->unregisterCommand(gCtx, "probe-merc");
 		}
 		gChatCommands = nullptr;
 	}

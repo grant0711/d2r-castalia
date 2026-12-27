@@ -6455,7 +6455,7 @@ static void ScheduleClientChargeSync(const D2RL::PluginContext* ctx, const Casta
 	if (!ctx || !gThreadSvc || !gThreadSvc->runOnUiThread || pkt.itemGuid == 0) return;
 	auto* task = new (std::nothrow) CastaliaChargeSyncPacket(pkt);
 	if (!task) return;
-	if (gThreadSvc->runOnUiThread(ctx, &PatchClientItemChargesUiCb, task) != D2RL::Thread::Result::Success) {
+	if (static_cast<uint32_t>(gThreadSvc->runOnUiThread(ctx, &PatchClientItemChargesUiCb, task)) != 0u) {
 		delete task;
 	}
 }

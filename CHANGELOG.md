@@ -8,6 +8,26 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.11] - 2026-12-28
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+### ✨ Highlights
+- **Castalia Shared Stash Materials Tab:** Replaced all 23 deprecated vanilla slots with a custom 26-slot Castalia layout holding all 5 tiers of Healing & Mana Potions, all 3 tiers of Preparation Elixirs, Lockbox Keys, Soul Totems, and Identify Scrolls — all stackable and persisted cleanly across sessions.
+- **Focused Chest Loot:** Chests now drop one larger guaranteed Gold pile alongside a tighter, higher-value loot pool featuring Gems, Runes, Jewelry, Healing & Mana Potions, Identify Scrolls, Elixirs, tier-matched Lockbox Keys, Soul Totems, and rarer Lockboxes.
+
+### ⚖️ Balance & Gameplay
+- **All Consumable Tiers at Vendors:** Health Potions, Mana Potions, Preparation Elixirs, Lockbox Keys, and Alchemical Grenades now stock every tier directly across Normal, Nightmare, and Hell — gated naturally by gold cost and stacking directly into the new Materials Tab.
+- **Scarab Cold Vulnerability:** Reduced Scarab family innate Cold weakness from double-weak (`-70%`) to single-weak (`-35%`), so Spellbreaker Scarab minions now hold neutral Cold resistance.
+
+### 🐛 Bug Fixes & Polish
+- **Sorceress Tempo Pulses:** Fixed Sorceress Lightning, Cold, and Fire Wall tempo/slow pulses accidentally affecting Mercenaries and party allies; they now strictly target hostile enemies.
+- **Lost City Slingers:** Isolated Act 2 Slinger gas clouds from player Choking Miasma potions so Slingers once again throw standard green poison clouds without knockback.
+
+### 🖥️ Launcher & Co-Op
+- **1-Click Campaign Upgrade:** Campaign Hosts can now upgrade an active Co-Op Campaign to the latest Castalia release directly from Host Controls in the Launcher.
+- **Linux GPU Stability:** Hardened Vulkan graphics defaults to prevent driver device-lost freezes on older NVIDIA GPUs.
+
 ## [v1.2.10] - 2026-12-27
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

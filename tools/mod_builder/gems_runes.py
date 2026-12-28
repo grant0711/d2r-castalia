@@ -147,11 +147,84 @@ def build_item_runes_json(cfg: dict) -> str:
     return write_strings_json("item-runes.json", entries)
 
 
+# Canonical 26-slot Castalia Shared Stash Materials Tab layout:
+# (itemCode, x, y, width, height) in PC panel coordinates (1162x1507).
+CASTALIA_MATERIALS_SLOTS_PC: List[Tuple[str, int, int, int, int]] = [
+    # Left Block (3 cols: x=102, 206, 310) — Preparation Elixirs & Lockbox Keys
+    ("wms", 102, 232, 98, 98), ("wm2", 206, 232, 98, 98), ("wm3", 310, 232, 98, 98),
+    ("yps", 102, 336, 98, 98), ("yp2", 206, 336, 98, 98), ("yp3", 310, 336, 98, 98),
+    ("vps", 102, 440, 98, 98), ("vp2", 206, 440, 98, 98), ("vp3", 310, 440, 98, 98),
+    ("key", 102, 574, 98, 98), ("ky2", 206, 574, 98, 98), ("ky3", 310, 574, 98, 98),
+    # Right Block (5 cols: x=546, 650, 754, 858, 962) — Potions, Soul Totems, Identify Scroll
+    ("hp1", 546, 232, 98, 98), ("hp2", 650, 232, 98, 98), ("hp3", 754, 232, 98, 98), ("hp4", 858, 232, 98, 98), ("hp5", 962, 232, 98, 98),
+    ("mp1", 546, 336, 98, 98), ("mp2", 650, 336, 98, 98), ("mp3", 754, 336, 98, 98), ("mp4", 858, 336, 98, 98), ("mp5", 962, 336, 98, 98),
+    ("me1", 546, 476, 98, 196), ("me2", 650, 476, 98, 196), ("me3", 754, 476, 98, 196),
+    ("isc", 962, 574, 98, 98),
+]
+
+# Controller panel uses x+66 and tighter vertical bounds (y=198..618)
+CASTALIA_MATERIALS_SLOTS_CONTROLLER: List[Tuple[str, int, int, int, int]] = [
+    ("wms", 168, 198, 98, 98), ("wm2", 272, 198, 98, 98), ("wm3", 376, 198, 98, 98),
+    ("yps", 168, 302, 98, 98), ("yp2", 272, 302, 98, 98), ("yp3", 376, 302, 98, 98),
+    ("vps", 168, 406, 98, 98), ("vp2", 272, 406, 98, 98), ("vp3", 376, 406, 98, 98),
+    ("key", 168, 520, 98, 98), ("ky2", 272, 520, 98, 98), ("ky3", 376, 520, 98, 98),
+    ("hp1", 612, 198, 98, 98), ("hp2", 716, 198, 98, 98), ("hp3", 820, 198, 98, 98), ("hp4", 924, 198, 98, 98), ("hp5", 1028, 198, 98, 98),
+    ("mp1", 612, 302, 98, 98), ("mp2", 716, 302, 98, 98), ("mp3", 820, 302, 98, 98), ("mp4", 924, 302, 98, 98), ("mp5", 1028, 302, 98, 98),
+    ("me1", 612, 422, 98, 196), ("me2", 716, 422, 98, 196), ("me3", 820, 422, 98, 196),
+    ("isc", 1028, 520, 98, 98),
+]
+
+
+def _encode_png_to_spa1(src_png: str, out_sprite: str, width: int, height: int) -> None:
+    import os
+    import struct
+    import subprocess
+    from .common import is_asset_fresh
+
+    if is_asset_fresh(out_sprite, [src_png, __file__]):
+        return
+    os.makedirs(os.path.dirname(out_sprite), exist_ok=True)
+    cmd = [
+        "ffmpeg", "-v", "error", "-i", src_png,
+        "-vf", f"scale={width}:{height}:flags=lanczos",
+        "-f", "rawvideo", "-pix_fmt", "rgba", "-",
+    ]
+    raw_bytes = subprocess.check_output(cmd)
+    expected = width * height * 4
+    if len(raw_bytes) != expected:
+        raise RuntimeError(f"Unexpected RGBA size for {out_sprite}: {len(raw_bytes)} != {expected}")
+    header = struct.pack(
+        "<4sHHIIIIIIII",
+        b"SpA1", 31, width, width, height, 0, 1, 0, 0, expected, 4,
+    )
+    with open(out_sprite, "wb") as f:
+        f.write(header)
+        f.write(raw_bytes)
+
+
+def build_materials_stash_sprites() -> List[str]:
+    """Compile assets/ui/panel_additionalstash_consumables.png into HD and lowend SpA1 sprites."""
+    import os
+    from .common import MOD_ROOT, REPO_ROOT
+
+    src_png = os.path.join(REPO_ROOT, "assets", "ui", "panel_additionalstash_consumables.png")
+    if not os.path.isfile(src_png):
+        return []
+    out_dir = os.path.join(
+        MOD_ROOT, "data", "hd", "global", "ui", "panel", "stash", "additionalstash"
+    )
+    hd_path = os.path.join(out_dir, "panel_additionalstash_consumables.sprite")
+    lo_path = os.path.join(out_dir, "panel_additionalstash_consumables.lowend.sprite")
+    _encode_png_to_spa1(src_png, hd_path, 1162, 1507)
+    _encode_png_to_spa1(src_png, lo_path, 581, 754)
+    return [hd_path, lo_path]
+
+
 def build_gems_stash_layouts() -> List[str]:
-    """Reorder D2R 3.0 Shared Stash Gems tab columns to Castalia's canonical
-    Fire -> Cold -> Ltng -> Pois -> Phys -> Mag -> Skull order:
-      Ruby -> Sapphire -> Topaz -> Emerald -> Diamond -> Amethyst -> Skull
-    in both PC and Controller bankexpansionlayouthd.json layouts.
+    """Update D2R 3.0 Shared Stash tabs in both PC and Controller bankexpansionlayouthd.json:
+    1. Reorder advancedstash_gems columns to Castalia's canonical
+       Fire -> Cold -> Ltng -> Pois -> Phys -> Mag -> Skull order.
+    2. Replace advancedstash_materials with Castalia's 26 active consumables/supplies.
     """
     import json
     import os
@@ -168,9 +241,9 @@ def build_gems_stash_layouts() -> List[str]:
         return None
 
     out_paths: List[str] = []
-    for rel in (
-        "global/ui/layouts/bankexpansionlayouthd.json",
-        "global/ui/layouts/controller/bankexpansionlayouthd.json",
+    for rel, mat_slots in (
+        ("global/ui/layouts/bankexpansionlayouthd.json", CASTALIA_MATERIALS_SLOTS_PC),
+        ("global/ui/layouts/controller/bankexpansionlayouthd.json", CASTALIA_MATERIALS_SLOTS_CONTROLLER),
     ):
         src = os.path.join(vanilla_data, rel)
         if not os.path.isfile(src):
@@ -201,6 +274,18 @@ def build_gems_stash_layouts() -> List[str]:
                                 c.get("fields", {}).get("rect", {}).get("y", 0),
                             )
                         )
+                elif node.get("name") == "advancedstash_materials" and isinstance(node.get("children"), list):
+                    node["children"] = [
+                        {
+                            "type": "AdvancedStashSlotWidget",
+                            "name": code,
+                            "fields": {
+                                "rect": {"width": w, "height": h, "x": x, "y": y},
+                                "itemCode": code,
+                            },
+                        }
+                        for code, x, y, w, h in mat_slots
+                    ]
                 for v in node.values():
                     _visit(v)
             elif isinstance(node, list):
@@ -220,4 +305,5 @@ def build_gems_runes(cfg: dict) -> str:
     p1 = build_gems_txt(cfg)
     p2 = build_item_runes_json(cfg)
     p3 = build_gems_stash_layouts()
-    return ", ".join([p1, p2] + p3)
+    p4 = build_materials_stash_sprites()
+    return ", ".join([p1, p2] + p3 + p4)

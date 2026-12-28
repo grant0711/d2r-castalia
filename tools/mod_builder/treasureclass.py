@@ -611,66 +611,84 @@ def build_treasureclass(cfg: dict) -> str:
                         ],
                     )
 
-    # 10. Configure Chest & Super Chest TCs (Act X Chest A/B/C) to drop ONLY:
-    # Gold, Runes, Jewelry, Gems (via Act X Good), and Act-scaled Modified Potions
-    # (NEVER weapons/armor, rejuvs, keys, or deprecated junk)
+    # 10. Configure Chest & Super Chest TCs (Act X Chest A/B/C) to drop:
+    # 1 guaranteed fat Gold pile (3.5x normal pile size) + 2.5 mean focused non-gold drops at P1
+    # (1 guaranteed 'Chest Roll' + 3x 50%-NoDrop 'Chest Bonus', scaling cleanly in Co-Op):
+    # Gem/Rune, Jewelry, Act-scaled Healing/Mana Potions, Identify Scrolls, Elixirs,
+    # Tier-matched Lockbox Keys & Soul Totems, and 2.5% Lockboxes.
+    # (NEVER weapons/armor, rejuvs, Town Portal scrolls, or deprecated junk.)
+    chest_gold_item = f'"gld,mul={int(round(gold_mult * 3.5))}"'
+    chest_gold_item_nm = f'"gld,mul={int(round(gold_mult_nm * 3.5))}"'
+    chest_gold_item_h = f'"gld,mul={int(round(gold_mult_h * 3.5))}"'
+
+    def _chest_gold_for_tc(tc_str: str) -> str:
+        if "(H)" in tc_str:
+            return chest_gold_item_h
+        if "(N)" in tc_str:
+            return chest_gold_item_nm
+        return chest_gold_item
+
+    # (hp_c, mp_c, wm_c, yp_c, vp_c, key_c, totem_c)
     chest_potions_by_act = {
-        "Act 1": ("hp1", "mp1", "wms", "yps", "vps"),
-        "Act 2": ("hp1", "mp1", "wms", "yps", "vps"),
-        "Act 3": ("hp1", "mp1", "wms", "yps", "vps"),
-        "Act 4": ("hp2", "mp2", "wms", "yps", "vps"),
-        "Act 5": ("hp2", "mp2", "wms", "yps", "vps"),
-        "Act 1 (N)": ("hp3", "mp3", "wm2", "yp2", "vp2"),
-        "Act 2 (N)": ("hp3", "mp3", "wm2", "yp2", "vp2"),
-        "Act 3 (N)": ("hp4", "mp4", "wm2", "yp2", "vp2"),
-        "Act 4 (N)": ("hp4", "mp4", "wm2", "yp2", "vp2"),
-        "Act 5 (N)": ("hp4", "mp4", "wm2", "yp2", "vp2"),
-        "Act 1 (H)": ("hp5", "mp5", "wm3", "yp3", "vp3"),
-        "Act 2 (H)": ("hp5", "mp5", "wm3", "yp3", "vp3"),
-        "Act 3 (H)": ("hp5", "mp5", "wm3", "yp3", "vp3"),
-        "Act 4 (H)": ("hp5", "mp5", "wm3", "yp3", "vp3"),
-        "Act 5 (H)": ("hp5", "mp5", "wm3", "yp3", "vp3"),
+        "Act 1": ("hp1", "mp1", "wms", "yps", "vps", "key", "me1"),
+        "Act 2": ("hp1", "mp1", "wms", "yps", "vps", "key", "me1"),
+        "Act 3": ("hp1", "mp1", "wms", "yps", "vps", "key", "me1"),
+        "Act 4": ("hp2", "mp2", "wms", "yps", "vps", "key", "me1"),
+        "Act 5": ("hp2", "mp2", "wms", "yps", "vps", "key", "me1"),
+        "Act 1 (N)": ("hp3", "mp3", "wm2", "yp2", "vp2", "ky2", "me2"),
+        "Act 2 (N)": ("hp3", "mp3", "wm2", "yp2", "vp2", "ky2", "me2"),
+        "Act 3 (N)": ("hp4", "mp4", "wm2", "yp2", "vp2", "ky2", "me2"),
+        "Act 4 (N)": ("hp4", "mp4", "wm2", "yp2", "vp2", "ky2", "me2"),
+        "Act 5 (N)": ("hp4", "mp4", "wm2", "yp2", "vp2", "ky2", "me2"),
+        "Act 1 (H)": ("hp5", "mp5", "wm3", "yp3", "vp3", "ky3", "me3"),
+        "Act 2 (H)": ("hp5", "mp5", "wm3", "yp3", "vp3", "ky3", "me3"),
+        "Act 3 (H)": ("hp5", "mp5", "wm3", "yp3", "vp3", "ky3", "me3"),
+        "Act 4 (H)": ("hp5", "mp5", "wm3", "yp3", "vp3", "ky3", "me3"),
+        "Act 5 (H)": ("hp5", "mp5", "wm3", "yp3", "vp3", "ky3", "me3"),
     }
     QA_FORCE_CHEST_LOCKBOX = False
     chest_anchor_idx = next(
         i for i, r in enumerate(rows) if r["Treasure Class"] == "Act 1 Chest A"
     )
-    for act_p, (hp_c, mp_c, wm_c, yp_c, vp_c) in chest_potions_by_act.items():
-        jewelry_tc = "Jewelry A" if act_p == "Act 1" else "Jewelry C"
-        chest_Pool = [
-            (_gold_for_tc(act_p), "160"),
-            (f"{act_p} GemRune", "30"),
-            (jewelry_tc, "20"),
-            (hp_c, "7"),
-            (mp_c, "7"),
-            (wm_c, "2"),
-            (yp_c, "2"),
-            (vp_c, "2"),
-            (f"{act_p} Lockbox", "10"),
-        ]
-        roll_tc_name = f"{act_p} Chest Roll"
-        if roll_tc_name not in by_tc:
-            roll_row = _make_blank_row(headers, roll_tc_name)
-            roll_row["Picks"] = "1"
-            roll_row["NoDrop"] = "0"
-            _set_items(roll_row, chest_Pool)
-            rows.insert(chest_anchor_idx, roll_row)
-            by_tc[roll_tc_name] = roll_row
+    chest_sub_suffixes = ("Chest Elixirs", "Chest Supplies", "Chest Roll", "Chest Bonus")
+
+    def _insert_chest_sub_tc(name: str, picks: str, nodrop: str, items: List[Tuple[str, str]]) -> None:
+        nonlocal chest_anchor_idx
+        if name not in by_tc:
+            sub_row = _make_blank_row(headers, name)
+            sub_row["Picks"] = picks
+            sub_row["NoDrop"] = nodrop
+            _set_items(sub_row, items)
+            rows.insert(chest_anchor_idx, sub_row)
+            by_tc[name] = sub_row
             chest_anchor_idx += 1
 
-        pair_tc_name = f"{act_p} Chest Pair"
-        if pair_tc_name not in by_tc:
-            pair_row = _make_blank_row(headers, pair_tc_name)
-            pair_row["Picks"] = "2"
-            pair_row["NoDrop"] = "240"
-            _set_items(pair_row, chest_Pool)
-            rows.insert(chest_anchor_idx, pair_row)
-            by_tc[pair_tc_name] = pair_row
-            chest_anchor_idx += 1
+    for act_p, (hp_c, mp_c, wm_c, yp_c, vp_c, key_c, totem_c) in chest_potions_by_act.items():
+        jewelry_tc = "Jewelry A" if act_p == "Act 1" else "Jewelry C"
+        elixirs_tc = f"{act_p} Chest Elixirs"
+        supplies_tc = f"{act_p} Chest Supplies"
+        _insert_chest_sub_tc(elixirs_tc, "1", "0", [(wm_c, "1"), (yp_c, "1"), (vp_c, "1")])
+        _insert_chest_sub_tc(supplies_tc, "1", "0", [(key_c, "2"), (totem_c, "1")])
+
+        # Non-gold focused chest loot pool (total weight = 1000):
+        # 31.0% GemRune, 21.0% Jewelry, 14.0% Healing Potions, 9.0% Identify Scrolls,
+        # 7.5% Mana Potions, 7.5% Elixirs, 7.5% Supplies (5.0% Key / 2.5% Totem), 2.5% Lockbox.
+        chest_loot_pool = [
+            (f"{act_p} GemRune", "310"),
+            (jewelry_tc, "210"),
+            (hp_c, "140"),
+            ("isc", "90"),
+            (mp_c, "75"),
+            (elixirs_tc, "75"),
+            (supplies_tc, "75"),
+            (f"{act_p} Lockbox", "25"),
+        ]
+        _insert_chest_sub_tc(f"{act_p} Chest Roll", "1", "0", chest_loot_pool)
+        _insert_chest_sub_tc(f"{act_p} Chest Bonus", "1", "1000", chest_loot_pool)
 
     for r in rows:
         tc = r["Treasure Class"]
-        if "Chest" in tc and not tc.endswith(("Chest Roll", "Chest Pair")):
+        if "Chest" in tc and not tc.endswith(chest_sub_suffixes):
             matched_act = next(
                 (act_p for act_p in chest_potions_by_act if tc.startswith(f"{act_p} Chest")),
                 "Act 1",
@@ -680,16 +698,16 @@ def build_treasureclass(cfg: dict) -> str:
                 r["NoDrop"] = "0"
                 _set_items(r, [(f"{matched_act} Lockbox", "100")])
             else:
-                # Picks = -6 with 2x 'Act X Chest Roll' (1 guaranteed drop each = 2 floor)
-                # + 4x 'Act X Chest Pair' (2 picks at 50% NoDrop each = 0..8 bonus drops, mean 4.0 at P1)
-                # Preserves exact P1 mean of 6.00 drops while scaling to 8.00 (P2) .. 9.75 (P5) in co-op.
-                r["Picks"] = "-6"
+                # Picks = -5: 1x fat Gold pile (3.5x) + 1x guaranteed 'Chest Roll'
+                # + 3x 50%-NoDrop 'Chest Bonus' -> 1 gold + 2.5 mean loot at P1 (scaling to ~3.8 in P5).
+                r["Picks"] = "-5"
                 r["NoDrop"] = "0"
                 _set_items(
                     r,
                     [
-                        (f"{matched_act} Chest Roll", "2"),
-                        (f"{matched_act} Chest Pair", "4"),
+                        (_chest_gold_for_tc(matched_act), "1"),
+                        (f"{matched_act} Chest Roll", "1"),
+                        (f"{matched_act} Chest Bonus", "3"),
                     ],
                 )
 

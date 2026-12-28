@@ -1008,7 +1008,7 @@ def _get_monster_affinity(
             return ("Co", 1, "Li", 1)
         return ("Co", t_weak, "Li", 2)
     if base_id == "scarab1":
-        return ("Co", 2, "Li", 2)
+        return ("Co", 1, "Li", 2)
     if base_id == "bloodlord1":
         return ("Ma", 2, "Dm", 2)
     if base_id == "siegebeast1":

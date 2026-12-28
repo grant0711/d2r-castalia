@@ -54,7 +54,7 @@
         },
         "skills.txt": {
           "Frozen Orb": {
-            "aurafilter": "3",
+            "aurafilter": "42371",
             "aurastate": "",
             "auratargetstate": "sorc_tempo",
             "aurarangecalc": "2",
@@ -240,7 +240,7 @@
         },
         "skills.txt": {
           "Frozen Orb": {
-            "aurafilter": "3",
+            "aurafilter": "42371",
             "aurastate": "",
             "auratargetstate": "sorc_tempo",
             "aurarangecalc": "2",

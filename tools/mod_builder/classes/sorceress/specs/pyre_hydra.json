@@ -131,7 +131,7 @@
             "EMaxLev4": "79",
             "EMaxLev5": "148",
             "EDmgSymPerCalc": "(skill('Inferno'.blvl) + skill('Fire Ball'.blvl)) * 10",
-            "aurafilter": "3",
+            "aurafilter": "42371",
             "aurastate": "",
             "auratargetstate": "sorc_tempo",
             "auralencalc": "100",

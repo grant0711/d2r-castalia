@@ -67,7 +67,7 @@
             "srvmissilea": "pulse_ring_nova",
             "srvmissileb": "pulse_ring_nova",
             "cltmissilea": "pulse_ring_nova",
-            "aurafilter": "3",
+            "aurafilter": "42371",
             "aurastate": "",
             "auratargetstate": "sorc_tempo",
             "auralencalc": "75",

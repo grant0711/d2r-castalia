@@ -88,6 +88,7 @@ MONSTER_MISSILE_CLONES = [
     ("mon_glacialspike", "glacialspike", "MonGlacialSpike"),
     ("mon_lightningbolt", "lightningbolt", "MonLightning"),
     ("mon_chillingarmorbolt", "chillingarmorbolt", "MonChillingArmor"),
+    ("mon_slinger_gascloud", "rancidgascloud", ""),
 ]
 
 
@@ -115,6 +116,11 @@ def apply_skill_missile_updates(rows_by_name: Dict[str, Dict[str, str]], rows: l
             mr["*eol"] = "0"
             rows.append(mr)
             rows_by_name[new_m] = mr
+        # Isolate Act 2 Slinger gas potion (pantherpotgreen) from Castalia's reworked player Miasma
+        # cloud (rancidgascloud) so Lost City Slingers throw a vanilla green poison cloud with no knockback.
+        if "pantherpotgreen" in rows_by_name and "mon_slinger_gascloud" in rows_by_name:
+            rows_by_name["pantherpotgreen"]["HitSubMissile1"] = "mon_slinger_gascloud"
+            rows_by_name["pantherpotgreen"]["CltHitSubMissile1"] = "mon_slinger_gascloud"
 
 
 def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
@@ -694,7 +700,8 @@ def build_skills_all(cfg: dict) -> str:
     for eng in CLASS_ENGINES:
         hd_pairs.extend(eng.hd_missile_pairs())
     for new_m, van_m, _ in MONSTER_MISSILE_CLONES:
-        hd_pairs.append((new_m, van_m))
+        hd_target = "poison_sparks" if van_m == "rancidgascloud" else van_m
+        hd_pairs.append((new_m, hd_target))
     p15 = update_mod_hd_missiles_json(hd_pairs)
     p16 = _build_chargeboltsentry_hd()
     p17 = _build_asskilltree_pair()

@@ -178,7 +178,7 @@
             "srvmissilea": "backdraft_maker",
             "srvmissileb": "",
             "cltmissilea": "backdraft_center",
-            "aurafilter": "3",
+            "aurafilter": "42371",
             "auratargetstate": "backdraft_slow",
             "auralencalc": "(75 + lvl * 2 + (((stat('skill_handofathena'.accr) + (((stat('target0'.accr) / 1000) == 1) ? 1 : 0)) > 0) ? 25 : 0)) * (100 + stat('conversion_maxhp'.accr)) * 2 / 300",
             "aurarangecalc": "((stat('skill_frenzy'.accr) + stat('skill_decrepify'.accr)) > 0) ? 0 : ((3 + (lvl - 1) / 9 + (((stat('skill_handofathena'.accr) + (((stat('target0'.accr) / 1000) == 1) ? 1 : 0)) > 0) ? 2 : 0)) * (100 + stat('ironmaiden_level'.accr)) * 5 / 600)",

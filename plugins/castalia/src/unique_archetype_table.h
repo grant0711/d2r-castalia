@@ -901,11 +901,11 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 4u, { 0, 0, 0, 0, 0, 0 } }, // [88] swarm2
     { 4u, { 0, 0, 0, 0, 0, 0 } }, // [89] swarm3
     { 4u, { 0, 0, 0, 0, 0, 0 } }, // [90] swarm4
-    { 0u, { 0, 0, 0, 2, -2, 0 } }, // [91] scarab1
-    { 0u, { 0, 0, 0, 2, -2, 0 } }, // [92] scarab2
-    { 0u, { 0, 0, 0, 2, -2, 0 } }, // [93] scarab3
-    { 0u, { 0, 0, 0, 2, -2, 0 } }, // [94] scarab4
-    { 0u, { 0, 0, 0, 2, -2, 0 } }, // [95] scarab5
+    { 0u, { 0, 0, 0, 2, -1, 0 } }, // [91] scarab1
+    { 0u, { 0, 0, 0, 2, -1, 0 } }, // [92] scarab2
+    { 0u, { 0, 0, 0, 2, -1, 0 } }, // [93] scarab3
+    { 0u, { 0, 0, 0, 2, -1, 0 } }, // [94] scarab4
+    { 0u, { 0, 0, 0, 2, -1, 0 } }, // [95] scarab5
     { 2u, { 0, 0, -1, 0, 0, 2 } }, // [96] mummy1
     { 2u, { 0, 0, -1, 0, 0, 2 } }, // [97] mummy2
     { 2u, { 0, 0, -1, 0, 0, 2 } }, // [98] mummy3
@@ -1464,8 +1464,8 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 0u, { -1, 0, 0, 1, 0, 0 } }, // [651] batdemon7
     { 0u, { 2, -2, 0, 0, 0, 0 } }, // [652] bloodlord6
     { 0u, { 2, -2, 0, 0, 0, 0 } }, // [653] bloodlord7
-    { 0u, { 0, 0, 0, 2, -2, 0 } }, // [654] scarab6
-    { 0u, { 0, 0, 0, 2, -2, 0 } }, // [655] scarab7
+    { 0u, { 0, 0, 0, 2, -1, 0 } }, // [654] scarab6
+    { 0u, { 0, 0, 0, 2, -1, 0 } }, // [655] scarab7
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [656] fetish6
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [657] fetish7
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [658] fetish8
@@ -1528,7 +1528,7 @@ inline constexpr MonsterHudMeta kMonsterHudMeta[kClassArchetypePoolCount] = {
     { 4u, { 0, 0, 0, 0, 0, 0 } }, // [715] swarm5
     { 0u, { 0, 0, 0, 0, 0, 1 } }, // [716] sandmaggot7
     { 0u, { 0, 0, -2, 0, 0, 2 } }, // [717] arach7
-    { 0u, { 0, 0, 0, 2, -2, 0 } }, // [718] scarab8
+    { 0u, { 0, 0, 0, 2, -1, 0 } }, // [718] scarab8
     { 1u, { -2, 0, 0, 0, 0, 0 } }, // [719] succubus8
     { 1u, { -1, 1, 0, 0, 0, 0 } }, // [720] succubuswitch9
     { 1u, { 0, 0, 0, 0, 0, 0 } }, // [721] corruptrogue6

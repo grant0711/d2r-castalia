@@ -152,7 +152,7 @@
             "EMaxLev4": "178",
             "EMaxLev5": "325",
             "EDmgSymPerCalc": "(stat('maxstamina'.accr)==0)?(lvl*20):((skill('Fire Ball'.blvl)+skill('Hydra'.blvl))*10)",
-            "aurafilter": "3",
+            "aurafilter": "42371",
             "aurastate": "",
             "auratargetstate": "sorc_tempo",
             "auralencalc": "100",

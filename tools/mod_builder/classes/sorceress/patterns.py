@@ -125,7 +125,7 @@ SKILL_FUNCS: List[Dict[str, str]] = [
         "name": "Cursor Ground Vortex / Field + Target Debuff State",
         "missile_cols": "srvmissilea = maker/delay missile (pSrvHitFunc=11 -> HitSubMissile1 = center); cltmissilea = center missile (pCltDoFunc=48)",
         "calcs": (
-            "aurafilter=3, auratargetstate=<debuff_state>, aurarangecalc=<radius>, auralencalc=<frames>, aurastat1..6=<debuffs>; "
+            "aurafilter=42371, auratargetstate=<debuff_state>, aurarangecalc=<radius>, auralencalc=<frames>, aurastat1..6=<debuffs>; "
             "calc1 / cltcalc1 = ground patch & pull/explosion radius; calc2 / cltcalc2 = ground submissile spawn interval (frames)"
         ),
         "proven_in": "backdraft (Fire Wall), permafrost (Ice Blast), tesla_field (Static Field)",

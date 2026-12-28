@@ -152,7 +152,7 @@
             "warp": "1",
             "srvmissilea": "phase_step_warp",
             "cltmissilea": "phase_step_warp",
-            "aurafilter": "3",
+            "aurafilter": "42371",
             "aurastate": "",
             "auratargetstate": "sorc_tempo",
             "auralencalc": "75",

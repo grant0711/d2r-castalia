@@ -67,7 +67,7 @@
             "srvmissilea": "hoarfrost_burst_nova",
             "srvmissileb": "hoarfrost_burst_nova",
             "cltmissilea": "hoarfrost_burst_nova",
-            "aurafilter": "3",
+            "aurafilter": "42371",
             "aurastate": "",
             "auratargetstate": "sorc_tempo",
             "aurarangecalc": "2",

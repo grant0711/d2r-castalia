@@ -178,7 +178,7 @@
             "EMaxLev4": "573",
             "EMaxLev5": "1048",
             "EDmgSymPerCalc": "skill('Fire Wall'.blvl) * 18 + skill('Fire Ball'.blvl) * 6",
-            "aurafilter": "3",
+            "aurafilter": "42371",
             "aurastate": "",
             "auratargetstate": "sorc_tempo",
             "auralencalc": "100",

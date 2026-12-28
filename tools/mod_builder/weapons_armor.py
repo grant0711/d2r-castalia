@@ -506,20 +506,22 @@ def build_weapons(cfg: dict) -> str:
                 row["minmisdam"] = "1"
                 row["maxmisdam"] = "3"
                 _set_vendor_stock(row, alchemists, "1", "1")
-                row["NightmareUpgrade"] = "opm"
-                row["HellUpgrade"] = "ops"
+                row["NightmareUpgrade"] = "xxx"
+                row["HellUpgrade"] = "xxx"
             elif code == "opm":
                 row["name"] = "Greater Concussion Bomb"
                 row["cost"] = "1200"
                 row["minmisdam"] = "8"
                 row["maxmisdam"] = "15"
+                _set_vendor_stock(row, alchemists, "1", "1")
                 row["NightmareUpgrade"] = "xxx"
-                row["HellUpgrade"] = "ops"
+                row["HellUpgrade"] = "xxx"
             elif code == "ops":
                 row["name"] = "Supreme Concussion Bomb"
                 row["cost"] = "4000"
                 row["minmisdam"] = "25"
                 row["maxmisdam"] = "45"
+                _set_vendor_stock(row, alchemists, "1", "1")
                 row["NightmareUpgrade"] = "xxx"
                 row["HellUpgrade"] = "xxx"
             elif code == "gpl":
@@ -528,20 +530,22 @@ def build_weapons(cfg: dict) -> str:
                 row["minmisdam"] = "1"
                 row["maxmisdam"] = "3"
                 _set_vendor_stock(row, alchemists, "1", "1")
-                row["NightmareUpgrade"] = "gpm"
-                row["HellUpgrade"] = "gps"
+                row["NightmareUpgrade"] = "xxx"
+                row["HellUpgrade"] = "xxx"
             elif code == "gpm":
                 row["name"] = "Greater Choking Miasma"
                 row["cost"] = "1200"
                 row["minmisdam"] = "8"
                 row["maxmisdam"] = "14"
+                _set_vendor_stock(row, alchemists, "1", "1")
                 row["NightmareUpgrade"] = "xxx"
-                row["HellUpgrade"] = "gps"
+                row["HellUpgrade"] = "xxx"
             elif code == "gps":
                 row["name"] = "Supreme Choking Miasma"
                 row["cost"] = "4000"
                 row["minmisdam"] = "25"
                 row["maxmisdam"] = "40"
+                _set_vendor_stock(row, alchemists, "1", "1")
                 row["NightmareUpgrade"] = "xxx"
                 row["HellUpgrade"] = "xxx"
             continue

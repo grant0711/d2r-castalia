@@ -87,14 +87,11 @@ def build_misc(cfg: dict) -> str:
         hrow["spelldesccalc"] = ""
         hrow["UsageConditionCalc"] = "(stat('hpregen'.accr)<300)"
         _clear_vendors(hrow)
+        hrow["PermStoreItem"] = "1"
         hrow["NightmareUpgrade"] = "xxx"
         hrow["HellUpgrade"] = "xxx"
-        if tier == 1:
-            # Slot 1: Minor Healing Potion stays stocked at all 5 Acts across Normal, Nightmare, and Hell
-            _set_vendor_stock(hrow, all_hp_vendors, "1", "1")
-        elif tier == 2:
-            # Slot 2 (Act 4-5): Light Healing Potion unlocked in Normal Act 4-5 and stays in NM & Hell
-            _set_vendor_stock(hrow, act4_5_pot_vendors, "1", "1")
+        # Stock all 5 Health Potion tiers directly across all difficulties (gold cost gates early tiers)
+        _set_vendor_stock(hrow, all_hp_vendors, "1", "1")
 
         # Mana Potion mp1..mp5: uses pSpell=6 with custom state `mp_cooldown` (75 frames = 3.0s)
         # so the engine does NOT cancel early at 100% Mana, restores mp_cap over 3.0s via flat
@@ -116,64 +113,55 @@ def build_misc(cfg: dict) -> str:
         mrow["spelldesccalc"] = ""
         mrow["UsageConditionCalc"] = "(stat('item_find_gems_bytime'.accr)<1)"
         _clear_vendors(mrow)
+        mrow["PermStoreItem"] = "1"
         mrow["NightmareUpgrade"] = "xxx"
         mrow["HellUpgrade"] = "xxx"
-        if tier == 1:
-            _set_vendor_stock(mrow, all_mp_vendors, "1", "1")
-        elif tier == 2:
-            _set_vendor_stock(mrow, act4_5_pot_vendors, "1", "1")
+        # Stock all 5 Mana Potion tiers directly across all difficulties (gold cost gates early tiers)
+        _set_vendor_stock(mrow, all_mp_vendors, "1", "1")
 
-    # Build 5-slot cumulative vendor potion helper rows so each newly unlocked tier appears
-    # alongside all previously unlocked cheaper tiers (mirroring the Lockbox Key slot matrix):
-    # - Act 1-3 Normal: 5x Tier 1 -> NM: Tier 1, 2, 3 -> Hell: Tier 1, 2, 3, 4, 5
-    # - Act 4-5 Normal: Tier 1 + 4x Tier 2 -> NM: Tier 1, 2, 3, 4 -> Hell: Tier 1, 2, 3, 4, 5
-    act1_3_slot_specs = [
-        ("a", "2", "2"),  # Slot 2 (Act 1-3): Minor in Normal -> Light in NM & Hell
-        ("b", "3", "3"),  # Slot 3 (Act 1-3): Minor in Normal -> Standard in NM & Hell
-        ("c", "3", "4"),  # Slot 4 (Act 1-3): Minor in Normal -> Standard in NM -> Greater in Hell
-        ("d", "3", "5"),  # Slot 5 (Act 1-3): Minor in Normal -> Standard in NM -> Super in Hell
-    ]
-    for sfx, nm_t, hell_t in act1_3_slot_specs:
+    # Keep legacy vendor potion helper codes dormant (unstocked, spawnable=0) so existing .d2s
+    # saves holding old Normal/NM helper potions still load cleanly while vendors sell canonical
+    # hp1..hp5 / mp1..mp5 codes that stack directly into the Shared Stash Materials Tab.
+    for sfx in ("a", "b", "c", "d"):
         hr = dict(rows_by_code["hp1"])
         hr["code"] = f"h1{sfx}"
         hr["namestr"] = f"h1{sfx}"
         _clear_vendors(hr)
-        _set_vendor_stock(hr, act1_3_hp_vendors, "1", "1")
-        hr["NightmareUpgrade"] = f"hp{nm_t}"
-        hr["HellUpgrade"] = f"hp{hell_t}"
+        hr["PermStoreItem"] = "0"
+        hr["spawnable"] = "0"
+        hr["NightmareUpgrade"] = "xxx"
+        hr["HellUpgrade"] = "xxx"
         potion_helper_rows.append(hr)
 
         mr = dict(rows_by_code["mp1"])
         mr["code"] = f"m1{sfx}"
         mr["namestr"] = f"m1{sfx}"
         _clear_vendors(mr)
-        _set_vendor_stock(mr, act1_3_mp_vendors, "1", "1")
-        mr["NightmareUpgrade"] = f"mp{nm_t}"
-        mr["HellUpgrade"] = f"mp{hell_t}"
+        mr["PermStoreItem"] = "0"
+        mr["spawnable"] = "0"
+        mr["NightmareUpgrade"] = "xxx"
+        mr["HellUpgrade"] = "xxx"
         potion_helper_rows.append(mr)
 
-    act4_5_slot_specs = [
-        ("b", "3", "3"),  # Slot 3 (Act 4-5): Light in Normal -> Standard in NM & Hell
-        ("c", "4", "4"),  # Slot 4 (Act 4-5): Light in Normal -> Greater in NM & Hell
-        ("d", "4", "5"),  # Slot 5 (Act 4-5): Light in Normal -> Greater in NM -> Super in Hell
-    ]
-    for sfx, nm_t, hell_t in act4_5_slot_specs:
+    for sfx in ("b", "c", "d"):
         hr = dict(rows_by_code["hp2"])
         hr["code"] = f"h2{sfx}"
         hr["namestr"] = f"h2{sfx}"
         _clear_vendors(hr)
-        _set_vendor_stock(hr, act4_5_pot_vendors, "1", "1")
-        hr["NightmareUpgrade"] = f"hp{nm_t}"
-        hr["HellUpgrade"] = f"hp{hell_t}"
+        hr["PermStoreItem"] = "0"
+        hr["spawnable"] = "0"
+        hr["NightmareUpgrade"] = "xxx"
+        hr["HellUpgrade"] = "xxx"
         potion_helper_rows.append(hr)
 
         mr = dict(rows_by_code["mp2"])
         mr["code"] = f"m2{sfx}"
         mr["namestr"] = f"m2{sfx}"
         _clear_vendors(mr)
-        _set_vendor_stock(mr, act4_5_pot_vendors, "1", "1")
-        mr["NightmareUpgrade"] = f"mp{nm_t}"
-        mr["HellUpgrade"] = f"mp{hell_t}"
+        mr["PermStoreItem"] = "0"
+        mr["spawnable"] = "0"
+        mr["NightmareUpgrade"] = "xxx"
+        mr["HellUpgrade"] = "xxx"
         potion_helper_rows.append(mr)
 
     # 2. Identify Scrolls/Tomes (sold exclusively by each Act's Mystic/Sage);
@@ -244,9 +232,10 @@ def build_misc(cfg: dict) -> str:
     wms["spelldescstr"] = "ModElixirDesc"
     wms["spelldesccalc"] = ""
     _clear_vendors(wms)
+    wms["PermStoreItem"] = "1"
     _set_vendor_stock(wms, elixir_vendors, "1", "1")
-    wms["NightmareUpgrade"] = "wm2"
-    wms["HellUpgrade"] = "wm3"
+    wms["NightmareUpgrade"] = "xxx"
+    wms["HellUpgrade"] = "xxx"
 
     wm2 = dict(wms)
     wm2["name"] = "Greater Thawing Elixir"
@@ -256,8 +245,10 @@ def build_misc(cfg: dict) -> str:
     wm2["calc1"] = "40"
     wm2["calc2"] = "7"
     _clear_vendors(wm2)
+    wm2["PermStoreItem"] = "1"
+    _set_vendor_stock(wm2, elixir_vendors, "1", "1")
     wm2["NightmareUpgrade"] = "xxx"
-    wm2["HellUpgrade"] = "wm3"
+    wm2["HellUpgrade"] = "xxx"
 
     wm3 = dict(wms)
     wm3["name"] = "Supreme Thawing Elixir"
@@ -267,6 +258,8 @@ def build_misc(cfg: dict) -> str:
     wm3["calc1"] = "50"
     wm3["calc2"] = "10"
     _clear_vendors(wm3)
+    wm3["PermStoreItem"] = "1"
+    _set_vendor_stock(wm3, elixir_vendors, "1", "1")
     wm3["NightmareUpgrade"] = "xxx"
     wm3["HellUpgrade"] = "xxx"
     new_rows.extend([wm2, wm3])
@@ -288,9 +281,10 @@ def build_misc(cfg: dict) -> str:
     yps["spelldescstr"] = "ModElixirDesc"
     yps["spelldesccalc"] = ""
     _clear_vendors(yps)
+    yps["PermStoreItem"] = "1"
     _set_vendor_stock(yps, elixir_vendors, "1", "1")
-    yps["NightmareUpgrade"] = "yp2"
-    yps["HellUpgrade"] = "yp3"
+    yps["NightmareUpgrade"] = "xxx"
+    yps["HellUpgrade"] = "xxx"
 
     yp2 = dict(yps)
     yp2["name"] = "Greater Antidote Elixir"
@@ -300,8 +294,10 @@ def build_misc(cfg: dict) -> str:
     yp2["calc1"] = "40"
     yp2["calc2"] = "7"
     _clear_vendors(yp2)
+    yp2["PermStoreItem"] = "1"
+    _set_vendor_stock(yp2, elixir_vendors, "1", "1")
     yp2["NightmareUpgrade"] = "xxx"
-    yp2["HellUpgrade"] = "yp3"
+    yp2["HellUpgrade"] = "xxx"
 
     yp3 = dict(yps)
     yp3["name"] = "Supreme Antidote Elixir"
@@ -311,6 +307,8 @@ def build_misc(cfg: dict) -> str:
     yp3["calc1"] = "50"
     yp3["calc2"] = "10"
     _clear_vendors(yp3)
+    yp3["PermStoreItem"] = "1"
+    _set_vendor_stock(yp3, elixir_vendors, "1", "1")
     yp3["NightmareUpgrade"] = "xxx"
     yp3["HellUpgrade"] = "xxx"
     new_rows.extend([yp2, yp3])
@@ -340,9 +338,10 @@ def build_misc(cfg: dict) -> str:
     vps["spelldescstr"] = "ModElixirDesc"
     vps["spelldesccalc"] = ""
     _clear_vendors(vps)
+    vps["PermStoreItem"] = "1"
     _set_vendor_stock(vps, elixir_vendors, "1", "1")
-    vps["NightmareUpgrade"] = "vp2"
-    vps["HellUpgrade"] = "vp3"
+    vps["NightmareUpgrade"] = "xxx"
+    vps["HellUpgrade"] = "xxx"
 
     vp2 = dict(vps)
     vp2["name"] = "Greater Stamina Elixir"
@@ -352,8 +351,10 @@ def build_misc(cfg: dict) -> str:
     vp2["calc1"] = "65"
     vp2["calc2"] = "50"
     _clear_vendors(vp2)
+    vp2["PermStoreItem"] = "1"
+    _set_vendor_stock(vp2, elixir_vendors, "1", "1")
     vp2["NightmareUpgrade"] = "xxx"
-    vp2["HellUpgrade"] = "vp3"
+    vp2["HellUpgrade"] = "xxx"
 
     vp3 = dict(vps)
     vp3["name"] = "Supreme Stamina Elixir"
@@ -363,6 +364,8 @@ def build_misc(cfg: dict) -> str:
     vp3["calc1"] = "90"
     vp3["calc2"] = "65"
     _clear_vendors(vp3)
+    vp3["PermStoreItem"] = "1"
+    _set_vendor_stock(vp3, elixir_vendors, "1", "1")
     vp3["NightmareUpgrade"] = "xxx"
     vp3["HellUpgrade"] = "xxx"
     new_rows.extend([vp2, vp3])
@@ -394,24 +397,20 @@ def build_misc(cfg: dict) -> str:
     krow["spelldescstr"] = "ModKeyDesc1"
     krow["spelldesccolor"] = "8"
 
-    # Slot 1 (key): Crude Lockbox Key in Normal, Nightmare, and Hell
+    # Stock all 3 Lockbox Key tiers directly across all difficulties (gold cost gates early tiers)
     _set_vendor_stock(krow, key_vendors, "1", "1")
 
-    # Slot 2 (ky0): Crude Lockbox Key in Normal -> upgrades to Iron Lockbox Key (ky2) in Nightmare & Hell
-    ky0 = dict(krow)
-    ky0["code"] = "ky0"
-    ky0["namestr"] = "ky0"
-    ky0["NightmareUpgrade"] = "ky2"
-    ky0["HellUpgrade"] = "ky2"
-    new_rows.append(ky0)
-
-    # Slot 3 (ky1): Crude Lockbox Key in Normal & Nightmare -> upgrades to Ornate Lockbox Key (ky3) in Hell
-    ky1 = dict(krow)
-    ky1["code"] = "ky1"
-    ky1["namestr"] = "ky1"
-    ky1["NightmareUpgrade"] = "xxx"
-    ky1["HellUpgrade"] = "ky3"
-    new_rows.append(ky1)
+    # Keep legacy key helper codes (ky0, ky1) dormant (unstocked, spawnable=0) for .d2s save compatibility
+    for legacy_k in ("ky0", "ky1"):
+        lk = dict(krow)
+        _clear_vendors(lk)
+        lk["code"] = legacy_k
+        lk["namestr"] = legacy_k
+        lk["PermStoreItem"] = "0"
+        lk["spawnable"] = "0"
+        lk["NightmareUpgrade"] = "xxx"
+        lk["HellUpgrade"] = "xxx"
+        new_rows.append(lk)
 
     for ktier in (2, 3):
         ktinfo = LOCKBOX_TIER_INFO[ktier]
@@ -422,6 +421,7 @@ def build_misc(cfg: dict) -> str:
         knew["namestr"] = ktinfo["key_code"]
         knew["cost"] = ktinfo["key_cost"]
         knew["PermStoreItem"] = "1"
+        _set_vendor_stock(knew, key_vendors, "1", "1")
         knew["NightmareUpgrade"] = "xxx"
         knew["HellUpgrade"] = "xxx"
         knew["spelldescstr"] = f"ModKeyDesc{ktier}"
@@ -619,6 +619,37 @@ def build_misc(cfg: dict) -> str:
         new_rows.append(trow)
 
     rows.extend(new_rows)
+
+    # ── Shared Stash Materials Tab (26 Castalia Consumables / Supplies) ───────
+    # Disable all 23 removed vanilla Materials Tab items (Uber keys/organs,
+    # essences, tokens, rejuvenation potions, D2R 3.0 statues) and enable
+    # AdvancedStashStackable=1 on Castalia's 26 active consumables/supplies.
+    removed_vanilla_materials = {
+        "pk1", "pk2", "pk3",
+        "ua1", "ua2", "ua3", "ua4", "ua5",
+        "dhn", "bey", "mbr",
+        "xa1", "xa2", "xa3", "xa4", "xa5",
+        "rvs", "rvl",
+        "toa", "tes", "ceh", "bet", "fed",
+    }
+    castalia_materials_codes = {
+        "wms", "wm2", "wm3",
+        "yps", "yp2", "yp3",
+        "vps", "vp2", "vp3",
+        "key", "ky2", "ky3",
+        "hp1", "hp2", "hp3", "hp4", "hp5",
+        "mp1", "mp2", "mp3", "mp4", "mp5",
+        "me1", "me2", "me3",
+        "isc",
+    }
+    if "AdvancedStashStackable" in headers:
+        for row in rows:
+            code = (row.get("code") or "").strip()
+            if code in removed_vanilla_materials:
+                row["AdvancedStashStackable"] = "0"
+            elif code in castalia_materials_codes:
+                row["AdvancedStashStackable"] = "1"
+
     return write_excel_tsv("misc.txt", headers, rows)
 
 

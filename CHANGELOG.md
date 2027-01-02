@@ -8,6 +8,23 @@ Versioning follows **Save-Aware SemVer** (`vMAJOR.MINOR.PATCH` — see [docs/sys
 
 ---
 
+## [v1.2.12] - 2027-01-02
+
+**Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)
+
+### ✨ Highlights
+- **Diegetic Magic Damage Feedback:** Every monster Magic spell and melee Magic strike now triggers a distinct arcane impact burst and chime, so you can read Magic threats by sight and sound without checking a wiki.
+- **Arcane Caster Overhaul:** Rebalanced enemy spellcasters across Acts 1–5 (Normal, Nightmare, and Hell) so ranged casters pose a consistent, readable threat throughout the campaign.
+
+### ⚖️ Balance & Gameplay
+- **Pure-Magic & Hybrid Melee Threats:** Wraiths now deal pure Magic melee damage alongside mana drain. Zakarum Zealots, Doom/Abyss Knights, and Succubi/Sirens now strike with a balanced 50/50 Physical/Magic split.
+- **Fearless Zakarum Zealots:** Act 3 Zakarum Zealots no longer flee when you outlevel them, keeping Travincal and Kurast skirmishes crisp.
+- **Skeleton Mages & Spellcasters:** Increased Skeleton Mage cast frequency across all difficulties and rebalanced Tainted, Fallen Shamans, Vampires, Storm Casters, Gloams, and Frozen Horrors.
+- **True Magic Blood Stars & Unholy Skulls:** Succubus/Siren Blood Stars and Abyss/Oblivion Knight Unholy Skulls now deal true Magic damage (instead of silent Physical), and Fire/Ice Knight skulls now show matching elemental bursts on hit.
+
+### 🐛 Bug Fixes & Polish
+- **Unraveler & Frozen Horror Spell Restoration:** Restored full Unraveler Unholy Bolt and Frozen Horror Arctic Blast scaling after isolating them from Assassin skill collisions.
+
 ## [v1.2.11] - 2026-12-28
 
 **Save Compatibility:** 🟢 Save-Compatible (drop-in safe mid-campaign)

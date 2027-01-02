@@ -15,9 +15,9 @@
             "prgcalc1": "36",
             "prgcalc2": "36",
             "prgcalc3": "36",
-            "srvmissilea": "unholybolt2",
-            "srvmissileb": "unholybolt3",
-            "srvmissilec": "unholybolt4",
+            "srvmissilea": "cobra_strike_c1",
+            "srvmissileb": "cobra_strike_c2",
+            "srvmissilec": "cobra_strike_c3",
             "auralencalc": "((par3)*(100+max(0,stat('target1'.accr)-1)/2))/100",
             "aurastat2": "item_damagetargetac",
             "aurastatcalc2": "-clc5",
@@ -26,9 +26,9 @@
             "cltprgfunc1": "15",
             "cltprgfunc2": "15",
             "cltprgfunc3": "15",
-            "cltmissilea": "unholybolt2",
-            "cltmissileb": "unholybolt3",
-            "cltmissilec": "unholybolt4",
+            "cltmissilea": "cobra_strike_c1",
+            "cltmissileb": "cobra_strike_c2",
+            "cltmissilec": "cobra_strike_c3",
             "manashift": "7",
             "mana": "3",
             "calc1": "ln12 + 3*skill('Dragon Claw'.blvl) + 2*skill('Charged Bolt Sentry'.blvl)",
@@ -80,7 +80,8 @@
           }
         },
         "missiles.txt": {
-          "unholybolt2": {
+          "cobra_strike_c1": {
+            "_clone": "unholybolt2",
             "pCltHitFunc": "10",
             "pSrvDoFunc": "2",
             "SrvCalc1": "1",
@@ -125,7 +126,8 @@
             "ProgOverlay": "cobrastrike1",
             "SubMissile1": "ass_cobra_hex_1"
           },
-          "unholybolt3": {
+          "cobra_strike_c2": {
+            "_clone": "unholybolt3",
             "pCltHitFunc": "10",
             "pSrvDoFunc": "2",
             "SrvCalc1": "1",
@@ -170,7 +172,8 @@
             "ProgOverlay": "cobrastrike2",
             "SubMissile1": "ass_cobra_hex_2"
           },
-          "unholybolt4": {
+          "cobra_strike_c3": {
+            "_clone": "unholybolt4",
             "pCltHitFunc": "10",
             "pSrvDoFunc": "2",
             "SrvCalc1": "1",

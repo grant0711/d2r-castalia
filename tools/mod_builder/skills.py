@@ -89,6 +89,8 @@ MONSTER_MISSILE_CLONES = [
     ("mon_lightningbolt", "lightningbolt", "MonLightning"),
     ("mon_chillingarmorbolt", "chillingarmorbolt", "MonChillingArmor"),
     ("mon_slinger_gascloud", "rancidgascloud", ""),
+    ("mon_frozenhorror_blast", "frozenhorror arcticblast1", "Horror Arctic Blast"),
+    ("mon_magic_melee_hit", "unholybolt1", ""),
 ]
 
 
@@ -121,6 +123,61 @@ def apply_skill_missile_updates(rows_by_name: Dict[str, Dict[str, str]], rows: l
         if "pantherpotgreen" in rows_by_name and "mon_slinger_gascloud" in rows_by_name:
             rows_by_name["pantherpotgreen"]["HitSubMissile1"] = "mon_slinger_gascloud"
             rows_by_name["pantherpotgreen"]["CltHitSubMissile1"] = "mon_slinger_gascloud"
+        if "mon_frozenhorror_blast" in rows_by_name:
+            ab = rows_by_name["mon_frozenhorror_blast"]
+            ab["MinELev2"], ab["MaxELev2"] = "3", "5"
+            ab["MinELev3"], ab["MaxELev3"] = "5", "7"
+            ab["MinELev4"], ab["MaxELev4"] = "5", "7"
+        # Diegetic Magic-damage hit feedback: apply vanilla `bonespiritexplode` burst +
+        # `paladin_holybolt_impact_1` chime to all Magic-damage monster missiles.
+        for mag_m in ("unholybolt1", "unholybolt2", "unholybolt3", "unholybolt4", "monbonespirit", "baal inferno", "succubusmiss", "undeadmissile4"):
+            if mag_m in rows_by_name:
+                rows_by_name[mag_m]["ExplosionMissile"] = "bonespiritexplode"
+                rows_by_name[mag_m]["HitSound"] = "paladin_holybolt_impact_1"
+        if "undeadmissile2" in rows_by_name:
+            rows_by_name["undeadmissile2"]["ExplosionMissile"] = "fireexplode"
+        if "undeadmissile3" in rows_by_name:
+            rows_by_name["undeadmissile3"]["ExplosionMissile"] = "iceexplode"
+        if "undeadmissile4" in rows_by_name:
+            # Convert Abyss/Oblivion Knight `SkullUnholy` from silent Physical to pure Magic
+            # and dial L1 down (-15 dmg at slvl 6) so Normal Abyss Knights land right at ~57-61 in-game.
+            um4 = rows_by_name["undeadmissile4"]
+            um4["EType"] = "mag"
+            um4["EMin"] = "7"
+            um4["EMax"] = "11"
+            um4["MinDamage"] = ""
+            um4["MaxDamage"] = ""
+            for _lv, _step in ((1, "7"), (2, "9"), (3, "10"), (4, "10"), (5, "10")):
+                um4[f"MinELev{_lv}"] = _step
+                um4[f"MaxELev{_lv}"] = _step
+                um4[f"MinLevDam{_lv}"] = ""
+                um4[f"MaxLevDam{_lv}"] = ""
+        if "succubusmiss" in rows_by_name:
+            # Convert Succubus/Siren Blood Stars from unintended Physical SrcDamage=128 to pure Magic
+            rows_by_name["succubusmiss"]["SrcDamage"] = ""
+            rows_by_name["succubusmiss"]["EType"] = "mag"
+        if "mon_magic_melee_hit" in rows_by_name:
+            mm = rows_by_name["mon_magic_melee_hit"]
+            mm["Vel"] = "48"
+            mm["MaxVel"] = "48"
+            mm["Range"] = "5"
+            mm["Size"] = "3"
+            mm["CelFile"] = "null"
+            mm["AlwaysExplode"] = ""
+            mm["CollideKill"] = "1"
+            mm["ExplosionMissile"] = "bonespiritexplode"
+            mm["HitSound"] = "paladin_holybolt_impact_1"
+            mm["TravelSound"] = ""
+            mm["EType"] = "mag"
+            # Shared melee Magic proc curve (0% Magic Res):
+            # Lv 1: 8-12 | Lv 2: 14-22 | Lv 4: 26-42 | Lv 6: 38-62 | Lv 7: 44-72
+            # Lv 9: 62-100 | Lv 11: 86-136 | Lv 12: 98-154
+            mm["EMin"] = "8"
+            mm["EMax"] = "12"
+            mm["MinELev1"], mm["MaxELev1"] = "6", "10"
+            mm["MinELev2"], mm["MaxELev2"] = "12", "18"
+            mm["MinELev3"], mm["MaxELev3"] = "16", "24"
+            mm["MinELev4"], mm["MaxELev4"] = "16", "24"
 
 
 def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
@@ -475,6 +532,7 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
     ] + MONSTER_SKILL_CLONES + [
         ("MonLowerResist", "Lower Resist"),
         ("MonHexweaverAura", "Conviction"),
+        ("MonMagicMelee", "Bone Spirit"),
     ]
     _van_to_mon_missile = {van_m: new_m for new_m, van_m, _ in MONSTER_MISSILE_CLONES}
     _existing_skills = {r.get("skill", "") for r in s_rows}
@@ -505,6 +563,37 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
             mr["aurastatcalc1"] = "0 - min(50, 20 + lvl * 2)"
             mr["aurastatcalc2"] = "0 - min(50, 20 + lvl * 2)"
             mr["aurastatcalc3"] = "0 - min(50, 20 + lvl * 2)"
+        elif mon_name == "MonChainLightning":
+            # Castalia-tuned Gloam Chain Lightning: ~11-13% Player HP/hit across N/NM/Hell @ 30% Res
+            # (threatening lightning chains without vanilla off-screen instant-kill spikes).
+            mr["EMin"] = "8"
+            mr["EMax"] = "48"
+            mr["EMinLev1"] = "4"
+            mr["EMaxLev1"] = "18"
+            mr["EMinLev2"] = "10"
+            mr["EMaxLev2"] = "36"
+            mr["EMinLev3"] = "14"
+            mr["EMaxLev3"] = "48"
+            mr["EMinLev4"] = "14"
+            mr["EMaxLev4"] = "48"
+        elif mon_name == "MonMagicMelee":
+            # Point-blank melee Magic-damage proc (used via monprop.txt hit-skill)
+            # fires invisible fast `mon_magic_melee_hit` -> single `bonespiritexplode` + chime.
+            mr["srvmissile"] = ""
+            mr["cltmissile"] = ""
+            mr["srvmissilea"] = "mon_magic_melee_hit"
+            mr["cltmissilea"] = "mon_magic_melee_hit"
+            mr["srvmissileb"] = ""
+            mr["cltmissileb"] = ""
+            mr["stsound"] = ""
+            mr["dosound"] = ""
+            mr["EType"] = ""
+            mr["EMin"] = ""
+            mr["EMax"] = ""
+            for _lv in range(1, 6):
+                mr[f"EMinLev{_lv}"] = ""
+                mr[f"EMaxLev{_lv}"] = ""
+            mr["EDmgSymPerCalc"] = ""
         elif mon_name == "MonLowerResist":
             # Castalia Hexweaver monster-only Lower Resist curse (zero player access):
             # Debuffs all 5 elemental/magic resistances (-20% @ lvl1 N, -25% @ lvl2 NM, -35% @ lvl4 H)
@@ -562,6 +651,22 @@ def build_skills_and_desc(cfg: dict) -> Tuple[str, str]:
         wa["*eol"] = "0"
         s_rows.append(wa)
         _existing_skills.add("Wither Armor")
+
+    # Isolate Act 5 Frozen Horror's Arctic Blast from Assassin Ice Sentry (which co-opted frozenhorror arcticblast1)
+    if "Horror Arctic Blast" in by_name:
+        by_name["Horror Arctic Blast"]["srvmissile"] = "mon_frozenhorror_blast"
+        by_name["Horror Arctic Blast"]["cltmissile"] = "mon_frozenhorror_blast"
+    if "DiabCold" in by_name:
+        by_name["DiabCold"]["dosound"] = "paladin_holybolt_impact_1"
+    if "SuccubusBolt" in by_name:
+        # Pure Magic Blood Star scaling (0% Magic Res): ~9.5% HP Normal, ~9.5% NM, ~10.8% Hell
+        sb = by_name["SuccubusBolt"]
+        sb["EType"] = "mag"
+        sb["EMin"], sb["EMax"] = "24", "36"
+        sb["EMinLev1"], sb["EMaxLev1"] = "7", "10"
+        sb["EMinLev2"], sb["EMaxLev2"] = "18", "24"
+        sb["EMinLev3"], sb["EMaxLev3"] = "26", "34"
+        sb["EMinLev4"], sb["EMaxLev4"] = "26", "34"
 
     p_skills = write_excel_tsv("skills.txt", s_headers, s_rows)
     p_desc = write_excel_tsv("skilldesc.txt", d_headers, d_rows)
@@ -700,7 +805,14 @@ def build_skills_all(cfg: dict) -> str:
     for eng in CLASS_ENGINES:
         hd_pairs.extend(eng.hd_missile_pairs())
     for new_m, van_m, _ in MONSTER_MISSILE_CLONES:
-        hd_target = "poison_sparks" if van_m == "rancidgascloud" else van_m
+        if van_m == "rancidgascloud":
+            hd_target = "poison_sparks"
+        elif van_m == "frozenhorror arcticblast1":
+            hd_target = "expansion_arctic_blast_ice"
+        elif new_m == "mon_magic_melee_hit":
+            hd_target = "null"
+        else:
+            hd_target = van_m
         hd_pairs.append((new_m, hd_target))
     p15 = update_mod_hd_missiles_json(hd_pairs)
     p16 = _build_chargeboltsentry_hd()

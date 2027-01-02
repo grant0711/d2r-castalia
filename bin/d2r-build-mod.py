@@ -47,8 +47,8 @@ STEPS = {
     "gems": build_gems_runes,
     "treasureclass": build_treasureclass,
     "cubemain": build_cubemain,
-    "monsters": build_monsters_all,
     "skills": build_skills_all,
+    "monsters": build_monsters_all,
     "atmosphere": lambda _cfg: build_atmosphere_addon(),
 }
 

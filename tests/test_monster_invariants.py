@@ -453,6 +453,25 @@ class TestMonsterAndSystemInvariants(unittest.TestCase):
 
         self.assertEqual(violations, [], "Crowd density ceiling violations:\n  " + "\n  ".join(violations))
 
+    def test_monprop_hit_skill_ids_match_skills_txt(self) -> None:
+        """All *_magic_melee monprop rows must reference MonMagicMelee's exact numeric *Id in skills.txt."""
+        _, skill_rows = read_mod_tsv("skills.txt")
+        mon_magic_id = None
+        for sr in skill_rows:
+            if (sr.get("skill") or "").strip() == "MonMagicMelee":
+                mon_magic_id = (sr.get("*Id") or "").strip()
+                break
+        self.assertTrue(mon_magic_id and mon_magic_id.isdigit(), f"MonMagicMelee missing from skills.txt: {mon_magic_id!r}")
+
+        _, mp_rows = read_mod_tsv("monprop.txt")
+        mp_by_id = {r["Id"].strip(): r for r in mp_rows if (r.get("Id") or "").strip()}
+        for mp_id in ("wraith_magic_melee", "zakarum_magic_melee", "doomknight_magic_melee", "succubus_magic_melee"):
+            self.assertIn(mp_id, mp_by_id, f"Missing {mp_id} in monprop.txt")
+            row = mp_by_id[mp_id]
+            for sfx in ("", " (N)", " (H)"):
+                self.assertEqual(row.get(f"prop1{sfx}", "").strip(), "hit-skill", f"{mp_id} prop1{sfx}")
+                self.assertEqual(row.get(f"par1{sfx}", "").strip(), mon_magic_id, f"{mp_id} par1{sfx} must match MonMagicMelee *Id={mon_magic_id}")
+
 
 if __name__ == "__main__":
     unittest.main()

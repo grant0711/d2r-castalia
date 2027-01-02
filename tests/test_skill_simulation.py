@@ -659,9 +659,9 @@ class TestSkillSimulation(unittest.TestCase):
             ("inferno sentry 1", 5, 8, 4),
             ("inferno sentry 2", 7, 12, 5),
             ("progressive radius damage", 9, 18, 7),
-            ("unholybolt2", 5, 8, 4),
-            ("unholybolt3", 7, 12, 5),
-            ("unholybolt4", 9, 18, 7),
+            ("cobra_strike_c1", 5, 8, 4),
+            ("cobra_strike_c2", 7, 12, 5),
+            ("cobra_strike_c3", 9, 18, 7),
         ):
             mrow = missiles_by_name[mname]
             self.assertEqual(eval_d2_expr(mrow["Range"], mrow, slvl=1, stats=solo, skills_by_name=skills_by_name), l1_r)

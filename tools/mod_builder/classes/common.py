@@ -467,6 +467,26 @@ def apply_env_and_boss_missiles(rows_by_name: Dict[str, Dict[str, str]]) -> None
             if bm.get("MaxVel"):
                 bm["MaxVel"] = str(min(28, int(bm["MaxVel"]) + 3))
 
+    # 5. Arcane Caster Missile Balance Pass (keep all caster threats ~10-16% Player HP/hit @ 30% Res across N/NM/H)
+    for sf in ("shafire1", "shafire2", "shafire3", "shafire4", "shafire5"):
+        if sf in rows_by_name:
+            r = rows_by_name[sf]
+            r["MinELev1"], r["MaxELev1"] = "12", "14"
+            r["MinELev2"], r["MaxELev2"] = "32", "36"
+            r["MinELev3"], r["MaxELev3"] = "32", "36"
+            r["MinELev4"], r["MaxELev4"] = "32", "36"
+    if "firehead" in rows_by_name:
+        fh = rows_by_name["firehead"]
+        fh["MinELev2"], fh["MaxELev2"] = "24", "26"
+        fh["MinELev3"], fh["MaxELev3"] = "24", "26"
+        fh["MinELev4"], fh["MaxELev4"] = "24", "26"
+    if "fingermagespider" in rows_by_name:
+        fm = rows_by_name["fingermagespider"]
+        fm["HitShift"] = "8"
+        fm["MinELev2"], fm["MaxELev2"] = "14", "16"
+        fm["MinELev3"], fm["MaxELev3"] = "20", "24"
+        fm["MinELev4"], fm["MaxELev4"] = "20", "24"
+
 
 
 def _build_animdata() -> str:

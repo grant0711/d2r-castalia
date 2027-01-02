@@ -17,13 +17,13 @@ export __GLX_VENDOR_LIBRARY_NAME=nvidia
 export __VK_LAYER_NV_optimus=NVIDIA_only
 export VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/nvidia_icd.json"
 
-# Proton / Wine optimizations for Battle.net + D2R (hardened for NVIDIA Pascal / Quadro P5200)
+# Proton / Wine optimizations for Battle.net + D2R (hardened for NVIDIA Pascal GPUs)
 export GAMEID="umu-d2r"
 export STORE="battlenet"
 export PROTON_NO_ESYNC=0
 export PROTON_NO_FSYNC=1
 export DXVK_ASYNC=1
-export VKD3D_CONFIG="single_queue,no_upload_hvv,no_descriptor_heap,force_host_cached"
+export VKD3D_CONFIG="single_queue,no_descriptor_heap"
 export VKD3D_FEATURE_LEVEL="12_0"
 export VKD3D_DISABLE_EXTENSIONS="VK_EXT_graphics_pipeline_library,VK_EXT_descriptor_buffer,VK_KHR_present_wait,VK_KHR_present_id"
 export VKD3D_SHADER_CACHE_PATH="${HOME}/.cache/castalia-vkd3d"

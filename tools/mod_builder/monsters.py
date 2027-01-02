@@ -2128,6 +2128,77 @@ def build_monstats(cfg: dict) -> str:
         # Populate concise custom affinity + tactical subtitle via DescStr (or clear DescStr if Neutral)
         assign_desc_str(row, v_el, desc_r_el, orig_desc, v_st, r_st, res_el2, res_st2, "", vuln_el2, vuln_st2)
 
+        # Arcane Caster El1 Damage Floor (Normal/NM): Skeleton Mages & Tainted scale off tiny
+        # Normal monlvl L-DM values; bring them into the ~9-11% Player HP/hit sweet spot without
+        # altering Hell (except Poison Skeleton Mages, which were under-tuned across all 3 diffs).
+        # Also raise SkeletonMage cast frequency (aip1: 35/65/85 -> 70/80/90) and tighten NM/Hell
+        # aidel on Act 1-4 mages (15/15/15 -> 15/14/13; Act 5 mages keep their 15/13/12).
+        if base_id in ("skmage_fire1", "skmage_cold1", "skmage_ltng1", "skmage_pois1"):
+            row["aip1"] = "70"
+            row["aip1(N)"] = "80"
+            row["aip1(H)"] = "90"
+            for _col, _cap in (("aidel(N)", 14), ("aidel(H)", 13)):
+                if (row.get(_col) or "").isdigit() and int(row[_col]) > _cap:
+                    row[_col] = str(_cap)
+        if base_id == "skmage_fire1":
+            row["El1MinD"], row["El1MaxD"] = "220", "360"
+            row["El1MinD(N)"], row["El1MaxD(N)"] = "150", "340"
+        elif base_id == "skmage_cold1":
+            row["El1MinD"], row["El1MaxD"] = "190", "320"
+            row["El1MinD(N)"], row["El1MaxD(N)"] = "130", "300"
+        elif base_id == "skmage_ltng1":
+            row["El1MinD"], row["El1MaxD"] = "130", "480"
+            row["El1MinD(N)"], row["El1MaxD(N)"] = "90", "460"
+        elif base_id == "skmage_pois1":
+            row["El1MinD"], row["El1MaxD"] = "180", "220"
+            row["El1MinD(N)"], row["El1MaxD(N)"] = "180", "220"
+            row["El1MinD(H)"], row["El1MaxD(H)"] = "160", "200"
+        elif base_id == "bighead1":
+            row["El1MinD"], row["El1MaxD"] = "220", "320"
+        elif base_id in ("succubus1", "succubuswitch1"):
+            # Replace invisible A2 melee El1Type=mag with diegetic monprop `hit-skill` MonMagicMelee
+            # (single bonespiritexplode + paladin_holybolt_impact_1 chime) at 1.33x total DPS (50/50 Phys/Mag).
+            row["El1Mode"] = ""
+            row["El1Type"] = ""
+            for _sfx in ("", "(N)", "(H)"):
+                row[f"El1Pct{_sfx}"] = ""
+                row[f"El1MinD{_sfx}"] = ""
+                row[f"El1MaxD{_sfx}"] = ""
+                for _col in (f"A1MinD{_sfx}", f"A1MaxD{_sfx}"):
+                    if (row.get(_col) or "").isdigit():
+                        row[_col] = str(max(1, round(int(row[_col]) * 2 / 3)))
+            if not (row.get("MonProp") or "").strip():
+                row["MonProp"] = "succubus_magic_melee"
+        elif base_id == "zealot1":
+            # Stop Zakarum Zealots from fleeing when player is higher level / post-Orb:
+            # swap AI=ZakarumZealot -> fearless melee CorruptRogue + 1.33x total DPS (50/50 Phys/Mag).
+            row["AI"] = "CorruptRogue"
+            for _sfx in ("", "(N)", "(H)"):
+                row[f"aip1{_sfx}"] = "75"
+                row[f"aip2{_sfx}"] = "12"
+                row[f"aip3{_sfx}"] = "80"
+                row[f"aip4{_sfx}"] = "90"
+                for _col in (f"A1MinD{_sfx}", f"A1MaxD{_sfx}", f"A2MinD{_sfx}", f"A2MaxD{_sfx}"):
+                    if (row.get(_col) or "").isdigit():
+                        row[_col] = str(max(1, round(int(row[_col]) * 2 / 3)))
+            if not (row.get("MonProp") or "").strip():
+                row["MonProp"] = "zakarum_magic_melee"
+        elif base_id == "wraith1":
+            # Incorporeal ghosts: pure Magic melee (1% A1 physical floor so hit-skill fires cleanly
+            # with ~0-1 physical HP loss; MonMagicMelee carries 100% of their HP damage).
+            for _sfx in ("", "(N)", "(H)"):
+                row[f"A1MinD{_sfx}"] = "1"
+                row[f"A1MaxD{_sfx}"] = "1"
+            if not (row.get("MonProp") or "").strip():
+                row["MonProp"] = "wraith_magic_melee"
+        elif base_id in ("doomknight1", "doomknight2"):
+            for _sfx in ("", "(N)", "(H)"):
+                for _col in (f"A1MinD{_sfx}", f"A1MaxD{_sfx}"):
+                    if (row.get(_col) or "").isdigit():
+                        row[_col] = str(max(1, round(int(row[_col]) * 2 / 3)))
+            if not (row.get("MonProp") or "").strip():
+                row["MonProp"] = "doomknight_magic_melee"
+
     # 5. Optional Exploration Dungeon Monsters:
     #    a) Clone the 34 remapped shared monsters/minions/spawns (src_id -> dst_id) preserving dst_id's Id and *hcIdx
     by_id = {r.get("Id", "").strip(): r for r in rows if r.get("Id", "").strip()}
@@ -2388,6 +2459,36 @@ def build_monprop(cfg: dict) -> str:
         r_inf[f"prop1{sfx}"] = "openwounds"
         r_inf[f"min1{sfx}"] = "-1"
         r_inf[f"max1{sfx}"] = "-1"
+
+    # Diegetic melee Magic-damage proc for Succubi & Sirens (100% hit-skill MonMagicMelee:
+    # L1 Normal = 32-48 Mag, L5 NM = 80-120 Mag, L10 Hell = 148-222 Mag + bonespiritexplode + chime).
+    import csv as _csv
+    import os as _os
+    from mod_builder.common import MOD_EXCEL as _MOD_EXCEL
+
+    mon_magic_sid = "461"
+    mod_skills_p = _os.path.join(_MOD_EXCEL, "skills.txt")
+    if _os.path.isfile(mod_skills_p):
+        with open(mod_skills_p, newline="", encoding="utf-8", errors="replace") as _sf:
+            for _sr in _csv.DictReader(_sf, delimiter="\t"):
+                if (_sr.get("skill") or "").strip() == "MonMagicMelee" and (_sr.get("*Id") or "").strip().isdigit():
+                    mon_magic_sid = _sr["*Id"].strip()
+                    break
+    # Diegetic melee Magic-damage procs (100% hit-skill MonMagicMelee -> bonespiritexplode + chime)
+    # Wraiths: pure Magic melee (~0-1 Phys); Zealot/DoomKnight/Succubus: 0.67x Phys + 0.67x Mag = 1.33x vanilla (50/50 split).
+    for mp_id, lv_n, lv_nm, lv_h in (
+        ("wraith_magic_melee",     "2", "7", "12"),  # Pure Magic: 14-22 / 44-72 / 98-154 Mag
+        ("zakarum_magic_melee",    "1", "4", "9"),   # 50/50:      8-12  / 26-42 / 62-100 Mag
+        ("doomknight_magic_melee", "2", "6", "11"),  # 50/50:      14-22 / 38-62 / 86-136 Mag
+        ("succubus_magic_melee",   "1", "4", "9"),   # 50/50:      8-12  / 26-42 / 62-100 Mag
+    ):
+        sr_mag = ensure_row(mp_id)
+        for sfx, slvl in (("", lv_n), (" (N)", lv_nm), (" (H)", lv_h)):
+            sr_mag[f"prop1{sfx}"] = "hit-skill"
+            sr_mag[f"chance1{sfx}"] = "100"
+            sr_mag[f"par1{sfx}"] = mon_magic_sid
+            sr_mag[f"min1{sfx}"] = "100"
+            sr_mag[f"max1{sfx}"] = slvl
 
     return write_tsv("monprop.txt", headers, rows)
 

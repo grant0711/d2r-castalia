@@ -267,6 +267,77 @@ def zone_walkable_tiles(lvl: dict[str, str], lvlmaze_by_id: dict[str, dict[str, 
     return float(sx * sy)
 
 
+def _d2_tiered_scaled(row: dict[str, str], base_col: str, lev_prefix: str, slvl: int) -> float:
+    """Evaluate D2 tiered per-level damage curve: base + Lev1(2..8) + Lev2(9..16) + Lev3(17..22) + Lev4(23..28) + Lev5(29+)."""
+    total = float(parse_int(row.get(base_col, "0")))
+    if slvl <= 1:
+        return total
+    rem = slvl - 1
+    for idx, cap in ((1, 7), (2, 8), (3, 6), (4, 6), (5, 999)):
+        if rem <= 0:
+            break
+        n = min(rem, cap)
+        total += n * parse_int(row.get(f"{lev_prefix}{idx}", "0"))
+        rem -= n
+    return total
+
+
+def _eval_skill_hit_damage(
+    sr: dict[str, str],
+    slvl: int,
+    missiles_by_name: dict[str, dict[str, str]],
+    player_res: float,
+) -> float:
+    """Evaluate effective per-hit damage of a skill (or its delegated srvmissile/srvmissilea) at slvl vs player_res."""
+    hs_raw = (sr.get("HitShift") or "").strip()
+    hs_mult = 2.0 ** (parse_int(hs_raw, 8) - 8) if hs_raw else 1.0
+
+    phys = (
+        _d2_tiered_scaled(sr, "MinDam", "MinLevDam", slvl)
+        + _d2_tiered_scaled(sr, "MaxDam", "MaxLevDam", slvl)
+    ) / 2.0 * hs_mult
+    elem = (
+        _d2_tiered_scaled(sr, "EMin", "EMinLev", slvl)
+        + _d2_tiered_scaled(sr, "EMax", "EMaxLev", slvl)
+    ) / 2.0 * hs_mult
+    etype = (sr.get("EType") or "").strip().lower()
+
+    # If skill delegates to a missile (srvmissile / srvmissilea), read missile damage.
+    # Note: missiles.txt uses MinELev1..5 / MaxELev1..5 for elemental per-level scaling.
+    if phys <= 0 and elem <= 0:
+        mname = (sr.get("srvmissile") or sr.get("srvmissilea") or "").strip()
+        ms = missiles_by_name.get(mname) if mname else None
+        if ms:
+            m_hs_raw = (ms.get("HitShift") or "").strip()
+            # Blank HitShift in missiles.txt means 1/256 fixed-point storage (e.g. andarielspray)
+            m_mult = (2.0 ** (parse_int(m_hs_raw, 8) - 8)) if m_hs_raw else (1.0 / 256.0)
+            m_phys = (
+                _d2_tiered_scaled(ms, "MinDamage", "MinLevDam", slvl)
+                + _d2_tiered_scaled(ms, "MaxDamage", "MaxLevDam", slvl)
+            ) / 2.0 * m_mult
+            m_etype = (ms.get("EType") or "").strip().lower()
+            if m_etype == "pois":
+                # Poison EMin/EMax in missiles.txt is bit-damage per frame (25 fps, 1/256 scale)
+                p_rate = (
+                    _d2_tiered_scaled(ms, "EMin", "MinELev", slvl)
+                    + _d2_tiered_scaled(ms, "EMax", "MaxELev", slvl)
+                ) / 2.0
+                m_elem = (p_rate * 25.0 / 256.0) * 2.0  # ~2s effective poison pressure per cast
+            else:
+                m_elem = (
+                    _d2_tiered_scaled(ms, "EMin", "MinELev", slvl)
+                    + _d2_tiered_scaled(ms, "EMax", "MaxELev", slvl)
+                ) / 2.0 * m_mult
+            phys, elem, etype = m_phys, m_elem, m_etype
+
+    if etype == "pois" and phys <= 0 and elem > 0 and hs_raw:
+        elem = (elem * 25.0 / 256.0) * 2.0
+
+    # Apply player elemental resistance to elemental skill damage (mag gets half res)
+    eff_elem = elem * (1.0 - (player_res * 0.5 if etype == "mag" else player_res))
+    return phys + eff_elem
+
+
 def skill_hit_dps(
     mr: dict[str, str],
     skills_by_name: dict[str, dict[str, str]],
@@ -301,43 +372,7 @@ def skill_hit_dps(
         if not sr:
             continue
 
-        # Direct skill damage (skills.txt)
-        hs_raw = (sr.get("HitShift") or "").strip()
-        hs_mult = 2.0 ** (parse_int(hs_raw, 8) - 8) if hs_raw else 1.0
-
-        def _lvl_scaled(row: dict[str, str], base_col: str, lev1_col: str) -> float:
-            b = parse_int(row.get(base_col, "0"))
-            l1 = parse_int(row.get(lev1_col, "0"))
-            return float(b + l1 * max(0, slvl - 1))
-
-        phys = (_lvl_scaled(sr, "MinDam", "MinLevDam1") + _lvl_scaled(sr, "MaxDam", "MaxLevDam1")) / 2.0 * hs_mult
-        elem = (_lvl_scaled(sr, "EMin", "EMinLev1") + _lvl_scaled(sr, "EMax", "EMaxLev1")) / 2.0 * hs_mult
-        etype = (sr.get("EType") or "").strip().lower()
-
-        # If skill delegates to a missile (srvmissile / srvmissilea), read missile damage
-        if phys <= 0 and elem <= 0:
-            mname = (sr.get("srvmissile") or sr.get("srvmissilea") or "").strip()
-            ms = missiles_by_name.get(mname) if mname else None
-            if ms:
-                m_hs_raw = (ms.get("HitShift") or "").strip()
-                # Blank HitShift in missiles.txt means 1/256 fixed-point storage (e.g. andarielspray)
-                m_mult = (2.0 ** (parse_int(m_hs_raw, 8) - 8)) if m_hs_raw else (1.0 / 256.0)
-                m_phys = (_lvl_scaled(ms, "MinDamage", "MinLevDam1") + _lvl_scaled(ms, "MaxDamage", "MaxLevDam1")) / 2.0 * m_mult
-                m_etype = (ms.get("EType") or "").strip().lower()
-                if m_etype == "pois":
-                    # Poison EMin/EMax in missiles.txt is bit-damage per frame (25 fps, 1/256 scale)
-                    p_rate = (_lvl_scaled(ms, "EMin", "EMinLev1") + _lvl_scaled(ms, "EMax", "EMaxLev1")) / 2.0
-                    m_elem = (p_rate * 25.0 / 256.0) * 2.0  # ~2s effective poison pressure per cast
-                else:
-                    m_elem = (_lvl_scaled(ms, "EMin", "EMinLev1") + _lvl_scaled(ms, "EMax", "EMaxLev1")) / 2.0 * m_mult
-                phys, elem, etype = m_phys, m_elem, m_etype
-
-        if etype == "pois" and phys <= 0 and elem > 0 and hs_raw:
-            elem = (elem * 25.0 / 256.0) * 2.0
-
-        # Apply player elemental resistance to elemental skill damage (mag gets half res)
-        eff_elem = elem * (1.0 - (player_res * 0.5 if etype == "mag" else player_res))
-        raw_hit = phys + eff_elem
+        raw_hit = _eval_skill_hit_damage(sr, slvl, missiles_by_name, player_res)
         if raw_hit <= 0:
             continue
 
@@ -425,10 +460,11 @@ def monster_combat_stats(
     if is_unique:
         mon_ar *= 2.50
 
-    # Apply real MonProp combat & aura multipliers (dmg%, MonMight, MonBlessedAim, MonHolyFire/Shock/Freeze, Fanaticism)
+    # Apply real MonProp combat & aura multipliers (dmg%, MonMight, MonBlessedAim, MonHolyFire/Shock/Freeze, Fanaticism, hit-skill)
     dmg_mult = 1.0
     ar_mult = 1.0
     tempo_mult = 1.0
+    proc_dmg_per_hit = 0.0
     mp_id = (mr.get("MonProp") or "").strip()
     if mp_id and mp_id in mprop_by_id:
         mp = mprop_by_id[mp_id]
@@ -437,6 +473,8 @@ def monster_combat_stats(
             pcode = (mp.get(f"prop{i}{mp_sfx}") or "").strip()
             ppar = (mp.get(f"par{i}{mp_sfx}") or "").strip()
             pmin = parse_int(mp.get(f"min{i}{mp_sfx}", "0"))
+            pmax = parse_int(mp.get(f"max{i}{mp_sfx}", "0"))
+            pchance = max(0, min(100, parse_int(mp.get(f"chance{i}{mp_sfx}", "100"), 100)))
             if not pcode:
                 continue
             if pcode == "dmg%":
@@ -460,6 +498,15 @@ def monster_combat_stats(
                     dmg_mult += 0.25
                 elif sname == "MonConviction":
                     dmg_mult += 0.35
+            elif pcode == "hit-skill":
+                sname = skill_id_to_name.get(ppar, ppar)
+                sr = skills_by_name.get(sname)
+                if sr:
+                    # In monprop.txt hit-skill: chanceN = roll chance %, minN = trigger %, maxN = slvl
+                    trig_pct = max(0, min(100, pmin if pmin > 0 else 100))
+                    slvl = max(1, pmax if pmax > 0 else 1)
+                    eff_prob = (pchance / 100.0) * (trig_pct / 100.0)
+                    proc_dmg_per_hit += _eval_skill_hit_damage(sr, slvl, missiles_by_name, player_res) * eff_prob
             elif pcode in ("cold-min", "ltng-min", "fire-min"):
                 dmg_per_hit += pmin * 1.5
             elif pcode in ("swing2", "cast2"):
@@ -473,7 +520,7 @@ def monster_combat_stats(
     engage_factor = 1.15 if (mr.get("rangedtype") == "1" or classify_archetype(mr) == "Caster") else (0.75 + 0.05 * min(12, vel))
     sk_dps, sk_tempo = skill_hit_dps(mr, skills_by_name, missiles_by_name, diff)
     attacks_per_sec = 0.85 * tempo_mult * sk_tempo * engage_factor
-    melee_dps = dmg_per_hit * dmg_mult * hit_chance * attacks_per_sec
+    melee_dps = (dmg_per_hit * dmg_mult + proc_dmg_per_hit) * hit_chance * attacks_per_sec
     expected_dps = max(melee_dps, sk_dps) + 0.35 * min(melee_dps, sk_dps)
     return hp, expected_dps
 

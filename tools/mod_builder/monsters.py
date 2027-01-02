@@ -2460,13 +2460,11 @@ def build_monprop(cfg: dict) -> str:
         r_inf[f"min1{sfx}"] = "-1"
         r_inf[f"max1{sfx}"] = "-1"
 
-    # Diegetic melee Magic-damage proc for Succubi & Sirens (100% hit-skill MonMagicMelee:
-    # L1 Normal = 32-48 Mag, L5 NM = 80-120 Mag, L10 Hell = 148-222 Mag + bonespiritexplode + chime).
     import csv as _csv
     import os as _os
     from mod_builder.common import MOD_EXCEL as _MOD_EXCEL
 
-    mon_magic_sid = "461"
+    mon_magic_sid = "460"
     mod_skills_p = _os.path.join(_MOD_EXCEL, "skills.txt")
     if _os.path.isfile(mod_skills_p):
         with open(mod_skills_p, newline="", encoding="utf-8", errors="replace") as _sf:
